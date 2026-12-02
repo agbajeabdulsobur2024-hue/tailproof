@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.pytest_cache/
+*.cover
+
+# Secrets — never commit these, in any form
+.env
+*.pem
+*.key
+credentials*.json
+*secret*
+
+# Large / raw evidence — kept in the research workspace, referenced by path + hash
+*.parquet
+evidence/raw/
+**/raw_pages/
+**/*_page*.json
+*.log
+!evidence/reports/
