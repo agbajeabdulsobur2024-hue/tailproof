@@ -1,0 +1,122 @@
+"""Transports for the CoinGecko Pro API.
+
+Two transports, one interface — ``request(method, path)`` returns
+``(status, headers, body)`` where ``body`` is the parsed JSON (or raw
+text when the payload is not JSON):
+
+- :class:`UrllibTransport`: direct HTTPS to ``pro-api.coingecko.com``
+  with the key from the ``COINGECKO_API_KEY`` environment variable
+  (standalone use outside Muse). The key is held in memory only and
+  never logged.
+- :class:`HelperTransport`: shells out to the existing registered
+  helper (``custom.coingecko/bin/coingecko.py``). The key reaches the
+  request through the surrogate mechanism; it never appears in this
+  code, in the subprocess arguments, or in logs. This is the default
+  inside this workspace.
+
+Both transports refuse redirects (the helper does so itself; the
+urllib transport installs a no-redirect opener).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from typing import Any, Protocol
+
+from .errors import TransportError
+
+BASE_URL = "https://pro-api.coingecko.com/api/v3"
+HELPER_PATH = (
+    "/home/hatch/workspace/custom-connectors/custom.coingecko/bin/coingecko.py"
+)
+
+
+class Transport(Protocol):
+    """Minimal interface the client needs from any transport."""
+
+    def request(self, method: str, path: str) -> tuple[int, dict, Any]:
+        """Perform one HTTP request; return (status, headers, parsed body)."""
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):  # noqa: D102 - redirect refused
+        raise RuntimeError("redirect refused, verify the endpoint")
+
+
+class UrllibTransport:
+    """Direct HTTPS transport using a key from the environment.
+
+    The key is read once from ``COINGECKO_API_KEY`` at construction.
+    It is sent only in the ``x-cg-pro-api-key`` header to the registered
+    host, and is never written to any log or error message.
+    """
+
+    def __init__(self, api_key: str | None = None, timeout: float = 30.0):
+        key = api_key if api_key is not None else os.environ.get("COINGECKO_API_KEY")
+        if not key:
+            raise TransportError(
+                "no CoinGecko API key: set COINGECKO_API_KEY or use "
+                "HelperTransport (registered custom.coingecko connection)"
+            )
+        self._api_key = key
+        self.timeout = timeout
+        self._opener = urllib.request.build_opener(_NoRedirect())
+
+    def request(self, method: str, path: str) -> tuple[int, dict, Any]:
+        req = urllib.request.Request(BASE_URL + path, method=method)
+        req.add_header("accept", "application/json")
+        req.add_header("x-cg-pro-api-key", self._api_key)
+        try:
+            with self._opener.open(req, timeout=self.timeout) as resp:
+                return resp.status, dict(resp.headers), _parse(resp.read())
+        except urllib.error.HTTPError as err:
+            return err.code, dict(err.headers), _parse(err.read())
+        except (urllib.error.URLError, TimeoutError, OSError) as err:
+            raise TransportError(f"network failure calling {path}: {err}") from err
+
+
+class HelperTransport:
+    """Transport via the registered ``custom.coingecko`` helper subprocess.
+
+    The helper prints a JSON envelope ``{"status": int, "body": ...}``
+    and always exits 0 unless the request cannot be made at all. The
+    key never appears in the argv (only method + path are passed).
+    """
+
+    def __init__(self, helper_path: str = HELPER_PATH, timeout: float = 120.0):
+        self.helper_path = helper_path
+        self.timeout = timeout
+
+    def request(self, method: str, path: str) -> tuple[int, dict, Any]:
+        try:
+            proc = subprocess.run(
+                [sys.executable, self.helper_path, method, path],
+                capture_output=True, text=True, timeout=self.timeout,
+            )
+        except (subprocess.TimeoutExpired, OSError) as err:
+            raise TransportError(f"helper subprocess failed for {path}: {err}") from err
+        try:
+            env = json.loads(proc.stdout)
+        except json.JSONDecodeError as err:
+            raise TransportError(
+                f"helper returned unparseable output for {path}: "
+                f"{proc.stdout[:200]!r} stderr={proc.stderr[:200]!r}"
+            ) from err
+        status = env.get("status")
+        if status is None:
+            raise TransportError(
+                f"helper returned no status for {path}: {str(env)[:200]}"
+            )
+        return int(status), {}, env.get("body")
+
+
+def _parse(raw: bytes) -> Any:
+    try:
+        return json.loads(raw.decode("utf-8", "replace"))
+    except json.JSONDecodeError:
+        return raw.decode("utf-8", "replace")
