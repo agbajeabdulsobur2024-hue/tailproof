@@ -37,7 +37,7 @@ import random
 import re
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -118,6 +118,38 @@ class TradesResult:
     @property
     def trade_count(self) -> int:
         return len(self.trades)
+
+
+def _parse_iso_ts(value: str) -> datetime | None:
+    """Parse an ISO timestamp (``Z`` or offset) or return ``None``.
+
+    A value with no offset is read as UTC: every timestamp in this
+    client (CoinGecko ``block_timestamp`` and the caller-supplied
+    window bounds) is UTC by contract."""
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def _ceil_minute_iso(value: str) -> str:
+    """Round an ISO timestamp UP to the next minute boundary (a no-op
+    when already on one). CoinGecko ``trades/range`` applies ``to`` at
+    minute precision, so a full-precision ``to`` must be widened to the
+    ceiling minute for the API call and filtered client-side instead
+    (see :meth:`CoinGeckoClient.last_trade_at_or_before`)."""
+    dt = _parse_iso_ts(value)
+    if dt is None:
+        return value
+    if dt.second == 0 and dt.microsecond == 0:
+        return value
+    return (dt + timedelta(minutes=1)).replace(
+        second=0, microsecond=0).strftime("%Y-%m-%dT%H:%M")
 
 
 def _decimal(value: object) -> Decimal | None:
@@ -438,18 +470,54 @@ class CoinGeckoClient:
     ) -> Trade | None:
         """Newest trade at or before ``to_iso`` (page 1, newest-first).
 
+        ``to_iso`` may carry full (second) precision. CoinGecko applies
+        ``to`` at minute precision, so the API call widens ``to`` to the
+        ceiling minute and the page-1 trades are filtered client-side
+        to ``block_timestamp <= to_iso`` — otherwise every trade in the
+        final partial minute [minute(T), T] would be missed (verified
+        live 2 Dec 2026: ACT, JOB, ABR and Pnut all had trades in that
+        tail after the recorded boundary trade).
+
+        A busy final minute can push the boundary trade off page 1
+        (verified live: GROKTIMUS had 148 trades in [22:22, 22:23),
+        page 1 holding only trades after T). Pages are therefore
+        fetched one at a time (via a temporary checkpoint) until a
+        trade <= ``to_iso`` is found, up to 10 pages.
+
+        Residual limitation: if more than 1,000 trades occur in
+        (T, ceil-minute(T)], the true boundary trade is beyond the
+        page bound and this returns ``None`` (missing data, never a
+        wrong trade).
+
         This is the Route C boundary trade. Returns ``None`` when the
         window holds no trades — recorded as missing, never as zero.
         Raises :class:`MissingDataError` when the boundary trade lacks
         the ``tx_hash`` or prices Route C needs.
         """
-        result = self.trades_range(
-            pool_address, from_iso, to_iso, network=network,
-            max_pages=1, truncate_ok=True,
-        )
-        if not result.trades:
-            return None
-        trade = result.trades[0]
+        import os
+        import tempfile
+
+        to_api = _ceil_minute_iso(to_iso)
+        to_dt = _parse_iso_ts(to_iso)
+        with tempfile.TemporaryDirectory(prefix="route_c_boundary_") as tmp:
+            checkpoint_path = os.path.join(tmp, "checkpoint.json")
+            for page_no in range(1, 11):
+                result = self.trades_range(
+                    pool_address, from_iso, to_api, network=network,
+                    max_pages=page_no, truncate_ok=True,
+                    checkpoint_path=checkpoint_path,
+                )
+                for candidate in result.trades:
+                    ts = _parse_iso_ts(candidate.block_timestamp)
+                    if ts is not None and (to_dt is None or ts <= to_dt):
+                        return self._checked_boundary_trade(candidate)
+                if result.complete:
+                    return None
+        return None
+
+    @staticmethod
+    def _checked_boundary_trade(trade: Trade) -> Trade:
+        """Validate a selected boundary trade has what Route C needs."""
         if not trade.tx_hash:
             raise MissingDataError("boundary trade has no tx_hash")
         if trade.price_from_in_usd is None or trade.price_to_in_usd is None:

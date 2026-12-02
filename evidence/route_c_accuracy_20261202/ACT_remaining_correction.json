@@ -1,0 +1,13 @@
+{
+  "corrects": "evidence/route_c_accuracy_20261202/ACT_remaining.json row 5foM9iCjg4...",
+  "correction": "NOT an LP event. It is a Jupiter SharedAccountsRoute multi-hop swap (ACT -> SOL leg plus a second Raydium pool leg). The probe's mint-keyed vault_balances helper read the WRONG WSOL account: the tx carries TWO Raydium-authority-owned WSOL balances (the ACT vault EbD6DssjaFdV1NyJkNcfJy545g2ATbHKnG515FwC1X6Z and another pool's vault 8mXxnbZGq9zLqqbS925fgnBhtDGArqBkPnq2zL11LziN); the helper keyed by mint and took the last one.",
+  "true_vault_deltas_by_address": {
+    "sol_vault_EbD6DssjaFdV1NyJkNcfJy545g2ATbHKnG515FwC1X6Z": "-0.468656193",
+    "token_vault_3p4g779bBFKvcKEJJSMofm5uvxCAkoM8KkMDhXzQFo55": "+6251.840188",
+    "shape": "trade-shaped (opposite signs)"
+  },
+  "other_pool_wsol_vault_8mXxnbZGq9zLqqbS925fgnBhtDGArqBkPnq2zL11LziN": "+0.468656193",
+  "is_in_coingecko_trades": true,
+  "implication": "No LP event occurred in (boundary, T] for any of the five pools. B's find_vaults correctly REFUSES this tx (VaultIdentificationError: 2 SOL vaults) \u2014 fail-loud, not silent-wrong \u2014 but that means Route C cannot measure a pool whose boundary trade is a multi-hop Jupiter route through two Raydium pools (coverage limitation, see investigation).",
+  "raw_transaction": "evidence/route_c_accuracy_20261202/ACT_multihop_tx_5foM9iCjg4.json"
+}

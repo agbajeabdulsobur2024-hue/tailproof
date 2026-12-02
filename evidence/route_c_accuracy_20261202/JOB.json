@@ -1,0 +1,274 @@
+{
+  "pool": "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8",
+  "token_mint": "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+  "T": "2026-10-28T19:13:28Z",
+  "boundary_tx": "2CRiJWN7gqgppPk2549TQYF9fzvhPvTRRFLsMPDSFxM9DNiE5fpUCQH6ja8X6pYDxcYhzv3sXrNHL3WBWEbkaydd",
+  "boundary_block_time": 1793214724,
+  "boundary_seconds_before_t": 84.0,
+  "boundary_post_balances": {
+    "sol": "637.50603826",
+    "token": "28445069.730258"
+  },
+  "liquidity_events": {
+    "status": 200,
+    "count": 2,
+    "events": [
+      {
+        "block_timestamp": "2026-11-09T23:29:08Z",
+        "kind": "remove",
+        "volume_in_usd": "380.0277970552147742265417887056510568776535877183767344556959410913672224"
+      },
+      {
+        "block_timestamp": "2026-11-08T08:37:45Z",
+        "kind": "add",
+        "volume_in_usd": "437.375535759049691083223154367470305751060408032438873870502560462118315"
+      }
+    ]
+  },
+  "boundary_window": {
+    "from": "2026-10-28T19:12",
+    "to": "2026-10-28T19:14",
+    "page1_count": 4,
+    "first_tx_is_boundary": false,
+    "first_tx": "57ABdRNPRVHntYUnwanW61FEFPYgKMScxuqiwG1E9CSDZWaAhyumnU2dzjRxu2ueRuyHx2VjkCenfPTfdtFP4kos",
+    "first_block_timestamp": "2026-10-28T19:13:39Z",
+    "trades_after_boundary_le_T": [
+      {
+        "tx_hash": "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp",
+        "block_timestamp": "2026-10-28T19:13:28Z"
+      },
+      {
+        "tx_hash": "33PU92EWJqseo3DMtHYAPCge3Ui4sfn6injeg5t7ekSGK2PrT863zbSp3VsZFU91ckYT9fghnXcVFdXakRwh8WvR",
+        "block_timestamp": "2026-10-28T19:13:17Z"
+      }
+    ],
+    "trades_after_boundary_le_T_count": 2
+  },
+  "implementation_query": {
+    "from": "2026-10-27T19:13",
+    "to": "2026-10-28T19:13",
+    "page1_count": 100,
+    "first_tx_is_boundary": true,
+    "first_tx": "2CRiJWN7gqgppPk2549TQYF9fzvhPvTRRFLsMPDSFxM9DNiE5fpUCQH6ja8X6pYDxcYhzv3sXrNHL3WBWEbkaydd",
+    "first_block_timestamp": "2026-10-28T19:12:04Z"
+  },
+  "anchor": {
+    "widen_min": 1,
+    "tx_hash": "57ABdRNPRVHntYUnwanW61FEFPYgKMScxuqiwG1E9CSDZWaAhyumnU2dzjRxu2ueRuyHx2VjkCenfPTfdtFP4kos",
+    "block_timestamp": "2026-10-28T19:13:39Z",
+    "page1_trades": 3
+  },
+  "intervening_vault_txs": {
+    "sol_vault": {
+      "vault": "DdMN1AS238XbjwWwX32AymdVtPwMRR9ELCtkRbj5N39D",
+      "pages_walked": 1,
+      "reached_boundary": true,
+      "signatures_between_boundary_and_anchor": 9,
+      "in_window_count": 9,
+      "in_window_failed_count": 6,
+      "in_window_signatures": [
+        "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp",
+        "33PU92EWJqseo3DMtHYAPCge3Ui4sfn6injeg5t7ekSGK2PrT863zbSp3VsZFU91ckYT9fghnXcVFdXakRwh8WvR",
+        "2XDNXy6rv42Za348jNQtnzMfhjoV39nE9v735XGnVQxHvcMhC5TKmx8xKvezkBKeo8gNkU3N18GJuaKiHfSJ6xFb",
+        "2jHvFv5wZg2aY4jPbKgeV93d3nuc6QHBEC7XnKkak29S8kEt6bwXh4ZuFxofp8Cf2xZuuWghN9e1KV8b9iANpWBb",
+        "2NJK71J19UfbmvCGGThUZUx3jUKWwsk9Q4ZMY6Yr38FutNvnHk2nhgqcveW48KYsBb4RkENbFTjGq6Asb1Pc7HuU",
+        "jMdf6T2Fdawpyb27aLQRtaXZ2BLZunXT6HKuCZyZvAg8ToxWERtidcbyoeJE74duGgEU1UJhE6rEpQMk7PYtBqW",
+        "5ce48CGoVuMMP4g65kam4sSGcPtAvsScYa4DuNCY6uv3ku4ieg512nXFbG9jsvABt9juLJroLxpSVhwNmq8Y2DXG",
+        "2GgiM61TsYoQ9ay8FPXtLq2k2kVYXkUGEwe6zX26sCHbd79Wy9y8dhxm9BzDuXmtSdcbhhnXT9KouiB1TgTLndfe",
+        "zPoC33H5xCt5a6xBDdkV7LqNNABfKisfsJqszEc11f6MNrzCmb1NAevqjBdan6BK8a6QzUNfGLjJZTwWfhkq7Tb"
+      ],
+      "in_window_blocktimes": [
+        1793214808,
+        1793214797,
+        1793214730,
+        1793214730,
+        1793214730,
+        1793214730,
+        1793214730,
+        1793214730,
+        1793214730
+      ]
+    },
+    "token_vault": {
+      "vault": "58wMRxQsqXFpvDNw7sFru43U8StJD4P5jHh8d18AR7Ww",
+      "pages_walked": 1,
+      "reached_boundary": true,
+      "signatures_between_boundary_and_anchor": 9,
+      "in_window_count": 9,
+      "in_window_failed_count": 6,
+      "in_window_signatures": [
+        "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp",
+        "33PU92EWJqseo3DMtHYAPCge3Ui4sfn6injeg5t7ekSGK2PrT863zbSp3VsZFU91ckYT9fghnXcVFdXakRwh8WvR",
+        "2XDNXy6rv42Za348jNQtnzMfhjoV39nE9v735XGnVQxHvcMhC5TKmx8xKvezkBKeo8gNkU3N18GJuaKiHfSJ6xFb",
+        "2jHvFv5wZg2aY4jPbKgeV93d3nuc6QHBEC7XnKkak29S8kEt6bwXh4ZuFxofp8Cf2xZuuWghN9e1KV8b9iANpWBb",
+        "2NJK71J19UfbmvCGGThUZUx3jUKWwsk9Q4ZMY6Yr38FutNvnHk2nhgqcveW48KYsBb4RkENbFTjGq6Asb1Pc7HuU",
+        "jMdf6T2Fdawpyb27aLQRtaXZ2BLZunXT6HKuCZyZvAg8ToxWERtidcbyoeJE74duGgEU1UJhE6rEpQMk7PYtBqW",
+        "5ce48CGoVuMMP4g65kam4sSGcPtAvsScYa4DuNCY6uv3ku4ieg512nXFbG9jsvABt9juLJroLxpSVhwNmq8Y2DXG",
+        "2GgiM61TsYoQ9ay8FPXtLq2k2kVYXkUGEwe6zX26sCHbd79Wy9y8dhxm9BzDuXmtSdcbhhnXT9KouiB1TgTLndfe",
+        "zPoC33H5xCt5a6xBDdkV7LqNNABfKisfsJqszEc11f6MNrzCmb1NAevqjBdan6BK8a6QzUNfGLjJZTwWfhkq7Tb"
+      ],
+      "in_window_blocktimes": [
+        1793214808,
+        1793214797,
+        1793214730,
+        1793214730,
+        1793214730,
+        1793214730,
+        1793214730,
+        1793214730,
+        1793214730
+      ]
+    }
+  },
+  "in_window_unique_count": 9,
+  "net_delta_vs_boundary": {
+    "sol": "-0.172873039",
+    "token": "7663.352033"
+  },
+  "intervening_deltas": [
+    {
+      "signature": "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp",
+      "blockTime": 1793214808,
+      "slot": 462590452,
+      "vault_balances": {
+        "preTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28458289.704064",
+          "So11111111111111111111111111111111111111112": "637.204235576"
+        },
+        "postTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28452733.082291",
+          "So11111111111111111111111111111111111111112": "637.333165221"
+        }
+      },
+      "role": "newest_in_window"
+    },
+    {
+      "signature": "33PU92EWJqseo3DMtHYAPCge3Ui4sfn6injeg5t7ekSGK2PrT863zbSp3VsZFU91ckYT9fghnXcVFdXakRwh8WvR",
+      "blockTime": 1793214797,
+      "slot": 462590400,
+      "vault_balances": {
+        "preTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28445069.730258",
+          "So11111111111111111111111111111111111111112": "637.50603826"
+        },
+        "postTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28458289.704064",
+          "So11111111111111111111111111111111111111112": "637.204235576"
+        }
+      },
+      "role": "recent_in_window"
+    },
+    {
+      "signature": "2XDNXy6rv42Za348jNQtnzMfhjoV39nE9v735XGnVQxHvcMhC5TKmx8xKvezkBKeo8gNkU3N18GJuaKiHfSJ6xFb",
+      "blockTime": 1793214730,
+      "slot": 462590089,
+      "vault_balances": {
+        "preTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28445069.730258",
+          "So11111111111111111111111111111111111111112": "637.50603826"
+        },
+        "postTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28445069.730258",
+          "So11111111111111111111111111111111111111112": "637.50603826"
+        }
+      },
+      "role": "recent_in_window"
+    },
+    {
+      "signature": "2jHvFv5wZg2aY4jPbKgeV93d3nuc6QHBEC7XnKkak29S8kEt6bwXh4ZuFxofp8Cf2xZuuWghN9e1KV8b9iANpWBb",
+      "blockTime": 1793214730,
+      "slot": 462590089,
+      "vault_balances": {
+        "preTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28445069.730258",
+          "So11111111111111111111111111111111111111112": "637.50603826"
+        },
+        "postTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28445069.730258",
+          "So11111111111111111111111111111111111111112": "637.50603826"
+        }
+      },
+      "role": "recent_in_window"
+    },
+    {
+      "signature": "2NJK71J19UfbmvCGGThUZUx3jUKWwsk9Q4ZMY6Yr38FutNvnHk2nhgqcveW48KYsBb4RkENbFTjGq6Asb1Pc7HuU",
+      "blockTime": 1793214730,
+      "slot": 462590089,
+      "vault_balances": {
+        "preTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28445069.730258",
+          "So11111111111111111111111111111111111111112": "637.50603826"
+        },
+        "postTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28445069.730258",
+          "So11111111111111111111111111111111111111112": "637.50603826"
+        }
+      },
+      "role": "recent_in_window"
+    },
+    {
+      "signature": "jMdf6T2Fdawpyb27aLQRtaXZ2BLZunXT6HKuCZyZvAg8ToxWERtidcbyoeJE74duGgEU1UJhE6rEpQMk7PYtBqW",
+      "blockTime": 1793214730,
+      "slot": 462590089,
+      "vault_balances": {
+        "preTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28445069.730258",
+          "So11111111111111111111111111111111111111112": "637.50603826"
+        },
+        "postTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28445069.730258",
+          "So11111111111111111111111111111111111111112": "637.50603826"
+        }
+      },
+      "role": "recent_in_window"
+    },
+    {
+      "signature": "5ce48CGoVuMMP4g65kam4sSGcPtAvsScYa4DuNCY6uv3ku4ieg512nXFbG9jsvABt9juLJroLxpSVhwNmq8Y2DXG",
+      "blockTime": 1793214730,
+      "slot": 462590089,
+      "vault_balances": {
+        "preTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28445069.730258",
+          "So11111111111111111111111111111111111111112": "637.50603826"
+        },
+        "postTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28445069.730258",
+          "So11111111111111111111111111111111111111112": "637.50603826"
+        }
+      },
+      "role": "recent_in_window"
+    },
+    {
+      "signature": "2GgiM61TsYoQ9ay8FPXtLq2k2kVYXkUGEwe6zX26sCHbd79Wy9y8dhxm9BzDuXmtSdcbhhnXT9KouiB1TgTLndfe",
+      "blockTime": 1793214730,
+      "slot": 462590089,
+      "vault_balances": {
+        "preTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28445069.730258",
+          "So11111111111111111111111111111111111111112": "637.50603826"
+        },
+        "postTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28445069.730258",
+          "So11111111111111111111111111111111111111112": "637.50603826"
+        }
+      },
+      "role": "recent_in_window"
+    },
+    {
+      "signature": "zPoC33H5xCt5a6xBDdkV7LqNNABfKisfsJqszEc11f6MNrzCmb1NAevqjBdan6BK8a6QzUNfGLjJZTwWfhkq7Tb",
+      "blockTime": 1793214730,
+      "slot": 462590089,
+      "vault_balances": {
+        "preTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28445069.730258",
+          "So11111111111111111111111111111111111111112": "637.50603826"
+        },
+        "postTokenBalances": {
+          "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump": "28445069.730258",
+          "So11111111111111111111111111111111111111112": "637.50603826"
+        }
+      },
+      "role": "recent_in_window"
+    }
+  ]
+}

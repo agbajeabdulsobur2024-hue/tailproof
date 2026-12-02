@@ -1,0 +1,198 @@
+{
+  "pool": "B4PHSkL6CeZbxVqm1aUPQuVpc5ERFcaZj7u9dhtphmVX",
+  "in_window_total": 415,
+  "in_window_failed": 392,
+  "already_characterised": 10,
+  "remaining_successful_fetched": 21,
+  "rows": [
+    {
+      "signature": "4qJnnVGELHfVfbe4qZWXvpdmKcwUMJGQgeHW2qM3dp8zvYo3juFswvDx761kUX1Go26we654icC84EdXcbSRDoog",
+      "blockTime": 1729424198,
+      "d_sol": "-0.072776525",
+      "d_token": "970.815112",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675483,
+      "transactionIndex": 989
+    },
+    {
+      "signature": "5K57XXb3Fib9jSFtkpKbUSWh4etW72dWmxgWttkuFtxmqWvwJ8QXZDVqToRwL7RqTroisNT83sv3gAtePn6oz84w",
+      "blockTime": 1729424197,
+      "d_sol": "-0.005815067",
+      "d_token": "77.568511",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675480,
+      "transactionIndex": 1239
+    },
+    {
+      "signature": "5eGTWaih639cM7GwP1ruy8ekekoqMB2nvHFnSoAkvje6UxHPaHLc22o2p4QoJ3vH7YUphuuafbxfJwaGMswAjt7X",
+      "blockTime": 1729424193,
+      "d_sol": "0.30000000",
+      "d_token": "-3982.281919",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675473,
+      "transactionIndex": 1388
+    },
+    {
+      "signature": "5foM9iCjg4Tcr6tewrPqep271DF1Gz5iVaNquZgUnhvtzGcHC49NULbhmdU2rRoKc6EV5w2TA2dxGAPjZsTo7DpV",
+      "blockTime": 1729424191,
+      "d_sol": "0.468656193",
+      "d_token": "6251.840188",
+      "shape": "LP-shaped (same sign)",
+      "slot": 296675469,
+      "transactionIndex": 356
+    },
+    {
+      "signature": "4mMBkRsK4GwgwYjUsnAH9TfSVmF4dZexy98ZDQx6ak2G1Aum6xBV4ARFnW8QBuwh485UeMtA4NP3fe4jP6WrA2Tp",
+      "blockTime": 1729424188,
+      "d_sol": "0.004305715",
+      "d_token": "-57.139831",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675461,
+      "transactionIndex": 213
+    },
+    {
+      "signature": "5v4qfUkVP9ZU28C71kiR9KfhA5DydrN8tTovASfrnSS1DqCaoboQUNhnDmzE9EtBFXYVyYn2wBKYy6E2md8r9Hr4",
+      "blockTime": 1729424188,
+      "d_sol": "-1.613832853",
+      "d_token": "21509.448766",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675459,
+      "transactionIndex": 1054
+    },
+    {
+      "signature": "24kosYgYRhSwnXAP97fmmuzUxyQqxZZKDn7DiVUPHsKZ18y7SCdyTfRZsU8qs2pTkNN3ZeqXwGDNVvoQWpAWqq1M",
+      "blockTime": 1729424188,
+      "d_sol": "0.600000000",
+      "d_token": "-7953.550124",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675459,
+      "transactionIndex": 625
+    },
+    {
+      "signature": "3dDY3FHgMbR42P79NygtW1bgMAJkbEmHbwkyVov6rmFz4qnnY7z6DPf3QTJKBCtdDLpUVGC3EbTYWkddmq7LBhJ7",
+      "blockTime": 1729424184,
+      "d_sol": "0.788040000",
+      "d_token": "-10452.337240",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675451,
+      "transactionIndex": 179
+    },
+    {
+      "signature": "2gxnnSRXR4PpAsR85bGn7nY8Q5AaPXYWb61KRU4w9H1d4Eyy8f2dksrNiuceJtQuWULbdeUH7oUJ4VnPSG6b4szS",
+      "blockTime": 1729424177,
+      "d_sol": "-0.107831061",
+      "d_token": "1437.831877",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675437,
+      "transactionIndex": 696
+    },
+    {
+      "signature": "UAiYGBgiG9d1XPXhkA4sVpohZTKeSh3q6JiWZnfjTeXvsQdWdTNaHoKJXQt5ePM3aorCfh3VFCosKjwRfhqgjVj",
+      "blockTime": 1729424177,
+      "d_sol": "0.019825474",
+      "d_token": "-263.025221",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675436,
+      "transactionIndex": 1641
+    },
+    {
+      "signature": "2uBUuvzmZmYpdD2999h6wp8fvxbqivpc9EqJoH4e1wEmUF2P7T1wt64RcnhsUrJPyyQNHW47pLuJ8rDLdAmN6iBi",
+      "blockTime": 1729424172,
+      "d_sol": "3.500000000",
+      "d_token": "-46504.052496",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675430,
+      "transactionIndex": 71
+    },
+    {
+      "signature": "3HkKyMxRojDg7gLpBpPUdzmtr6KriEJzPKLee1n4ZKZCPfPL3V9gQSzhjxS393smpVa3eBZjPfdogkf3xpUpdXEi",
+      "blockTime": 1729424171,
+      "d_sol": "-2.845293777",
+      "d_token": "38005.090372",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675429,
+      "transactionIndex": 846
+    },
+    {
+      "signature": "LhgCaLme1aBdTk24BA6dKtc4rSPJLRRRJfbsrngGhFmRgFSX7gGUD8Rf5RxG2LrHe6KQSM5n5QoCckLDqQfsedN",
+      "blockTime": 1729424170,
+      "d_sol": "1.916163181",
+      "d_token": "-25456.668021",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675426,
+      "transactionIndex": 177
+    },
+    {
+      "signature": "3Jsq3dzoEFZbjy88dm3BGuFanyob87K2sFEKKMjAUcnLbfv6fnk9oi1rDCrhqiHNotquLmydpdABzRFRrvMRbQtq",
+      "blockTime": 1729424170,
+      "d_sol": "0.495000000",
+      "d_token": "-6582.910462",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675424,
+      "transactionIndex": 1549
+    },
+    {
+      "signature": "3EJa5dMHcUMPcqeXotEDN2gpgSCU2u6VGou1VjfbbziPHmTu9Qp9doxyiPBXR1acad826YNSbtTidJb8tsbGschD",
+      "blockTime": 1729424166,
+      "d_sol": "1.471136435",
+      "d_token": "-19580.701377",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675416,
+      "transactionIndex": 197
+    },
+    {
+      "signature": "5gprJqd1Lpj5gsKXEfiqLqvC2AEPjaypqnL9rw475911PbFqo7f5b1jebv1AfXkRLUeqTE6FdfSpqsNP36M4Q5gR",
+      "blockTime": 1729424165,
+      "d_sol": "5.000000000",
+      "d_token": "-66732.900901",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675415,
+      "transactionIndex": 725
+    },
+    {
+      "signature": "3a8gVueUzMDXYjQcAKSHAk5ot4GiYQYff3b9fyUbQxhTQBH5YWfGSsgnEE3LNVUwm8KmDN8vrik8mfvKsXGrZEAv",
+      "blockTime": 1729424164,
+      "d_sol": "-0.317106544",
+      "d_token": "4261.987829",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675413,
+      "transactionIndex": 1145
+    },
+    {
+      "signature": "3NV8gjdTWzZ4pGAAw4CroJ3muUbU1ZjyvYEcxkJN3wLnEWZfy4HPuUrdWPeaQpXTWeeXMHeuQLjANmvhGG5ofB5h",
+      "blockTime": 1729424162,
+      "d_sol": "0.132432201",
+      "d_token": "-1770.892685",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675409,
+      "transactionIndex": 708
+    },
+    {
+      "signature": "5zLpDepboToAtEmokLkB4payrPVFtY6Y8iHEXbUjECDvnsfFe7heYuRcjMKHx9ursMsk3s8NNoFrKuN6y5uqtCEK",
+      "blockTime": 1729424162,
+      "d_sol": "0.313590579",
+      "d_token": "-4194.151326",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675409,
+      "transactionIndex": 210
+    },
+    {
+      "signature": "r3huF4MoeNnBg97JMfBnQewVr5gy9EUfmiyKqMvn6GiRke2ZVTyR1erRsBpXUVonti36fggvVP9cEghYMxEUGgr",
+      "blockTime": 1729424162,
+      "d_sol": "0.346008018",
+      "d_token": "-4629.020738",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675408,
+      "transactionIndex": 1969
+    },
+    {
+      "signature": "2Kkvf49r3gyjG6vaWSNYJ37vZFCK9PAZv4BzEURofF1gFvU2Z8aYChPras1VQCwuqCFJUkfugFy8xNwtVJkCDMst",
+      "blockTime": 1729424161,
+      "d_sol": "2.136756995",
+      "d_token": "-28616.562888",
+      "shape": "trade-shaped (opposite signs)",
+      "slot": 296675406,
+      "transactionIndex": 298
+    }
+  ]
+}

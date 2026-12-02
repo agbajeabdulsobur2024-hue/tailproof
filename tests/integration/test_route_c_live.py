@@ -6,7 +6,13 @@ they are NOT synthetic tests and must not be confused with them.
 
 Expected values (boundary-trade liquidity, seconds before T — NOT
 proven exact L(T); see the Route C limitation note):
-  ACT $744,056 | JOB $131,333 | ABR $3,804,022 | GROKTIMUS $84,529 | Pnut $100,496
+  ACT $749,581 | JOB $131,860 | ABR $3,802,283 | GROKTIMUS $84,454 | Pnut $93,302
+These are the CORRECTED values (accuracy investigation, 2 Dec 2026):
+the fixed code selects the newest trade <= full-precision T. The
+2 Dec values (ACT $744,056 | JOB $131,333 | ABR $3,804,022 |
+GROKTIMUS $84,529 | Pnut $100,496) were the liquidity at the last
+trade <= minute(T) — the minute-truncated tail hid 2-62 trades,
+most materially Pnut (-7.16%, a real 49 s price crash).
 Tolerance: 2% relative (the verified side gaps run 0.04–1.59%, so a
 2% band catches method drift without hiding it).
 
@@ -31,27 +37,27 @@ POOLS = {
     "ACT": (
         "B4PHSkL6CeZbxVqm1aUPQuVpc5ERFcaZj7u9dhtphmVX",
         "GJAFwWjJ3vnTsrQVabjBVK2TYB1YtRCQXRDfDgUnpump",
-        744_056,
+        749_581,
     ),
     "JOB": (
         "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8",
         "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
-        131_333,
+        131_860,
     ),
     "ABR": (
         "5ogNiNC1Qv7cDojsGgJnPUBGDfyW1g8n177FGjpi1UQb",
         "R9Gr9oUoJYPSoudnAgWDQX1HY3Cbv3LQujToNE6pump",
-        3_804_022,
+        3_802_283,
     ),
     "GROKTIMUS": (
         "2ubbtHUHAP2oQd9619SKz3nQCFXWSfLQYn4MoPNYQZJf",
         "569Mcff7sfW4C1JryZN67YUYjNfE6zMhX1Sx4co8pump",
-        84_529,
+        84_454,
     ),
     "Pnut": (
         "4AZRPNEfCJ7iw28rJu5aUyeQhYcvdcNm8cswyL51AY9i",
         "2qEHjDLDLbuBgRYvsxhc5D6uDWAivNFZGan56P1tpump",
-        100_496,
+        93_302,
     ),
 }
 

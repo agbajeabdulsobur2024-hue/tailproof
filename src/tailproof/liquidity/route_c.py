@@ -213,15 +213,21 @@ def measure_boundary_liquidity(
     """Run Route C for one pool at one horizon.
 
     ``creation_iso`` is the pool's ``pool_created_at``; ``horizon_iso``
-    defaults to creation+24h. The ``from``/``to`` window passed to
-    CoinGecko uses minute precision (the probe-verified form).
+    defaults to creation+24h. ``from`` is minute-truncated (the
+    probe-verified form; over-inclusion at the head is harmless for a
+    newest-trade lookup). ``to`` is passed at FULL precision: the
+    client widens it to the ceiling minute for the API call and filters
+    client-side to trades <= T, so trades in the final partial minute
+    [minute(T), T] are no longer missed (accuracy investigation,
+    2 Dec 2026: the minute-truncated form missed 23 trades for ACT,
+    2 for JOB, 2 for ABR and the true boundary trade for Pnut).
     Returns a :class:`RouteCResult` whose ``boundary_liquidity_usd``
     is the liquidity seconds before T — NOT proven exact L(T).
     """
     created = _parse_iso(creation_iso)
     horizon = _parse_iso(horizon_iso) if horizon_iso else created + timedelta(hours=24)
     from_iso = created.strftime("%Y-%m-%dT%H:%M")
-    to_iso = horizon.strftime("%Y-%m-%dT%H:%M")
+    to_iso = horizon.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
     trade = coingecko.last_trade_at_or_before(
         pool_address, from_iso, to_iso, network=network

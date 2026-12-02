@@ -12,6 +12,8 @@ No credentials exist for this client and none are ever logged.
 
 from __future__ import annotations
 
+import gzip
+import http.client
 import json
 import logging
 import random
@@ -53,10 +55,16 @@ class SolanaRpcClient:
         rpc_url: str = DEFAULT_RPC_URL,
         *,
         timeout: float = 30.0,
-        max_retries: int = 3,
+        max_retries: int = 5,
         backoff_base_s: float = 1.0,
         sleep: bool = True,
     ):
+        # max_retries=5 (6 attempts): measured 2 Dec 2026, the public
+        # endpoint drops connections in bursts (RemoteDisconnected /
+        # IncompleteRead through this environment's proxy path); 3
+        # retries still failed ~1 in 10 calls under load, 5 retries
+        # makes a single-pool measurement reliable. Worst case adds
+        # ~31 s of backoff to one call.
         self.rpc_url = rpc_url
         self.timeout = timeout
         self.max_retries = max_retries
@@ -78,12 +86,29 @@ class SolanaRpcClient:
             self.calls_made += 1
             req = urllib.request.Request(
                 self.rpc_url, data=payload,
-                headers={"Content-Type": "application/json"},
+                headers={"Content-Type": "application/json",
+                         # gzip: measured 2 Dec 2026 — without it, large
+                         # getTransaction responses (~13 KB) were cut
+                         # mid-read (IncompleteRead) on ~5/6 attempts
+                         # through this environment's proxy path; with
+                         # gzip the same call succeeded 5/6 times. The
+                         # server may still answer identity; both are
+                         # handled below.
+                         "Accept-Encoding": "gzip"},
             )
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                    env = json.loads(resp.read().decode())
-            except (urllib.error.URLError, TimeoutError, OSError) as err:
+                    raw = resp.read()
+                    headers = getattr(resp, "headers", None) or {}
+                    if headers.get("Content-Encoding") == "gzip":
+                        raw = gzip.decompress(raw)
+                    env = json.loads(raw.decode())
+            except (urllib.error.URLError, TimeoutError, OSError,
+                    http.client.HTTPException) as err:
+                # http.client.HTTPException covers IncompleteRead (a large
+                # response cut mid-read, e.g. a 465-signature
+                # getSignaturesForAddress page) and RemoteDisconnected:
+                # transient transport failures, retryable like URLError.
                 last_error = RpcTransportError(f"RPC {method} failed: {err}")
                 if attempt == self.max_retries:
                     raise last_error from err

@@ -1,0 +1,97 @@
+{
+  "window": [
+    "2026-11-30T22:22",
+    "2026-11-30T22:23"
+  ],
+  "pages_fetched": 2,
+  "total_trades_in_window": 148,
+  "trades_le_T_count": 21,
+  "true_boundary_tx": "2k1ppZyT83xr4Bihbc1Do1pYkntv4n5C6ZdR5Tk7EQCCmL9ZeKQK2x3yyPw1PH87afgsJ2qnY4jHTv1Ez4kxD9Va",
+  "true_boundary_timestamp": "2026-11-30T22:22:07Z",
+  "trades_le_T": [
+    {
+      "tx_hash": "2k1ppZyT83xr4Bihbc1Do1pYkntv4n5C6ZdR5Tk7EQCCmL9ZeKQK2x3yyPw1PH87afgsJ2qnY4jHTv1Ez4kxD9Va",
+      "block_timestamp": "2026-11-30T22:22:07Z"
+    },
+    {
+      "tx_hash": "3hrb35NHAUnvVuJui5anf8886VeLUyUZkn3FoLteDcRJ71wwfWuNu5hZ2BURVBnzbVV2rw3VHdLR246dnfacmSyk",
+      "block_timestamp": "2026-11-30T22:22:06Z"
+    },
+    {
+      "tx_hash": "35Tstifps6Q21i2Wh8ENZikmp1Z1WPdbm5QzHWpfUPj2H1tSK3BfRFLLEWmnnQxpCJrGKtZ6PK6RFeSqrGu567Qx",
+      "block_timestamp": "2026-11-30T22:22:06Z"
+    },
+    {
+      "tx_hash": "VCqL9Ki6dEKp9WnDpoQZoTb6VqVMcTRZgudKkkdQ3hdKLnJ1jvU4RhcXpmUjL44hMqVZwwg3G3XEbaBS6ns6JDa",
+      "block_timestamp": "2026-11-30T22:22:06Z"
+    },
+    {
+      "tx_hash": "5k2AKLDT8doBNB42iyWoWA9FmH7Pa6s1AUifwieyh5JiDn6RvvkyV1u2a1MHjb3EBfUVAs7DCfcnfh1Mfoq4EpHQ",
+      "block_timestamp": "2026-11-30T22:22:05Z"
+    },
+    {
+      "tx_hash": "5pd5sMo6jYpaG8YHBToqVHmebkcSD2D4oHpf7hCivduEBMDUCXpeLxZbWNG818TwjfpXdW2faXxF9KDNg8Qmq8d1",
+      "block_timestamp": "2026-11-30T22:22:05Z"
+    },
+    {
+      "tx_hash": "5HfVUQVqAVmYihSzZ1gfWqmvX1MGmUNtHh4kbCE3NVahVDBQjeFD5qi4RkFSQJsbJJfpdLkC1698F6v1Dy7m6q18",
+      "block_timestamp": "2026-11-30T22:22:05Z"
+    },
+    {
+      "tx_hash": "3pP9m3SJRemLDaS7uNd6JsVjBJ2YiJeY9dPunEEiVtNvTmngS1x5TokUEPKW5PTcYJN3NMAeh3GAhmwBYBv63hjb",
+      "block_timestamp": "2026-11-30T22:22:05Z"
+    },
+    {
+      "tx_hash": "2xVk2ueLGkFK3tWpNHtHG7Ft5j3kZz3k3amiAdRdZeBu6xFQ7fdK66LAKievfL3PpDAGE66iWQTwwTuVYMjDQk4p",
+      "block_timestamp": "2026-11-30T22:22:04Z"
+    },
+    {
+      "tx_hash": "34CsKe8KwhPJE2BqWLqniZCHmmFnRNWK64F5o7w9F3SiydkB9kVnGW6V7KGmZ1uKAzvpqDzgh72ik5xejbmiMcsX",
+      "block_timestamp": "2026-11-30T22:22:03Z"
+    },
+    {
+      "tx_hash": "4cvVjbVHW8YWue74RyAHVrWUFBEARpjDBthrYqk5QXnN1CRpaeGsCreYDHt113CXTsiUDWuCBymeL8oVtg6KGN6Q",
+      "block_timestamp": "2026-11-30T22:22:03Z"
+    },
+    {
+      "tx_hash": "2CqaNqfFzA1oxuJL3E1LExUNBHaeZFH6Ng72kFC9xQ3GFeSvsbnFA4WHKEJfWjfThz1YMDknwDDSwWR7WX5KaMwv",
+      "block_timestamp": "2026-11-30T22:22:03Z"
+    },
+    {
+      "tx_hash": "61J9SV9egocSF5u5hSsZ3KECBUC3NVghfjSF1f3dfMDfwh7bhwPx6cZVDCDuLGBkdxzAsnU9oP1MULRoXQB5PHKB",
+      "block_timestamp": "2026-11-30T22:22:03Z"
+    },
+    {
+      "tx_hash": "2iyxKQXfoLqkpCE2SQpzLyx2xswyohTruTh42cvRiQmsnqd4dxqMHutgWWBQxvubYbeTyDVPme7wY9732smZhsFP",
+      "block_timestamp": "2026-11-30T22:22:03Z"
+    },
+    {
+      "tx_hash": "5RSX4jmHyrt6q8AVfVA7X5WjDZayAPDWLd8WRZiYMFfyddvdbNQuVvasWTY2txLxRRsqs2Cer8DssqYcQLUKu65G",
+      "block_timestamp": "2026-11-30T22:22:02Z"
+    },
+    {
+      "tx_hash": "3TPRntoMd9trbapFKVRz21D8zCyPHhWWhzamsfXJNYR4PktETKX7EoC5FiktRBpSREzfKhzvuskCuDtcayGZno8C",
+      "block_timestamp": "2026-11-30T22:22:01Z"
+    },
+    {
+      "tx_hash": "5b4BMg9AEAWCz52h3Tz2ZU7RhcYzsvnsnPk1iA9LWCPzLAnrf4UcPzYrsy72pPJqxybf4sqQ2oRQUg3B2Rxj99Pq",
+      "block_timestamp": "2026-11-30T22:22:01Z"
+    },
+    {
+      "tx_hash": "TmRF9gypSEbYtWKGatkCaJX4kLYfYuUG8taXbs4uU2gQuTTXkSPz6jm7eWf8v2gCqW6DNPAW42TeKDqNMwdCivH",
+      "block_timestamp": "2026-11-30T22:22:01Z"
+    },
+    {
+      "tx_hash": "QAcR4QZM7JCeojY3WuZHfxY3i9KetsANphqKicYD4jCbvVZgrLNP5BoFJBp9rJn1yDZtT12HdCmvXh4sRrFBMr8",
+      "block_timestamp": "2026-11-30T22:22:00Z"
+    },
+    {
+      "tx_hash": "41V1zf5jdk9sSBTXPkXdj8WBcWAvtygjMcWhZVHgCVFUZGQx64t4prXT6hnVizYZ8Pa3vdPiiZtQTPmByNVtcKma",
+      "block_timestamp": "2026-11-30T22:22:00Z"
+    },
+    {
+      "tx_hash": "4hbZhpt88L7hJBC2aQewX5uGkRxexfPUofM2PMhEA65mfxY9UrgubV51eztcrWLPkbic91fubbv9ov6pE1tiSoD4",
+      "block_timestamp": "2026-11-30T22:22:00Z"
+    }
+  ]
+}
