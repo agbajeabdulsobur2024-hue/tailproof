@@ -1,0 +1,88 @@
+# Tailproof — Research Provenance
+
+**Updated: 2 Dec 2026.** Every imported artifact, its source, and its
+integrity hash. "Verbatim" means byte-identical to the source at
+import time (verified with `diff` for text files, sha256 below).
+Nothing in `research/` has been edited after import; the frozen
+manifest must never be edited in place. Large raw collections were
+NOT copied — see §3.
+
+## 1. Copied verbatim into this repo
+
+| Repo path | Source path (absolute) | Date | sha256 | Status |
+|---|---|---|---|---|
+| `research/signal_a/EXPERIMENT_MANIFEST_v1_2026-12-02.md` | `/home/hatch/workspace/tailproof-experiment/manifest/EXPERIMENT_MANIFEST_v1_2026-12-02.md` | 2 Dec 2026 | `dd603be3e7b4458ceeccc42331434137689aa8450e6f0ab3f9b231e859d20da5` | Verbatim |
+| `research/manifest/POPULATION_MANIFEST_v1_2026-12-02.md` | `/home/hatch/workspace/tailproof-experiment/population/POPULATION_MANIFEST_v1_2026-12-02.md` | 2 Dec 2026 | `245ab9510a8a078deb055ba66b92a5e791bc38afdc9c73cb92a42ca523052a54` | Verbatim |
+| `research/manifest/DATA_COVERAGE_v1_2026-12-02.md` | `/home/hatch/workspace/tailproof-experiment/data/DATA_COVERAGE_v1_2026-12-02.md` | 2 Dec 2026 | `461469816a45e2e6ff9a3c6566d9e4bdbbe59cd7715c1b62be3675c80bdbcc48` | Verbatim |
+| `research/population/keyless_sources.md` | `/home/hatch/workspace/tailproof-experiment/parts/keyless_sources.md` | 2 Dec 2026 | `5f35aad389920aeb8aaa6f747a9fd8e5094f8894a43651041d0cd157dbfaca9a` | Verbatim — research note, not ground truth |
+| `research/population/sta_comparison.md` | `/home/hatch/workspace/tailproof-experiment/parts/sta_comparison.md` | 2 Dec 2026 | `afec3202b69eaf22cf3de4e4cbb0a2c4f12fbec16c0171fcb92568b429f9c257` | Verbatim — research note, not ground truth |
+| `research/validation/REPORT.md` | `/home/hatch/workspace/tailproof-validation/REPORT.md` | 2 Dec 2026 | `f4fc14d386b6b6f105865ee474ef5ea8660e5b7dbb79a144ce00364137d311a7` | Verbatim |
+| `research/validation/parts/part1_audit.md` | `/home/hatch/workspace/tailproof-validation/parts/part1_audit.md` | 2 Dec 2026 | `0f272cf1da9e30170c385b8f7ffc5ce2eb4ce7462eb7d93f2509d261fb54b2de` | Verbatim |
+| `research/validation/parts/part2_population.md` | `/home/hatch/workspace/tailproof-validation/parts/part2_population.md` | 2 Dec 2026 | `c3e02ba352038461362c31c91c754542e5c941c5b8b78bbd6cdda7746d4ece1e` | Verbatim |
+| `research/validation/parts/part3_providers.md` | `/home/hatch/workspace/tailproof-validation/parts/part3_providers.md` | 2 Dec 2026 | `134bb80db83975479a7bc447e97260b2745865bd91b2785ec081c60ba37d7f0b` | Verbatim |
+| `research/validation/parts/part4_signals.md` | `/home/hatch/workspace/tailproof-validation/parts/part4_signals.md` | 2 Dec 2026 | `98e4a7a8ed3856c6ffe61daef297afda8f62a341bc5337e3a53f8e57e12d10ad` | Verbatim |
+| `research/validation/parts/part5_7_identity_experience.md` | `/home/hatch/workspace/tailproof-validation/parts/part5_7_identity_experience.md` | 2 Dec 2026 | `3105c5d593933028c55738a67285cbd347d83c426c6437f614610fed9e25fa59` | Verbatim |
+| `research/validation/parts/part6_market.md` | `/home/hatch/workspace/tailproof-validation/parts/part6_market.md` | 2 Dec 2026 | `269f03b7f72787fcb083b33df910bee957b8956ded5a8ad21a50ab009c98d33b` | Verbatim |
+| `research/feasibility/sample.json` | `/home/hatch/workspace/tailproof-feasibility/sample.json` | 2 Dec 2026 | `d96ca881310eae224c31fc5a42fed5f34b86c8dab956cb7fe7ea5fb53c26171f` | Verbatim — 18 pools (the "22 pools" headline in the feasibility report is a corrected counting error) |
+| `evidence/reports/feasibility-REPORT.md` | `/home/hatch/workspace/tailproof-feasibility/REPORT.md` | 2 Dec 2026 | `d87375dfac2efc7ccfc61db212d1f161aecc20ec9423d7945cba40644e4c5735` | Verbatim |
+| `evidence/reports/validation-REPORT.md` | `/home/hatch/workspace/tailproof-validation/REPORT.md` | 2 Dec 2026 | `f4fc14d386b6b6f105865ee474ef5ea8660e5b7dbb79a144ce00364137d311a7` | Verbatim (same file as `research/validation/REPORT.md`) |
+| `evidence/reports/experiment-REPORT.md` | `/home/hatch/workspace/tailproof-experiment/REPORT.md` | 2 Dec 2026 | `b1e47303da407df012e070a0d7fb08fc9750440be0d5d83e25f8d2a57cef2dfe` | Verbatim (includes the Birdeye + CoinGecko keyed-probe addenda) |
+| `evidence/reports/free-path-REPORT.md` | `/home/hatch/workspace/tailproof-experiment/free-path/REPORT.md` | 2 Dec 2026 | `4149fd4e6fa6cc6be4c3ecf863ddd19e81fca75585e78c22662f0c7fbd79c592` | Verbatim |
+| `evidence/reports/trade-count-survey-REPORT.md` | `/home/hatch/workspace/tailproof-experiment/free-path/trade-count-survey/REPORT.md` | 2 Dec 2026 | `791c69bb1c26180d5594e962712e30bcf0998f9ebca4209bca9a71dd2403b3bd` | Verbatim |
+
+Verification: every text file above was compared with `diff` against
+its source at import time — all identical. The experiment report's
+frozen signal code (`code/signal_a.py`) was NOT copied; code lives
+under `src/`/`tests/` on other tracks. Its full sha256, as recorded in
+the pre-existing skeleton file `research/manifest/EXPERIMENT_MANIFEST_V1.json`
+(a machine-readable transcription of the frozen manifest; the markdown
+is authoritative, and that JSON was part of the repo skeleton, not
+written by this track), is
+`769bebc5b466c77e5a9eb78c27996695b91d0f9fd462c537e22536d579d1f709`,
+and the JSON's recorded sha256 for the markdown manifest
+(`dd603be3…20da5`) matches the copy in this repo. That JSON also
+references a `research/manifest/AMENDMENTS.md` that does not exist yet;
+creating it is for a future manifest-amendment decision, not this track.
+
+## 2. Referenced, not copied (small files in the research workspace)
+
+These are cited in the imported reports and are small enough to
+reference by path + hash rather than duplicate:
+
+| File | sha256 |
+|---|---|
+| `/home/hatch/workspace/tailproof-experiment/evidence/birdeye_keyed_probes/PROBE_REPORT_2026-12-02.md` | `99027007a2ee48eeadf87b7f0e88cc14bb4e2df7e1231c0e38e80aad3e71d294` |
+| `/home/hatch/workspace/tailproof-experiment/evidence/coingecko_keyed_probes/PROBE_REPORT_2026-12-02.md` | `defce1d4597c876c58ff19b10585a9dfd6c2ef4ba48d87347f6c4bbda1cad779` |
+| `/home/hatch/workspace/tailproof-experiment/free-path/trade-count-survey/evidence/survey_state.json` | `a60983373474c36399b82a26506128d2d58fea46ccaf043b621b2bb5383f56f8` |
+| `/home/hatch/workspace/tailproof-experiment/free-path/trade-count-survey/evidence/sample_design.json` | `f2be7373b9ae6a812ea2ea03d38bd683eaf03a6ff46ea977a73a4059e16d7519` |
+| `/home/hatch/workspace/tailproof-experiment/free-path/trade-count-survey/evidence/bitquery_random_draw_seed20261202.json` | `88010f359c5e46b132dc2c115d93c325a2937a3d905caf4e0b0b668434f06589` |
+| `/home/hatch/workspace/tailproof-experiment/free-path/trade-count-survey/evidence/bitquery_create_pool_frame.json` | `f2d0c4c379c76e44b0b639cf330e7e51e8193ac224c17b81be2a05fc07d4ee4e` |
+
+## 3. Large raw collections — NOT copied (referenced by path + hash)
+
+Per `.gitignore` (`*.parquet`, `**/*_page*.json`, `*.log`). Combined
+hashes below are `find <dir> -type f | sort | xargs sha256sum |
+sha256sum` over the directory as it stood on 2 Dec 2026; they cover
+every file in the directory, so a later addition would change them.
+Recompute before relying on them.
+
+| Collection | Path | Size / files | Combined sha256 |
+|---|---|---|---|
+| Bitquery free Parquet sample (1,333 rows, 1 Oct 2026) | `/home/hatch/workspace/tailproof-experiment/free-path/evidence/bitquery_sample_20261001_20261202T185252Z.parquet` | 362,705 bytes | `961dbbf32d4c7e3dc402679dabc2dafeb87da70adff0f41e07d9b0a7db6fd82b` |
+| Free-path evidence (replay raw trade pages, JOB volume pages, boundary trades/txs, logs) | `/home/hatch/workspace/tailproof-experiment/free-path/evidence/` | 36,138,529 bytes / 356 files (incl. 172 JOB `volsum_page` files, 146 replay `replay_trades_page` files) | `547860473ba05800bac836fcab4553f3a26266a0de4eac877c7894683aa914db` |
+| Trade-count survey evidence (raw page-1 responses, chunk logs, survey state) | `/home/hatch/workspace/tailproof-experiment/free-path/trade-count-survey/evidence/` | 4,457,811 bytes / 60 files | `99e330dc9ad9fea2295078193dccb65d0549b078be9920d3e45fa799bf91df12` |
+
+Also not copied: the feasibility workspace's `raw/` cache (136 cached
+GeckoTerminal responses) under
+`/home/hatch/workspace/tailproof-feasibility/raw/` — referenced by the
+feasibility and validation reports; no per-directory hash was computed
+for it in this import (it predates this repo's evidence rules and the
+audit notes its cache overwrote transient empty responses).
+
+## 4. Summarised, not copied
+
+`docs/RESEARCH_STATUS.md`, `docs/DATA_SOURCES.md`, and
+`docs/PRODUCT.md` summarise the reports above. Summaries are not a
+substitute for the source reports: where a summary and a report
+disagree, the report governs and the discrepancy should be recorded
+in `docs/DECISIONS.md`.
