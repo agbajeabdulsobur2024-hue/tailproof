@@ -66,6 +66,17 @@ logger = logging.getLogger("tailproof.backend")
 
 __all__ = ["app", "create_app"]
 
+# Bounded execution (P0, 3 Dec 2026): the engine runner has no
+# overall timeout of its own. Per-call transports are bounded
+# (Solana RPC 30s, CoinGecko 30s/120s per attempt), but a
+# pathological run can stack retries and pages far beyond the
+# ~25s the page promises — and a stalled run previously left the
+# record "running" forever. 600s is ~24x the promised duration
+# and above any single request's worst-case retry chain, while
+# still far short of "forever"; a run that needs longer is cut
+# off with a truthful timeout error and the user can retry.
+INVESTIGATION_TIMEOUT_S = 600.0
+
 # Database-readiness cache for /health: a lightweight SELECT 1 is
 # cheap, but a health-check loop still should not hit the database
 # on every probe. Same pattern as the CoinGecko /key cache.
@@ -117,6 +128,80 @@ class AssistantRequest(BaseModel):
 
 # -- app factory ------------------------------------------------------------
 
+def _plain_investigation_error(exc: BaseException) -> str:
+    """Map a runner exception to a plain-language failure kind.
+
+    The full exception is logged by the caller; the stored record
+    carries only the kind — never a raw exception string (audit
+    §3: ``str(exc)`` used to reach the user through the failed
+    state, the assistant's failed-investigation reply, and the
+    Recent rows). The kinds are matched on the engine's own
+    ValueError messages for caller-input errors; everything else
+    is the generic kind.
+    """
+    message = str(exc) or ""
+    if "not a discovered base-side pool" in message:
+        return (
+            "That pool wasn't found among this token's discovered "
+            "pools, so it couldn't be measured."
+        )
+    if "is identified but not measured" in message:
+        return (
+            "That pool was identified but isn't measurable for "
+            "this token."
+        )
+    return (
+        "This investigation failed before a report could be produced."
+    )
+
+
+def _reconcile_running_investigations(store) -> int:
+    """Mark pre-existing "running" investigations as failed.
+
+    A fresh process has no background threads, so any record still
+    marked "running" at startup is orphaned — most plausibly by a
+    process restart mid-investigation (live defect, 3 Dec 2026:
+    investigation dc65ba55… stayed "running" for 15+ minutes
+    across a redeploy). The record is marked "failed" with a retry
+    instruction instead of being left "running" forever. Returns
+    the number reconciled. Best-effort: a store failure here is
+    logged and startup continues.
+    """
+    try:
+        records = store.list_investigations(limit=1000)
+    except Exception as exc:  # noqa: BLE001 - startup must not fail here
+        logger.warning(json.dumps({
+            "event": "investigation_reconcile_list_failed",
+            "error": str(exc) or exc.__class__.__name__,
+        }))
+        return 0
+    reconciled = 0
+    for record in records:
+        if record.get("status") != "running":
+            continue
+        record["status"] = "failed"
+        record["error"] = (
+            "Interrupted by a service restart before completion; "
+            "no report was produced — please retry."
+        )
+        try:
+            store.save_investigation(record)
+        except Exception as exc:  # noqa: BLE001 - best-effort sweep
+            logger.warning(json.dumps({
+                "event": "investigation_reconcile_save_failed",
+                "investigation_id": record.get("investigation_id"),
+                "error": str(exc) or exc.__class__.__name__,
+            }))
+            continue
+        reconciled += 1
+        logger.info(json.dumps({
+            "event": "investigation_reconciled",
+            "investigation_id": record.get("investigation_id"),
+            "mint": record.get("mint"),
+        }))
+    return reconciled
+
+
 def create_app(
     *,
     config: BackendConfig | None = None,
@@ -151,6 +236,10 @@ def create_app(
         if store is not None
         else create_store(config.database_url, require_postgres=config.require_postgres)
     )
+    # Startup reconciliation: any record still "running" is orphaned
+    # by construction (a fresh process has no background threads).
+    # See _reconcile_running_investigations.
+    _reconcile_running_investigations(store)
     runner = engine_runner or (lambda mint, pool: run_investigation(
         mint, pool, config))
     app = FastAPI(title="Tailproof API", version=__version__)
@@ -188,6 +277,31 @@ def create_app(
         return response
 
     # -- investigation starter (shared by the endpoint + the tools) --------
+    def _save_terminal(record: dict) -> None:
+        """Persist a terminal (completed/failed) record — never
+        silently leave it "running".
+
+        Live defect (3 Dec 2026): if the final save raised, the
+        exception escaped the daemon thread uncaught and the record
+        stayed "running" forever with nothing logged. Retried once,
+        then logged loudly with the investigation id so the orphan
+        is visible; the in-memory record still carries the terminal
+        status.
+        """
+        try:
+            store.save_investigation(record)
+        except Exception:  # noqa: BLE001 - last-resort guard
+            try:
+                store.save_investigation(record)
+            except Exception as exc:  # noqa: BLE001 - last-resort guard
+                logger.error(json.dumps({
+                    "event": "investigation_save_failed",
+                    "investigation_id": record.get("investigation_id"),
+                    "mint": record.get("mint"),
+                    "status": record.get("status"),
+                    "error": str(exc) or exc.__class__.__name__,
+                }))
+
     def start_investigation(mint: str, pool: str | None = None) -> dict:
         record = new_investigation(mint, pool)
         store.save_investigation(record)
@@ -195,24 +309,67 @@ def create_app(
 
         def _run() -> None:
             started = time.monotonic()
-            try:
-                fields = runner(mint, pool)
-            except Exception as exc:  # engine/pool failure: record it
+            # Bounded execution: run the engine in a child thread
+            # and join with a deadline (see INVESTIGATION_TIMEOUT_S).
+            # On timeout the record reaches a truthful terminal
+            # state ("failed", timed out) and the user can retry.
+            # The child is a daemon: if it ever returns, nobody
+            # reads its result, so it cannot resurrect the record
+            # or create an inconsistent state.
+            outcome: dict = {}
+
+            def _work() -> None:
+                try:
+                    outcome["fields"] = runner(mint, pool)
+                except BaseException as exc:  # noqa: BLE001 - the
+                    # worker must never die silently; the parent
+                    # turns any failure into a terminal record.
+                    outcome["error"] = exc
+
+            worker = threading.Thread(
+                target=_work,
+                name=f"investigate-work-{investigation_id[:8]}",
+                daemon=True,
+            )
+            worker.start()
+            worker.join(timeout=INVESTIGATION_TIMEOUT_S)
+            if worker.is_alive():
                 record["status"] = "failed"
-                record["error"] = str(exc) or exc.__class__.__name__
+                record["error"] = (
+                    f"Investigation timed out after "
+                    f"{int(INVESTIGATION_TIMEOUT_S)}s without "
+                    "returning; no report was produced — please retry."
+                )
                 record["duration_s"] = round(time.monotonic() - started, 1)
-                store.save_investigation(record)
+                _save_terminal(record)
+                logger.warning(json.dumps({
+                    "event": "investigation_timeout",
+                    "investigation_id": investigation_id,
+                    "mint": mint,
+                    "timeout_s": INVESTIGATION_TIMEOUT_S,
+                }))
+                return
+            if "error" in outcome:
+                exc = outcome["error"]
+                # The raw exception goes to the server log; the
+                # stored record carries only the plain kind.
+                raw = str(exc) or exc.__class__.__name__
+                record["status"] = "failed"
+                record["error"] = _plain_investigation_error(exc)
+                record["duration_s"] = round(time.monotonic() - started, 1)
+                _save_terminal(record)
                 logger.info(json.dumps({
                     "event": "investigation_failed",
                     "investigation_id": investigation_id,
                     "mint": mint,
-                    "error": record["error"],
+                    "error": raw,
                 }))
                 return
+            fields = outcome["fields"]
             record.update(fields)
             record["status"] = fields.get("status", "completed")
             record["duration_s"] = round(time.monotonic() - started, 1)
-            store.save_investigation(record)
+            _save_terminal(record)
 
         thread = threading.Thread(
             target=_run, name=f"investigate-{investigation_id[:8]}",

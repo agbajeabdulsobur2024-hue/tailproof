@@ -35,6 +35,7 @@ Rules enforced here:
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 
 from ..providers.coingecko.client import (
@@ -58,6 +59,14 @@ __all__ = [
     "is_measurable_candidate",
     "resolve_token",
 ]
+
+logger = logging.getLogger("tailproof.engine")
+
+# Plain-language failure kind (audit §3). ``pools_error`` carries
+# this — never a raw provider exception: the string reaches the UI
+# through the verdict reason and the Unknowns list. The full
+# exception goes to the server log where it is caught.
+POOL_DISCOVERY_FAILED = "Pool discovery failed"
 
 WSOL_MINT = "So11111111111111111111111111111111111111112"
 
@@ -303,7 +312,10 @@ def resolve_token(
                                   p.pool_created_at or ""))
         pools_complete = result.complete
     except (CoinGeckoError, ValueError) as exc:
-        pools_error = f"pool discovery failed: {exc}"
+        logger.warning(
+            "pool discovery failed for mint %s: %s", mint, exc,
+        )
+        pools_error = POOL_DISCOVERY_FAILED
         pools_complete = False
 
     pool_records = [

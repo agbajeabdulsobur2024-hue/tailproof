@@ -1045,14 +1045,23 @@ class CoinGeckoClient:
         return self.accounting.summary()
 
 
+# CoinGecko may send Retry-After in seconds. Cap it: an unbounded
+# server value would stall one request — and therefore one
+# investigation thread — for that long per attempt (live defect
+# class, 3 Dec 2026: a 3600s value would sleep an hour per retry).
+# Floor at zero: time.sleep() rejects negative values.
+MAX_RETRY_AFTER_S = 60.0
+
+
 def _retry_after(headers: dict) -> float | None:
     value = headers.get("Retry-After") or headers.get("retry-after")
     if value is None:
         return None
     try:
-        return float(value)
+        seconds = float(value)
     except (TypeError, ValueError):
         return None
+    return max(0.0, min(seconds, MAX_RETRY_AFTER_S))
 
 
 def build_client(

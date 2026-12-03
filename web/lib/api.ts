@@ -21,15 +21,17 @@ export const API_INTERNAL_URL =
   process.env.API_INTERNAL_URL || "http://127.0.0.1:8000";
 
 async function parseError(res: Response): Promise<Error> {
-  let detail = `Request failed (${res.status})`;
-  try {
-    const body = await res.json();
-    if (typeof body?.detail === "string") detail = body.detail;
-    else if (typeof body?.error === "string") detail = body.error;
-  } catch {
-    // Keep the status-based message; the body was not JSON.
+  // Plain-language mapping only (audit §3): the HTTP status and
+  // the backend's `detail`/`error` field are diagnostics, never
+  // user-facing text — a raw status or exception used to reach
+  // the user through every `catch (err) { setError(err.message) }`.
+  // The status is logged to the console for debugging; call sites
+  // render their own specific plain-language message. The body is
+  // not read: nothing in it is shown to the user.
+  if (typeof console !== "undefined") {
+    console.warn("Tailproof request failed", res.status, res.url);
   }
-  return new Error(detail);
+  return new Error("That request couldn't be completed. Try again.");
 }
 
 async function json<T>(res: Response): Promise<T> {

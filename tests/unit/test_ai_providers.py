@@ -208,6 +208,135 @@ def test_gemini_parses_text_and_function_call(monkeypatch, no_keys):
     )
 
 
+def test_gemini_strips_additional_properties_from_real_tool_schemas(
+    monkeypatch, no_keys
+):
+    """Regression: the live 400 (3 Dec 2026).
+
+    The real tool schemas (backend/tools.py, the source of truth)
+    carry ``additionalProperties: false`` — OpenAI-style, required
+    by OpenAI/Anthropic strict mode — but Gemini's Schema resource
+    has no such field, so generateContent rejected every assistant
+    turn with HTTP 400 INVALID_ARGUMENT ("Unknown name
+    additionalProperties ..."). The Gemini boundary must strip it
+    (and any other unsupported field) at every nesting level, and
+    must not mutate the shared schemas.
+    """
+    from backend.tools import build_tools
+
+    tools = build_tools(store=None, start_investigation=lambda m, p: {})
+    schemas = [tool.schema() for tool in tools.values()]
+    assert len(schemas) == 4
+    # The source schemas really do carry the offending field.
+    assert all(
+        s["function"]["parameters"].get("additionalProperties") is False
+        for s in schemas
+    )
+    recorder = _install(monkeypatch, GEMINI_REPLY)
+    reply = GeminiProvider(api_key=FAKE_KEY).complete(
+        [{"role": "user", "content": "Is the volume suspicious?"}],
+        tools=schemas,
+    )
+    assert reply.provider == "gemini"
+    request = recorder.requests[0]
+    body = json.loads(request.data.decode("utf-8"))
+
+    def _walk(node):
+        if isinstance(node, dict):
+            yield from node.items()
+            for value in node.values():
+                yield from _walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                yield from _walk(item)
+
+    declarations = body["tools"][0]["functionDeclarations"]
+    assert [d["name"] for d in declarations] == [
+        "investigate_token",
+        "get_market_overview",
+        "get_liquidity_observations",
+        "get_evidence",
+    ]
+    for declaration in declarations:
+        params = declaration["parameters"]
+        assert "additionalProperties" not in dict(_walk(params))
+        assert params["type"] == "OBJECT"
+        assert params["required"]
+    # Nested schemas are stripped too (a property carrying the field).
+    nested = {
+        "type": "function",
+        "function": {
+            "name": "nested_tool",
+            "description": "Nested schema probe.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "filter": {
+                        "type": "object",
+                        "properties": {"mint": {"type": "string"}},
+                        "additionalProperties": False,
+                        "$ref": "#/$defs/Filter",
+                    }
+                },
+                "required": ["filter"],
+                "additionalProperties": False,
+                "oneOf": [{"type": "object"}],
+            },
+        },
+    }
+    recorder = _install(monkeypatch, GEMINI_REPLY)
+    GeminiProvider(api_key=FAKE_KEY).complete(
+        [{"role": "user", "content": "hi"}], tools=[nested]
+    )
+    request = recorder.requests[0]
+    body = json.loads(request.data.decode("utf-8"))
+    params = body["tools"][0]["functionDeclarations"][0]["parameters"]
+    assert "additionalProperties" not in dict(_walk(params))
+    assert "$ref" not in dict(_walk(params))
+    assert "oneOf" not in dict(_walk(params))
+    assert params["properties"]["filter"]["type"] == "OBJECT"
+    # The source schema was not mutated by the boundary.
+    assert nested["function"]["parameters"]["additionalProperties"] is False
+
+
+def test_gemini_schema_sanitizer_drops_unsupported_fields():
+    from tailproof.ai.providers import _sanitize_gemini_schema
+
+    schema = {
+        "type": "object",
+        "description": "Probe.",
+        "properties": {
+            "mint": {"type": "string", "description": "Mint."},
+            "opts": {
+                "type": "object",
+                "properties": {"limit": {"type": "integer"}},
+                "additionalProperties": {"type": "string"},
+            },
+        },
+        "required": ["mint"],
+        "additionalProperties": False,
+        "$ref": "#/$defs/X",
+        "const": "x",
+    }
+    cleaned = _sanitize_gemini_schema(schema)
+    assert cleaned["type"] == "OBJECT"
+    assert cleaned["description"] == "Probe."
+    assert cleaned["properties"]["mint"] == {
+        "type": "STRING",
+        "description": "Mint.",
+    }
+    assert cleaned["properties"]["opts"] == {
+        "type": "OBJECT",
+        "properties": {"limit": {"type": "INTEGER"}},
+    }
+    assert "additionalProperties" not in cleaned
+    assert "$ref" not in cleaned
+    assert "const" not in cleaned
+    # Input untouched.
+    assert schema["additionalProperties"] is False
+    assert schema["type"] == "object"
+
+
 def test_malformed_tool_arguments_become_empty_dict(monkeypatch, no_keys):
     payload = {
         "choices": [

@@ -6,8 +6,9 @@ This provider summarises exactly what that report establishes —
 the checks actually run, the verdict, and the evidence references —
 in plain language. It invents nothing: a field absent from the
 report is reported as UNKNOWN / not recorded, never filled in,
-and it never converts UNKNOWN into a confident answer. It states
-plainly that no LLM is configured.
+and it never converts UNKNOWN into a confident answer. The
+calling layer labels the result as a quote of the stored report,
+not generated AI.
 """
 
 from __future__ import annotations
@@ -19,11 +20,10 @@ from .protocol import AssistantReply, ToolCall
 __all__ = ["DeterministicFallback", "extract_report"]
 
 _NO_REPORT = (
-    "No LLM is configured, and no investigation summary was supplied "
-    "with this request, so I cannot answer from evidence. Run an "
-    "investigation for a token mint first — the deterministic engine "
-    "returns a report — and I will summarise what that report "
-    "establishes. I will not guess at market facts."
+    "No investigation summary was supplied with this request, so I "
+    "cannot answer from evidence. Run an investigation for a token "
+    "mint first, and I will summarise what that report establishes. "
+    "I will not guess at market facts."
 )
 
 
@@ -93,9 +93,8 @@ class DeterministicFallback:
         if report is None:
             return AssistantReply(text=_NO_REPORT, provider=self.name)
         lines = [
-            "No LLM is configured — this summary is generated "
-            "deterministically from the investigation report, not by "
-            "an AI model. It states only what the report establishes.",
+            "This summary quotes the investigation report directly. "
+            "It states only what the report establishes.",
             "",
         ]
         verdict = _value(report, "verdict")
@@ -213,6 +212,21 @@ class DeterministicFallback:
                     lines.append(f"- {entry}")
             if len(entries) > 10:
                 lines.append(f"- …and {len(entries) - 10} more entries.")
+            lines.append("")
+
+        # On-chain references (mint, boundary transaction, pool) that
+        # the backend attaches for evidence-only answers: the files
+        # above are the stored evidence; these are the chain objects
+        # they describe. Only rendered when the key is present — the
+        # general path already cites the boundary transaction in the
+        # liquidity observations, so it never carries this key.
+        refs = report.get("evidence_refs") or []
+        if isinstance(refs, list) and refs:
+            lines.append("On-chain references:")
+            for ref in refs[:10]:
+                lines.append(f"- {ref}")
+            if len(refs) > 10:
+                lines.append(f"- …and {len(refs) - 10} more references.")
             lines.append("")
 
         errors = report.get("errors") or []

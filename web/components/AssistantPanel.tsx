@@ -30,6 +30,8 @@ interface ChatMessage {
   evidenceRefs?: string[];
   provider?: string;
   fallback?: boolean;
+  /** Why this reply fell back, when it did (see AssistantResponse). */
+  fallbackReason?: string | null;
 }
 
 const SESSION_KEY = (investigationId: string) =>
@@ -38,6 +40,27 @@ const TRANSCRIPT_KEY = (investigationId: string) =>
   `tailproof:assistant-transcript:${investigationId}`;
 const AUTOSENT_KEY = (investigationId: string) =>
   `tailproof:assistant-autosent:${investigationId}`;
+
+/**
+ * Plain-language label for a tool the assistant called (audit D8).
+ * The badge stays as provenance — what the assistant did — but the
+ * raw function name is internal wiring, not customer-facing text.
+ * Unknown tools fall back to a generic label rather than the name.
+ */
+function toolLabel(name: string): string {
+  switch (name) {
+    case "investigate_token":
+      return "Started an investigation";
+    case "get_market_overview":
+      return "Checked market data";
+    case "get_liquidity_observations":
+      return "Checked liquidity";
+    case "get_evidence":
+      return "Looked up evidence";
+    default:
+      return "Checked the report";
+  }
+}
 
 /** Read the persisted transcript (empty array when absent/unreadable). */
 function readTranscript(investigationId: string): ChatMessage[] {
@@ -139,10 +162,12 @@ function CopyButton({ text, label }: { text: string; label: string }) {
  * session context and tool calls; the frontend never invents an
  * answer.
  *
- * Honest fallback: when the backend reports `fallback: true` (no LLM
- * configured), the reply is a quote of the stored deterministic
- * report — the panel says so, every time, and never presents it as
- * generated AI.
+ * Honest fallback: when the backend reports `fallback: true`, the
+ * reply is a quote of the stored deterministic report — the panel
+ * says so, every time, and never presents it as generated AI. The
+ * banner distinguishes the two fallback reasons the backend
+ * reports: "not_configured" (no LLM set up) and "provider_failed"
+ * (a configured model failed this turn).
  */
 export function AssistantPanel({
   mint,
@@ -166,11 +191,20 @@ export function AssistantPanel({
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Lazy initializer: restore the fallback banner if any stored reply
-  // was a deterministic quote.
-  const [fallbackSeen, setFallbackSeen] = useState<boolean>(() =>
-    readTranscript(investigationId).some((m) => m.fallback),
-  );
+  // Lazy initializer: restore the fallback banner reason if any
+  // stored reply was a deterministic quote. Transcripts written
+  // before the reason field existed default to "not_configured".
+  const [fallbackReason, setFallbackReason] = useState<
+    "not_configured" | "provider_failed" | null
+  >(() => {
+    const stored = readTranscript(investigationId).find(
+      (m) => m.role === "assistant" && m.fallback,
+    );
+    if (!stored) return null;
+    return stored.fallbackReason === "provider_failed"
+      ? "provider_failed"
+      : "not_configured";
+  });
   const [sessionId, setSessionId] = useState<string | null>(() => {
     // Lazy initializer (not an effect): read the persisted session id
     // once. Guarded for server rendering, where localStorage is absent.
@@ -238,7 +272,9 @@ export function AssistantPanel({
       } catch {
         // Non-fatal.
       }
-      if (res.fallback) setFallbackSeen(true);
+      if (res.fallback) {
+        setFallbackReason(res.fallback_reason ?? "not_configured");
+      }
       setMessages((m) => [
         ...m,
         {
@@ -251,14 +287,13 @@ export function AssistantPanel({
           evidenceRefs: res.evidence_refs ?? [],
           provider: res.provider,
           fallback: res.fallback,
+          fallbackReason: res.fallback_reason ?? null,
         },
       ]);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "The assistant did not respond. Try again.",
-      );
+    } catch {
+      // Plain language only (audit B10): the failure text is
+      // fixed here, never the API error or an HTTP status.
+      setError("The assistant didn't answer. Try again.");
     } finally {
       setSending(false);
     }
@@ -319,7 +354,7 @@ export function AssistantPanel({
     !sending && lastMessage?.role === "assistant" && ready;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col lg:h-[calc(100vh-5rem)] lg:flex-none">
+    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col lg:h-[calc(100vh-5rem)]">
       <div className="border-b border-line pb-3">
         <div className="flex items-start justify-between gap-2">
           <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
@@ -331,7 +366,7 @@ export function AssistantPanel({
               type="button"
               onClick={onClose}
               aria-label="Close assistant"
-              className="rounded-md p-1.5 text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg lg:hidden"
+              className="rounded-md p-1.5 text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
             >
               <X className="size-5" aria-hidden />
             </button>
@@ -342,18 +377,17 @@ export function AssistantPanel({
           the investigation in context — you don&apos;t need to repeat
           the mint address.
         </p>
-        {fallbackSeen && (
+        {fallbackReason !== null && (
           <p className="mt-2 rounded-md border border-warn/40 bg-warn/10 px-2.5 py-2 text-xs leading-relaxed text-warn">
-            No language model is configured for this deployment, so
-            answers are quoted from the deterministic investigation
-            report — not generated AI. The report itself is still
-            shown in full.
+            {fallbackReason === "provider_failed"
+              ? "The configured language model is unavailable right now, so answers are quoted from the stored investigation report — not generated AI. The report itself is still shown in full."
+              : "No language model is configured for this deployment, so answers are quoted from the deterministic investigation report — not generated AI. The report itself is still shown in full."}
           </p>
         )}
       </div>
 
       <div
-        className="min-h-0 flex-1 space-y-4 overflow-y-auto py-4 pr-1"
+        className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto py-4 pr-1"
         aria-live="polite"
       >
         {messages.length === 0 && !sending && (
@@ -397,9 +431,6 @@ export function AssistantPanel({
           >
             <p className="mb-1 flex flex-wrap items-center gap-x-2 text-xs font-medium text-fg-faint">
               <span>{m.role === "user" ? "You" : "Tailproof"}</span>
-              {m.provider && m.role === "assistant" && (
-                <span className="font-normal">via {m.provider}</span>
-              )}
               {m.fallback && (
                 <Badge variant="warn">deterministic quote</Badge>
               )}
@@ -410,16 +441,16 @@ export function AssistantPanel({
             {m.role === "assistant" ? (
               <Markdown text={m.content} />
             ) : (
-              <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg">
+              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-fg">
                 {m.content}
               </p>
             )}
             {m.toolCalls && m.toolCalls.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {m.toolCalls.map((t, i) => (
-                  <Badge key={i} variant="outline" className="font-mono">
+                  <Badge key={i} variant="outline">
                     <Wrench className="mr-1 size-3" aria-hidden />
-                    {t.name}
+                    {toolLabel(t.name)}
                   </Badge>
                 ))}
               </div>

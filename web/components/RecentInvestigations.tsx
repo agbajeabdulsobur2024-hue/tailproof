@@ -3,7 +3,7 @@ import { ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { InvestigationSummary } from "@/lib/types";
 import { INSUFFICIENT_EVIDENCE } from "@/lib/types";
-import { formatGeneratedAt, formatInt, shortAddress } from "@/lib/format";
+import { formatGeneratedAt, shortAddress } from "@/lib/format";
 
 function verdictBadge(inv: InvestigationSummary) {
   if (inv.status === "running")
@@ -17,11 +17,11 @@ function verdictBadge(inv: InvestigationSummary) {
 
 /**
  * P0 history surface: the recent-investigations list on screen A.
- * A compact, table-like list — mint, verdict, timestamp — with no
- * card per row and no operations metadata (duration and CoinGecko
- * calls live in the report's footnote instead). Historical findings
- * are labelled with their timestamp — they are not current market
- * conditions.
+ * A compact, table-like list — mint, verdict, timestamp, duration —
+ * with no card per row and no operations metadata (the per-run
+ * CoinGecko call count is not shown here or anywhere in the UI).
+ * Historical findings are labelled with their timestamp — they are
+ * not current market conditions.
  */
 export function RecentInvestigations({
   items,
@@ -43,9 +43,10 @@ export function RecentInvestigations({
 
       {unavailable || items === null ? (
         <p className="border-y border-line py-4 text-sm text-fg-muted">
-          Recent investigations are unavailable right now — the backend
-          did not respond. Starting a new investigation will also fail
-          until it is back; nothing here is cached or faked.
+          Recent investigations are unavailable right now — Tailproof
+          couldn&apos;t load them. Starting a new investigation would
+          fail too until the service is back; nothing here is cached
+          or faked.
         </p>
       ) : items.length === 0 ? (
         <p className="border-y border-line py-4 text-sm text-fg-muted">
@@ -72,16 +73,6 @@ export function RecentInvestigations({
                   </span>
                   {inv.duration_s !== null && inv.duration_s !== undefined && (
                     <span className="tabular-nums">{inv.duration_s}s</span>
-                  )}
-                  {inv.coingecko_calls_this_run !== null &&
-                    inv.coingecko_calls_this_run !== undefined && (
-                      <span className="tabular-nums">
-                        {formatInt(inv.coingecko_calls_this_run)} CoinGecko
-                        calls
-                      </span>
-                    )}
-                  {inv.error && (
-                    <span className="text-danger break-all">{inv.error}</span>
                   )}
                   <span className="inline-flex items-center gap-1 text-fg-muted">
                     Open

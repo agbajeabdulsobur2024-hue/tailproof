@@ -145,10 +145,9 @@ export function EvidenceExplorer({
           </ul>
         )}
         <p className="mt-3 text-xs leading-relaxed text-fg-faint">
-          Evidence is write-once in the backend store: a file&apos;s
-          name and sha256 identify the exact bytes the finding rests
-          on. If a hash does not match, the evidence does not support
-          the finding.
+          A file&apos;s name and sha256 hash identify the exact bytes
+          the finding rests on. If a hash does not match, the evidence
+          does not support the finding.
         </p>
       </section>
     </div>
