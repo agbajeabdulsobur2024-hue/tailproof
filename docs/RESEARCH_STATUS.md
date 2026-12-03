@@ -351,6 +351,26 @@ track (a) (multi-hop vault discovery) in parallel. $0 spent.
   coordinator's synthesis). The experiment-runner wiring that stamps
   classifications onto measurements before the Signal A experiment
   consumes them does not exist yet.
+- **D-17 scope lock (D-19, founder, 3 Dec 2026).** The coordinator's
+  D-17 draft is superseded (preserved verbatim in
+  `docs/DECISIONS.md`); the founder-approved lock governs: pilot
+  scope is Raydium AMM V4 SOL-quote + PumpSwap SOL-quote pools
+  only. OUT: Raydium LaunchLab, pump.fun bonding curves, Meteora
+  USDC-quote pools, CPMM and CLMM until independently investigated.
+  Pilot boundary, not a permanent product limitation; the EXACT-only
+  default remains mandatory; the Signal A experiment is NOT yet
+  authorised to consume these measurements. The experiment-runner
+  eligibility gate is built (`src/tailproof/experiments/
+  eligibility.py`, 38 tests): D-19 scope enforcement with explicit
+  per-pool rejection reasons, EXACT-only default with loud opt-in
+  reported separately, event-verification evidence required on every
+  admitted record, and the `BoundaryTrade` record type (price,
+  timestamp, slot, signature) with write-once persistence in the
+  evidence store. The measurement-side wiring that stamps the
+  boundary Trade onto results at measurement time is designed but
+  NOT implemented (`route_c.py` belongs to track (a)); until it
+  lands, the gate admits nothing — the fail-closed consequence of
+  D-18, since no measurement so far carries a saved boundary Trade.
 
 ## Open questions (carried forward)
 
@@ -380,3 +400,13 @@ track (a) (multi-hop vault discovery) in parallel. $0 spent.
    discriminator are single-source; re-verify against current IDLs.
 10. Is there agent/API call volume at a price above $0.02/check?
     (UNKNOWN — the commercial gate.)
+11. What are the LaunchLab instruction shapes, and do CPMM/CLMM
+    vault ownership/layouts admit a defensible Route C variant?
+    (UNKNOWN — both are out of the D-19 pilot scope until
+    independently investigated; no CPMM/CLMM transaction exists in
+    repo evidence.)
+12. When will the boundary Trade be stamped onto measurements at
+    measurement time (the `route_c.py` wiring for D-18)? Until it
+    lands, the eligibility gate admits nothing — pre-D-18
+    measurements are inadmissible until re-measured with the Trade
+    saved. (Open — track (a) owns `route_c.py`.)

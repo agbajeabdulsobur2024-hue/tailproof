@@ -390,6 +390,15 @@ Recorded by the coordinator on the basis of this milestone's evidence
 
 ## D-17 — LaunchLab and bonding-curve scope (coordinator, 3 Dec 2026)
 
+**SUPERSEDED by D-19 (founder-approved lock, 3 Dec 2026).** This
+coordinator-drafted entry is preserved verbatim below for the record
+and is no longer operative. Reason: the founder approved the explicit
+D-17 scope lock recorded as D-19, which replaces this draft's open
+question ("either add LaunchLab instruction shapes or define the
+pilot cohort to exclude LaunchLab pools and bonding curves
+explicitly") with a binding pilot boundary. Do not cite this draft
+as authority for scope; D-19 governs.
+
 Route C as implemented covers Raydium AMM V4 + PumpSwap SOL-quote
 pools only (VERIFIED: re-measurement of the queued L1/L2/I4 cases
 against the fixed code still refuses all three —
@@ -414,6 +423,66 @@ measurement must save the boundary `Trade` object alongside the
 vault evidence. Existing measurements are not rewritten; the gap is
 recorded here.
 
+## D-19 — D-17 scope lock: pilot cohort boundary (founder, 3 Dec 2026)
+
+**Decision (founder-approved; supersedes the coordinator-drafted
+D-17, which is preserved verbatim above and no longer operative):**
+the scoped pilot cohort is restricted to the two pool programs Route
+C can measure defensibly. This is a scoped engineering pilot
+boundary, NOT a permanent product limitation, and NOT approval for
+unrestricted cohort-scale use or the Signal A backtest.
+
+| Pool type | Pilot scope |
+|---|---|
+| Raydium AMM V4, SOL-quote | **IN SCOPE** |
+| PumpSwap, SOL-quote | **IN SCOPE** |
+| Raydium LaunchLab | **OUT OF SCOPE** |
+| pump.fun bonding curves | **OUT OF SCOPE** |
+| Meteora USDC-quote pools | **OUT OF SCOPE** |
+| Raydium CPMM | **OUT OF SCOPE until independently investigated** |
+| Raydium CLMM | **OUT OF SCOPE until independently investigated** |
+
+**Rationale (founder's words):** "I would rather have two supported
+pool programs with defensible measurements than claim coverage of
+the entire Solana ecosystem with liquidity estimates we cannot
+reliably reproduce."
+
+**Rules (binding):**
+
+- Unsupported programs must be **rejected with an explicit reason**
+  at the experiment-runner gate — never skipped silently, never
+  approximated, never admitted. The rejection is recorded per pool
+  with the reason code (see `src/tailproof/experiments/eligibility.py`).
+- The **EXACT-only aggregation default remains mandatory** (D-15):
+  APPROXIMATE and UNAVAILABLE measurements are excluded by default;
+  any opt-in to non-EXACT measurements requires an explicit reason
+  string and is reported separately, never blended into the EXACT set.
+- A classification without its event-verification evidence cannot
+  enter as EXACT: the eligibility gate requires the classification
+  record to carry its event-verification evidence fields; a record
+  without them is rejected (see `eligibility.py`).
+- Every admitted observation preserves its measurement evidence and
+  classification-rule version, and (from this decision onward, per
+  D-18) its boundary `Trade` record — price, timestamp, slot and
+  signature. A measurement without a saved boundary Trade cannot be
+  admitted; pre-D-18 measurements (all fifteen validated pools) are
+  therefore inadmissible until re-measured with the Trade saved.
+  Existing measurements are not rewritten.
+- **The Signal A experiment is NOT yet authorised to consume these
+  measurements.** This lock defines what *could* enter a pilot
+  cohort; it does not authorise the backtest, the Feb–Sep
+  extraction, or unrestricted cohort-scale use (D-16 stands).
+
+**Evidence basis (VERIFIED):** the 15-pool validation
+(`research/signal_a/expanded_validation.md` §6): 8 EXACT / 3
+APPROXIMATE / 4 UNAVAILABLE; the four UNAVAILABLE are exactly the
+out-of-scope types (LaunchLab L1/L2, Meteora USDC-quote X1,
+bonding curve I4), and the queued re-measurement still refuses
+L1/L2/I4 under the fixed vault code. CPMM/CLMM vault
+ownership/layouts remain UNKNOWN (D-14) — no CPMM/CLMM transaction
+exists in repo evidence — so they stay out until independently
+investigated, not by default.
+
 ## Superseded
 
 - **Broad "cheapest path" assignment (2 Dec 2026 evening):** five
@@ -424,3 +493,9 @@ recorded here.
 - **"22 pools" feasibility headline:** arithmetic error, corrected to
   18 by the Phase 2 audit. The CONDITIONAL GO survives with corrected
   numbers.
+- **D-17 coordinator draft (3 Dec 2026):** the LaunchLab /
+  bonding-curve scope entry as first drafted (open question: add
+  LaunchLab shapes or exclude explicitly). SUPERSEDED 3 Dec 2026 by
+  the founder-approved D-19 lock, which replaces the open question
+  with a binding pilot boundary. The draft text is preserved verbatim
+  under D-17; D-19 governs.

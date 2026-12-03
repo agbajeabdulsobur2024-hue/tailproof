@@ -11,6 +11,17 @@ from tailproof.experiments.compute import (
     sha256_object,
 )
 from tailproof.experiments.evidence import EvidenceStore
+from tailproof.experiments.eligibility import (
+    AdmissionReport,
+    BoundaryTrade,
+    EligibilityDecision,
+    EligibilityError,
+    admit_observations,
+    attach_boundary_trade,
+    check_pool_eligibility,
+    prepare_experiment_records,
+    save_boundary_trade,
+)
 from tailproof.experiments.manifests import (
     load_manifest,
     load_manifest_with_amendments,
@@ -31,6 +42,15 @@ __all__ = [
     "sha256_file",
     "sha256_object",
     "EvidenceStore",
+    "AdmissionReport",
+    "BoundaryTrade",
+    "EligibilityDecision",
+    "EligibilityError",
+    "admit_observations",
+    "attach_boundary_trade",
+    "check_pool_eligibility",
+    "prepare_experiment_records",
+    "save_boundary_trade",
     "load_manifest",
     "load_manifest_with_amendments",
     "MissingReason",

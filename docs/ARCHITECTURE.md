@@ -127,6 +127,34 @@ not exist yet — it belongs in `src/tailproof/experiments/` at
 synthesis time (see `docs/DECISIONS.md` D-15/D-16 and the
 `INTEGRATION POINT` section of `classifications.py`).
 
+### 2b. Pilot scope — D-19 lock (founder, 3 Dec 2026)
+
+The scoped pilot cohort is restricted to the two pool programs
+Route C can measure defensibly. This is a scoped engineering pilot
+boundary, not a permanent product limitation, and not approval for
+unrestricted cohort-scale use or the Signal A backtest. It
+supersedes the coordinator-drafted D-17 (preserved verbatim in
+`docs/DECISIONS.md`, no longer operative).
+
+| Pool type | Pilot scope |
+|---|---|
+| Raydium AMM V4, SOL-quote | **IN SCOPE** |
+| PumpSwap, SOL-quote | **IN SCOPE** |
+| Raydium LaunchLab | **OUT OF SCOPE** |
+| pump.fun bonding curves | **OUT OF SCOPE** |
+| Meteora USDC-quote pools | **OUT OF SCOPE** |
+| Raydium CPMM | **OUT OF SCOPE until independently investigated** |
+| Raydium CLMM | **OUT OF SCOPE until independently investigated** |
+
+Founder's rationale: "I would rather have two supported pool
+programs with defensible measurements than claim coverage of the
+entire Solana ecosystem with liquidity estimates we cannot reliably
+reproduce." Unsupported programs are **rejected with an explicit
+reason** at the experiment-runner gate (see §3a) — never skipped
+silently, never approximated, never admitted. The EXACT-only
+aggregation default remains mandatory (D-15). The Signal A
+experiment is **not** yet authorised to consume these measurements.
+
 Vault identification (track (a); see `docs/DECISIONS.md` D-14 and
 `research/signal_a/multihop_diagnosis.md`): `identify_vaults` is
 layered — Layer 1 binds vaults BY ADDRESS through the pool's own
@@ -175,6 +203,88 @@ state is never used as L(T); missing data is recorded as missing,
 never imputed or treated as zero; no missing candles are filled.
 Thresholds are frozen before the test cohort is touched. Any change
 to the manifest requires a new version; v1 must never be edited.
+
+### 3a. Experiment-runner integration — eligibility gate (D-19)
+
+**Integration point (VERIFIED by inspection):**
+`src/tailproof/experiments/runner.py::run_signal_a(records, manifest,
+code_path, output_path)` consumes `records` (a list of dicts) and
+passes them straight to the reference `signal_a.evaluate(records)`.
+It performs no admission check of its own — there is no call site
+where a pool is admitted to a cohort, and no place where a Route C
+measurement is stamped before the experiment consumes it. That is
+the gap this gate closes.
+
+**The gate:** `src/tailproof/experiments/eligibility.py` —
+`admit_observations(measurements, include_non_exact=False,
+non_exact_reason="")` and `prepare_experiment_records(...)`. The
+gate must run **before** `run_signal_a`: feed only the returned
+`admitted` (EXACT) records to the runner and keep the
+`AdmissionReport` as part of the run evidence. `runner.py` is
+deliberately **not** modified, so the gate is an explicit,
+separately auditable step and a run record can never silently
+contain a measurement that bypassed it.
+
+**Data flow (designed, contracts implemented):**
+
+```
+Route C measurement dict (RouteCResult.to_dict() + evidence fields
+  + boundary_trade record, stamped at measurement time)
+        │  pool_program / quote_asset (explicit, or derived from
+        │  vault_evidence.pool_instructions + WSOL vault)
+        ▼
+eligibility.admit_observations()
+  1. pool-type check (D-19 scope table) — before any measurement
+     is trusted; explicit vs derived program conflict rejects
+  2. event-verification evidence present (intervening_check_performed,
+     boundary_verified_onchain_last as keys) — absence rejects,
+     never silently re-labelled
+  3. boundary Trade record present and valid (D-18) — absence rejects
+  4. fresh classification via attach_classification() (current rules
+     version); EXACT admitted, non-EXACT excluded by default or
+     reported separately under a loud opt-in
+        │
+        ├─► admitted (EXACT only) ──► run_signal_a(records, …)
+        ├─► included_non_exact (opt-in ledger, never runner input)
+        └─► not_admitted (per-pool explicit reason codes; nothing
+            silently dropped — every input lands in exactly one bucket)
+```
+
+**Contracts implemented** (`eligibility.py`, 38 tests in
+`tests/test_eligibility.py`): D-19 scope enforcement (LaunchLab,
+bonding curve, Meteora USDC-quote, CPMM, CLMM, unknown programs all
+rejected with explicit reasons); EXACT-only default with loud
+opt-in (`include_non_exact=True` + non-empty reason, reported
+separately); evidence + classification-rule version preserved on
+every admitted observation (`classification_version`,
+`vault_evidence`, `boundary_trade`, `eligibility` stamp); the
+`BoundaryTrade` record type (signature, block timestamp, slot,
+block time, both USD prices, trade amounts) with validation and
+write-once persistence via `EvidenceStore`
+(`save_boundary_trade`); event-verification evidence required
+(absent fields reject; explicitly recorded `None` is classified on
+its merits; a partial/targeted intervening check is APPROXIMATE,
+never EXACT, per rules v2026-12-03.2). The gate consumes the classifier's output
+(`classify_measurement`, rules v2026-12-03.2, D-20) and does **not**
+re-implement LP-event detection or on-chain-last verification —
+if track (b)'s reconciliation changes what counts as complete event
+verification, the gate's required-fields list must be updated to
+match; the classifier remains the single authority on EXACT.
+
+**Designed but NOT yet implemented:** the measurement-side wiring
+that stamps the boundary `Trade` onto the result at measurement
+time — `attach_boundary_trade()` exists and is tested, but
+`measure_boundary_liquidity` in `src/tailproof/liquidity/route_c.py`
+(track (a)) does not yet call it, because the `Trade` object is
+held only transiently there and `route_c.py` is not this track's
+file. Until that wiring lands, no measurement carries a
+`boundary_trade` record and the gate admits nothing — which is the
+fail-closed consequence of D-18, not a bug: pre-D-18 measurements
+(all fifteen validated pools) are inadmissible until re-measured
+with the Trade saved. Also not implemented: live cohort ingestion
+into the runner, the actual `run_signal_a` call on a real cohort,
+and the Signal A backtest — none of these is authorised (D-16,
+D-19).
 
 ### 4. Population (`src/tailproof/population/`)
 
@@ -244,10 +354,12 @@ evidence/ (write-once reports + manifests, hashed)
 | Solana RPC client (Route C `getTransaction`) | Built |
 | Route C liquidity measurement + accuracy investigation | Built — accuracy answered for the five pools (corrected L(T); JOB/ABR/GROKTIMUS/Pnut EXACT, ACT APPROXIMATE) |
 | Measurement classifications (`liquidity/classifications.py`: EXACT / APPROXIMATE / UNAVAILABLE, aggregation guard) | Built |
+| Pilot scope lock (D-19) + experiment-runner eligibility gate (`experiments/eligibility.py`: D-19 scope enforcement, EXACT-only default with loud opt-in, event-verification evidence requirement, `BoundaryTrade` record type + write-once persistence) | Built — 38 tests; measurement-side Trade stamping in `route_c.py` still pending (track (a)), so the gate currently admits nothing until re-measured data exists |
+| Boundary Trade saving at measurement time (`attach_boundary_trade` call in `measure_boundary_liquidity`) | Designed, not implemented — needs track (a)'s `route_c.py` change; see §3a |
 | Vault identification by instruction layout (track (a): `identify_vaults`, `VaultIdentification`, `resolve_account_keys`) | In progress — diagnosis committed, implementation uncommitted; 6 live tests failing on ACT/Pnut at 3 Dec 2026 |
-| Experiment-runner wiring (stamp classifications onto measurements before the Signal A experiment consumes them) | Planned — synthesis task, see D-15/D-16 |
+| Experiment-runner wiring (stamp classifications onto measurements before the Signal A experiment consumes them) | Built as the eligibility gate (§3a) — the gate must be called before `run_signal_a`; the runner itself is unchanged by design; live cohort ingestion NOT connected |
 | Identity resolution | Planned (methodology defined in research) |
 | Identity resolution | Planned (methodology defined in research) |
 | Population discovery (Route A one-day Old Faithful test) | Planned / in progress on another track |
-| Signal A experiment run on a real cohort | Blocked — no population frame yet |
+| Signal A experiment run on a real cohort | Blocked — no population frame yet; NOT authorised (D-16, D-19) |
 | Any product surface (chat, API, Telegram, MCP, Blink, swaps) | Out of scope |
