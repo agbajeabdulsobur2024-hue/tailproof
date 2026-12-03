@@ -32,10 +32,16 @@ the live check — exactly +30, i.e. the two 15-call deployed JOB
 runs. Per-investigation cost on the deploy is 15 calls, not ≈17.
 CORRECTION: the API service is actually named `tailproof`, not
 `api` as this handoff assumed — the `API_INTERNAL_URL` reference
-below now uses `tailproof`. Still outstanding (do not assume):
-the live PostgreSQL service name and the API private domain
-hostname. Restart/redeploy persistence and real viewport checks
-still to run (see §3).***
+below now uses `tailproof`. The live PostgreSQL service name and
+API private domain are founder-confirmed (3 Dec 2026 ~11:30 WAT,
+from the Railway dashboard fragments in the deployment-details
+message): Postgres service is `Postgres`; API private domain is
+`accomplished-optimism.railway.internal` (so
+`${{tailproof.RAILWAY_PRIVATE_DOMAIN}}` is expected to resolve to
+that value — noted as expected, not live-verified from outside
+Railway's network, since the internal hostname cannot be resolved
+from here and `/health` does not expose it). Restart/redeploy
+persistence and real viewport checks still to run (see §3).***
 
 *Companion doc: `docs/RAILWAY_SETUP_CHECKLIST.md` (the full
 reference — §3 env vars, §4 settings, §6 persistence, §10

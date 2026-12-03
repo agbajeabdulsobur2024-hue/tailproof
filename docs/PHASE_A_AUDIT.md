@@ -821,8 +821,15 @@ live browser read was used instead).
 (corrected in `docs/DEPLOYMENT_HANDOFF.md`). The deployment works,
 so the live references must already use `tailproof`.
 
-**Still outstanding (do not assume):** the live PostgreSQL service
-name; the API private domain hostname; restart/redeploy
-persistence (the §3/D1 checks — `/health` shows Postgres in use
-but does not prove data survives a restart); real viewport checks
-at 360/768/1024/1280/1440px.
+**Founder-confirmed (3 Dec 2026 ~11:30 WAT, from the Railway
+dashboard fragments in the deployment-details message):** the live
+PostgreSQL service is `Postgres`; the API private domain is
+`accomplished-optimism.railway.internal` (so
+`${{tailproof.RAILWAY_PRIVATE_DOMAIN}}` is expected to resolve to
+that value — expected, not live-verified from outside Railway's
+network). The end-to-end deployment working (verified live) is
+consistent with the private networking being correctly configured.
+
+**Still to run:** restart/redeploy persistence (the §3/D1 checks
+— `/health` shows Postgres in use but does not prove data survives
+a restart); real viewport checks at 360/768/1024/1280/1440px.
