@@ -33,7 +33,9 @@ export default function InvestigationPage({ id }: { id: string }) {
   const initialQuestion = searchParams.get("q");
   const [inv, setInv] = useState<Investigation | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(
+    searchParams.get("assistant") === "1",
+  );
   // Dismissed at lg+: the close control in the panel header hides
   // the panel at desktop widths too. Distinct from assistantOpen
   // (the mobile sheet): the resting state is panel VISIBLE at lg
@@ -119,6 +121,25 @@ export default function InvestigationPage({ id }: { id: string }) {
         New investigation
       </Link>
 
+      {inv && inv.investigation_id.startsWith("demo-") && (
+        <div
+          className="rounded-md border border-warn/40 bg-warn/10 px-4 py-3"
+          role="note"
+        >
+          <p className="text-sm font-medium text-warn">
+            Demo record — seeded locally from the JOB reference data
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+            This is not a live investigation: it was seeded on this
+            machine from the stored JOB reference report
+            (evidence/product_demo/check-job.json) for local
+            verification only, under the live-call freeze. Figures are
+            the real recorded values from 3 Dec 2026, not current
+            market conditions.
+          </p>
+        </div>
+      )}
+
       {error && !inv ? (
         <div className="rounded-lg border border-danger/40 bg-danger/10 p-4 sm:p-5">
           <p className="text-sm font-medium text-danger">
@@ -135,7 +156,7 @@ export default function InvestigationPage({ id }: { id: string }) {
       ) : (
         <div className="space-y-8">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            <h1 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">
               {tokenName}
               {tokenSymbol ? (
                 <span className="text-fg-muted"> / {tokenSymbol}</span>
@@ -194,9 +215,9 @@ export default function InvestigationPage({ id }: { id: string }) {
           )}
 
           {inv.status === "completed" && (
-            /* Verdict + KPI strip, full content width: the spec's
-               five-column strip cannot fit in the narrow report
-               column beside the assistant panel. */
+            /* Verdict + key figures, full content width: the
+               statement table cannot fit in the narrow report column
+               beside the assistant panel. */
             <ReportHeader investigation={inv} />
           )}
 
@@ -207,7 +228,7 @@ export default function InvestigationPage({ id }: { id: string }) {
             className={
               panelDismissed
                 ? undefined
-                : "lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8"
+                : "xl:grid xl:grid-cols-[minmax(0,1fr)_360px] xl:gap-8"
             }
           >
             <div className="min-w-0">
@@ -216,10 +237,10 @@ export default function InvestigationPage({ id }: { id: string }) {
               )}
             </div>
 
-            {/* Sheet below lg, side panel at lg+ — layout by CSS.
-                Resting state: visible at lg (lg:flex), sheet
-                closed below lg. The header close control sets
-                panelDismissed, which hides it at lg too (lg:hidden);
+            {/* Sheet below xl (1280px), side panel at xl+ — layout
+                by CSS. Resting state: visible at xl (xl:flex), sheet
+                closed below xl. The header close control sets
+                panelDismissed, which hides it at xl too (xl:hidden);
                 the floating button below reopens it. */}
             <div
               className={cn(
@@ -228,8 +249,8 @@ export default function InvestigationPage({ id }: { id: string }) {
                   ? "fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-line bg-surface p-4 sm:max-w-md md:max-w-lg"
                   : "hidden",
                 panelDismissed
-                  ? "lg:hidden"
-                  : "lg:static lg:z-auto lg:flex lg:w-auto lg:max-w-none lg:self-start lg:border-0 lg:bg-transparent lg:p-0 lg:sticky lg:top-8",
+                  ? "xl:hidden"
+                  : "xl:static xl:z-auto xl:flex xl:w-auto xl:max-w-none xl:self-start xl:border-0 xl:bg-transparent xl:p-0 xl:sticky xl:top-20",
               )}
             >
               <AssistantPanel
@@ -248,9 +269,9 @@ export default function InvestigationPage({ id }: { id: string }) {
       )}
 
       {/* Floating assistant button — the reopen affordance. It shows
-          whenever the panel is not visible: sheet closed below lg,
-          or dismissed at lg (where it is NOT lg:hidden). Hidden
-          while the panel is visible at lg, so it never sits beside
+          whenever the panel is not visible: sheet closed below xl,
+          or dismissed at xl (where it is NOT xl:hidden). Hidden
+          while the panel is visible at xl, so it never sits beside
           the open panel. */}
       {inv && (!assistantOpen || panelDismissed) && (
         <Button
@@ -261,7 +282,7 @@ export default function InvestigationPage({ id }: { id: string }) {
           }}
           className={cn(
             "fixed bottom-20 right-4 z-40 shadow-lg",
-            !panelDismissed && "lg:hidden",
+            !panelDismissed && "xl:hidden",
           )}
           aria-label="Open the investigation assistant"
         >

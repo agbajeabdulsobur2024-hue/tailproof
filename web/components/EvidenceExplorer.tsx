@@ -6,6 +6,7 @@ import {
   shortAddress,
   solscanAccountUrl,
   solscanTxUrl,
+  truncateHash,
 } from "@/lib/format";
 
 /**
@@ -130,7 +131,7 @@ export function EvidenceExplorer({
                   <p className="mt-1 pl-6 text-xs text-fg-muted">{e.note}</p>
                 )}
                 <p className="mt-1 flex flex-wrap items-center gap-1 pl-6 font-mono text-xs text-fg-faint break-all">
-                  <span>sha256 {e.sha256}</span>
+                  <span title={e.sha256}>sha256 {truncateHash(e.sha256)}</span>
                   <CopyButton value={e.sha256} />
                 </p>
                 {e.timestamp_utc && (
@@ -147,7 +148,10 @@ export function EvidenceExplorer({
         <p className="mt-3 text-xs leading-relaxed text-fg-faint">
           A file&apos;s name and sha256 hash identify the exact bytes
           the finding rests on. If a hash does not match, the evidence
-          does not support the finding.
+          does not support the finding. Hashes are shown truncated for
+          display (first 8 … last 6 characters); the copy button
+          copies the full SHA-256. Filenames, sizes and retrieval
+          timestamps are shown in full.
         </p>
       </section>
     </div>

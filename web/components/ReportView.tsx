@@ -8,6 +8,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { CopyButton } from "@/components/CopyButton";
 import { EvidenceExplorer } from "@/components/EvidenceExplorer";
+import { PoolsTable } from "@/components/PoolsTable";
 import type {
   CheckReport,
   DiscoveredPool,
@@ -105,11 +106,11 @@ function FindingRow({
 }) {
   const variant =
     level === "VERIFIED"
-      ? "accent"
+      ? "verified"
       : level === "OBSERVED"
         ? "info"
         : level === "UNKNOWN"
-          ? "danger"
+          ? "muted"
           : "warn";
   return (
     <li className="border-t border-line py-3 first:border-t-0 first:pt-0">
@@ -341,8 +342,8 @@ function WindowCoverage({ m }: { m: MarketSummary }) {
       <p className="mt-1 text-xs leading-relaxed text-fg-faint">
         The fetch stopped at the page cap, so the window may contain
         more trades — volume is a lower bound, never the window total.
-        No per-trade timeline is available from this check, so none is
-        shown.
+        Coverage beyond the cap is unknown, not zero. No per-trade
+        timeline is available from this check, so none is shown.
       </p>
     </figure>
   );
@@ -431,15 +432,25 @@ function PoolCompositionStrip({ pools }: { pools: DiscoveredPool[] }) {
         <p className="mt-1.5 text-xs leading-relaxed text-fg-faint">
           {pools.length} pools by program. Only{" "}
           {pools.filter((p) => p.measurable_candidate).length} is
-          measurable under the current scope — marked in lime. The rest were
-          identified, not measured.
+          measurable under the measurement scope — marked in teal. The
+          rest were identified, not measured. Segment colours stay
+          within the brief&apos;s paper palette; the proposed
+          per-program segment-colour mapping is pending the
+          founder&apos;s decision and is not applied here.
         </p>
       </figcaption>
     </figure>
   );
 }
 
-function Kpi({
+/**
+ * One key-figure row in the statement-style key-figures table:
+ * label left, figure right, qualification under the figure.
+ * A financial-statement row, not a KPI card (brief: no KPI-card
+ * grids). "Boundary liquidity" is the settled short label; T is
+ * carried in full in its sub-line (T = pool creation + 24h).
+ */
+function KeyFigure({
   label,
   value,
   sub,
@@ -451,31 +462,27 @@ function Kpi({
   badge?: React.ReactNode;
 }) {
   return (
-    <div className="min-w-0 py-1">
-      <dt className="text-xs font-medium uppercase tracking-widest text-fg-faint">
-        {label}
-      </dt>
-      <dd className="mt-1.5 flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight tabular-nums">
-        <span className="break-words">{value}</span>
-        {badge}
+    <div className="flex flex-col gap-1 border-t border-line py-3 first:border-t-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6">
+      <dt className="text-sm text-fg-muted">{label}</dt>
+      <dd className="text-right sm:min-w-0">
+        <span className="flex flex-wrap items-center justify-start gap-2 font-serif text-xl font-semibold tracking-tight tabular-nums sm:justify-end">
+          <span className="break-words">{value}</span>
+          {badge}
+        </span>
+        {sub && (
+          <span className="mt-0.5 block text-xs leading-relaxed text-fg-faint">
+            {sub}
+          </span>
+        )}
       </dd>
-      {sub && <dd className="mt-1 text-xs leading-relaxed text-fg-faint">{sub}</dd>}
     </div>
   );
 }
 
 /**
- * Screen B header — verdict + freshness (sticky on desktop) and the
- * five-figure KPI strip. Rendered full-width above the report /
- * assistant grid: the spec's five-column strip cannot fit inside
- * the narrow report column beside the 380px assistant panel, so
- * the header spans the content width and the narrative below it
- * sits in the grid. KPI figures are text-2xl (not the spec's
- * text-4xl/5xl): the longest figure, $131,859.82, needs ~290px at
- * text-4xl against ~170px per column at five across — the spec's
- * own type scale and its five-column strip are geometrically
- * incompatible, so the figures stay the largest numerals on the
- * page after the H1 without wrapping mid-number.
+ * Screen B header — verdict + freshness and the key-figures
+ * statement table. Rendered full-width above the report /
+ * assistant grid; the narrative below it sits in the grid.
  */
 export function ReportHeader({ investigation }: { investigation: Investigation }) {
   const report: CheckReport | null = investigation.report;
@@ -526,59 +533,65 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
         </div>
       </div>
 
-      {/* Key figures — five large tabular figures, no boxes. */}
-      <dl
-        aria-label="Key figures"
-        className="grid grid-cols-2 gap-x-6 gap-y-6 md:grid-cols-3 lg:grid-cols-5"
-      >
-        <Kpi
-          label="Current price"
-          value={formatPriceUsd(market?.current_price_usd ?? null)}
-          sub="Pool state at check time, never history."
-          badge={<Badge variant="outline">CURRENT</Badge>}
-        />
-        <Kpi
-          label="24h volume"
-          value={formatUsd(market?.volume_usd ?? null)}
-          sub={
-            market && market.trade_count !== null
-              ? `${formatInt(market.trade_count)} trades, page-capped — a lower bound, not the window total.`
-              : "Creation window, first 24h."
-          }
-          badge={
-            market && !market.volume_complete ? (
-              <Badge variant="warn">PARTIAL — lower bound</Badge>
-            ) : market?.volume_complete ? (
-              <Badge variant="accent">Complete</Badge>
-            ) : undefined
-          }
-        />
-        <Kpi
-          label="Boundary liquidity"
-          value={formatUsd(liquidity?.boundary_liquidity_usd ?? null)}
-          sub={
-            liquidity?.classification_version
-              ? `At T, rules ${liquidity.classification_version}`
-              : "No measurement in this check."
-          }
-          badge={
-            liquidity ? (
-              <ClassificationBadge classification={liquidity.classification} />
-            ) : undefined
-          }
-        />
-        <Kpi
-          label="Pools"
-          value={formatInt(pools.length)}
-          sub={`${measurable.length} measurable under the current scope.`}
-        />
-        <Kpi
-          label="Current FDV"
-          value={formatUsdCompact(market?.current_fdv_usd ?? null)}
-          sub="Pool state at check time, never history."
-          badge={<Badge variant="outline">CURRENT</Badge>}
-        />
-      </dl>
+      {/* Key figures — a statement-style table, not a KPI grid. */}
+      <div>
+        <h2 className="text-xs font-semibold uppercase tracking-widest text-fg-faint">
+          Key figures
+        </h2>
+        <dl aria-label="Key figures" className="mt-2">
+          <KeyFigure
+            label="Current price"
+            value={formatPriceUsd(market?.current_price_usd ?? null)}
+            sub="Pool state at check time, never history."
+            badge={<Badge variant="outline">CURRENT</Badge>}
+          />
+          <KeyFigure
+            label="24h volume"
+            value={formatUsd(market?.volume_usd ?? null)}
+            sub={
+              market && market.trade_count !== null
+                ? `${formatInt(market.trade_count)} trades, page-capped — a lower bound, not the window total.`
+                : "Creation window, first 24h."
+            }
+            badge={
+              market && !market.volume_complete ? (
+                <Badge variant="warn">PARTIAL — lower bound</Badge>
+              ) : market?.volume_complete ? (
+                <Badge variant="verified">Complete</Badge>
+              ) : undefined
+            }
+          />
+          <KeyFigure
+            label="Boundary liquidity"
+            value={formatUsd(liquidity?.boundary_liquidity_usd ?? null)}
+            sub={
+              liquidity?.horizon_iso
+                ? `T = ${formatUtc(liquidity.horizon_iso)} (pool creation + 24h)${
+                    liquidity?.classification_version
+                      ? ` · rules ${liquidity.classification_version}`
+                      : ""
+                  }`
+                : "No measurement in this check."
+            }
+            badge={
+              liquidity ? (
+                <ClassificationBadge classification={liquidity.classification} />
+              ) : undefined
+            }
+          />
+          <KeyFigure
+            label="Pools"
+            value={formatInt(pools.length)}
+            sub={`${measurable.length} measurable under the measurement scope.`}
+          />
+          <KeyFigure
+            label="Current FDV"
+            value={formatUsdCompact(market?.current_fdv_usd ?? null)}
+            sub="Pool state at check time, never history."
+            badge={<Badge variant="outline">CURRENT</Badge>}
+          />
+        </dl>
+      </div>
     </div>
   );
 }
@@ -644,7 +657,7 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
             <FindingRow
               level="OBSERVED"
               title="Pool set"
-              body={`${pools.length} pool(s) discovered, of which ${measurable.length} are measurable candidates. The search covers the sources Tailproof can reach; an incomplete search is not proof no other pools exist.`}
+              body={`${pools.length} pool(s) discovered, of which ${measurable.length} are measurable candidates under the measurement scope. The search covers the sources Tailproof can reach; an incomplete search is not proof no other pools exist.`}
               evidence={
                 <a href="#pools" className="text-accent underline-offset-4 hover:underline">
                   Pool list ↓
@@ -718,7 +731,7 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
       <Section id="identity" label="Identity">
         <div className="space-y-3">
           <p className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-lg font-semibold tracking-tight">
+            <span className="font-serif text-lg font-semibold tracking-tight">
               {identity.name ?? "Unknown token"}
               {identity.symbol ? (
                 <span className="text-fg-muted"> / {identity.symbol}</span>
@@ -762,9 +775,11 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
               <dd className="font-medium">Unknown</dd>
             </div>
             <div>
-              <dt className="text-xs text-fg-faint">Pool list complete</dt>
+              <dt className="text-xs text-fg-faint">Discovery</dt>
               <dd className="font-medium">
-                {identity.pools_complete ? "Yes" : "No — may be incomplete"}
+                {identity.pools_complete
+                  ? "Discovery complete"
+                  : "Discovery incomplete — may be incomplete"}
               </dd>
             </div>
           </dl>
@@ -909,102 +924,8 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
 
       {/* Pools */}
       <Section id="pools" label={`Pools (${pools.length})`}>
-        {pools.length === 0 ? (
-          <p className="text-sm text-fg-muted">
-            No pools were returned for this mint. That is the
-            provider&apos;s answer for this query, not proof no pools
-            exist.
-          </p>
-        ) : (
-          <div className="space-y-6">
-            <PoolCompositionStrip pools={pools} />
-            {!identity.pools_complete && (
-              <p className="text-sm text-warn">
-                Pool list may be incomplete — the discovery hit a provider
-                limit.
-              </p>
-            )}
-            <ul className="divide-y divide-line border-y border-line">
-              {pools.map((p) =>
-                p.measurable_candidate ? (
-                  <li key={p.address} className="space-y-2 py-4">
-                    <p className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-sm font-medium">
-                        {p.name ?? "Unnamed pool"}
-                      </span>
-                      <Badge variant="accent">Measurable</Badge>
-                    </p>
-                    <p className="flex flex-wrap items-center gap-1 font-mono text-xs break-all">
-                      <a
-                        href={solscanAccountUrl(p.address)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-accent underline-offset-4 hover:underline"
-                      >
-                        {p.address}
-                      </a>
-                      <CopyButton value={p.address} />
-                    </p>
-                    <dl className="grid grid-cols-2 gap-2 text-xs md:grid-cols-4">
-                      <div>
-                        <dt className="text-fg-faint">Program</dt>
-                        <dd className="text-fg-muted">{p.program ?? "Unknown"}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-fg-faint">Created</dt>
-                        <dd className="text-fg-muted">
-                          {p.pool_created_at
-                            ? formatUtc(p.pool_created_at)
-                            : "Unknown"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-fg-faint">Side</dt>
-                        <dd className="text-fg-muted">
-                          {p.is_base_side ? "Base-side" : "Quote-side"}
-                          {p.quote_is_wsol ? " · SOL quote" : ""}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-fg-faint">Current FDV</dt>
-                        <dd className="text-fg-muted tabular-nums">
-                          {formatUsdCompact(p.fdv_usd)}{" "}
-                          <span className="text-fg-faint">(CURRENT)</span>
-                        </dd>
-                      </div>
-                    </dl>
-                  </li>
-                ) : (
-                  <li key={p.address} className="py-3">
-                    <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span className="text-sm font-medium">
-                        {p.name ?? "Unnamed pool"}
-                      </span>
-                      <Badge variant="muted">Not measured</Badge>
-                      <a
-                        href={solscanAccountUrl(p.address)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-mono text-xs text-accent underline-offset-4 hover:underline"
-                      >
-                        {shortAddress(p.address, 8, 8)}
-                      </a>
-                      <CopyButton value={p.address} />
-                    </p>
-                    <p className="mt-1 text-xs leading-relaxed text-fg-faint">
-                      {programLabel(p.program)}
-                      {p.is_base_side ? " · Base-side" : " · Quote-side"}
-                      {p.quote_is_wsol ? " · SOL quote" : ""}
-                      {p.not_measured_reason
-                        ? ` — ${p.not_measured_reason}`
-                        : ""}
-                    </p>
-                  </li>
-                ),
-              )}
-            </ul>
-          </div>
-        )}
+        <PoolCompositionStrip pools={pools} />
+        <PoolsTable pools={pools} poolsComplete={identity.pools_complete} />
       </Section>
 
       {/* Liquidity */}
@@ -1034,8 +955,8 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
           <li>
             The pool list covers the sources Tailproof can reach:
             an incomplete search is not proof no other pools exist,
-            and pools outside the measured scope were identified but
-            not measured.
+            and pools outside the measurement scope were identified
+            but not measured.
           </li>
           <li>
             Current reserve (USD) is unreliable on long-tail pools and

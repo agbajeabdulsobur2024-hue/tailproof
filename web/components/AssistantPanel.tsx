@@ -354,7 +354,7 @@ export function AssistantPanel({
     !sending && lastMessage?.role === "assistant" && ready;
 
   return (
-    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col lg:h-[calc(100vh-5rem)]">
+    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col xl:h-[calc(100vh-5rem)]">
       <div className="border-b border-line pb-3">
         <div className="flex items-start justify-between gap-2">
           <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
