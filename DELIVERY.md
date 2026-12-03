@@ -8,11 +8,10 @@ INCONCLUSIVE.**
 
 ## Headlines
 
-- **Repo:** local-only, branch `main`. GitHub remote **not created**
-  — `create_repository` failed 403 ("Resource not accessible by
-  integration"). Remaining step: the user creates the empty private
-  repo `agbajeabdulsobur2024-hue/tailproof` on github.com, then
-  `git remote add origin … && git push -u origin main`.
+- **Repo:** private GitHub `agbajeabdulsobur2024-hue/tailproof`, branch
+  `main`, pushed and in sync (created manually by the user 3 Dec 2026
+  after the GitHub App integration returned 403 on `create_repository`;
+  pushed with a dedicated GitHub-only SSH key).
 - **CoinGecko client + Route C:** working, tested, verified live.
   No silent truncation, checkpoint resume, request accounting.
 - **Route C accuracy (track C):** the 2 Dec recorded L(T) values

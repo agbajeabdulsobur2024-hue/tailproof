@@ -13,13 +13,29 @@ way to avoid saying which one you mean when it matters.
 - Founder: Abdulsobur Oladipupo Agbaje, Lagos, Nigeria, WAT (UTC+1).
   Final authority on product direction and on every decision listed
   in `docs/DECISIONS.md`.
-- This repo is research infrastructure and Signal A validation. No
-  chatbot, no Telegram bot, no MCP server, no Blink, no swaps, no
-  subscriptions, no four-signal scoring, no automated trading, no
-  universal safety score. Do not build them and do not reopen them
-  without a new explicit decision.
-- The next milestone is one validated risk claim (Gate 1), not a
-  working product surface.
+- This repo is Tailproof: evidence-backed Solana token intelligence.
+  Two tracks run in it. (1) **Research track** — Signal A validation and
+  the measurement-integrity work (D-01–D-22): research infrastructure,
+  frozen Signal A definition, no backtest with inadmissible
+  measurements, no Feb–Sep indexer before a compute/host decision.
+  (2) **Product track** — the working investigation workflow (Stage 1
+  engine, now built) and the P0 web application (Next.js + FastAPI +
+  Railway) governed by `docs/PRODUCT_BLUEPRINT.md` and
+  `docs/ARCHITECTURE_DEPLOYMENT_UI_BRIEF.md`.
+- **Supersession (D-23, founder, 3 Dec 2026):** the earlier scope lines
+  — "This repo is research infrastructure and Signal A validation" and
+  "The next milestone is one validated risk claim (Gate 1), not a
+  working product surface" — are SUPERSEDED for the product track by
+  the founder's product mission (3 Dec 2026) and the product blueprint.
+  The founder is the final authority; where documentation conflicts,
+  the latest explicitly approved decision governs. The conflict is
+  named here deliberately: the repo is no longer research-only. What
+  still stands, unchanged: no universal safety score, no Signal A
+  claims as validated, no swaps, no subscriptions, no paid services,
+  no automated trading, no four-signal scoring, no Blink. Telegram /
+  MCP / API are P1/P2 product work on the shared engine, not forbidden
+  — they are staged, not banned. The research track's boundaries
+  (§21 of the blueprint) are unchanged.
 
 ## Evidence first
 

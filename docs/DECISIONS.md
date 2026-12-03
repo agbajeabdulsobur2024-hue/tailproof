@@ -817,6 +817,78 @@ indexer yet. Do NOT run the Signal A backtest yet. The $3,000
 Bitquery purchase remains off the table unless explicitly approved.
 CoinGecko usage at synthesis: 4,480 / 500,000.
 
+## D-23 — Product track supersedes the research-only scope; locked stack (founder, 3 Dec 2026)
+
+**Decision.** Tailproof is now built on two tracks in one repo. (1)
+Research track: Signal A validation and measurement integrity (D-01–D-22)
+— unchanged boundaries (§21 of the blueprint): frozen Signal A, D-19
+scope, D-20/D-21 rules, D-22 synthesis, no measurement silently promoted
+to EXACT, no backtest with inadmissible measurements, no Feb–Sep indexer.
+(2) Product track: the Stage 1 investigation engine (this milestone) and
+the P0 web application governed by the founder's product blueprint
+(`docs/PRODUCT_BLUEPRINT.md`, received 3 Dec 2026 ~08:43 WAT) and the
+architecture/deployment/UI brief
+(`docs/ARCHITECTURE_DEPLOYMENT_UI_BRIEF.md`, received 3 Dec 2026 ~08:56
+WAT).
+
+**Superseded by this decision.** The AGENTS.md lines "This repo is
+research infrastructure and Signal A validation" and "The next milestone
+is one validated risk claim (Gate 1), not a working product surface" —
+superseded for the product track. AGENTS.md has been updated to record
+the change and name the conflict; the founder is the final authority.
+The first milestone's "simplest usable interface" instruction (CLI-first)
+is superseded by the locked stack: frontend Next.js + TypeScript +
+Tailwind CSS + shadcn/ui; backend Python + FastAPI wrapping the existing
+Tailproof modules (no fresh duplicate application); intelligence engine =
+existing modules; deployment Railway (primary; Vercel is NOT the target);
+containerisation Docker; database PostgreSQL; AI = one free LLM provider
+initially behind a provider abstraction; market data CoinGecko; blockchain
+data Solana RPC; messaging Telegram Bot API (P1). Framer marketplace
+templates are DESIGN REFERENCE only (layout, hierarchy, component
+patterns, visual direction) — the locked stack stays; do not rebuild the
+frontend in Framer or convert a Framer site into the Next.js app; respect
+template licensing (inspiration/reference only); the brief's visual
+direction still governs.
+
+**Still standing.** No universal safety score; no Signal A claims as
+validated; no swaps; no subscriptions; no paid services; no automated
+trading; no four-signal scoring; no Blink. Stages 2–7 of the blueprint
+are deferred (LLM layer, conversational web, Telegram, expanded
+intelligence, API/MCP, ecosystem/commercial) — designed for, not built.
+
+**Stages.** Stage 1 (core intelligence foundation) is this milestone.
+Stages 2–7 deferred. P0 must work: engine integrated, Next.js app,
+FastAPI backend, Railway deployment, real investigation, CoinGecko +
+on-chain evidence, deterministic report, evidence explorer, AI
+natural-language investigation with real backend tool calls, follow-up
+context, fully responsive mobile-first experience. P1 (after P0):
+Telegram, two-token comparison, history improvements, polish/demo prep.
+P2 (defer): MCP, wallets, Blinks, swaps, subscriptions/payments, full
+monitoring, full population indexer, unvalidated predictive models,
+advanced accounts. If time constrains, cut P1/P2 first — never the core
+investigation, AI experience, evidence integrity or responsive web app.
+
+## D-24 — Product report verdict and link-out rules (coordinator synthesis, 3 Dec 2026)
+
+**Decision.** (1) LOW identity yields INSUFFICIENT EVIDENCE, the same as
+UNRESOLVED (per `docs/PRODUCT.md`: "INSUFFICIENT EVIDENCE whenever
+identity is LOW or UNRESOLVED"). Previously `_verdict` in `report.py`
+only special-cased UNRESOLVED, so a LOW-identity check with all-EXACT
+measurements could return the plain-language summary. Fixed in
+`report.py` + test `test_report_low_identity_is_insufficient_evidence_even_when_exact`.
+(2) The Jupiter link-out is shown only when the verdict is the
+plain-language summary, never on an INSUFFICIENT EVIDENCE verdict. The
+module docstring already said "never on insufficient/unresolved
+identity" and the code did not honour it. Fixed in `report.py` + test
+`test_report_jupiter_link_only_on_plain_language_summary`. (3) When the
+classifier judges a measurement EXACT, the observation's limitation must
+state the intervening walk was performed and found no vault-affecting
+event; the bare Route C note ("that check has not been done") describes
+the measurement alone, not a checked EXACT measurement. Fixed in
+`service.py` (keyed on the classifier's own EXACT verdict, covering the
+empty-window exemption) + test
+`test_verified_walk_supersedes_unchecked_limitation`.
+
 ## Superseded
 
 - **Broad "cheapest path" assignment (2 Dec 2026 evening):** five

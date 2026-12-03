@@ -1,0 +1,473 @@
+"""The shared Tailproof intelligence engine (service layer).
+
+One engine, many callers: the CLI (``scripts/tailproof_check.py``)
+is a thin caller of :func:`check_mint`. Future interfaces (web,
+Telegram, API, MCP) must call this same service — never rebuild
+the investigation logic per interface. Deterministic intelligence
+works without an LLM; no LLM work lives here or anywhere in this
+milestone.
+
+Pipeline (one mint check):
+
+mint -> identity resolution -> pool discovery -> market summary
+-> Route C liquidity measurement (+ intervening-activity walk)
+-> classification -> static report (Markdown + JSON, written once
+into the evidence store).
+
+Provider access goes through the dedicated adapters
+(:class:`CoinGeckoClient`, :class:`SolanaRpcClient`); CoinGecko
+response formats are normalised at the adapter boundary
+(``tailproof.providers.coingecko.client`` dataclasses and
+``tailproof.market``), never scattered through this service.
+
+Research boundaries (blueprint §21, authoritative): frozen
+Signal A, D-19 scope, D-20/D-21 rules, D-22 synthesis. No
+measurement is silently promoted to EXACT, no backtest runs on
+inadmissible measurements, no Feb–Sep indexer.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+
+from .experiments.eligibility import save_boundary_trade
+from .experiments.evidence import EvidenceStore
+from .identity.resolve import TokenResolution, resolve_token
+from .liquidity.classifications import attach_classification
+from .liquidity.route_c import (
+    PUMPSWAP_PROGRAM_ID,
+    RAYDIUM_AMM_V4_PROGRAM_ID,
+    measure_boundary_liquidity,
+)
+from .liquidity.walk import walk_pool_vaults
+from .market import MarketSummary, summarize_pool_market
+from .providers.coingecko.client import CoinGeckoClient
+from .providers.coingecko.errors import CoinGeckoError
+from .providers.solana_rpc.client import SolanaRpcClient
+from .report import CheckReport, LiquidityObservation, build_report
+
+__all__ = [
+    "CheckOutcome",
+    "check_mint",
+    "store_report",
+    "validate_mint_address",
+]
+
+_B58 = set("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
+_PROGRAM_NAMES = {
+    RAYDIUM_AMM_V4_PROGRAM_ID: "raydium_amm_v4",
+    PUMPSWAP_PROGRAM_ID: "pumpswap",
+}
+
+
+def validate_mint_address(mint: object) -> str:
+    """Validate a mint address; return the stripped address.
+
+    Raises ValueError naming the mint problem. A mint is a base58
+    Solana address (32–44 characters); anything else is a usage
+    error, never fuzzy-matched and never investigated.
+    """
+    if not isinstance(mint, str) or not mint.strip():
+        raise ValueError("mint address is empty; a mint address is required")
+    text = mint.strip()
+    if len(text) < 32 or len(text) > 44:
+        raise ValueError(
+            f"mint address {text!r} has {len(text)} characters; a mint "
+            "address is a base58 Solana address of 32–44 characters"
+        )
+    bad = sorted({c for c in text if c not in _B58})
+    if bad:
+        raise ValueError(
+            f"mint address {text!r} contains non-base58 character(s) "
+            f"{bad}; a mint address uses only base58 characters"
+        )
+    return text
+
+
+def _parse_iso(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _to_unix(value: str) -> int | None:
+    try:
+        return int(_parse_iso(value).timestamp())
+    except (ValueError, TypeError):
+        return None
+
+
+def _find_post_t_anchor(
+    cg: CoinGeckoClient, *, pool: str, horizon: datetime
+) -> str | None:
+    """A vault signature just after T, to anchor the intervening walk.
+
+    The walk pages ``getSignaturesForAddress`` backwards from this
+    signature (``before``) to the boundary (``until``). Without an
+    anchor the walk would page from the vault's newest signature
+    through its whole later history. The anchor is the oldest trade
+    strictly after T in the first non-empty post-T window; any trade
+    shortly after T touches the vaults, so it is in the vault's
+    signature list. Returns None when no trade is found within 7
+    days after T — the walk then pages from newest and fails loud
+    at its page cap.
+    """
+    for hours in (1, 24, 24 * 7):
+        start = horizon.strftime("%Y-%m-%dT%H:%M")
+        end = (horizon + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M")
+        try:
+            result = cg.trades_range(
+                pool, start, end, max_pages=1, truncate_ok=True
+            )
+        except (CoinGeckoError, ValueError):
+            return None
+        # Newest-first: scan oldest-first and take the first trade
+        # strictly after T. The window start is minute-truncated,
+        # so the oldest trade in the window can predate T — using
+        # it as the anchor would exclude the (anchor, boundary]
+        # rows from the walk and fake an empty, "complete" walk.
+        for trade in reversed(result.trades):
+            ts = _to_unix(trade.block_timestamp) if trade.block_timestamp else None
+            if ts is not None and ts > int(horizon.timestamp()):
+                return trade.tx_hash or None
+    return None
+
+
+def store_report(
+    store: EvidenceStore, mint: str, report: CheckReport
+) -> tuple[dict, dict]:
+    """Store the Markdown + JSON report write-once; return both entries.
+
+    Retries once after a 1.1 s pause if both files land in the same
+    UTC second as an earlier report for this mint (the store
+    refuses overwrites; a same-second collision is a retry, not a
+    silent rename).
+    """
+    for attempt in range(2):
+        try:
+            md_entry = store.store(
+                report.markdown.encode(), label=f"check-{mint[:8]}",
+                suffix=".md",
+                note=f"Tailproof check report (Markdown) for mint {mint}",
+            )
+            json_entry = store.store(
+                json.dumps(report.data, indent=2).encode(),
+                label=f"check-{mint[:8]}", suffix=".json",
+                note=f"Tailproof check report (JSON) for mint {mint}",
+            )
+            return md_entry.as_dict(), json_entry.as_dict()
+        except FileExistsError:
+            if attempt == 1:
+                raise
+            time.sleep(1.1)
+    raise RuntimeError("unreachable")
+
+
+@dataclass
+class CheckOutcome:
+    """Everything one :func:`check_mint` call established.
+
+    ``status`` is ``"completed"`` when the check ran to a report
+    (even when the verdict is INSUFFICIENT EVIDENCE) and
+    ``"could_not_run"`` when pool discovery failed — a report is
+    still written in that case, so the failure is on the record,
+    and ``exit_code`` is 2. Caller-input errors (invalid mint,
+    unknown or unmeasurable requested pool) raise ValueError
+    before anything is stored.
+    """
+
+    mint: str
+    status: str
+    exit_code: int
+    resolution: TokenResolution | None = None
+    selected_pool: object = None
+    market_summaries: list[MarketSummary] = field(default_factory=list)
+    observations: list[LiquidityObservation] = field(default_factory=list)
+    evidence_entries: list[dict] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    report: CheckReport | None = None
+    report_entries: tuple[dict, dict] | None = None
+
+
+def check_mint(
+    mint: str,
+    *,
+    coingecko: CoinGeckoClient,
+    rpc: SolanaRpcClient,
+    store: EvidenceStore,
+    pool: str | None = None,
+    progress: object = None,
+) -> CheckOutcome:
+    """Run one full mint check through the shared engine.
+
+    ``progress`` is an optional callable taking one string (a
+    human-readable progress line); callers that present progress
+    pass it, headless callers leave it unset. Raises ValueError
+    for caller-input errors (requested pool unknown or not
+    measurable for this mint) before anything is stored.
+    """
+    mint = validate_mint_address(mint)
+
+    def _say(message: str) -> None:
+        if callable(progress):
+            progress(message)
+
+    errors: list[str] = []
+    evidence_entries: list[dict] = []
+
+    _say(f"Resolving identity and discovering pools for {mint}")
+    resolution = resolve_token(mint, coingecko)
+    _say(
+        f"identity confidence: {resolution.confidence.value}; "
+        f"{len(resolution.pools)} pool(s) discovered "
+        f"({len(resolution.base_side_pools)} base-side, "
+        f"{len(resolution.measurable_candidates)} measurable candidates)"
+    )
+    if resolution.pools_error:
+        _say(f"POOL DISCOVERY FAILED: {resolution.pools_error}")
+        report = build_report(
+            resolution=resolution, market_summaries=[],
+            observations=[], evidence_entries=[],
+            errors=[resolution.pools_error],
+        )
+        entries = store_report(store, mint, report)
+        return CheckOutcome(
+            mint=mint, status="could_not_run", exit_code=2,
+            resolution=resolution, errors=[resolution.pools_error],
+            report=report, report_entries=entries,
+        )
+
+    # -- pool selection ---------------------------------------------------
+    if pool is not None:
+        selected = next(
+            (p for p in resolution.base_side_pools if p.address == pool),
+            None,
+        )
+        if selected is None:
+            raise ValueError(
+                f"pool {pool} is not a discovered base-side pool for "
+                f"mint {mint}; refusing to measure an undiscovered pool"
+            )
+        if not selected.measurable_candidate:
+            raise ValueError(
+                f"pool {pool} is identified but not measured — "
+                f"{selected.not_measured_reason}"
+            )
+    else:
+        candidates = sorted(
+            resolution.measurable_candidates,
+            key=lambda p: p.pool_created_at or "9999",
+        )
+        selected = candidates[0] if candidates else None
+    if selected is None:
+        _say("no measurable pool: every discovered pool is identified, "
+             "not measured (see report §2)")
+        report = build_report(
+            resolution=resolution, market_summaries=[],
+            observations=[], evidence_entries=[], errors=errors,
+        )
+        entries = store_report(store, mint, report)
+        return CheckOutcome(
+            mint=mint, status="completed", exit_code=0,
+            resolution=resolution, errors=errors,
+            report=report, report_entries=entries,
+        )
+    _say(f"Selected pool {selected.address} "
+         f"({selected.name}, {selected.program})")
+
+    if not selected.pool_created_at:
+        errors.append(
+            f"pool {selected.address} has no pool_created_at; the "
+            "creation+24h window cannot be anchored"
+        )
+        report = build_report(
+            resolution=resolution, market_summaries=[],
+            observations=[], evidence_entries=[], errors=errors,
+        )
+        entries = store_report(store, mint, report)
+        return CheckOutcome(
+            mint=mint, status="completed", exit_code=0,
+            resolution=resolution, selected_pool=selected, errors=errors,
+            report=report, report_entries=entries,
+        )
+
+    created = _parse_iso(selected.pool_created_at)
+    horizon = created + timedelta(hours=24)
+    from_iso = created.strftime("%Y-%m-%dT%H:%M")
+    to_iso = horizon.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+    _say(f"Market summary for [{from_iso}, {to_iso})")
+    market = summarize_pool_market(
+        coingecko, pool_address=selected.address, token_mint=mint,
+        from_iso=from_iso, to_iso=to_iso,
+    )
+    if market.error:
+        _say(f"market summary incomplete: {market.error}")
+        errors.append(market.error)
+    else:
+        _say(f"{market.trade_count} trades, volume ${market.volume_usd} "
+             f"({'complete' if market.volume_complete else 'PARTIAL'})")
+
+    _say(f"Route C measurement at T = {to_iso}")
+    observations: list[LiquidityObservation] = []
+    try:
+        result = measure_boundary_liquidity(
+            pool_address=selected.address,
+            token_mint=mint,
+            creation_iso=selected.pool_created_at,
+            horizon_iso=to_iso,
+            coingecko=coingecko,
+            rpc=rpc,
+        )
+    except Exception as exc:  # MissingDataError / VaultIdentificationError / RPC
+        _say(f"MEASUREMENT FAILED: {exc}")
+        observations.append(LiquidityObservation(
+            pool=selected.address, token_mint=mint, horizon_iso=to_iso,
+            error=f"Route C measurement failed: {exc}",
+        ))
+        errors.append(f"Route C measurement failed: {exc}")
+    else:
+        _say(f"boundary tx {result.boundary_tx_hash}; "
+             f"boundary liquidity ${result.boundary_liquidity_usd}; "
+             f"side gap {result.side_gap_pct}%")
+        if result.boundary_trade is not None:
+            try:
+                evidence_entries.append(save_boundary_trade(
+                    store, result.boundary_trade,
+                    note=f"boundary trade for pool {selected.address}"))
+            except FileExistsError:
+                pass
+        program = None
+        instructions = (
+            result.vault_evidence.pool_instructions
+            if result.vault_evidence else []
+        )
+        for program_id in instructions:
+            program = _PROGRAM_NAMES.get(program_id)
+            if program:
+                break
+        boundary_unix = _to_unix(result.boundary_block_timestamp)
+        horizon_unix = int(horizon.timestamp())
+        walk = None
+        if boundary_unix is not None:
+            _say("finding a post-T anchor for the intervening walk ...")
+            anchor = _find_post_t_anchor(
+                coingecko, pool=selected.address, horizon=horizon)
+            _say(f"walking vaults over (boundary, T] "
+                 f"(anchor: {anchor[:12] if anchor else 'none'}) ...")
+            walk = walk_pool_vaults(
+                rpc, pool=selected.address, token_mint=mint,
+                sol_vault=result.sol_vault.address,
+                token_vault=result.token_vault.address,
+                boundary_signature=result.boundary_tx_hash,
+                boundary_block_time_unix=boundary_unix,
+                horizon_unix=horizon_unix,
+                program=program,
+                before_signature=anchor,
+                store=store,
+            )
+            _say(f"walk: {walk.rows_seen} rows, "
+                 f"{walk.in_window_signatures} in-window, "
+                 f"{walk.lp_event_count} LP events, "
+                 f"{walk.unknown_count} unknown, "
+                 f"complete={walk.walk_complete}")
+            evidence_entries.extend(walk.evidence_entries)
+        measurement = result.to_dict()
+        if walk is not None:
+            measurement.update({
+                "intervening_check_performed": True,
+                "intervening_check_partial": walk.intervening_check_partial,
+                "walk_complete": walk.walk_complete,
+                "walk_truncated": not walk.walk_complete,
+                "walk_error": "; ".join(walk.walk_reasons) or None,
+                "deposit_detection_verified": walk.deposit_detection_verified,
+                "deposit_detection_program": walk.deposit_detection_program,
+                "deposit_detection_evidence": walk.deposit_detection_evidence,
+                "intervening_lp_events": walk.lp_event_count,
+                "intervening_events": [
+                    {"kind": e["kind"]} for e in walk.events
+                ],
+                "intervening_unexplained": walk.unknown_count,
+                "boundary_verified_onchain_last": (
+                    walk.boundary_verified_onchain_last
+                ),
+                "pool_program": program,
+                "quote_asset": "SOL",
+            })
+        else:
+            measurement.update({
+                "intervening_check_performed": False,
+                "boundary_verified_onchain_last": None,
+                "pool_program": program,
+                "quote_asset": "SOL",
+            })
+        classified = attach_classification(measurement)
+        # The Route C limitation note ("that check has not been done")
+        # describes the bare measurement. Once the classifier has
+        # judged this measurement EXACT, the intervening evidence was
+        # sufficient — including via the empty-window exemption (no
+        # in-window vault transaction at all, so no deposit
+        # classification was needed) — and the observation must say
+        # so. The classifier is the authority here, not a re-stated
+        # conjunction: re-implementing its gate would drift from
+        # rules v2026-12-03.3.
+        limitation = result.limitation
+        if (walk is not None
+                and classified.get("classification") == "EXACT"):
+            limitation = (
+                "Boundary-trade balance: liquidity seconds before T. "
+                "The intervening vault walk over (boundary, T] is "
+                "complete: "
+                f"{walk.rows_seen} rows examined, "
+                f"{walk.lp_event_count} LP events, "
+                f"{walk.unknown_count} unknown events — no "
+                "vault-affecting event was found between the boundary "
+                "trade and T."
+            )
+        observations.append(LiquidityObservation(
+            pool=selected.address,
+            token_mint=mint,
+            horizon_iso=to_iso,
+            boundary_tx_hash=result.boundary_tx_hash,
+            boundary_liquidity_usd=str(result.boundary_liquidity_usd),
+            side_gap_pct=str(result.side_gap_pct),
+            data_quality=result.data_quality,
+            classification=classified.get("classification"),
+            classification_reasons=list(
+                classified.get("classification_reasons") or []),
+            classification_version=classified.get("classification_version"),
+            limitation=limitation,
+            walk_complete=walk.walk_complete if walk else None,
+            deposit_detection_verified=(
+                walk.deposit_detection_verified if walk else None),
+            boundary_verified_onchain_last=(
+                walk.boundary_verified_onchain_last if walk else None),
+            lp_event_count=walk.lp_event_count if walk else None,
+            unknown_event_count=walk.unknown_count if walk else None,
+            evidence_refs=[
+                f"boundary tx {result.boundary_tx_hash}",
+                f"pool {selected.address}",
+                *(f"evidence {e['filename']} sha256 {e['sha256']}"
+                  for e in evidence_entries),
+            ],
+        ))
+        _say(f"classification: {classified.get('classification')} "
+             f"(rules {classified.get('classification_version')})")
+
+    _say("Writing report")
+    report = build_report(
+        resolution=resolution,
+        market_summaries=[market],
+        observations=observations,
+        evidence_entries=evidence_entries,
+        errors=errors,
+    )
+    entries = store_report(store, mint, report)
+    return CheckOutcome(
+        mint=mint, status="completed", exit_code=0,
+        resolution=resolution, selected_pool=selected,
+        market_summaries=[market], observations=observations,
+        evidence_entries=evidence_entries, errors=errors,
+        report=report, report_entries=entries,
+    )

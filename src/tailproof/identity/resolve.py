@@ -1,0 +1,336 @@
+"""Resolve a token mint to a TokenRecord + discovered pools (live).
+
+Builds on :mod:`tailproof.identity.lineage`: the mint is the
+identity, pools come from CoinGecko ``tokens/{mint}/pools`` with
+the base-side filter applied, and :func:`assess_confidence` assigns
+the confidence level.
+
+Rules enforced here:
+
+- A matching name/symbol is NOT proof of identity. The record's
+  identity is the mint address; the name/symbol from the token
+  endpoint are reported as provider-supplied metadata, dated by
+  the check, and never used to declare a token original or
+  authentic.
+- CoinGecko gives ``pool_created_at`` but no creation signature,
+  so a record built from this resolver alone is at most MEDIUM
+  (every pool has a timestamp, none has a creation signature).
+  UNRESOLVED still stops everything downstream.
+- LaunchLab lineage is UNKNOWN. The token endpoint's
+  ``launchpad_details`` are a hint only (verified wrong for JOB),
+  and no migration link is asserted from them. A migration
+  destination is recorded only when corroborated by pool evidence
+  (same base mint, creation ordering, curve reserve $0) — which
+  this resolver does not attempt: it reports the lineage as
+  UNKNOWN unless a caller supplies an attested link.
+- Quote-side pools are displayed (they are real pools where the
+  token appears as the quote asset) but are never treated as the
+  token's pools.
+- Program: the CoinGecko ``dex`` id names the DEX, not the
+  on-chain program. ``"raydium"`` does not distinguish AMM V4
+  from CPMM/CLMM, so a Raydium pool's program is reported as
+  NOT ESTABLISHED from CoinGecko data and is only established
+  later, from a swap instruction's program id during measurement.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from ..providers.coingecko.client import (
+    CoinGeckoClient,
+    TokenPool,
+    TokenPoolsResult,
+)
+from ..providers.coingecko.errors import CoinGeckoError
+from .lineage import (
+    Confidence,
+    PoolRecord,
+    TokenRecord,
+    assess_confidence,
+)
+
+__all__ = [
+    "DiscoveredPool",
+    "TokenResolution",
+    "LAUNCHLAB_LINEAGE_UNKNOWN",
+    "program_label",
+    "is_measurable_candidate",
+    "resolve_token",
+]
+
+WSOL_MINT = "So11111111111111111111111111111111111111112"
+
+LAUNCHLAB_LINEAGE_UNKNOWN = (
+    "LaunchLab lineage is UNKNOWN: no verified linkage from a "
+    "LaunchLab curve pool to a destination pool exists in the "
+    "evidence available to this check. A destination is neither "
+    "asserted nor ruled out."
+)
+
+# CoinGecko dex ids that may hold a D-19 measurable pool (Raydium
+# AMM V4 or PumpSwap, SOL-quote only). "raydium" is provisional:
+# the dex id does not distinguish AMM V4 / CPMM / CLMM, so the
+# program is established only at measurement time, from the swap
+# instruction. Every other dex is identified and displayed but
+# never measured by Route C.
+_MEASURABLE_DEXES = frozenset({"pumpswap", "raydium"})
+
+
+def program_label(dex: str | None) -> str:
+    """Human-readable program/launchpad label for a CoinGecko dex id."""
+    labels = {
+        "pumpswap": "pumpswap",
+        "raydium": (
+            "raydium (AMM version NOT ESTABLISHED from CoinGecko "
+            "data — the dex id does not distinguish AMM V4 / CPMM / CLMM)"
+        ),
+        "pump-fun": "pump.fun bonding curve",
+        "meteora": "meteora",
+        "orca": "orca",
+    }
+    if dex is None:
+        return "unknown dex"
+    return labels.get(dex, dex)
+
+
+def is_measurable_candidate(pool: "DiscoveredPool") -> bool:
+    """May this pool be attempted by Route C (D-19 scope)?
+
+    Only base-side PumpSwap / Raydium SOL-quote pools. A Raydium
+    candidate is provisional until the swap instruction proves
+    AMM V4; anything else is identified, never measured.
+    """
+    return (
+        pool.is_base_side
+        and pool.dex in _MEASURABLE_DEXES
+        and pool.quote_is_wsol
+    )
+
+
+@dataclass
+class DiscoveredPool:
+    """One pool discovered for a mint, with its measurement status."""
+
+    address: str
+    name: str | None
+    dex: str | None
+    base_token_address: str | None
+    quote_token_address: str | None
+    pool_created_at: str | None
+    fdv_usd: str | None = None
+    reserve_in_usd: str | None = None
+    queried_mint: str = ""
+
+    @property
+    def is_base_side(self) -> bool:
+        return bool(self.base_token_address) and (
+            self.base_token_address == self.queried_mint
+        )
+
+    @property
+    def quote_is_wsol(self) -> bool:
+        return self.quote_token_address == WSOL_MINT
+
+    @property
+    def program(self) -> str:
+        return program_label(self.dex)
+
+    @property
+    def measurable_candidate(self) -> bool:
+        return is_measurable_candidate(self)
+
+    @property
+    def not_measured_reason(self) -> str | None:
+        """Why this pool is not measured, or None if it is a candidate."""
+        if not self.is_base_side:
+            return (
+                "identified, not measured — the token is the quote "
+                "asset of this pool, not the base asset"
+            )
+        if self.dex not in _MEASURABLE_DEXES:
+            return (
+                "identified, not measured — dex "
+                f"{self.dex or 'unknown'} is outside the D-19 Route C "
+                "measurement scope (Raydium AMM V4 / PumpSwap SOL-quote only)"
+            )
+        if not self.quote_is_wsol:
+            if self.quote_token_address is None:
+                return (
+                    "identified, not measured — quote asset could "
+                    "not be established; the pilot is SOL-quote "
+                    "only (D-19)"
+                )
+            return (
+                "identified, not measured — quote asset is not SOL; "
+                "the pilot is SOL-quote only (D-19)"
+            )
+        return None
+
+    def to_dict(self) -> dict:
+        return {
+            "address": self.address,
+            "name": self.name,
+            "dex": self.dex,
+            "program": self.program,
+            "base_token_address": self.base_token_address,
+            "quote_token_address": self.quote_token_address,
+            "pool_created_at": self.pool_created_at,
+            "fdv_usd": self.fdv_usd,
+            "reserve_in_usd": self.reserve_in_usd,
+            "is_base_side": self.is_base_side,
+            "quote_is_wsol": self.quote_is_wsol,
+            "measurable_candidate": self.measurable_candidate,
+            "not_measured_reason": self.not_measured_reason,
+        }
+
+
+@dataclass
+class TokenResolution:
+    """Everything one mint lookup established (and what it did not)."""
+
+    mint: str
+    name: str | None
+    symbol: str | None
+    decimals: int | None
+    record: TokenRecord
+    pools: list[DiscoveredPool] = field(default_factory=list)
+    launchpad_hint: dict | None = None
+    launchpad_note: str = LAUNCHLAB_LINEAGE_UNKNOWN
+    token_lookup_error: str | None = None
+    pools_error: str | None = None
+    pools_complete: bool = True
+
+    @property
+    def confidence(self) -> Confidence | None:
+        return self.record.confidence
+
+    @property
+    def base_side_pools(self) -> list[DiscoveredPool]:
+        return [p for p in self.pools if p.is_base_side]
+
+    @property
+    def quote_side_pools(self) -> list[DiscoveredPool]:
+        return [p for p in self.pools if not p.is_base_side]
+
+    @property
+    def measurable_candidates(self) -> list[DiscoveredPool]:
+        return [p for p in self.pools if p.measurable_candidate]
+
+    def to_dict(self) -> dict:
+        return {
+            "mint": self.mint,
+            "name": self.name,
+            "symbol": self.symbol,
+            "decimals": self.decimals,
+            "confidence": (
+                self.record.confidence.value if self.record.confidence else None
+            ),
+            "pools": [p.to_dict() for p in self.pools],
+            "launchpad_hint": self.launchpad_hint,
+            "launchpad_note": self.launchpad_note,
+            "token_lookup_error": self.token_lookup_error,
+            "pools_error": self.pools_error,
+            "pools_complete": self.pools_complete,
+        }
+
+
+def _discovered(pool: TokenPool) -> DiscoveredPool:
+    return DiscoveredPool(
+        address=pool.address,
+        name=pool.name,
+        dex=pool.dex,
+        base_token_address=pool.base_token_address,
+        quote_token_address=pool.quote_token_address,
+        pool_created_at=pool.pool_created_at,
+        fdv_usd=pool.fdv_usd,
+        reserve_in_usd=pool.reserve_in_usd,
+        queried_mint=pool.queried_mint,
+    )
+
+
+def resolve_token(
+    mint: str,
+    client: CoinGeckoClient,
+    *,
+    network: str = "solana",
+    max_pool_pages: int | None = None,
+) -> TokenResolution:
+    """Resolve one mint via CoinGecko: token metadata + pool discovery.
+
+    Both lookups are attempted independently: a failed token lookup
+    does not discard a successful pool discovery (name/symbol are
+    metadata, not identity), and a failed pool lookup is recorded
+    as an error on the resolution — never as "no pools exist".
+    This function never raises CoinGeckoError: a failed pool
+    discovery is recorded as ``pools_error`` and the resolution
+    carries an UNRESOLVED record. Callers that need a hard failure
+    should check ``pools_error`` / ``confidence`` instead of
+    assuming success.
+    """
+    if not isinstance(mint, str) or not mint.strip():
+        raise ValueError("mint must be a non-empty token address")
+    mint = mint.strip()
+
+    name: str | None = None
+    symbol: str | None = None
+    decimals: int | None = None
+    launchpad_hint: dict | None = None
+    token_error: str | None = None
+    try:
+        attrs = client.get_token(network, mint)
+        name = attrs.get("name")
+        symbol = attrs.get("symbol")
+        raw_decimals = attrs.get("decimals")
+        decimals = int(raw_decimals) if isinstance(raw_decimals, int) else None
+        hint = attrs.get("launchpad_details")
+        launchpad_hint = dict(hint) if isinstance(hint, dict) else None
+    except (CoinGeckoError, ValueError) as exc:
+        token_error = f"token lookup failed: {exc}"
+
+    pools: list[DiscoveredPool] = []
+    pools_error: str | None = None
+    pools_complete = True
+    try:
+        result: TokenPoolsResult = client.get_token_pools(
+            mint, network=network, max_pages=max_pool_pages
+        )
+        pools = [_discovered(p) for p in result.pools]
+        # Deterministic report order: earliest creation first,
+        # pools without a known creation time last (CoinGecko's
+        # returned order varies run to run).
+        pools.sort(key=lambda p: (p.pool_created_at is None,
+                                  p.pool_created_at or ""))
+        pools_complete = result.complete
+    except (CoinGeckoError, ValueError) as exc:
+        pools_error = f"pool discovery failed: {exc}"
+        pools_complete = False
+
+    pool_records = [
+        PoolRecord(
+            address=p.address,
+            launchpad=p.dex or "unknown",
+            creation_ts=p.pool_created_at,
+        )
+        for p in pools
+        if p.is_base_side
+    ]
+    record = TokenRecord(mint=mint, pools=pool_records)
+    assess_confidence(record)
+    if pools_error is not None:
+        # No pools were established at all: the record cannot be
+        # resolved from this check, whatever the token lookup said.
+        record.confidence = Confidence.UNRESOLVED
+
+    return TokenResolution(
+        mint=mint,
+        name=name,
+        symbol=symbol,
+        decimals=decimals,
+        record=record,
+        pools=pools,
+        launchpad_hint=launchpad_hint,
+        token_lookup_error=token_error,
+        pools_error=pools_error,
+        pools_complete=pools_complete,
+    )

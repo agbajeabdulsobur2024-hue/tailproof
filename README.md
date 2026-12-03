@@ -1,19 +1,19 @@
 # Tailproof
 
-Evidence-backed Solana token risk checks. Research infrastructure and
-Signal A validation — not the product. No chatbot, no swaps, no trading.
+Evidence-backed Solana token risk checks. Stage 1 investigation engine
+built (mint → identity → pools → market data → on-chain evidence →
+report); P0 web application (Next.js + FastAPI + Railway) in progress
+per `docs/ARCHITECTURE_DEPLOYMENT_UI_BRIEF.md`. Signal A is UNVALIDATED;
+the experiment verdict is INCONCLUSIVE. See `docs/RESEARCH_STATUS.md`.
 
-**Status (2 Dec 2026):** research infrastructure in progress. Signal A is
-UNVALIDATED; the experiment verdict is INCONCLUSIVE. See
-`docs/RESEARCH_STATUS.md`.
+**Status (3 Dec 2026):** product milestone complete; 641 tests passing.
+See `docs/DELIVERY_2026-12-03_PRODUCT.md`.
 
-**Repo status:** local Git repository. The private GitHub repository
-`agbajeabdulsobur2024-hue/tailproof` could not be created via the GitHub
-App integration (403 "Resource not accessible by integration" on
-`create_repository`, 2 Dec 2026). Until the empty private repo is created
-on github.com (or the App is granted repo-creation permission), this repo
-has no remote — push is pending that one manual step. Nothing else is
-blocked: all work below is local and reproducible.
+**Repo status:** private GitHub repository
+`agbajeabdulsobur2024-hue/tailproof`, branch `main`, pushed and in sync.
+Remote operations require the dedicated GitHub-only key
+(`~/.ssh/id_github_tailproof`) via `GIT_SSH_COMMAND` — the default key
+is the VPS key and GitHub rejects it.
 
 ## Layout
 

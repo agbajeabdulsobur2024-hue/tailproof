@@ -363,3 +363,23 @@ evidence/ (write-once reports + manifests, hashed)
 | Population discovery (Route A one-day Old Faithful test) | Planned / in progress on another track |
 | Signal A experiment run on a real cohort | Blocked — no population frame yet; NOT authorised (D-16, D-19) |
 | Any product surface (chat, API, Telegram, MCP, Blink, swaps) | Out of scope |
+
+**Update — product milestone (3 Dec 2026, D-23/D-24).** The rows above
+describe the state during the Route C milestone and are now stale in four
+places; the table is preserved, the corrections are: (1) Vault
+identification by instruction layout is BUILT (`identify_vaults`,
+`VaultIdentification`, `resolve_account_keys`; multi-hop fix verified).
+(2) Boundary Trade saving at measurement time is BUILT
+(`attach_boundary_trade` wired into `measure_boundary_liquidity`, plus
+`from_dict` round-trip validation). (3) Identity resolution is BUILT
+(`identity/resolve.py::resolve_token`, live CoinGecko token→pools). (4)
+Product surface is NO LONGER out of scope: the Stage 1 engine is built
+(`service.check_mint` as the shared engine + thin CLI
+`scripts/tailproof_check.py` + static Markdown/JSON reports), and the P0
+web application (Next.js + FastAPI + Railway) is in progress per the
+founder's blueprint and deployment brief. New in this milestone: walk
+driver (`liquidity/walk.py`), market summary (`market.py`), report
+builder (`report.py`), CoinGecko `get_token` / `get_token_pools`.
+Research track unchanged: Signal A still INCONCLUSIVE, experiment not
+authorised, no Feb–Sep indexer. See `docs/DELIVERY_2026-12-03_PRODUCT.md`
+and `docs/IMPLEMENTATION_ASSESSMENT.md`.

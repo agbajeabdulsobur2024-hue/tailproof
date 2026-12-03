@@ -20,9 +20,10 @@ evidence), **INFERRED** (follows from verified facts), **UNKNOWN**
 | Route C milestone: measurement classifications (track (c)) + multi-hop vault fix (track (a)) + expanded validation (track (b)) | 3 Dec | Classifications built (80 new tests); multi-hop fix VERIFIED landed, full suite 310 passed, 0 failed; 15-pool sample 8 EXACT / 3 APPROXIMATE / 4 UNAVAILABLE at the time — **CORRECTED by the audit milestone (3 Dec, D-22) to 0 EXACT / 11 APPROXIMATE / 4 UNAVAILABLE**; verdict CONDITIONAL NO for unrestricted cohort scale, CONDITIONAL GO for a scoped pilot (D-16) |
 
 **Standing position:** Signal A is UNVALIDATED. No predictive signal
-is validated. No historical population exists. No product is built.
-The next milestone is one validated risk claim (Gate 1), not a working
-chatbot.
+is validated. No historical population exists. The Stage 1 product engine
+is built (see the product milestone row below); the next research
+milestone remains one validated risk claim (Gate 1), and the product
+track proceeds in parallel under D-23.
 
 ## Phase 1 — Feasibility: can free GeckoTerminal supply historical OHLCV for inactive/migrated Solana pools?
 

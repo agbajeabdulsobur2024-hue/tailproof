@@ -53,6 +53,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from ..experiments.eligibility import BoundaryTrade, attach_boundary_trade
 from ..providers.coingecko.client import CoinGeckoClient, Trade
 from ..providers.coingecko.errors import MissingDataError
 from ..providers.solana_rpc.client import SolanaRpcClient, resolve_account_keys
@@ -194,6 +195,11 @@ class RouteCResult:
     limitation: str = LIMITATION_NOTE
     raw_transaction: dict = field(default_factory=dict, repr=False)
     vault_evidence: VaultIdentification | None = None
+    # D-18: the boundary Trade saved with the measurement (original
+    # prices + timestamp + slot + signature). Built in
+    # measure_boundary_liquidity from the live trade and the RPC
+    # transaction; without it the eligibility gate admits nothing.
+    boundary_trade: BoundaryTrade | None = None
 
     def to_dict(self) -> dict:
         """JSON-serialisable form (Decimals as strings, raw tx included)."""
@@ -208,6 +214,17 @@ class RouteCResult:
                 evidence[vault_key]["ui_amount"] = str(
                     evidence[vault_key]["ui_amount"]
                 )
+        # The boundary Trade is stamped via attach_boundary_trade so
+        # the serialised record carries exactly the D-18 record the
+        # eligibility gate requires. asdict() already rendered the
+        # dataclass to a dict; attach_boundary_trade re-stamps it
+        # from the validated BoundaryTrade, replacing that rendering
+        # with the canonical to_dict() form (Decimals as strings).
+        if self.boundary_trade is not None:
+            data.pop("boundary_trade", None)
+            data = attach_boundary_trade(data, self.boundary_trade)
+        else:
+            data.pop("boundary_trade", None)
         return data
 
 
@@ -583,6 +600,58 @@ def measure_boundary_liquidity(
         raw_transaction=tx,
         vault_evidence=identification,
     )
+    # D-18: save the boundary Trade with the measurement (original
+    # prices + timestamp + slot + signature) so the eligibility
+    # gate can admit it. The prices come from the trade; the slot
+    # and block time come from the RPC transaction (the CoinGecko
+    # Trade carries no slot). If the transaction carries no integer
+    # slot, no Trade can be validly stamped: the measurement is
+    # returned without one (and the gate will refuse it) rather
+    # than stamping a half-record.
+    slot = tx.get("slot")
+    block_time = tx.get("blockTime")
+    if isinstance(slot, int) and not isinstance(slot, bool):
+        try:
+            result.boundary_trade = BoundaryTrade(
+                signature=trade.tx_hash,
+                block_timestamp=trade.block_timestamp,
+                slot=slot,
+                price_from_in_usd=trade.price_from_in_usd,
+                price_to_in_usd=trade.price_to_in_usd,
+                block_time=(
+                    block_time if isinstance(block_time, int)
+                    and not isinstance(block_time, bool) else None
+                ),
+                kind=trade.kind,
+                volume_in_usd=trade.volume_in_usd,
+                from_token_address=trade.from_token_address,
+                to_token_address=trade.to_token_address,
+                from_token_amount=trade.from_token_amount,
+                to_token_amount=trade.to_token_amount,
+                pool=pool_address,
+                horizon_iso=result.horizon_iso,
+            )
+            # Validate the stamped record round-trips through the
+            # gate's own reader before the result leaves here: a
+            # BoundaryTrade that cannot be re-validated from its
+            # serialised form is not stamped at all.
+            BoundaryTrade.from_dict(result.boundary_trade.to_dict())
+            attach_boundary_trade(result.to_dict(), result.boundary_trade)
+        except (ValueError, TypeError) as exc:
+            logger.warning(
+                "Route C pool=%s boundary Trade could not be stamped "
+                "(D-18): %s; measurement returned without it and the "
+                "eligibility gate will refuse it",
+                pool_address, exc,
+            )
+            result.boundary_trade = None
+    else:
+        logger.warning(
+            "Route C pool=%s RPC transaction carries no integer slot; "
+            "boundary Trade not stamped (D-18) and the eligibility "
+            "gate will refuse this measurement",
+            pool_address,
+        )
     logger.info(
         "Route C pool=%s boundary_liquidity_usd=%s side_gap_pct=%s quality=%s",
         pool_address, f"{total:.2f}", f"{side_gap:.2f}", quality,

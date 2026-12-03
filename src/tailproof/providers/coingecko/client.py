@@ -56,6 +56,8 @@ logger = logging.getLogger(__name__)
 
 BASE_PATH = "/onchain"
 PAGE_SIZE = 100  # documented CoinGecko trades/range page size
+TOKEN_POOLS_PAGE_SIZE = 20  # verified live 3 Dec 2026: token->pools returns 20/page
+WSOL_MINT = "So11111111111111111111111111111111111111112"
 MIN_INTERVAL_S = 60.0 / RATE_LIMIT_PER_MINUTE  # 0.12 s between requests
 _ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:?\d{2})?$")
 _UNIX_RE = re.compile(r"^\d{9,}$")
@@ -98,6 +100,129 @@ class Trade:
     price_from_in_usd: Decimal | None
     price_to_in_usd: Decimal | None
     raw: dict = field(repr=False)
+
+
+@dataclass
+class TokenPool:
+    """One pool from ``GET /onchain/networks/{network}/tokens/{mint}/pools``.
+
+    The endpoint returns pools where the token is the base token OR
+    the quote token (verified live: JOB appears as the quote token
+    of pump.fun pools for other mints). ``is_base_side`` is False
+    for those — callers MUST filter to base-side pools before
+    treating a pool as belonging to the token. ``dex`` is the
+    CoinGecko dex id (``"pumpswap"``, ``"raydium"``, ``"pump-fun"``,
+    ``"orca"``, ``"meteora"``, ...): it names the DEX, not the
+    on-chain program — ``"raydium"`` does not distinguish AMM V4
+    from CPMM/CLMM, so the program is only established later, from
+    a swap instruction's program id (see ``route_c``).
+    ``reserve_in_usd`` is carried verbatim and is NOT trusted: the
+    current reserve is unreliable on long-tail pools (ABR $3.5B vs
+    $3.2k FDV, verified) and is never used as historical liquidity.
+    """
+
+    address: str
+    name: str | None
+    dex: str | None
+    base_token_address: str | None
+    quote_token_address: str | None
+    pool_created_at: str | None
+    fdv_usd: str | None = None
+    reserve_in_usd: str | None = None
+    base_token_price_usd: str | None = None
+    queried_mint: str = ""
+    raw: dict = field(repr=False, default_factory=dict)
+
+    @property
+    def is_base_side(self) -> bool:
+        """True when the queried mint is this pool's base token."""
+        return bool(self.base_token_address) and (
+            self.base_token_address == self.queried_mint
+        )
+
+    @property
+    def quote_is_wsol(self) -> bool:
+        """True when the pool's quote token is WSOL (a SOL-quote pool)."""
+        return self.quote_token_address == WSOL_MINT
+
+    def to_dict(self) -> dict:
+        return {
+            "address": self.address,
+            "name": self.name,
+            "dex": self.dex,
+            "base_token_address": self.base_token_address,
+            "quote_token_address": self.quote_token_address,
+            "pool_created_at": self.pool_created_at,
+            "fdv_usd": self.fdv_usd,
+            "reserve_in_usd": self.reserve_in_usd,
+            "base_token_price_usd": self.base_token_price_usd,
+            "is_base_side": self.is_base_side,
+            "quote_is_wsol": self.quote_is_wsol,
+            "queried_mint": self.queried_mint,
+        }
+
+
+@dataclass
+class TokenPoolsResult:
+    """Result of a ``tokens/{mint}/pools`` fetch."""
+
+    mint: str
+    pools: list[TokenPool]
+    pages_fetched: int
+    complete: bool = True  # False only when TruncatedError was raised (via exception)
+
+    @property
+    def base_side_pools(self) -> list[TokenPool]:
+        return [p for p in self.pools if p.is_base_side]
+
+    @property
+    def quote_side_pools(self) -> list[TokenPool]:
+        return [p for p in self.pools if not p.is_base_side]
+
+
+def _strip_network_prefix(token_id: str | None) -> str | None:
+    """``"solana_<mint>"`` -> ``"<mint>"``; anything else returned as-is."""
+    if not token_id:
+        return None
+    return token_id.split("_", 1)[1] if "_" in token_id else token_id
+
+
+def parse_token_pool(item: dict, mint: str) -> TokenPool:
+    """Parse one ``data`` item of a token->pools page.
+
+    ``mint`` is the queried mint: a pool is base-side for it only
+    when the relationship's base token id matches it.
+    """
+    attrs = item.get("attributes") or {}
+    rels = item.get("relationships") or {}
+
+    def _rel_id(name: str) -> str | None:
+        rel = rels.get(name) or {}
+        data = rel.get("data") or {}
+        return _strip_network_prefix(data.get("id")) if isinstance(data, dict) else None
+
+    base = _rel_id("base_token")
+    return TokenPool(
+        address=attrs.get("address") or "",
+        name=attrs.get("name"),
+        dex=_rel_id("dex"),
+        base_token_address=base,
+        quote_token_address=_rel_id("quote_token"),
+        pool_created_at=attrs.get("pool_created_at"),
+        fdv_usd=(
+            str(attrs["fdv_usd"]) if attrs.get("fdv_usd") is not None else None
+        ),
+        reserve_in_usd=(
+            str(attrs["reserve_in_usd"])
+            if attrs.get("reserve_in_usd") is not None else None
+        ),
+        base_token_price_usd=(
+            str(attrs["base_token_price_usd"])
+            if attrs.get("base_token_price_usd") is not None else None
+        ),
+        queried_mint=mint,
+        raw=item,
+    )
 
 
 @dataclass
@@ -299,6 +424,102 @@ class CoinGeckoClient:
                 f"pool endpoint returned no attributes for {pool_address}"
             )
         return data["attributes"]
+
+    def get_token(self, network: str, token_address: str) -> dict:
+        """``GET /onchain/networks/{network}/tokens/{token}`` — token attributes.
+
+        The returned ``attributes`` include ``name``, ``symbol``,
+        ``decimals`` and ``launchpad_details``. The launchpad
+        details are a HINT only: they are verified wrong for JOB
+        (``completed: false`` despite its 27 Oct 2026 migration),
+        so they are never treated as lineage proof.
+        """
+        body = self._request(
+            "GET", f"/onchain/networks/{network}/tokens/{token_address}"
+        )
+        if not isinstance(body, dict):
+            raise MissingDataError("token endpoint returned a non-object body")
+        data = body.get("data")
+        if not isinstance(data, dict) or not isinstance(data.get("attributes"), dict):
+            raise MissingDataError(
+                f"token endpoint returned no attributes for {token_address}"
+            )
+        return data["attributes"]
+
+    def get_token_pools(
+        self,
+        mint: str,
+        *,
+        network: str = "solana",
+        max_pages: int | None = None,
+    ) -> TokenPoolsResult:
+        """``GET /onchain/networks/{network}/tokens/{mint}/pools`` — all pools for a mint.
+
+        Verified live 3 Dec 2026 (ACT, JOB):
+
+        - 20 pools per page, ``?page=N``; the response carries no
+          ``meta`` pagination object, so the last page is the one
+          returning fewer than 20 items.
+        - The endpoint returns pools where the mint is the base
+          token OR the quote token. Every returned pool is kept in
+          the result, but only base-side pools belong to the token
+          — see :attr:`TokenPool.is_base_side` and
+          :attr:`TokenPoolsResult.base_side_pools`.
+        - Each pool carries ``pool_created_at`` (the T anchor),
+          ``reserve_in_usd`` (unreliable on long-tail pools — never
+          used as historical liquidity) and a ``dex`` relationship
+          id (``"pumpswap"``, ``"raydium"``, ``"pump-fun"``,
+          ``"orca"``, ``"meteora"``, ...).
+
+        No silent truncation: with ``max_pages`` set and the last
+        fetched page still full (20 items), :class:`TruncatedError`
+        is raised — a capped fetch must never look complete, and
+        an incomplete pool search is never proof no other pools
+        exist. Without ``max_pages`` pagination runs to the short
+        final page.
+        """
+        if not isinstance(mint, str) or not mint.strip():
+            raise ValueError("mint must be a non-empty token address")
+        mint = mint.strip()
+        if max_pages is not None and max_pages < 1:
+            raise ValueError("max_pages must be >= 1")
+        pools: list[TokenPool] = []
+        pages = 0
+        while True:
+            pages += 1
+            body = self._request(
+                "GET",
+                f"/onchain/networks/{network}/tokens/{mint}/pools?page={pages}",
+            )
+            if not isinstance(body, dict):
+                raise MissingDataError("token pools endpoint returned a non-object body")
+            data = body.get("data")
+            if data is None:
+                raise MissingDataError("token pools endpoint returned no 'data' field")
+            if not isinstance(data, list):
+                raise MissingDataError("token pools 'data' is not a list")
+            for item in data:
+                if not isinstance(item, dict):
+                    continue
+                pool = parse_token_pool(item, mint)
+                if pool.address:
+                    pools.append(pool)
+            logger.info(
+                "tokens/%s/pools page=%d pools=%d",
+                mint[:8], pages, len(data),
+            )
+            if len(data) < TOKEN_POOLS_PAGE_SIZE:
+                break
+            if max_pages is not None and pages >= max_pages:
+                raise TruncatedError(
+                    f"tokens/{mint}/pools hit max_pages={max_pages} with a "
+                    f"full page ({TOKEN_POOLS_PAGE_SIZE} pools) still "
+                    f"returned ({len(pools)} pools so far); the pool list "
+                    "is incomplete — raise max_pages or resume paging"
+                )
+        return TokenPoolsResult(
+            mint=mint, pools=pools, pages_fetched=pages, complete=True,
+        )
 
     # -- trades/range ----------------------------------------------------
     def trades_range(

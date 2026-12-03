@@ -211,3 +211,53 @@ readings this milestone: 4,206 (start) → 4,261 (track (c) finish)
 → 4,262 (track (b) finish) → 4,263 (track (a) finish) → 4,480
 (coordinator synthesis). Total milestone spend: 274 calls, all
 live-test and probe calls. $0 total.
+
+## 8. Created in this repo during the first product milestone (tracks 1/A/B + coordinator synthesis, 3 Dec 2026)
+
+Stage 1 core intelligence foundation: mint → identity → pools → market
+data → on-chain evidence → investigation report. Full report:
+`docs/DELIVERY_2026-12-03_PRODUCT.md`. Blueprint mapping in its
+Appendix A. Implementation assessment for the deployment brief:
+`docs/IMPLEMENTATION_ASSESSMENT.md`. Decisions D-23 (product track
+supersedes research-only scope; locked stack) and D-24 (verdict/link
+rules) in `docs/DECISIONS.md`.
+
+New engine modules (sha256 at synthesis commit):
+
+- `src/tailproof/service.py` — 9d619f12626851abab6a046e13b607a5381998e84170147ecab70413ddf71c9b
+- `src/tailproof/market.py` — f4ce1381c1e66fecf6b14386f819cf2ac6e0cc8d859295b619b921c349a29bfe
+- `src/tailproof/report.py` — 7e0ac4a9b9707975102a9f314d1d450eeb795eea8f37ad8f10e9ad703dae09c3
+- `src/tailproof/identity/resolve.py` — 47d5fe8e97f4f0195c38ba70a2300d34f0384716480f888285203038b523c595
+- `src/tailproof/liquidity/walk.py` — 0b9bb0bfb3165d3a37d6999a716c1a67c6bb7487aeb148068cc0464fe7465618
+- `scripts/tailproof_check.py` — 4debe5f59f2e3e8a6525455dfa0719417dde16436e7e7e769c224ca54ce7468f
+
+Modified: `src/tailproof/providers/coingecko/client.py`
+(`get_token`/`get_token_pools`), `src/tailproof/liquidity/route_c.py`
+(D-18 stamping + `from_dict` round-trip validation).
+
+Tests: 211 new (208 Track B + 3 coordinator synthesis). Full suite at
+synthesis: **641 passed, 0 failed** (coordinator's independent run).
+Baseline at milestone start (coordinator's run): 427 passed, 3 failed —
+all three live-RPC vault-walk flakes, pre-existing, not regressions.
+
+Founder documents (saved verbatim, NOT edited — do not modify):
+
+- `docs/PRODUCT_BLUEPRINT.md` — 906d6a93316f26bc5cf63a7a70dec155a1e918fc3c725b5edc50589b9d071c89
+- `docs/ARCHITECTURE_DEPLOYMENT_UI_BRIEF.md` — 5492cbe274a04821156e026fd4f4d0d62ed243336da656b5aa3e62b98250e84a
+
+Demonstration (JOB, live, 5 runs, identical boundary + liquidity):
+
+- `evidence/product_demo/check-job.md` — ceae59fb81e4ff5bddd43b8d12014d2e3146b5c7dae8067be7db2b0e423354bc
+- `evidence/product_demo/check-job.json` — 271a1ae7f9314936306e8234ffefee9ae0ba37a8b627a94bbe716fffd85e8176
+- Write-once originals in `evidence/checks/` (per-run boundary trades,
+  walk pages, reports; manifest `evidence/checks/evidence_manifest.jsonl`).
+
+Tally update: JOB re-measured to EXACT (complete walk + saved boundary
+Trade) — operative tally now **1 EXACT / 11 APPROXIMATE / 4 UNAVAILABLE**
+(values unchanged; JOB only). The other 14 pools remain
+APPROXIMATE/UNAVAILABLE until re-measured the same way.
+
+CoinGecko usage at synthesis: **4,683 / 500,000** (0.94%). Sequence:
+4,480 (audit synthesis) → 4,542 (Track A start) → 4,599 (Track A finish)
+→ 4,659 (Track B close) → 4,683 (coordinator JOB demo + suite live
+runs). $0 total.
