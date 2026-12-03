@@ -17,6 +17,26 @@ Full suite 703 passed, 1 skipped, 1 warning. The D-30 Postgres
 production guard is implemented in this baseline — it is not an
 outstanding decision.***
 
+***Live deployment record (verified 3 Dec 2026 ~11:19 WAT, live
+browser check of the deployed app): web URL
+https://accomplished-optimism-production-d09a7522.up.railway.app
+renders; `/api/health` returns `{"status":"ok","version":"0.1.0",
+"coingecko":{"used":4948,"limit":500000},"store":"postgres",
+"database":{"status":"ok"}}`; `/api/investigations` lists 2
+deployed JOB investigations (ids
+`f72811d33a0645fdb2bc06f86bc30b27` at 10:06:35Z and
+`d7a890d53b9a4f7981f0113c78149f1e` at 10:03:34Z; both completed,
+same pool, 15 CoinGecko calls each, 6.5s/6.9s, no errors).
+CoinGecko moved 4,918 → 4,948 between the founder's reading and
+the live check — exactly +30, i.e. the two 15-call deployed JOB
+runs. Per-investigation cost on the deploy is 15 calls, not ≈17.
+CORRECTION: the API service is actually named `tailproof`, not
+`api` as this handoff assumed — the `API_INTERNAL_URL` reference
+below now uses `tailproof`. Still outstanding (do not assume):
+the live PostgreSQL service name and the API private domain
+hostname. Restart/redeploy persistence and real viewport checks
+still to run (see §3).***
+
 *Companion doc: `docs/RAILWAY_SETUP_CHECKLIST.md` (the full
 reference — §3 env vars, §4 settings, §6 persistence, §10
 verification, §12 open questions). This handoff is the ordered
@@ -138,7 +158,7 @@ checklist is corrected in §7 below.*
 
    | Variable | Value |
    |---|---|
-   | `API_INTERNAL_URL` | Reference: `http://${{api.RAILWAY_PRIVATE_DOMAIN}}:${{api.PORT}}` — use the exact `api` service name. Plain `http` (private network, no TLS on `.railway.internal`), with the api service's `$PORT`. **Required.** This is a runtime value: `next start` reads it when loading `web/next.config.ts`. `api` must exist first (Step 3). |
+   | `API_INTERNAL_URL` | Reference: `http://${{tailproof.RAILWAY_PRIVATE_DOMAIN}}:${{tailproof.PORT}}` — use the exact `tailproof` service name (corrected 3 Dec 2026: the live API service is named `tailproof`, not `api`). Plain `http` (private network, no TLS on `.railway.internal`), with the api service's `$PORT`. **Required.** This is a runtime value: `next start` reads it when loading `web/next.config.ts`. `api` must exist first (Step 3). |
    | `NODE_ENV` | `production` |
 
    Do NOT set `PORT` manually. Do NOT set `NEXT_PUBLIC_API_URL` —

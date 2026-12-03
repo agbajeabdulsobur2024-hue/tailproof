@@ -779,3 +779,50 @@ founder's milestone decision).**
 made, no deployment touched. The next step is the founder's review
 of this audit, then Phase A1 + Phase B implementation in the
 existing repository.
+
+---
+
+## Addendum — live deployment verification (main agent, 3 Dec 2026 ~11:19 WAT)
+
+The founder supplied the deployment details after this audit was
+written, and the live app was verified with a read-only browser
+check of the deployed URL (text-fetch was denied with 403, so a
+live browser read was used instead).
+
+**VERIFIED live:**
+- Web service live: https://accomplished-optimism-production-d09a7522.up.railway.app/
+  renders ("Tailproof — Solana token intelligence"), with the
+  investigation input, four feature cards, and a recent list.
+- Web→API private networking: `/api/health` returns the backend's
+  live payload through the proxy.
+- `/api/health` payload verbatim:
+  `{"status":"ok","version":"0.1.0","coingecko":{"used":4948,
+  "limit":500000},"store":"postgres","database":{"status":"ok"}}`
+  — Postgres in use (not just configured), database ok, CoinGecko
+  auth working.
+- Deployed JOB investigations (fresh ids, not the local synthesis
+  id): `f72811d33a0645fdb2bc06f86bc30b27` (10:06:35Z, 6.5s, 15
+  calls) and `d7a890d53b9a4f7981f0113c78149f1e` (10:03:34Z, 6.9s,
+  15 calls); both completed, same pool
+  (`HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8`), no errors.
+- CoinGecko delta resolved: 4,918 (founder's reading) → 4,948
+  (live check) = +30, exactly the two deployed 15-call JOB runs.
+  The audit's §5 "+45" analysis (4,873 → 4,918) remains INFERRED,
+  but the 4,918 figure itself is now confirmed as a real
+  server-side reading. Per-investigation cost on the deploy is 15
+  calls — the "≈17" figure in the checklist/handoff is now
+  superseded for deployed runs (likely included retries or health
+  reads).
+
+**CORRECTION — service names:** the live API service is named
+`tailproof`, not `api` as the handoff/checklist assumed. The
+`API_INTERNAL_URL` reference is therefore
+`http://${{tailproof.RAILWAY_PRIVATE_DOMAIN}}:${{tailproof.PORT}}`
+(corrected in `docs/DEPLOYMENT_HANDOFF.md`). The deployment works,
+so the live references must already use `tailproof`.
+
+**Still outstanding (do not assume):** the live PostgreSQL service
+name; the API private domain hostname; restart/redeploy
+persistence (the §3/D1 checks — `/health` shows Postgres in use
+but does not prove data survives a restart); real viewport checks
+at 360/768/1024/1280/1440px.
