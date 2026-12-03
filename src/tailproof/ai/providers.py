@@ -28,6 +28,21 @@ Gemini's ``functionDeclarations`` at the boundary. A tool call
 whose arguments are not valid JSON is returned with empty
 arguments rather than raising — the backend validates tool calls
 before executing them.
+
+API keys — provider-specific env vars, generic fallback, selection
+(see :func:`get_provider_chain` for the exact resolution order):
+
+- Gemini reads ``GEMINI_API_KEY`` first, then ``LLM_API_KEY``.
+- Groq reads ``GROQ_API_KEY`` first, then ``LLM_API_KEY``.
+- OpenRouter reads ``OPENROUTER_API_KEY`` first, then ``LLM_API_KEY``.
+- ``LLM_PROVIDER`` (``gemini`` | ``groq`` | ``openrouter``) selects
+  one provider explicitly. When it is unset, a provider-specific
+  key implies its provider (``GEMINI_API_KEY`` present on its own
+  resolves to Gemini — that is the live Railway configuration).
+  A bare ``LLM_API_KEY`` with no ``LLM_PROVIDER`` and no
+  provider-specific key implies NO provider (it is a generic key,
+  not a selector). Keys are never logged; only their presence
+  (boolean) is ever reported.
 """
 
 from __future__ import annotations
@@ -45,17 +60,53 @@ __all__ = [
     "GroqProvider",
     "OpenRouterProvider",
     "get_provider",
+    "get_provider_chain",
 ]
 
 _TIMEOUT_SECONDS = 60
 
+# Provider-specific key env vars, in resolution order per provider.
+# The provider-specific name is tried first; LLM_API_KEY is the
+# generic fallback. The live Railway configuration sets
+# GEMINI_API_KEY only (no LLM_API_KEY), so Gemini must resolve
+# from GEMINI_API_KEY alone — do not require LLM_API_KEY.
+_PROVIDER_KEY_ENVS: dict[str, tuple[str, ...]] = {
+    "gemini": ("GEMINI_API_KEY", "LLM_API_KEY"),
+    "groq": ("GROQ_API_KEY", "LLM_API_KEY"),
+    "openrouter": ("OPENROUTER_API_KEY", "LLM_API_KEY"),
+}
 
-def _require_key(api_key: str | None, env_name: str) -> str:
-    key = (api_key or os.environ.get("LLM_API_KEY") or "").strip()
+
+def _resolve_key(*env_names: str) -> str:
+    """First non-empty key among ``env_names``, or "".
+
+    Reads env vars only; the value is returned to the caller for
+    use as an HTTP header and is never logged.
+    """
+    for name in env_names:
+        key = os.environ.get(name, "").strip()
+        if key:
+            return key
+    return ""
+
+
+def _require_key(
+    api_key: str | None, *env_names: str, env_name: str = "LLM_API_KEY"
+) -> str:
+    """Resolve a key: explicit argument, then ``env_names`` in order.
+
+    ``env_name`` names the missing variable in the error (the
+    provider-specific name when ``env_names`` was given for it).
+    The error never contains a key value — it is raised exactly
+    when no key was supplied.
+    """
+    key = (api_key or "").strip() or _resolve_key(*env_names)
     if not key:
         raise NotConfigured(
             f"{env_name} is not set: no LLM API key is configured. "
-            "Set LLM_API_KEY (and LLM_PROVIDER) in the environment; "
+            "Set the provider-specific key "
+            f"({env_names[0] if env_names else env_name}) or "
+            "LLM_API_KEY (and LLM_PROVIDER) in the environment; "
             "no key is obtained or stored by this code."
         )
     return key
@@ -148,9 +199,12 @@ class _OpenAICompatibleProvider:
     _base_url: str = ""
     _extra_headers: dict = {}
     _default_model: str = ""
+    _key_envs: tuple[str, ...] = ("LLM_API_KEY",)
 
     def __init__(self, *, api_key: str | None = None, model: str = "") -> None:
-        self._api_key = _require_key(api_key, "LLM_API_KEY")
+        self._api_key = _require_key(
+            api_key, *self._key_envs, env_name=self._key_envs[0]
+        )
         self.model = model or self._default_model
 
     def complete(
@@ -184,6 +238,7 @@ class GroqProvider(_OpenAICompatibleProvider):
     name = "groq"
     _base_url = "https://api.groq.com/openai/v1"
     _default_model = "openai/gpt-oss-20b"
+    _key_envs = _PROVIDER_KEY_ENVS["groq"]
 
 
 class OpenRouterProvider(_OpenAICompatibleProvider):
@@ -199,6 +254,7 @@ class OpenRouterProvider(_OpenAICompatibleProvider):
     name = "openrouter"
     _base_url = "https://openrouter.ai/api/v1"
     _default_model = "openrouter/free"
+    _key_envs = _PROVIDER_KEY_ENVS["openrouter"]
     _extra_headers = {
         "HTTP-Referer": "https://github.com/agbajeabdulsobur2024-hue/tailproof",
         "X-Title": "Tailproof",
@@ -294,9 +350,12 @@ class GeminiProvider:
     """
 
     name = "gemini"
+    _key_envs = _PROVIDER_KEY_ENVS["gemini"]
 
     def __init__(self, *, api_key: str | None = None, model: str = "") -> None:
-        self._api_key = _require_key(api_key, "LLM_API_KEY")
+        self._api_key = _require_key(
+            api_key, *self._key_envs, env_name=self._key_envs[0]
+        )
         self.model = model or "gemini-3.8-flash"
 
     def complete(
@@ -365,25 +424,75 @@ _PROVIDER_DEFAULTS: dict[str, tuple[type, str]] = {
 }
 
 
-def get_provider() -> LLMProvider:
-    """Return the configured provider, or the deterministic fallback.
+def get_provider_chain() -> list:
+    """Configured real providers, in try order: Gemini, then Groq.
 
-    The provider is configured when ``LLM_PROVIDER`` names a known
-    provider (``gemini`` | ``groq`` | ``openrouter``) AND
-    ``LLM_API_KEY`` is set. Anything else — no env vars, an unknown
-    name, a missing key — returns :class:`DeterministicFallback`.
-    This function never raises for a missing key: an unconfigured
-    LLM is a normal state, and the deterministic engine still
-    returns its report.
+    Resolution order (D-25: Gemini primary, Groq fallback):
+
+    - ``LLM_PROVIDER`` names one provider explicitly: that provider
+      joins when its key resolves (provider-specific key first,
+      ``LLM_API_KEY`` as generic fallback). When it names
+      ``gemini``, Groq also joins on ``GROQ_API_KEY`` alone as the
+      designated fallback. ``groq`` / ``openrouter`` select only
+      themselves. An unknown name joins nothing.
+    - ``LLM_PROVIDER`` unset: a provider-specific key implies its
+      provider — ``GEMINI_API_KEY`` present resolves to Gemini,
+      ``GROQ_API_KEY`` present to Groq (Gemini first). OpenRouter
+      is never auto-selected (D-25 rules it out as a primary
+      dependency).
+    - A bare ``LLM_API_KEY`` with no ``LLM_PROVIDER`` and no
+      provider-specific key implies NO provider: it is a generic
+      key, not a selector. A missing key for a provider skips it
+      cleanly — never an error, never a crash. This function never
+      raises for a missing key.
     """
-    name = os.environ.get("LLM_PROVIDER", "").strip().lower()
-    key = os.environ.get("LLM_API_KEY", "").strip()
-    entry = _PROVIDER_DEFAULTS.get(name)
-    if entry is None or not key:
-        return DeterministicFallback()
-    cls, default_model = entry
-    model = os.environ.get("LLM_MODEL", "").strip() or default_model
-    try:
-        return cls(api_key=key, model=model)
-    except NotConfigured:
-        return DeterministicFallback()
+    selected = os.environ.get("LLM_PROVIDER", "").strip().lower()
+    model_override = os.environ.get("LLM_MODEL", "").strip()
+    chain: list = []
+
+    def _add(name: str, *, generic_ok: bool) -> None:
+        entry = _PROVIDER_DEFAULTS.get(name)
+        if entry is None:
+            return
+        cls, default_model = entry
+        envs = _PROVIDER_KEY_ENVS[name]
+        key = _resolve_key(*envs) if generic_ok else _resolve_key(envs[0])
+        if not key:
+            return
+        try:
+            chain.append(
+                cls(api_key=key, model=model_override or default_model)
+            )
+        except NotConfigured:
+            return
+
+    if selected == "gemini":
+        _add("gemini", generic_ok=True)
+        _add("groq", generic_ok=False)
+    elif selected == "groq":
+        _add("groq", generic_ok=True)
+    elif selected == "openrouter":
+        _add("openrouter", generic_ok=True)
+    elif selected:
+        return []  # Unknown provider name: no provider configured.
+    else:
+        _add("gemini", generic_ok=False)
+        _add("groq", generic_ok=False)
+    return chain
+
+
+def get_provider() -> LLMProvider:
+    """Return the first configured provider, or the deterministic fallback.
+
+    The first entry of :func:`get_provider_chain` (Gemini when its
+    key resolves, else Groq, else OpenRouter when explicitly
+    selected). Anything else — no env vars, an unknown name, a
+    missing key — returns :class:`DeterministicFallback`. This
+    function never raises for a missing key: an unconfigured LLM
+    is a normal state, and the deterministic engine still returns
+    its report. A bare ``LLM_API_KEY`` with no ``LLM_PROVIDER``
+    and no provider-specific key returns the fallback: the generic
+    key alone does not select a provider.
+    """
+    chain = get_provider_chain()
+    return chain[0] if chain else DeterministicFallback()

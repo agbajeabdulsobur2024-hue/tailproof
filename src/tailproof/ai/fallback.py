@@ -144,12 +144,23 @@ class DeterministicFallback:
                         f"ERROR — {summary['error']}"
                     )
                 else:
+                    completeness = summary.get("volume_complete")
+                    if completeness is False:
+                        completeness_note = (
+                            " (PARTIAL — page-capped fetch, a lower "
+                            "bound, not the total)"
+                        )
+                    elif completeness is True:
+                        completeness_note = " (complete)"
+                    else:
+                        completeness_note = ""
                     lines.append(
                         f"Market activity for pool "
                         f"`{_value(summary, 'pool')}`: "
                         f"{_value(summary, 'trade_count')} trades, "
                         f"window volume "
-                        f"{_value(summary, 'volume_usd')} USD, "
+                        f"{_value(summary, 'volume_usd')} USD"
+                        f"{completeness_note}, "
                         f"current price "
                         f"{_value(summary, 'current_price_usd')} USD."
                     )
@@ -180,8 +191,28 @@ class DeterministicFallback:
                 if obs.get("limitation"):
                     lines.append(f"  Limitation: {obs['limitation']}")
             lines.append("")
-        else:
+        elif "liquidity_observations" in report:
+            # Key present but empty: the check recorded no
+            # observations. Key ABSENT means the caller passed a
+            # section-filtered report (e.g. evidence only) — say
+            # nothing about liquidity rather than implying a
+            # measurement was attempted and found nothing.
             lines.append("Liquidity observations: none recorded in the report.")
+            lines.append("")
+
+        entries = report.get("evidence_entries") or []
+        if isinstance(entries, list) and entries:
+            lines.append("Evidence:")
+            for entry in entries[:10]:
+                if isinstance(entry, dict):
+                    lines.append(
+                        f"- {_value(entry, 'filename')} "
+                        f"sha256 {_value(entry, 'sha256')}"
+                    )
+                else:
+                    lines.append(f"- {entry}")
+            if len(entries) > 10:
+                lines.append(f"- …and {len(entries) - 10} more entries.")
             lines.append("")
 
         errors = report.get("errors") or []

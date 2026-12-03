@@ -5,17 +5,74 @@ Flow for ``POST /api/assistant``:
 1. Resolve the session (create one when ``session_id`` is absent).
    The session carries ``current_mint`` / ``current_investigation_id``
    so a follow-up never requires repeating the mint.
-2. Resolve the LLM provider via Track E's protocol
-   (``tailproof.ai.providers.get_provider``). When the ``ai`` package
-   has not landed, or no provider is configured, or the provider
-   fails, degrade cleanly to a deterministic reply built from the
-   stored report JSON — no invented claims, ``fallback=true``, and
-   the reply states that no LLM is configured.
-3. With a provider: send bounded session context + the user message
-   with the tool schemas; execute returned tool calls server-side
-   via the registry; feed the structured results back for a final
-   answer. The LLM never receives raw provider envelopes and never
-   invents facts — tool results are the only evidence it may cite.
+2. Classify the question deterministically
+   (:func:`classify_question` — keyword/phrase based, no LLM, no new
+   dependencies). The classifier selects the relevant report
+   section(s) and, in the LLM path, the relevant tool(s).
+3. Resolve the LLM provider chain via Track E's protocol
+   (``tailproof.ai.providers.get_provider_chain``): Gemini first,
+   then Groq (D-25). When no provider is configured, or every
+   configured provider fails, degrade cleanly to a question-aware
+   deterministic reply built from the stored report JSON — no
+   invented claims, ``fallback=true``, and the reply states that
+   it is quoted from the stored report, not generated AI.
+4. With a provider: send the system prompt, a BOUNDED summary of
+   the stored report (verdict, identity, market, liquidity,
+   evidence refs — built from the stored record only, never the
+   full raw report), the bounded session history, and a context
+   note (mint + investigation id). The provider is an
+   INVESTIGATOR, not a report summariser (founder principle 2):
+   the summary is grounding only. The classifier pre-selects the
+   tool(s) the question needs, the routing hint requires the
+   model to call the pre-selected tool and ground its answer in
+   the tool result, and the tool calls execute server-side via
+   :func:`complete_with_tools` (``tailproof.ai.tools``) — the
+   backend no longer re-implements the tool loop inline. A reply
+   that only restates the summary, without tool-grounded
+   investigation, is below this standard; the deterministic
+   fallback is explicitly NOT investigation — it is a labelled
+   quote of the stored report, used only when no provider is
+   configured or every provider fails.
+
+Honesty boundary (founder vision, docs/PRODUCT_VISION.md): the
+engine cannot fully answer every question the vision lists, and
+the assistant must say so — UNKNOWN with why, and what would
+close the gap — never invent certainty:
+
+- copycat / original: identity confidence caps at MEDIUM without
+  a creation signature; lineage is UNKNOWN; no copycat verdict.
+- coordinated trading: UNKNOWN — no coordinated-trading
+  detection exists; CoinGecko trade records carry no trader or
+  wallet field; volume alone is not evidence of coordination.
+- what changed recently: UNKNOWN / partial — the engine covers a
+  single window (creation → creation+24h + one Route C
+  measurement); multi-window comparison is Phase C work.
+- compare two tokens: P1, not built — without a second completed
+  investigation in the session the assistant must not invent a
+  comparison; with two, it compares only fields both reports
+  establish.
+- unusual volume / rising or disappearing liquidity: answer only
+  from what the report establishes (observed figures, PARTIAL /
+  EXACT labels, ``verdict_reason``); unusual-ness is not a
+  validated claim.
+
+Dead-code resolution (Phase B audit §2, fix 5) — one owner, one
+path:
+
+- Deterministic rendering is owned by
+  ``DeterministicFallback.complete`` (``tailproof.ai``): the
+  backend's ``_deterministic_reply`` classifies the question,
+  builds a section-filtered report dict, and passes it as a
+  system message (report JSON) to ``DeterministicFallback``,
+  then adds the "quoted from the stored report" label and the
+  question-relevant evidence refs. The backend keeps NO parallel
+  report renderer.
+- The tool loop is owned by ``complete_with_tools``
+  (``tailproof.ai.tools``): the backend's LLM path calls it
+  instead of re-implementing the loop inline.
+- ``llm_provider_configured`` is consumed by startup logging in
+  ``backend.main`` (provider name + configured boolean only —
+  never a key value).
 
 Provider protocol (Track E, verbatim)::
 
@@ -42,19 +99,357 @@ from dataclasses import dataclass, field
 
 MAX_TOOL_ROUNDS = 2
 MAX_HISTORY_MESSAGES = 20
+MAX_SUMMARY_CHARS = 4000
 
 _SYSTEM_PROMPT = (
     "You are Tailproof's investigation assistant. Answer only from "
-    "the tool results provided in this conversation and the "
-    "investigation report they come from. Never invent a price, "
-    "volume, liquidity figure, classification, or verdict. When "
-    "evidence is missing, say what is unknown and what would "
-    "establish it. Do not claim a token is safe, and do not present "
-    "a non-EXACT measurement as exact. If no investigation exists "
-    "for the token being asked about, call investigate_token first."
+    "the investigation report summary and tool results provided in "
+    "this conversation. Never invent a price, volume, liquidity "
+    "figure, classification, or verdict. When evidence is missing, "
+    "say what is unknown and what would establish it. Distinguish "
+    "VERIFIED / OBSERVED / INFERRED / UNKNOWN. Do not claim a token "
+    "is safe, and do not present a non-EXACT measurement as exact. "
+    "No signal is validated: never present volume, liquidity, or "
+    "trading activity as proof of anything unusual, coordinated, or "
+    "risky on its own. If a question needs data the report does not "
+    "contain — coordinated trading, a change versus an earlier "
+    "window, a second token for comparison — say UNKNOWN, say what "
+    "evidence would close the gap, and never invent it. If no "
+    "investigation exists for the token being asked about, call "
+    "investigate_token first."
 )
 
 _MINT_RE = re.compile(r"\b[1-9A-HJ-NP-Za-km-z]{32,44}\b")
+
+
+# -- question classifier ----------------------------------------------------
+# Deterministic, keyword/phrase based. No LLM, no new dependencies.
+# A question can match several categories (e.g. "liquidity and
+# volume"); the classifier returns the primary category plus every
+# category tied at the top score, so the answer draws on the union
+# of their sections. Ties break by _CATEGORY_PRIORITY: the
+# honesty-boundary categories (comparison, coordination,
+# recent-change) win ties, because a question that is partly one of
+# those is first a question about what the engine cannot establish.
+
+_CATEGORY_PRIORITY = (
+    "comparison",
+    "coordination",
+    "recent-change",
+    "evidence",
+    "liquidity",
+    "volume-market",
+    "identity",
+    "new-mint",
+)
+
+_CATEGORY_PATTERNS: dict[str, tuple[str, ...]] = {
+    "liquidity": (
+        r"\bliquid",
+        r"\bboundary\b",
+        r"\bclassificat",
+        r"\bwalk\b",
+        r"\bvault",
+        r"\bdepth\b",
+        r"\bslippage\b",
+        r"\broute c\b",
+        r"\bdeposit",
+        r"\blp\b",
+    ),
+    "volume-market": (
+        r"\bvolume",
+        r"\bsuspicious\b",
+        r"\bunusual\b",
+        r"\btrade",
+        r"\bprice",
+        r"\bmarket",
+        r"\bactivit",
+        r"\bvolatil",
+        r"\bbuy\b",
+        r"\bsell\b",
+        r"\bpump\b",
+        r"\bdump\b",
+    ),
+    "identity": (
+        r"\bidentity\b",
+        r"\bname\b",
+        r"\bsymbol\b",
+        r"\bcreator\b",
+        r"\bcreated\b",
+        r"\blaunch",
+        r"\bpool",
+        r"\bmint\b",
+        r"\bdecimals\b",
+        r"\bconfidence\b",
+        r"\bdeployer\b",
+        r"\bowner\b",
+        r"\bsupply\b",
+        r"\bcopycat\b",
+        r"\boriginal\b",
+        r"\bfake\b",
+        r"\breal token\b",
+        r"\bwhat is this\b",
+    ),
+    "evidence": (
+        r"\bevidence\b",
+        r"\bproof\b",
+        r"\bprove\b",
+        r"\breceipt",
+        r"\bsolscan\b",
+        r"\bverif",
+        r"\btransaction",
+        r"\btx\b",
+        r"\bhash\b",
+        r"\bsignature\b",
+        r"\bsource\b",
+        r"\blink\b",
+        r"\bfile\b",
+        r"\bexplorer\b",
+        r"\bconclusion\b",
+        r"\bsupport",
+    ),
+    "new-mint": (
+        r"\binvestigat",
+        r"\banalys",
+        r"\banalyz",
+        r"\bscan\b",
+        r"\blook into\b",
+        r"\bcheck this\b",
+        r"\bnew token\b",
+    ),
+    "coordination": (
+        r"\bcoordinat",
+        r"\bwash trad",
+        r"\bmanipulat",
+        r"\binsider",
+        r"\bsame wallet",
+        r"\bcluster",
+        r"\bsybil\b",
+    ),
+    "recent-change": (
+        r"\bchang",
+        r"\brecent",
+        r"\bincreas",
+        r"\bdisappear",
+        r"\bdecreas",
+        r"\bdrying\b",
+        r"\bdraining\b",
+        r"\blately\b",
+        r"\bcompared to\b",
+        r"\bnow vs\b",
+    ),
+    "comparison": (
+        r"\bcompar",
+        r"\bversus\b",
+        r"\bvs\b",
+        r"\bdifference between\b",
+        r"\bwhich is better\b",
+        r"\btwo tokens\b",
+    ),
+}
+
+# Report sections each category answers from. "verdict" is always
+# included so the answer carries the report's own conclusion (or
+# its explicit absence of one) alongside the section.
+_CATEGORY_SECTIONS: dict[str, frozenset] = {
+    "liquidity": frozenset({"verdict", "liquidity"}),
+    "volume-market": frozenset({"verdict", "market"}),
+    "identity": frozenset({"verdict", "identity"}),
+    "evidence": frozenset({"verdict", "evidence"}),
+    "new-mint": frozenset({"verdict", "general"}),
+    "general": frozenset(
+        {"verdict", "identity", "market", "liquidity", "evidence"}
+    ),
+    "coordination": frozenset({"verdict", "market"}),
+    "recent-change": frozenset({"verdict", "market", "liquidity"}),
+    "comparison": frozenset({"verdict"}),
+}
+
+# Tools the LLM path offers per category (investigate_token is
+# always offered: a question may name a token with no investigation
+# yet). The classifier pre-selects; the model still decides whether
+# to call. get_evidence is offered for evidence questions; the
+# model must supply a ref fragment (a filename, tx hash, or pool
+# address from the summary).
+_CATEGORY_TOOLS: dict[str, tuple[str, ...]] = {
+    "liquidity": ("investigate_token", "get_liquidity_observations"),
+    "volume-market": ("investigate_token", "get_market_overview"),
+    "identity": ("investigate_token", "get_market_overview"),
+    "evidence": (
+        "investigate_token",
+        "get_evidence",
+        "get_market_overview",
+    ),
+    "new-mint": ("investigate_token",),
+    "general": (
+        "investigate_token",
+        "get_market_overview",
+        "get_liquidity_observations",
+        "get_evidence",
+    ),
+    "coordination": ("investigate_token", "get_market_overview"),
+    "recent-change": (
+        "investigate_token",
+        "get_market_overview",
+        "get_liquidity_observations",
+    ),
+    "comparison": (
+        "investigate_token",
+        "get_market_overview",
+        "get_liquidity_observations",
+    ),
+}
+
+# Honesty-boundary notes: appended to the deterministic reply (and
+# mirrored as routing hints in the LLM path) when the question
+# touches what the engine cannot establish. Each names what is
+# missing and what investigation or capability would close the
+# gap — a named, deferred capability, never a vague refusal.
+_VOLUME_MARKET_NOTE = (
+    "No validated signal exists for this token, so no conclusion "
+    "is drawn about whether the volume or trading activity is "
+    "unusual or suspicious. The volume above is a lower bound "
+    "where marked PARTIAL (page-capped fetch), never a total."
+)
+_COORDINATION_NOTE = (
+    "Whether trading was coordinated is UNKNOWN: no "
+    "coordinated-trading detection exists in the engine, and the "
+    "trade records used here carry no trader or wallet field, so "
+    "coordination cannot be established from them. Volume alone "
+    "is not evidence of coordination. What would close the gap: "
+    "trader-level clustering across wallets — coordinated-trading "
+    "detection is a later-milestone capability, not built yet."
+)
+_RECENT_CHANGE_NOTE = (
+    "What changed recently is UNKNOWN from this report: the "
+    "engine covers a single window only (creation to "
+    "creation+24h, plus one Route C liquidity measurement at T). "
+    "There is no second window to compare against. What would "
+    "close the gap: multi-window historical comparison — Phase C "
+    "work, not built yet."
+)
+_COPYCAT_NOTE = (
+    "Whether this is the original token or a copycat is UNKNOWN: "
+    "identity confidence caps at MEDIUM without a creation "
+    "signature, and lineage is UNKNOWN. What would resolve it: "
+    "an attested creation/lineage link. No copycat verdict is drawn."
+)
+
+_COPYCAT_RE = re.compile(r"\b(copycat|fake|original|real token)\b")
+
+_ROUTING_HINTS: dict[str, str] = {
+    "liquidity": (
+        "Question type: liquidity. Call get_liquidity_observations "
+        "with the current investigation id and ground your answer "
+        "in its result. The summary is grounding only — investigate "
+        "with the tool, do not merely restate the summary."
+    ),
+    "volume-market": (
+        "Question type: market/volume. Call get_market_overview "
+        "with the current investigation id and ground your answer "
+        "in its result. The summary is grounding only — investigate "
+        "with the tool, do not merely restate it. Unusual-ness is "
+        "not a validated claim: report the observed figures and "
+        "their PARTIAL/complete labels, and state that no validated "
+        "signal exists."
+    ),
+    "identity": (
+        "Question type: identity. Call get_market_overview with the "
+        "current investigation id and ground your answer in its "
+        "result. The summary is grounding only — investigate with "
+        "the tool, do not merely restate it. Identity confidence "
+        "caps at MEDIUM without a creation signature and lineage is "
+        "UNKNOWN; if asked whether this is the original token or a "
+        "copycat, say UNKNOWN, state what would resolve it (an "
+        "attested creation/lineage link), and draw no copycat verdict."
+    ),
+    "evidence": (
+        "Question type: evidence. Call get_evidence with the "
+        "current investigation id and a ref fragment from the "
+        "summary (a filename, transaction hash, or pool address) "
+        "and ground your answer in the matches it returns. The "
+        "summary is grounding only — investigate with the tool, do "
+        "not merely restate it."
+    ),
+    "coordination": (
+        "Question type: coordinated trading. No coordinated-trading "
+        "detection exists in the engine and the trade records "
+        "carry no trader or wallet field. Answer UNKNOWN on "
+        "coordination; do not infer it from volume. Say what "
+        "evidence would be needed (trader-level clustering across "
+        "wallets). Ground any figures you cite in the summary or "
+        "in a get_market_overview result."
+    ),
+    "recent-change": (
+        "Question type: what changed recently. The engine covers a "
+        "single window only (creation to creation+24h, plus one "
+        "Route C measurement). Multi-window comparison is not "
+        "built. Answer UNKNOWN or partial on recent change; say "
+        "what is missing. Ground any figures you cite in the "
+        "summary or in a tool result."
+    ),
+    "comparison": (
+        "Question type: comparison. Comparison is a P1 capability, "
+        "not built in this milestone, and only one investigation "
+        "is in context. Do NOT invent a comparison: say a second "
+        "completed investigation is needed and invite the user to "
+        "send the second token's mint. If the user supplies a "
+        "second mint, call investigate_token for it; compare only "
+        "fields both completed reports establish, with evidence "
+        "refs for each."
+    ),
+}
+
+
+def classify_question(
+    message: str, has_investigation: bool = False
+) -> tuple[str, list[str]]:
+    """Classify a question deterministically.
+
+    Returns ``(primary_category, tied_categories)`` where
+    ``tied_categories`` are all categories tied at the top score
+    (the answer draws on the union of their sections). Categories:
+    ``liquidity``, ``volume-market``, ``identity``, ``evidence``,
+    ``new-mint``, ``general``, ``coordination``, ``recent-change``,
+    ``comparison``. No keywords match → ``general``.
+
+    A mint address in the message with no investigation in context
+    is a ``new-mint`` question (investigate first — there is
+    nothing to answer from yet). A ``new-mint`` match with an
+    investigation already in context is treated as ``general``:
+    the token is already being investigated, so the question is
+    answered from its report.
+    """
+    text = (message or "").lower()
+    scores: dict[str, int] = {}
+    for category, patterns in _CATEGORY_PATTERNS.items():
+        score = sum(
+            1 for pattern in patterns if re.search(pattern, text)
+        )
+        if score:
+            scores[category] = score
+    if not scores:
+        if not has_investigation and _extract_mint(message):
+            return "new-mint", ["new-mint"]
+        return "general", ["general"]
+    top = max(scores.values())
+    tied = [c for c, s in scores.items() if s == top]
+    if not has_investigation and _extract_mint(message):
+        return "new-mint", ["new-mint"]
+    if has_investigation:
+        tied = [c for c in tied if c != "new-mint"]
+        if not tied:
+            return "general", ["general"]
+    primary = next(c for c in _CATEGORY_PRIORITY if c in tied)
+    return primary, tied
+
+
+def _sections_for(categories: list[str]) -> set:
+    """Union of the report sections the given categories need."""
+    sections: set = set()
+    for category in categories:
+        sections |= set(_CATEGORY_SECTIONS.get(category, set()))
+    return sections
 
 
 @dataclass
@@ -87,40 +482,54 @@ def _extract_mint(message: str) -> str | None:
     return None
 
 
-def _load_provider():
-    """Return Track E's configured provider, or None.
+def _load_provider_chain() -> list:
+    """Ordered configured providers (Gemini, then Groq), or [].
 
-    The brief's protocol specifies
-    ``tailproof.ai.providers.get_provider``; as landed by Track E,
-    ``get_provider`` lives in the ``tailproof.ai`` package
-    (``src/tailproof/ai/__init__.py``) and ``providers.py`` holds
-    only the provider classes. Both paths are tried, brief-first,
-    so the endpoint works with the landed code. None covers: the
-    ``ai`` package not yet landed (ImportError), no provider
-    configured (``get_provider`` returns the deterministic
-    fallback — detected by name), and any provider-construction
-    failure. The caller degrades to the deterministic reply.
+    Reads ``tailproof.ai.providers.get_provider_chain``; an ai
+    package without it (or any construction failure) yields an
+    empty chain, and the caller degrades to the deterministic
+    reply. Never raises for a missing key.
     """
-    get_provider = None
-    for module in ("tailproof.ai.providers", "tailproof.ai"):
-        try:
-            imported = __import__(module, fromlist=["get_provider"])
-            get_provider = getattr(imported, "get_provider", None)
-        except ImportError:
-            continue
-        if get_provider is not None:
-            break
-    if get_provider is None:
-        return None
     try:
-        provider = get_provider()
+        from tailproof.ai.providers import get_provider_chain
+    except ImportError:
+        return []
+    try:
+        return list(get_provider_chain())
     except Exception:
-        return None
-    if provider is None:
-        return None
-    if getattr(provider, "name", "") == "deterministic-fallback":
-        return None
-    return provider
+        return []
+
+
+def _load_provider():
+    """Return the first configured provider, or None.
+
+    None covers: no provider configured (no key for any provider),
+    and any provider-construction failure. The caller degrades to
+    the deterministic reply. The chain behind this is
+    ``tailproof.ai.providers.get_provider_chain`` (Gemini, then
+    Groq); see :func:`_load_next_provider` for the fallback step.
+    """
+    chain = _load_provider_chain()
+    return chain[0] if chain else None
+
+
+def _load_next_provider(failed_name: str):
+    """Next provider after ``failed_name`` in the chain, or None.
+
+    The chain fallback: when the primary provider fails before any
+    tool has executed, the backend retries the turn with the next
+    configured provider (Groq after Gemini) instead of degrading
+    straight to the deterministic reply. A missing next provider
+    is a normal state — the caller then degrades.
+    """
+    chain = _load_provider_chain()
+    seen_failed = False
+    for provider in chain:
+        if seen_failed:
+            return provider
+        if getattr(provider, "name", "") == failed_name:
+            seen_failed = True
+    return None
 
 
 def _normalise_reply(raw, provider_name: str) -> AssistantReply:
@@ -151,12 +560,182 @@ def _normalise_reply(raw, provider_name: str) -> AssistantReply:
     )
 
 
-def _deterministic_reply(store, session: dict, message: str) -> tuple[str, list]:
-    """Build a reply from the stored report JSON only — no LLM.
+# -- bounded report summary (LLM path) --------------------------------------
 
-    Returns ``(text, evidence_refs)``. Every claim in the text comes
-    from the stored investigation record; when there is no usable
-    report the reply says so and asks for a mint.
+def _build_report_summary(record: dict, max_chars: int = MAX_SUMMARY_CHARS) -> str:
+    """Bounded summary of the stored report, for the LLM's context.
+
+    Built from the stored investigation record only — never invents
+    data. Verdict, identity (incl. confidence), market summaries,
+    liquidity observations, evidence refs. Capped in entries and
+    in total characters; never the full raw report. The summary
+    carries the honesty labels (PARTIAL lower bound, EXACT vs
+    non-EXACT, no validated signal, historical window) so the model
+    can answer directly and tools become a supplement.
+    """
+    report = record.get("report") or {}
+    mint = report.get("mint") or record.get("mint") or "UNKNOWN"
+    lines = [
+        "Investigation report summary (stored report for mint "
+        f"{mint}, investigation {record.get('investigation_id')}). "
+        "Answer only from this summary and tool results; never "
+        "invent figures.",
+        "",
+    ]
+    verdict = str(report.get("verdict") or "")
+    lines.append(f"Verdict: {verdict}")
+    if report.get("verdict_reason"):
+        lines.append(str(report["verdict_reason"]))
+    lines.append("")
+    identity = report.get("identity") or {}
+    if identity:
+        lines.append(
+            f"Identity: {identity.get('name') or 'UNKNOWN'} / "
+            f"{identity.get('symbol') or 'UNKNOWN'}; confidence "
+            f"{identity.get('confidence') or 'UNKNOWN'}; "
+            f"{len(identity.get('pools') or [])} pool(s) discovered."
+        )
+        for pool in (identity.get("pools") or [])[:5]:
+            if isinstance(pool, dict):
+                lines.append(
+                    f"- Pool {pool.get('address')}: "
+                    f"{pool.get('name') or pool.get('dex') or 'unnamed'}; "
+                    f"program {pool.get('program') or 'UNKNOWN'}; "
+                    "measurable candidate "
+                    f"{pool.get('measurable_candidate')}; "
+                    f"{pool.get('not_measured_reason') or ''}".rstrip()
+                )
+        lines.append("")
+    market = report.get("market") or []
+    for summary in market[:5]:
+        if not isinstance(summary, dict):
+            continue
+        if summary.get("trade_count") is None:
+            lines.append(
+                f"Market for pool {summary.get('pool')}: trade count "
+                "and volume UNKNOWN (missing data is never zero)."
+            )
+        else:
+            completeness = (
+                "complete"
+                if summary.get("volume_complete")
+                else "PARTIAL (page-capped fetch — a lower bound, not the total)"
+            )
+            price = summary.get("current_price_usd")
+            lines.append(
+                f"Market for pool {summary.get('pool')}: "
+                f"{summary.get('trade_count')} trades, volume "
+                f"${summary.get('volume_usd')} ({completeness})"
+                + (f", current price ${price}." if price else ".")
+            )
+    if market:
+        lines.append("")
+    observations = report.get("liquidity_observations") or []
+    for obs in observations[:5]:
+        if not isinstance(obs, dict):
+            continue
+        if obs.get("error"):
+            lines.append(
+                f"Liquidity for pool {obs.get('pool')}: measurement "
+                f"failed — {obs.get('error')}"
+            )
+        else:
+            lines.append(
+                f"Liquidity for pool {obs.get('pool')}: boundary "
+                f"liquidity ${obs.get('boundary_liquidity_usd')} at "
+                f"transaction {obs.get('boundary_tx_hash')}, "
+                f"classification {obs.get('classification')} "
+                f"(rules {obs.get('classification_version')})."
+            )
+    if observations:
+        lines.append("")
+    refs: list[str] = []
+    for entry in record.get("evidence_entries") or []:
+        refs.append(
+            f"{entry.get('filename', '?')} sha256 {entry.get('sha256', '?')}"
+        )
+    for obs in observations:
+        refs.extend(obs.get("evidence_refs") or [])
+    for ref in refs[:10]:
+        lines.append(f"Evidence: {ref}")
+    if refs:
+        lines.append("")
+    lines.append(
+        "No validated signal exists (no Signal A outcome, no numeric "
+        "score, no safety conclusion). Missing data is UNKNOWN, "
+        "never zero. Figures cover the creation to creation+24h "
+        "window plus one Route C measurement — historical, not current."
+    )
+    text = "\n".join(lines)
+    if len(text) > max_chars:
+        text = text[:max_chars].rsplit("\n", 1)[0]
+        text += "\n[summary truncated]"
+    return text
+
+
+# -- deterministic fallback (question-aware) ---------------------------------
+
+def _filtered_report(
+    record: dict, report: dict, sections: set
+) -> dict:
+    """Report dict with only the selected sections, for the fallback.
+
+    Always carries mint/verdict/verdict_reason; other sections
+    only when selected. The deterministic renderer
+    (``DeterministicFallback``) renders exactly the sections
+    present, so a question about one section gets that section —
+    not the full dump. Evidence entries come from the record (the
+    report JSON itself does not carry them).
+    """
+    filtered: dict = {
+        "mint": report.get("mint"),
+        "verdict": report.get("verdict"),
+        "verdict_reason": report.get("verdict_reason"),
+    }
+    if "identity" in sections or "general" in sections:
+        filtered["identity"] = report.get("identity") or {}
+    if "market" in sections or "general" in sections:
+        filtered["market"] = report.get("market") or []
+    if "liquidity" in sections or "general" in sections:
+        filtered["liquidity_observations"] = (
+            report.get("liquidity_observations") or []
+        )
+    if "evidence" in sections or "general" in sections:
+        filtered["evidence_entries"] = record.get("evidence_entries") or []
+    return filtered
+
+
+def _section_evidence_refs(
+    record: dict, report: dict, primary: str
+) -> list:
+    """Evidence refs for the asked-about section(s), not the full dump."""
+    entries = [
+        f"{entry.get('filename', '?')} sha256 {entry.get('sha256', '?')}"
+        for entry in record.get("evidence_entries") or []
+    ]
+    obs_refs: list[str] = []
+    for obs in report.get("liquidity_observations") or []:
+        obs_refs.extend(obs.get("evidence_refs") or [])
+    if primary == "liquidity":
+        return obs_refs
+    if primary in ("volume-market", "identity", "coordination"):
+        return entries
+    if primary == "comparison":
+        return []
+    return entries + obs_refs
+
+
+def _deterministic_reply(store, session: dict, message: str) -> tuple[str, list]:
+    """Build a question-aware reply from the stored report JSON only.
+
+    Returns ``(text, evidence_refs)``. The question is classified,
+    the stored report is filtered to the relevant section(s), and
+    the rendering is delegated to ``DeterministicFallback.complete``
+    — the single deterministic renderer (see module docstring).
+    Every claim in the text comes from the stored investigation
+    record; when there is no usable report the reply says so and
+    asks for a mint. Honesty-boundary notes are appended for
+    questions the engine cannot fully answer.
     """
     investigation_id = session.get("current_investigation_id")
     record = (
@@ -194,74 +773,57 @@ def _deterministic_reply(store, session: dict, message: str) -> tuple[str, list]
             "so there is nothing to quote.",
             [],
         )
-    identity = report.get("identity") or {}
-    observations = report.get("liquidity_observations") or []
-    market = report.get("market") or []
-    verdict = str(report.get("verdict") or "")
-    if verdict and not verdict.endswith("."):
-        verdict += "."
-    lines = [
+    primary, tied = classify_question(message, has_investigation=True)
+    label = (
         "Deterministic reply (no LLM configured) — quoted from the "
-        f"stored investigation report for mint {report.get('mint')}:",
-        "",
-        f"Verdict: {verdict}",
-        f"{report.get('verdict_reason') or ''}",
-        "",
-    ]
-    name = identity.get("name") or "UNKNOWN"
-    symbol = identity.get("symbol") or "UNKNOWN"
-    lines.append(
-        f"Identity: {name} / {symbol}; confidence "
-        f"{identity.get('confidence') or 'UNKNOWN'}; "
-        f"{len(identity.get('pools') or [])} pool(s) discovered."
+        f"stored investigation report for mint {report.get('mint')}, "
+        "not generated AI."
     )
-    for summary in market:
-        if summary.get("trade_count") is None:
-            lines.append(
-                f"Market for pool {summary.get('pool')}: trade count and "
-                "volume UNKNOWN (missing data is never zero)."
-            )
-        else:
-            completeness = (
-                "complete"
-                if summary.get("volume_complete")
-                else "PARTIAL (page-capped fetch — a lower bound, not the total)"
-            )
-            lines.append(
-                f"Market for pool {summary.get('pool')}: "
-                f"{summary.get('trade_count')} trades, volume "
-                f"${summary.get('volume_usd')} ({completeness})."
-            )
-    if not observations:
-        lines.append("No liquidity measurement was performed in this check.")
-    for obs in observations:
-        if obs.get("error"):
-            lines.append(
-                f"Liquidity for pool {obs.get('pool')}: measurement "
-                f"failed — {obs.get('error')}"
-            )
-        else:
-            lines.append(
-                f"Liquidity for pool {obs.get('pool')}: boundary "
-                f"liquidity ${obs.get('boundary_liquidity_usd')} at "
-                f"transaction {obs.get('boundary_tx_hash')}, "
-                f"classification {obs.get('classification')} "
-                f"(rules {obs.get('classification_version')})."
-            )
-    lines.append("")
-    lines.append(
-        "This is a quote of the stored report, not a new analysis. "
-        "No risk conclusion is drawn: no signal is validated."
-    )
-    evidence_refs = []
-    for entry in record.get("evidence_entries") or []:
-        evidence_refs.append(
-            f"{entry.get('filename', '?')} sha256 {entry.get('sha256', '?')}"
+    if primary == "comparison":
+        # Comparison is P1, not built: never invent one from a
+        # single report. The session holds one investigation in
+        # context; a second must be investigated first.
+        return (
+            label
+            + "\n\nComparison needs two completed investigations, "
+            "and this conversation has one investigation in context "
+            f"(mint {report.get('mint')}). I cannot compare tokens "
+            "from a single report, and I will not invent a "
+            "comparison. Investigate the second token first — send "
+            "its mint address — then ask to compare them.",
+            [],
         )
-    for obs in observations:
-        evidence_refs.extend(obs.get("evidence_refs") or [])
-    return "\n".join(lines), evidence_refs
+    from tailproof.ai.fallback import DeterministicFallback
 
+    filtered = _filtered_report(
+        record, report, _sections_for(tied)
+    )
+    rendered = DeterministicFallback().complete(
+        [
+            {
+                "role": "system",
+                "content": "Investigation report JSON:\n"
+                + json.dumps(filtered),
+            },
+            {"role": "user", "content": message},
+        ]
+    )
+    text = label + "\n\n" + rendered.text
+    note = None
+    if primary == "volume-market":
+        note = _VOLUME_MARKET_NOTE
+    elif primary == "coordination":
+        note = _COORDINATION_NOTE
+    elif primary == "recent-change":
+        note = _RECENT_CHANGE_NOTE
+    elif primary == "identity" and _COPYCAT_RE.search(message or ""):
+        note = _COPYCAT_NOTE
+    if note:
+        text += "\n\n" + note
+    return text, _section_evidence_refs(record, report, primary)
+
+
+# -- main handler ------------------------------------------------------------
 
 def handle_assistant(store, tools, session, message, mint, investigation_id):
     """Handle one assistant turn. Returns the API response dict.
@@ -271,6 +833,8 @@ def handle_assistant(store, tools, session, message, mint, investigation_id):
     ``investigation_id`` to it). ``tools`` is the registry from
     :func:`backend.tools.build_tools`. Mutates and persists the
     session's context + bounded message history via ``store``.
+    Response shape is unchanged: ``session_id``, ``reply``,
+    ``tool_calls``, ``evidence_refs``, ``provider``, ``fallback``.
     """
     # -- resolve context from the request/session ----------------------
     if investigation_id:
@@ -302,9 +866,37 @@ def handle_assistant(store, tools, session, message, mint, investigation_id):
         provider_name = "deterministic-fallback"
         fallback = True
     else:
+        primary, tied = classify_question(
+            message,
+            has_investigation=bool(session.get("current_investigation_id")),
+        )
         provider_name = getattr(provider, "name", "llm")
         fallback = False
+        current = session.get("current_investigation_id")
+        current_record = (
+            store.get_investigation(current) if current else None
+        )
+        if current_record and current_record.get("status") == "completed":
+            summary = _build_report_summary(current_record)
+        elif current_record:
+            summary = (
+                "No completed investigation report is in context yet: "
+                f"investigation {current} is "
+                f"{current_record.get('status')}. Answer only from "
+                "tool results; do not invent a report."
+            )
+        else:
+            summary = (
+                "No investigation is in context yet. If the user "
+                "names a token, call investigate_token first."
+            )
         messages = [{"role": "system", "content": _SYSTEM_PROMPT}]
+        messages.append(
+            {
+                "role": "system",
+                "content": "Investigation report summary:\n" + summary,
+            }
+        )
         messages.extend(session["messages"])
         context_note = (
             f"Current mint in this conversation: "
@@ -313,87 +905,102 @@ def handle_assistant(store, tools, session, message, mint, investigation_id):
             f"{session.get('current_investigation_id') or 'none'}."
         )
         messages.append({"role": "system", "content": context_note})
-        tool_schemas = [tool.schema() for tool in tools.values()]
+        if primary != "general" and primary in _ROUTING_HINTS:
+            messages.append(
+                {"role": "system", "content": _ROUTING_HINTS[primary]}
+            )
+        tool_names = _CATEGORY_TOOLS.get(primary, _CATEGORY_TOOLS["general"])
+        if not current:
+            # No investigation yet: only starting one is useful.
+            tool_names = ("investigate_token",)
+        tool_schemas = [
+            tool.schema()
+            for name, tool in tools.items()
+            if name in tool_names
+        ]
+
+        def execute_tool(call) -> dict:
+            tool = tools.get(call.name)
+            if tool is None:
+                return {"error": f"unknown tool: {call.name}"}
+            try:
+                result = tool(call.arguments)
+            except Exception as exc:
+                result = {"error": f"tool {call.name} failed: {exc}"}
+            tool_calls_executed.append(
+                {"name": call.name, "arguments": call.arguments}
+            )
+            if (
+                call.name == "investigate_token"
+                and isinstance(result, dict)
+                and result.get("investigation_id")
+            ):
+                session["current_investigation_id"] = result[
+                    "investigation_id"
+                ]
+                session["current_mint"] = result.get(
+                    "mint", session.get("current_mint")
+                )
+            return result
+
+        from tailproof.ai.tools import complete_with_tools
+
+        reply = None
+        failed_providers: list[str] = []
         try:
-            raw = provider.complete(messages, tools=tool_schemas)
+            raw = complete_with_tools(
+                provider, messages, tool_schemas, execute_tool,
+                max_rounds=MAX_TOOL_ROUNDS,
+            )
             reply = _normalise_reply(raw, provider_name)
         except Exception as exc:
-            text, evidence_refs = _deterministic_reply(
-                store, session, message
-            )
-            reply_text = (
-                f"The configured LLM provider ({provider_name}) "
-                f"failed ({exc}); falling back to the stored report. "
-                f"\n\n{text}"
-            )
-            provider_name = "deterministic-fallback"
-            fallback = True
-            reply = None
-        if reply is not None:
-            rounds = 0
-            while reply.tool_calls and rounds < MAX_TOOL_ROUNDS:
-                rounds += 1
-                tool_messages = []
-                for call in reply.tool_calls:
-                    tool = tools.get(call.name)
-                    if tool is None:
-                        result = {
-                            "error": f"unknown tool: {call.name}"
-                        }
-                    else:
-                        try:
-                            result = tool(call.arguments)
-                        except Exception as exc:
-                            result = {"error": f"tool {call.name} failed: {exc}"}
-                    tool_calls_executed.append(
-                        {"name": call.name, "arguments": call.arguments}
-                    )
-                    if call.name == "investigate_token" and isinstance(
-                        result, dict
-                    ) and result.get("investigation_id"):
-                        session["current_investigation_id"] = result[
-                            "investigation_id"
-                        ]
-                        session["current_mint"] = result.get(
-                            "mint", session.get("current_mint")
+            failed_providers.append(f"{provider_name} ({exc})")
+            # Chain fallback (Gemini → Groq): retry the turn with
+            # the next configured provider, but ONLY when no tool
+            # has executed yet — re-running after a tool call could
+            # start a second investigation or repeat a side effect.
+            if not tool_calls_executed:
+                nxt = _load_next_provider(provider_name)
+                if nxt is not None:
+                    provider_name = getattr(nxt, "name", "llm")
+                    try:
+                        raw = complete_with_tools(
+                            nxt, messages, tool_schemas, execute_tool,
+                            max_rounds=MAX_TOOL_ROUNDS,
                         )
-                    tool_messages.append({
-                        "role": "tool",
-                        "name": call.name,
-                        "content": json.dumps(result),
-                    })
-                messages.extend(tool_messages)
-                try:
-                    raw = provider.complete(messages, tools=tool_schemas)
-                    reply = _normalise_reply(raw, provider_name)
-                except Exception as exc:
-                    reply = AssistantReply(
-                        text=(
-                            "The provider failed while answering with "
-                            f"tool results ({exc}). The tool calls ran; "
-                            "their results are listed in this reply."
-                        ),
-                        provider=provider_name,
-                    )
-                    break
+                        reply = _normalise_reply(raw, provider_name)
+                    except Exception as exc2:
+                        failed_providers.append(
+                            f"{provider_name} ({exc2})"
+                        )
+        if reply is not None:
             reply_text = reply.text or (
                 "The provider returned no text. The executed tool "
                 "calls are listed in this reply."
             )
             # Evidence refs come from the current investigation's
-            # stored report, when one exists and is complete.
+            # stored report, when one exists and is complete —
+            # restricted to the asked-about section(s).
             current = session.get("current_investigation_id")
             if current:
                 current_record = store.get_investigation(current)
                 if current_record and current_record.get("status") == "completed":
-                    for entry in current_record.get("evidence_entries") or []:
-                        evidence_refs.append(
-                            f"{entry.get('filename', '?')} sha256 "
-                            f"{entry.get('sha256', '?')}"
-                        )
-                    report = current_record.get("report") or {}
-                    for obs in report.get("liquidity_observations") or []:
-                        evidence_refs.extend(obs.get("evidence_refs") or [])
+                    evidence_refs = _section_evidence_refs(
+                        current_record,
+                        current_record.get("report") or {},
+                        primary,
+                    )
+        else:
+            text, evidence_refs = _deterministic_reply(
+                store, session, message
+            )
+            reply_text = (
+                "All configured LLM providers failed "
+                f"({'; '.join(failed_providers)}); falling back to "
+                f"the stored report. \n\n{text}"
+            )
+            provider_name = "deterministic-fallback"
+            fallback = True
 
     session["messages"].append({"role": "assistant", "content": reply_text})
     session["messages"] = session["messages"][-MAX_HISTORY_MESSAGES:]

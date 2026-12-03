@@ -1,12 +1,17 @@
 """Assistant endpoint tests.
 
 Covers: mocked provider (tool call executed, follow-up keeps
-context without repeating the mint), no-provider deterministic
-fallback (fallback=true, reply quoted from the stored report, no
-invented facts), assistant validation errors. Provider loading is
-patched at ``backend.assistant._load_provider`` — Track E's
-``tailproof.ai`` package has not landed yet, so the real import
-path is exercised only by the no-provider tests.
+context without repeating the mint), mocked Gemini provider
+(bounded report summary injected, tool schemas restricted to the
+question), no-provider deterministic fallback (fallback=true,
+reply quoted from the stored report, no invented facts) — now
+QUESTION-AWARE: different questions produce different replies
+from the relevant section(s) only, with question-relevant
+evidence refs — honesty-boundary questions (copycat,
+coordinated trading, recent change, comparison) answered UNKNOWN
+with why and what would close the gap, and assistant validation
+errors. Provider loading is patched at
+``backend.assistant._load_provider``.
 """
 
 from __future__ import annotations
@@ -192,6 +197,299 @@ def test_assistant_no_provider_deterministic_fallback(client, monkeypatch):
     assert "no llm configured" in body["reply"].lower()
     assert body["evidence_refs"]
     assert any("check-9Pq7aLAb.md" in ref for ref in body["evidence_refs"])
+
+
+def test_assistant_no_provider_replies_differ_by_question(
+    client, monkeypatch
+):
+    """Regression: the deterministic reply differs by question type.
+
+    Each question is answered from its relevant section only, with
+    question-relevant evidence refs — never the identical
+    full-report dump the old fallback returned for every question.
+    """
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: None
+    )
+    record = _completed_investigation(client)
+    inv = record["investigation_id"]
+
+    def _ask(message):
+        resp = client.post(
+            "/api/assistant",
+            json={"investigation_id": inv, "message": message},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["fallback"] is True
+        assert body["provider"] == "deterministic-fallback"
+        assert body["tool_calls"] == []
+        assert "not generated ai" in body["reply"].lower()
+        return body
+
+    volume = _ask("Is the volume suspicious?")
+    assert "999 trades" in volume["reply"]
+    assert "PARTIAL" in volume["reply"]
+    assert "no validated signal" in volume["reply"].lower()
+    assert "131859.82" not in volume["reply"]
+    assert any("check-9Pq7aLAb.md" in r for r in volume["evidence_refs"])
+    assert not any("boundary tx" in r for r in volume["evidence_refs"])
+
+    evidence = _ask("Show me the evidence.")
+    assert "check-9Pq7aLAb.md" in evidence["reply"]
+    assert "999 trades" not in evidence["reply"]
+    assert "131859.82" not in evidence["reply"]
+    assert any("check-9Pq7aLAb.md" in r for r in evidence["evidence_refs"])
+    assert any("boundary tx" in r for r in evidence["evidence_refs"])
+
+    liquidity = _ask("What is the liquidity?")
+    assert "131859.82" in liquidity["reply"]
+    assert "EXACT" in liquidity["reply"]
+    assert "999 trades" not in liquidity["reply"]
+    assert liquidity["evidence_refs"]
+    assert not any(".md" in r for r in liquidity["evidence_refs"])
+
+    identity = _ask("What do we know about this token's identity?")
+    assert "JOB" in identity["reply"]
+    assert "MEDIUM" in identity["reply"]
+    assert "999 trades" not in identity["reply"]
+    assert "131859.82" not in identity["reply"]
+
+    general = _ask("What did you find?")
+    assert "999 trades" in general["reply"]
+    assert "131859.82" in general["reply"]
+    assert "JOB" in general["reply"]
+    assert "EXACT" in general["reply"]
+
+    replies = {
+        volume["reply"],
+        evidence["reply"],
+        liquidity["reply"],
+        identity["reply"],
+        general["reply"],
+    }
+    assert len(replies) == 5, "each question must get a distinct reply"
+
+
+def test_assistant_no_provider_copycat_is_unknown(client, monkeypatch):
+    """Copycat question: UNKNOWN, no invented verdict (vision Q1)."""
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: None
+    )
+    record = _completed_investigation(client)
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": record["investigation_id"],
+            "message": "Is this the original token or a copycat?",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is True
+    assert "UNKNOWN" in body["reply"]
+    assert "MEDIUM" in body["reply"]
+    assert "attested creation/lineage link" in body["reply"]
+    assert "No copycat verdict is drawn" in body["reply"]
+    assert "is a copycat" not in body["reply"].lower()
+
+
+def test_assistant_no_provider_coordinated_trading_is_unknown(
+    client, monkeypatch
+):
+    """Coordinated-trading question: UNKNOWN, never inferred (vision Q5)."""
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: None
+    )
+    record = _completed_investigation(client)
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": record["investigation_id"],
+            "message": "Are there signs of coordinated trading?",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is True
+    assert "UNKNOWN" in body["reply"]
+    assert "no coordinated-trading detection" in body["reply"].lower()
+    assert "no trader or wallet field" in body["reply"].lower()
+    assert "Volume alone is not evidence of coordination" in body["reply"]
+    assert "trader-level clustering" in body["reply"]
+    # The partial answer still quotes the observed market section.
+    assert "999 trades" in body["reply"]
+
+
+def test_assistant_no_provider_recent_change_is_unknown(
+    client, monkeypatch
+):
+    """Recent-change question: UNKNOWN — single window only (vision Q6)."""
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: None
+    )
+    record = _completed_investigation(client)
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": record["investigation_id"],
+            "message": "What changed recently?",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is True
+    assert "UNKNOWN" in body["reply"]
+    assert "single window" in body["reply"].lower()
+    assert "multi-window" in body["reply"].lower()
+    assert "Phase C" in body["reply"]
+    # Partial answer from the one window that exists.
+    assert "999 trades" in body["reply"]
+    assert "131859.82" in body["reply"]
+
+
+def test_assistant_no_provider_comparison_needs_second_investigation(
+    client, monkeypatch
+):
+    """Comparison is P1: no invented comparison from one report."""
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: None
+    )
+    record = _completed_investigation(client)
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": record["investigation_id"],
+            "message": "Compare these two tokens.",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is True
+    assert "two completed investigations" in body["reply"]
+    assert "will not invent a comparison" in body["reply"]
+    assert body["evidence_refs"] == []
+
+
+def test_assistant_followup_liquidity_references_liquidity_section(
+    client, monkeypatch
+):
+    """Follow-up 'what about its liquidity?' uses session context."""
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: None
+    )
+    record = _completed_investigation(client)
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": record["investigation_id"],
+            "message": "What did you find?",
+        },
+    )
+    assert resp.status_code == 200
+    session_id = resp.json()["session_id"]
+    assert "999 trades" in resp.json()["reply"]
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "session_id": session_id,
+            "message": "what about its liquidity?",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["session_id"] == session_id
+    assert body["fallback"] is True
+    assert "131859.82" in body["reply"]
+    assert "EXACT" in body["reply"]
+    assert "999 trades" not in body["reply"]
+
+
+class RecordingProvider:
+    """Fake LLM that records what it was sent, then answers."""
+
+    def __init__(self, name, first, final_text):
+        self.name = name
+        self._first = first
+        self._final_text = final_text
+        self.calls = 0
+        self.seen_messages = []
+        self.seen_tools = []
+
+    def complete(self, messages, tools=None):
+        self.calls += 1
+        self.seen_messages.append(list(messages))
+        self.seen_tools.append(list(tools or []))
+        if self.calls == 1:
+            return self._first(messages)
+        return AssistantReply(text=self._final_text, provider=self.name)
+
+
+def test_assistant_mocked_gemini_receives_summary_and_restricted_tools(
+    client, monkeypatch
+):
+    """Gemini path: bounded summary injected; tools pre-selected.
+
+    The model investigates (calls the liquidity tool) instead of
+    merely restating the summary; the schemas it is offered are
+    restricted to the question's tools.
+    """
+    record = _completed_investigation(client)
+    inv = record["investigation_id"]
+    provider = RecordingProvider(
+        name="gemini",
+        first=lambda messages: AssistantReply(
+            text="",
+            tool_calls=[
+                ToolCall(
+                    name="get_liquidity_observations",
+                    arguments={"investigation_id": inv},
+                )
+            ],
+            provider="gemini",
+        ),
+        final_text=(
+            "Liquidity for JOB: boundary liquidity $131859.82, "
+            "classification EXACT."
+        ),
+    )
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: provider
+    )
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": inv,
+            "message": "What is happening with its liquidity?",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["provider"] == "gemini"
+    assert body["fallback"] is False
+    assert body["tool_calls"] == [
+        {
+            "name": "get_liquidity_observations",
+            "arguments": {"investigation_id": inv},
+        }
+    ]
+    assert "EXACT" in body["reply"]
+    assert "131859.82" in body["reply"]
+    # Bounded report summary injected as a system message.
+    first_messages = provider.seen_messages[0]
+    joined = "\n".join(str(m.get("content", "")) for m in first_messages)
+    assert "Investigation report summary" in joined
+    assert "131859.82" in joined
+    assert "999 trades" in joined
+    assert f"Current investigation: {inv}" in joined
+    # Tool schemas restricted to the liquidity question's tools.
+    offered = {
+        t["function"]["name"] for t in provider.seen_tools[0]
+    }
+    assert offered == {"investigate_token", "get_liquidity_observations"}
+    # Evidence refs are the liquidity section's refs only.
+    assert body["evidence_refs"]
+    assert not any(".md" in r for r in body["evidence_refs"])
 
 
 def test_assistant_no_provider_no_investigation(client, monkeypatch):

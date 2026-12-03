@@ -41,6 +41,7 @@ from .providers import (
     GroqProvider,
     OpenRouterProvider,
     get_provider,
+    get_provider_chain,
 )
 
 __all__ = [
@@ -55,6 +56,7 @@ __all__ = [
     "ToolCall",
     "complete_with_tools",
     "get_provider",
+    "get_provider_chain",
 ]
 
 def __getattr__(name: str):  # lazy: keeps the import cheap, no cycles

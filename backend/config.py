@@ -37,6 +37,10 @@ class BackendConfig:
     evidence_dir: Path
     coingecko_key_configured: bool
     llm_provider_configured: bool
+    # Provider name from LLM_PROVIDER ("" when unset). Kept
+    # separate from the boolean so startup logging can name the
+    # configured provider without ever touching a key value.
+    llm_provider: str = ""
     # Default keeps every existing construction valid; production is
     # opt-in via TAILPROOF_ENV so local dev and tests stay on
     # deliberate MemoryStore unless they ask for the guard.
@@ -72,9 +76,22 @@ def load_backend_config() -> BackendConfig:
             Path(evidence) if evidence else _REPO_ROOT / "evidence" / "checks"
         ),
         coingecko_key_configured="COINGECKO_API_KEY" in os.environ,
+        # Provider-specific keys count too: the live Railway config
+        # sets GEMINI_API_KEY only. Resolution order lives in
+        # tailproof.ai.providers.get_provider_chain; this flag is
+        # the startup-logging signal (name + boolean, never a key).
+        # A bare LLM_API_KEY with no LLM_PROVIDER and no
+        # provider-specific key configures nothing (it selects no
+        # provider), matching get_provider_chain.
         llm_provider_configured=bool(
-            os.environ.get("LLM_PROVIDER")
-            and os.environ.get("LLM_API_KEY")
+            os.environ.get("GEMINI_API_KEY")
+            or os.environ.get("GROQ_API_KEY")
+            or os.environ.get("OPENROUTER_API_KEY")
+            or (
+                os.environ.get("LLM_PROVIDER")
+                and os.environ.get("LLM_API_KEY")
+            )
         ),
+        llm_provider=os.environ.get("LLM_PROVIDER", "").strip().lower(),
         environment=environment,
     )

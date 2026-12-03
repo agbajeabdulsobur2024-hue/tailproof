@@ -131,6 +131,16 @@ def create_app(
     :func:`backend.engine.run_investigation`.
     """
     config = config or load_backend_config()
+    # Startup logging for the LLM provider (Phase B fix 5: the
+    # llm_provider_configured flag was previously computed and
+    # consumed by nothing). Logs the provider NAME and whether a
+    # key is present (boolean) — never a key value, never an env
+    # var value. An unconfigured provider is a normal state.
+    logger.info(json.dumps({
+        "event": "llm_provider",
+        "provider": config.llm_provider or "none",
+        "configured": config.llm_provider_configured,
+    }))
     # No injected store: the default path. In production this enforces
     # the D-30 guard — missing/unreachable/uninitialisable PostgreSQL
     # raises here and the app fails startup instead of silently

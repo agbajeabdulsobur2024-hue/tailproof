@@ -330,10 +330,15 @@ the founder — provisions the keys, at integration time
    `get_liquidity_observations`), not answer from its own
    knowledge.
 3. **Set the key in Railway variables** (backend service):
-   `LLM_PROVIDER=gemini`, `LLM_API_KEY=<the key>`,
-   `LLM_MODEL=gemini-3.8-flash`. Never put the key in the
-   repo, in a file, or in chat. The backend reads it from the
-   environment only; the key must never reach frontend code.
+   `GEMINI_API_KEY=<the key>` (`LLM_PROVIDER=gemini` is
+   optional when only `GEMINI_API_KEY` is set — a
+   provider-specific key implies its provider; `LLM_API_KEY`
+   remains accepted as a generic fallback, and
+   `LLM_MODEL=gemini-3.8-flash` pins the model). Never put the
+   key in the repo, in a file, or in chat. The backend reads it
+   from the environment only; the key must never reach frontend
+   code. Resolution order is documented in
+   `src/tailproof/ai/providers.py:get_provider_chain`.
 4. **Verify with a real investigation:** one mint
    investigation through the chat path, one follow-up
    question, and one run with the key removed to confirm the
@@ -393,10 +398,16 @@ source at provisioning):
   keys from env only, never logged; inert without keys).
 - `src/tailproof/ai/tools.py` — `complete_with_tools` loop
   (max 2 tool rounds).
-- `src/tailproof/ai/__init__.py` — `get_provider()`:
-  configured provider when `LLM_PROVIDER` + `LLM_API_KEY`
-  are set, else the deterministic fallback; never raises for
-  a missing key.
+- `src/tailproof/ai/__init__.py` — `get_provider()` and
+  `get_provider_chain()`: configured provider(s) when a
+  provider-specific key is set (`GEMINI_API_KEY` /
+  `GROQ_API_KEY` / `OPENROUTER_API_KEY`, each with `LLM_API_KEY`
+  as generic fallback) or when `LLM_PROVIDER` names a provider
+  whose key resolves — `LLM_PROVIDER` unset plus
+  `GEMINI_API_KEY` present resolves to Gemini; a bare
+  `LLM_API_KEY` with no `LLM_PROVIDER` and no provider-specific
+  key selects no provider; else the deterministic fallback;
+  never raises for a missing key.
 - Tests: `tests/unit/test_ai_fallback.py`,
   `tests/unit/test_ai_providers.py`,
   `tests/unit/test_ai_get_provider.py` — mocked HTTP only, no
