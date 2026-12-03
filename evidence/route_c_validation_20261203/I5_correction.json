@@ -1,0 +1,60 @@
+{
+  "code": "I5",
+  "pool": "4EqpAhyVqux6M1pAjxmv2bfLbsruTFFt5bKvsVsdcPrv",
+  "T": "2026-12-02T03:56:28Z",
+  "measured_boundary_tx": "3zkApjCdhTvWwEkPRmbvpZFZC5Q3rbhWmvHMjpqKYMBMywvYwZ4iX4nxW3BaE3VjNzEvZBVDwoQ6cCnZLisPs84i",
+  "measured_total_usd": "115741.1287291062722654932076",
+  "boundary_block_time": 1796097601,
+  "coingecko_remove_event": {
+    "status": 200,
+    "count": 1,
+    "events": [
+      {
+        "block_timestamp": "2026-12-01T04:00:03Z",
+        "kind": "remove",
+        "volume_in_usd": "115435.1942778962754639051597273258752163981108598274797030140570254719104"
+      }
+    ]
+  },
+  "in_window_sigs_total": 16695,
+  "walk_pages_exhausted": true,
+  "first_60s_txs": 2,
+  "remove_tx": {
+    "signature": "LQ1TSwTfM6PmjM8mL9hKqTUCqqbfTNrk7y4ZJP6UmxV9kVPQHrj4VTAeGnksdXrS17Ju8p3eQXGLxNcRXoft8Lm",
+    "slot": 476023077,
+    "blockTime": 1796097603,
+    "vault_deltas": {
+      "sol": "-779.943253469",
+      "token": "-10095.465144"
+    }
+  },
+  "post_remove_balances": {
+    "sol": "8.87E-7",
+    "token": "0.000037"
+  },
+  "boundary_prices_used": {
+    "sol_usd": "73.91377321405739187923958369",
+    "token_usd": "5.754324230262828166772861076"
+  },
+  "corrected_sol_usd": "0.00006556151684086890659688551073",
+  "corrected_token_usd": "0.0002129099965197246421705958598",
+  "corrected_total_usd": "0.0002784715133605935487674813705",
+  "correction_usd": "-115741.1284506347589048996588",
+  "correction_pct": "-99.99999975940141899569684191",
+  "endpoint_check": {
+    "newest_before_T_tx": "DJzNtmrJwSZd1fCJaXq2Mas3BLLRYvEBGYf3rn8ugy3bVNhBTXnNX7bhc5kdjMxMe158in8ZUvS8pMcQi7K7f5r",
+    "newest_before_T_blockTime": 1796134711,
+    "pre_balances_equal_post_remove": false,
+    "newest_pre_sol": "8.87E-7",
+    "newest_pre_token": "0.000012"
+  },
+  "sample_of_rest": {
+    "sampled": 100,
+    "of": 16692,
+    "shapes": {
+      "zero": 98,
+      "failed": 2
+    }
+  },
+  "walk_completeness_note": "Verified after the run with one extra getSignaturesForAddress page per vault (before=oldest saved sig, until=boundary): 0 further sigs newer than the boundary for either vault. The walk is exhaustive: 16,695 unique in-window sigs."
+}

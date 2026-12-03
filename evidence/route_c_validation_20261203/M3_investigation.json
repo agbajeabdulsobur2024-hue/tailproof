@@ -1,0 +1,152 @@
+{
+  "code": "M3",
+  "pool": "4xhLMdWLPbwpjRhrCxz2XhjGzWMTFtqNzQNLPKYVRahX",
+  "mint": "ACb7gZZvc73phDQfaLxUffHcdBymyiJsGCqioFQrpump",
+  "dex": "pumpswap",
+  "sample_created": "2026-11-30T06:34:25Z",
+  "T": "2026-12-01T06:34:25Z",
+  "T_epoch": 1796106865,
+  "route_c": {
+    "status": "measured",
+    "boundary_tx": "5CdTi3YqU8LBXTXbZFSLkY2W6LU97NQGfiJkkR2FRkA7SDXd2sQscuj3g53h96LrSPyfsJbjAtZcVoMUFak3AfJi",
+    "boundary_block_timestamp": "2026-12-01T06:34:25Z",
+    "boundary_seconds_before_t": 0.0,
+    "slot": 476066353,
+    "block_time": 1796106865,
+    "liquidity_usd": "32289.84295756909100007460112",
+    "side_gap_pct": "4.086136175678184258664128445",
+    "data_quality": "large_side_gap",
+    "sol_vault": {
+      "address": "FgGMr47ivxM4TJe8BSQbZr6FrDHR1qZHLAd7QB6jDY4E",
+      "mint": "So11111111111111111111111111111111111111112",
+      "owner": "4xhLMdWLPbwpjRhrCxz2XhjGzWMTFtqNzQNLPKYVRahX",
+      "raw_amount": "211641580659",
+      "ui_amount": "211.641580659",
+      "decimals": 9
+    },
+    "token_vault": {
+      "address": "7hU82FkLKpVRfTwcNBKibbVjWUfXnaSHUNPmcW4CzXxJ",
+      "mint": "ACb7gZZvc73phDQfaLxUffHcdBymyiJsGCqioFQrpump",
+      "owner": "4xhLMdWLPbwpjRhrCxz2XhjGzWMTFtqNzQNLPKYVRahX",
+      "raw_amount": "78556031838254",
+      "ui_amount": "78556031.838254",
+      "decimals": 6
+    },
+    "sol_usd": "15485.21800170509292000814117",
+    "token_usd": "16804.62495586399808006645995"
+  },
+  "anchor": {
+    "found": true,
+    "trade": {
+      "tx_hash": "4WN984t2E8QVPsbJG3WGyvnzzBWWHQvtnRtRgdAufQZiXCCWurfjrnGyBBd73CvASVdoQDg9g17yLYH5viQEk175",
+      "block_timestamp": "2026-12-01T06:39:00Z",
+      "price_from_in_usd": "0.0002123423533589915336080917734942354064113272307268727924321446",
+      "price_to_in_usd": "72.9609601470944518696135002156852057087031891",
+      "from_token_address": "ACb7gZZvc73phDQfaLxUffHcdBymyiJsGCqioFQrpump",
+      "to_token_address": "So11111111111111111111111111111111111111112"
+    },
+    "window": [
+      "2026-12-01T06:34",
+      "2026-12-01T06:39"
+    ],
+    "page1_trades": 100,
+    "complete": false
+  },
+  "liquidity_events": {
+    "status": 200,
+    "count": 0,
+    "events": []
+  },
+  "coingecko_trades_in_window": {
+    "window": [
+      "2026-12-01T06:34",
+      "2026-12-01T06:35"
+    ],
+    "pages_fetched": 2,
+    "complete": false,
+    "count_in_(boundary,T]": 0,
+    "tx_hashes": []
+  },
+  "mint_decimals_rpc": {
+    "decimals_byte44": 6,
+    "data_len": 412
+  },
+  "vault_walk": {
+    "anchor_sig": "4WN984t2E8QVPsbJG3WGyvnzzBWWHQvtnRtRgdAufQZiXCCWurfjrnGyBBd73CvASVdoQDg9g17yLYH5viQEk175",
+    "per_vault": {
+      "sol": {
+        "vault": "FgGMr47ivxM4TJe8BSQbZr6FrDHR1qZHLAd7QB6jDY4E",
+        "pages_walked": 1,
+        "sigs_returned": 754,
+        "reached_boundary": false
+      },
+      "token": {
+        "vault": "7hU82FkLKpVRfTwcNBKibbVjWUfXnaSHUNPmcW4CzXxJ",
+        "pages_walked": 1,
+        "sigs_returned": 753,
+        "reached_boundary": false
+      }
+    },
+    "in_window": [],
+    "in_window_count": 0,
+    "in_window_signatures": [],
+    "same_second_newer_count": 2,
+    "same_second_newer_signatures": [
+      {
+        "signature": "2Nvk72EnJVocXSE29QaHL3Q4qbUsNYyeJeMMY1Nr7mveqo7Etak5RZXhRgdZqRPSwsND4xZUm1YPvD3EREpH7RYD",
+        "slot": 476066353,
+        "blockTime": 1796106865,
+        "err": null
+      },
+      {
+        "signature": "3gaFc3fhK9EvqroqbhwbAZ8DHgQ4aKKZ1mCNJPT5ijgwpfwGpGfBDEhCSCck7WkvJy67YeqmSJsqHa9Yr4FbCXum",
+        "slot": 476066353,
+        "blockTime": 1796106865,
+        "err": null
+      }
+    ],
+    "txs_fetched": 2,
+    "fetch_note": "all in-window + same-second txs",
+    "classifications": [
+      {
+        "signature": "2Nvk72EnJVocXSE29QaHL3Q4qbUsNYyeJeMMY1Nr7mveqo7Etak5RZXhRgdZqRPSwsND4xZUm1YPvD3EREpH7RYD",
+        "slot": 476066353,
+        "blockTime": 1796106865,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "-0.000019583",
+          "token": "6.725410"
+        },
+        "shape": "trade",
+        "same_second": true
+      },
+      {
+        "signature": "3gaFc3fhK9EvqroqbhwbAZ8DHgQ4aKKZ1mCNJPT5ijgwpfwGpGfBDEhCSCck7WkvJy67YeqmSJsqHa9Yr4FbCXum",
+        "slot": 476066353,
+        "blockTime": 1796106865,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "-0.000019583",
+          "token": "6.725421"
+        },
+        "shape": "trade",
+        "same_second": true
+      }
+    ],
+    "multihop_txs_in_window": [],
+    "summary": {
+      "in_window": 0,
+      "fetched": 2,
+      "trade_shaped": 2,
+      "lp_like": 0,
+      "zero": 0,
+      "failed": 0,
+      "other": 0,
+      "multihop": 0,
+      "same_second_newer": 2,
+      "same_second_trade_shaped": 2
+    }
+  }
+}

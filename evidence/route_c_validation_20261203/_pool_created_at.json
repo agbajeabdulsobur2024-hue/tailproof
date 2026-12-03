@@ -1,0 +1,107 @@
+{
+  "A4": {
+    "pool": "B4PHSkL6CeZbxVqm1aUPQuVpc5ERFcaZj7u9dhtphmVX",
+    "sample_created": "2024-10-19T11:36:39Z",
+    "pool_created_at": "2024-10-19T11:36:39Z",
+    "name": "ACT / SOL",
+    "dex": "raydium"
+  },
+  "A5": {
+    "pool": "4AZRPNEfCJ7iw28rJu5aUyeQhYcvdcNm8cswyL51AY9i",
+    "sample_created": "2024-10-31T15:06:47Z",
+    "pool_created_at": "2024-10-31T15:06:47Z",
+    "name": "Pnut / SOL",
+    "dex": "raydium"
+  },
+  "M1": {
+    "pool": "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8",
+    "sample_created": "2026-10-27T19:13:28Z",
+    "pool_created_at": "2026-10-27T19:13:28Z",
+    "name": "JOB / SOL",
+    "dex": "pumpswap"
+  },
+  "M5": {
+    "pool": "5ogNiNC1Qv7cDojsGgJnPUBGDfyW1g8n177FGjpi1UQb",
+    "sample_created": "2026-11-29T17:24:56Z",
+    "pool_created_at": "2026-11-29T17:24:56Z",
+    "name": "ABR / SOL",
+    "dex": "pumpswap"
+  },
+  "M2": {
+    "pool": "2ubbtHUHAP2oQd9619SKz3nQCFXWSfLQYn4MoPNYQZJf",
+    "sample_created": "2026-11-29T22:22:07Z",
+    "pool_created_at": "2026-11-29T22:22:07Z",
+    "name": "GROKTIMUS / SOL",
+    "dex": "pumpswap"
+  },
+  "A1": {
+    "pool": "Fe7bpDYCs74GqiCUF14HwgUMToPKV1d9mDYVX5BTohFr",
+    "sample_created": "2026-10-07T01:44:30Z",
+    "pool_created_at": "2026-10-07T01:44:30Z",
+    "name": "CLAUDIA / SOL",
+    "dex": "pumpswap"
+  },
+  "A2": {
+    "pool": "HMzvsEEmtzHhvZNw9uwbaG85HCTmFnkbhzUx16cy7ca3",
+    "sample_created": "2026-07-26T16:32:43Z",
+    "pool_created_at": "2026-07-26T16:32:43Z",
+    "name": "CATE / SOL",
+    "dex": "pumpswap"
+  },
+  "A3": {
+    "pool": "FnzKY6x7entQ1eR3D225dQyT7ybfka4PskBMQhb8L3CC",
+    "sample_created": "2026-06-16T21:05:48Z",
+    "pool_created_at": "2026-06-16T21:05:48Z",
+    "name": "ANSEM / SOL",
+    "dex": "pumpswap"
+  },
+  "M3": {
+    "pool": "4xhLMdWLPbwpjRhrCxz2XhjGzWMTFtqNzQNLPKYVRahX",
+    "sample_created": "2026-11-30T06:34:25Z",
+    "pool_created_at": "2026-11-30T06:34:25Z",
+    "name": "Chadmas / SOL",
+    "dex": "pumpswap"
+  },
+  "M4": {
+    "pool": "8GhU9seoX3SkwthDMDz9gLnR8tasbsZjfYcMfXZtyUyL",
+    "sample_created": "2026-11-28T22:37:04Z",
+    "pool_created_at": "2026-11-28T22:37:04Z",
+    "name": "KarenBench / SOL",
+    "dex": "pumpswap"
+  },
+  "I5": {
+    "pool": "4EqpAhyVqux6M1pAjxmv2bfLbsruTFFt5bKvsVsdcPrv",
+    "sample_created": "2026-12-01T03:56:28Z",
+    "pool_created_at": "2026-12-01T03:56:28Z",
+    "name": "ABR / SOL",
+    "dex": "pumpswap"
+  },
+  "L1": {
+    "pool": "AJrxQgRskBFfwz4TkQQcqUNzFsJe6G1f76NvJz2uwZWP",
+    "sample_created": "2026-11-24T16:08:10Z",
+    "pool_created_at": "2026-11-24T16:08:10Z",
+    "name": "OTIME / SOL",
+    "dex": "raydium-launchlab"
+  },
+  "L2": {
+    "pool": "5MgC5q1wPQQqNkf4ms7nZCjvgK5dC3MaifB1tN6Uvy5a",
+    "sample_created": "2026-12-01T22:25:18Z",
+    "pool_created_at": "2026-12-01T22:25:18Z",
+    "name": "FOMOGUY / SOL",
+    "dex": "raydium-launchlab"
+  },
+  "X1": {
+    "pool": "7N4Wx5XTDzAxiLn9zc9bSUzPXxDRWkT9noUuxzAKpSLz",
+    "sample_created": "2024-11-21T13:48:00Z",
+    "pool_created_at": "2024-11-21T13:48:00Z",
+    "name": "ACT / USDC",
+    "dex": "meteora"
+  },
+  "I4": {
+    "pool": "HgqBvdmsoZfMEAwK2NQeK92p9QLLnf6qLgF8pu83BdpM",
+    "sample_created": "2026-11-28T22:37:04Z",
+    "pool_created_at": "2026-11-28T22:37:04Z",
+    "name": "KarenBench / SOL",
+    "dex": "pump-fun"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "code": "X1",
+  "pool": "7N4Wx5XTDzAxiLn9zc9bSUzPXxDRWkT9noUuxzAKpSLz",
+  "method": "scripts/route_c_measure.py as-is",
+  "error_type": "tailproof.providers.coingecko.errors.BadRequestError",
+  "error": "CoinGecko HTTP 400",
+  "stage": "CoinGecko trades/range (boundary lookup); get_pool for this pool returned 200 earlier, so the 400 is specific to the trades endpoint for this Meteora pool"
+}

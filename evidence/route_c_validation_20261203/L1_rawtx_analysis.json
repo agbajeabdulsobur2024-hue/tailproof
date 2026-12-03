@@ -1,0 +1,240 @@
+{
+  "code": "L1",
+  "pool": null,
+  "boundary_tx": "hZSEpRLsu7iWvehoxRtZj94bynMxS1FBq2XfwNAiK4nZQMs9nCZKGTVaXfwStyxU3mseM75akkySyL23kute4LL",
+  "slot": 473495065,
+  "blockTime": 1795555693,
+  "err": null,
+  "programs_top_level": [
+    {
+      "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+      "parsed_type": "createIdempotent"
+    },
+    {
+      "programId": "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+      "parsed_type": null
+    },
+    {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "parsed_type": "closeAccount"
+    },
+    {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "parsed_type": "transferChecked"
+    },
+    {
+      "programId": "11111111111111111111111111111111",
+      "parsed_type": "transfer"
+    },
+    {
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "parsed_type": "transferChecked"
+    }
+  ],
+  "inner_programs": [
+    "11111111111111111111111111111111",
+    "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4",
+    "LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj",
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"
+  ],
+  "post_token_balances": [
+    {
+      "address": "dwxR9YF7WwnJJu7bPC4UNcWFpcSsooH6fxbpoa3fTbJ",
+      "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "owner": "83v8iPyZihDEjDdY8RdZddyZNyUtXngz69Lgo9Kt5d6d",
+      "ui_amount": "5977.231557",
+      "decimals": 6,
+      "delta": "-0.233619"
+    },
+    {
+      "address": "eM3QL8G8dP7udcmdVcuCyTLrDjWFARjWge6CDw1BD7a",
+      "mint": "So11111111111111111111111111111111111111112",
+      "owner": "9sHpTfmVpCfP2zexRNK6j38NBchMv1RWpdXPK5NEcZan",
+      "ui_amount": "0.135026607",
+      "decimals": 9,
+      "delta": "0.000001700"
+    },
+    {
+      "address": "3F72P7DKhYUZtTtz7WcgTcqcTe8trr2z8TBRw2mVXtnr",
+      "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "owner": "KfHbT5Jrr5SV3CDkQVCLiSNWyVv5DmuVaCzbAHrzMFQ",
+      "ui_amount": "41.532831",
+      "decimals": 6,
+      "delta": "0.001051"
+    },
+    {
+      "address": "4wGreugvpng1r4U5pbG42HZHiUxxAudNxCHKfQf1Bggi",
+      "mint": "So11111111111111111111111111111111111111112",
+      "owner": "WLHv2UAZm6z4KyaaELi5pjdbJh6RESMva1Rnn8pJVVh",
+      "ui_amount": "1.763583784",
+      "decimals": 9,
+      "delta": "-0.003392703"
+    },
+    {
+      "address": "55fAd1pMijrMZAHdKDky4ateTxPQx9ZBrYE6PGxSC32X",
+      "mint": "Fv5S2NZbYFC8mT21BaZQ8iw5GRiwjRLmoWxookyR6rZR",
+      "owner": "WLHv2UAZm6z4KyaaELi5pjdbJh6RESMva1Rnn8pJVVh",
+      "ui_amount": "962432907.477786",
+      "decimals": 6,
+      "delta": "113268.027004"
+    },
+    {
+      "address": "7xrjio4HMDaBCXCHdFoqBUvP3epvh7DKnECpmVBZ5ZW3",
+      "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "owner": "FHpcNSe6tb2n15bAdq4BkeYWGyZKFD7yLYrH92ng7wCT",
+      "ui_amount": "15.514662",
+      "decimals": 6,
+      "delta": "0.105818"
+    },
+    {
+      "address": "93M5RqZunhrLPnZiP61VAVEu1GgPLPXAGFDw7goWpjVv",
+      "mint": "Fv5S2NZbYFC8mT21BaZQ8iw5GRiwjRLmoWxookyR6rZR",
+      "owner": "PvKDd7GZPUTdXFcQXeHt2noABmcwBZD8iCWGRUw9koq",
+      "ui_amount": "0",
+      "decimals": 6,
+      "delta": "-113268.027004"
+    },
+    {
+      "address": "D3CDPQLoa9jY1LXCkpUqd3JQDWz8DX1LDE1dhmJt9fq4",
+      "mint": "So11111111111111111111111111111111111111112",
+      "owner": "83v8iPyZihDEjDdY8RdZddyZNyUtXngz69Lgo9Kt5d6d",
+      "ui_amount": "311.278991795",
+      "decimals": 9,
+      "delta": "0.003365494"
+    },
+    {
+      "address": "EQLuLJ9X5oHpVAxJ77BvQxGu9Nbk8ssnrbferXDnN7Sa",
+      "mint": "So11111111111111111111111111111111111111112",
+      "owner": "56XVRVAsgWv6ADaxzoNnbL38LMoWKM5WiSAhrAWUbd2p",
+      "ui_amount": "1343.378259137",
+      "decimals": 9,
+      "delta": "0.000025509"
+    },
+    {
+      "address": "HmjeVhubDtu89c8tf4Rm729r5FXwJamuVrDQcLEp8xrq",
+      "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "owner": "PvKDd7GZPUTdXFcQXeHt2noABmcwBZD8iCWGRUw9koq",
+      "ui_amount": "2.160795",
+      "decimals": 6,
+      "delta": "0.126750"
+    }
+  ],
+  "largest_wsol_balance": {
+    "address": "EQLuLJ9X5oHpVAxJ77BvQxGu9Nbk8ssnrbferXDnN7Sa",
+    "mint": "So11111111111111111111111111111111111111112",
+    "owner": "56XVRVAsgWv6ADaxzoNnbL38LMoWKM5WiSAhrAWUbd2p",
+    "ui_amount": "1343.378259137",
+    "decimals": 9,
+    "delta": "0.000025509"
+  },
+  "largest_token_balance": {
+    "address": "55fAd1pMijrMZAHdKDky4ateTxPQx9ZBrYE6PGxSC32X",
+    "mint": "Fv5S2NZbYFC8mT21BaZQ8iw5GRiwjRLmoWxookyR6rZR",
+    "owner": "WLHv2UAZm6z4KyaaELi5pjdbJh6RESMva1Rnn8pJVVh",
+    "ui_amount": "962432907.477786",
+    "decimals": 6,
+    "delta": "113268.027004"
+  },
+  "authority_wsol_balances": 0,
+  "manual_valuation": {
+    "method": "largest WSOL + largest token-mint postTokenBalances, boundary trade prices",
+    "sol_vault": "EQLuLJ9X5oHpVAxJ77BvQxGu9Nbk8ssnrbferXDnN7Sa",
+    "sol_amount": "1343.378259137",
+    "sol_usd": "93348.36159590952316743085454",
+    "token_vault": "55fAd1pMijrMZAHdKDky4ateTxPQx9ZBrYE6PGxSC32X",
+    "token_amount": "962432907.477786",
+    "token_usd": "1987.102790520145659646269468",
+    "total_usd": "95335.46438642966882707712401",
+    "side_gap_pct": "95.83134607187585959586300274",
+    "caveat": "vault identity by largest-balance heuristic, NOT by pool-account ownership \u2014 heuristic only, needs track (a) vault-by-address confirmation"
+  },
+  "second_pass": {
+    "launchlab_inner_instructions": [
+      {
+        "accounts": [
+          "PvKDd7GZPUTdXFcQXeHt2noABmcwBZD8iCWGRUw9koq",
+          "WLHv2UAZm6z4KyaaELi5pjdbJh6RESMva1Rnn8pJVVh",
+          "6s1xP3hpbAfFoNtUNF8mfHsjr2Bd97JxFJRWLbL6aHuX",
+          "4Bu96XjU84XjPDSpveTVf6LYGCkfW5FK7SNkREWcEfV4",
+          "AJrxQgRskBFfwz4TkQQcqUNzFsJe6G1f76NvJz2uwZWP",
+          "93M5RqZunhrLPnZiP61VAVEu1GgPLPXAGFDw7goWpjVv",
+          "Ghy34LBFV7WUxmX3Edn7PVqsWVWkoDEQ6JG7Jky2K3nH",
+          "55fAd1pMijrMZAHdKDky4ateTxPQx9ZBrYE6PGxSC32X",
+          "4wGreugvpng1r4U5pbG42HZHiUxxAudNxCHKfQf1Bggi",
+          "Fv5S2NZbYFC8mT21BaZQ8iw5GRiwjRLmoWxookyR6rZR",
+          "So11111111111111111111111111111111111111112",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          "2DPAtwB8L12vrMRExbLuyGnC7n2J5LNoZQSejeQGpwkr",
+          "LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj",
+          "11111111111111111111111111111111",
+          "EQLuLJ9X5oHpVAxJ77BvQxGu9Nbk8ssnrbferXDnN7Sa",
+          "eM3QL8G8dP7udcmdVcuCyTLrDjWFARjWge6CDw1BD7a"
+        ],
+        "parsed_type": null,
+        "parsed_info": null
+      },
+      {
+        "accounts": [
+          "2DPAtwB8L12vrMRExbLuyGnC7n2J5LNoZQSejeQGpwkr"
+        ],
+        "parsed_type": null,
+        "parsed_info": null
+      }
+    ],
+    "launchlab_accounts_with_token_balances": [
+      {
+        "account": "93M5RqZunhrLPnZiP61VAVEu1GgPLPXAGFDw7goWpjVv",
+        "mint": "Fv5S2NZbYFC8mT21BaZQ8iw5GRiwjRLmoWxookyR6rZR",
+        "ui_amount": "0",
+        "decimals": 6,
+        "owner": "PvKDd7GZPUTdXFcQXeHt2noABmcwBZD8iCWGRUw9koq"
+      },
+      {
+        "account": "55fAd1pMijrMZAHdKDky4ateTxPQx9ZBrYE6PGxSC32X",
+        "mint": "Fv5S2NZbYFC8mT21BaZQ8iw5GRiwjRLmoWxookyR6rZR",
+        "ui_amount": "962432907.477786",
+        "decimals": 6,
+        "owner": "WLHv2UAZm6z4KyaaELi5pjdbJh6RESMva1Rnn8pJVVh"
+      },
+      {
+        "account": "4wGreugvpng1r4U5pbG42HZHiUxxAudNxCHKfQf1Bggi",
+        "mint": "So11111111111111111111111111111111111111112",
+        "ui_amount": "1.763583784",
+        "decimals": 9,
+        "owner": "WLHv2UAZm6z4KyaaELi5pjdbJh6RESMva1Rnn8pJVVh"
+      },
+      {
+        "account": "EQLuLJ9X5oHpVAxJ77BvQxGu9Nbk8ssnrbferXDnN7Sa",
+        "mint": "So11111111111111111111111111111111111111112",
+        "ui_amount": "1343.378259137",
+        "decimals": 9,
+        "owner": "56XVRVAsgWv6ADaxzoNnbL38LMoWKM5WiSAhrAWUbd2p"
+      },
+      {
+        "account": "eM3QL8G8dP7udcmdVcuCyTLrDjWFARjWge6CDw1BD7a",
+        "mint": "So11111111111111111111111111111111111111112",
+        "ui_amount": "0.135026607",
+        "decimals": 9,
+        "owner": "9sHpTfmVpCfP2zexRNK6j38NBchMv1RWpdXPK5NEcZan"
+      }
+    ],
+    "manual_valuation_by_instruction_accounts": {
+      "status": "UNAVAILABLE",
+      "reason": "found 3 WSOL and 2 token accounts among LaunchLab instruction accounts (need exactly 1 each)"
+    }
+  },
+  "manual_valuation_delta_matched": {
+    "method": "vaults identified by delta-matching the boundary trade (SOL/token vault deltas equal the trade size, same owner WLHv2UAZm6z4 for L1/L2; I4 SOL leg is the curve account native balance, token leg the curve-owned token vault)",
+    "sol_vault": "4wGreugvpng1r4U5pbG42HZHiUxxAudNxCHKfQf1Bggi",
+    "sol_amount": "1.763583784",
+    "sol_usd": "122.5475071178186957052073378",
+    "token_vault": "55fAd1pMijrMZAHdKDky4ateTxPQx9ZBrYE6PGxSC32X",
+    "token_amount": "962432907.477786",
+    "token_usd": "1987.102790520145659646269468",
+    "total_usd": "2109.650297637964355351476806",
+    "side_gap_pct": "88.38219706317895255421475475",
+    "caveat": "vault identity INFERRED by delta-matching, not proven by pool-account decode; bonding-curve pools: the token side valued at the marginal price is NOT realisable liquidity (curve price falls as you sell), so the two-sided total overstates exitable liquidity \u2014 methodology question for the founder/track (a)/(c), not a measurement error"
+  }
+}

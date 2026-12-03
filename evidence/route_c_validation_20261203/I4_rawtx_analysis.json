@@ -1,0 +1,113 @@
+{
+  "code": "I4",
+  "pool": null,
+  "boundary_tx": "2U33YWu1z3u2rSAjFZ5KX7FDuRgbdCYj1iPp9Ez4pwGDh9UeVBMcCX4PF9KFJw4SppGACQSLEbp3cqDHi5pbgSVS",
+  "slot": 475124095,
+  "blockTime": 1795905424,
+  "err": null,
+  "programs_top_level": [
+    {
+      "programId": "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P",
+      "parsed_type": null
+    },
+    {
+      "programId": "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P",
+      "parsed_type": null
+    },
+    {
+      "programId": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+      "parsed_type": "createIdempotent"
+    },
+    {
+      "programId": "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P",
+      "parsed_type": null
+    }
+  ],
+  "inner_programs": [
+    "11111111111111111111111111111111",
+    "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P",
+    "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+  ],
+  "post_token_balances": [
+    {
+      "address": "AGoA6mJWWMQbX9cnk3QFvjvc8hwi1Y91nu1A827YJdon",
+      "mint": "6wypr7QfYzmN3aQ7JnCXLgBWCQZDJ2uGGHuw3Kq7pump",
+      "owner": "ZXezTa6K1KEtbZwodqu6ScPWraVVdu1Y1AjotR5se5p",
+      "ui_amount": "793100000",
+      "decimals": 6,
+      "delta": "793100000"
+    },
+    {
+      "address": "FvarTKmqEd2b6GKtCVeUGmsLoBh69eNHHadtptXzofiT",
+      "mint": "6wypr7QfYzmN3aQ7JnCXLgBWCQZDJ2uGGHuw3Kq7pump",
+      "owner": "HgqBvdmsoZfMEAwK2NQeK92p9QLLnf6qLgF8pu83BdpM",
+      "ui_amount": "206900000",
+      "decimals": 6,
+      "delta": "206900000"
+    }
+  ],
+  "largest_wsol_balance": null,
+  "largest_token_balance": {
+    "address": "AGoA6mJWWMQbX9cnk3QFvjvc8hwi1Y91nu1A827YJdon",
+    "mint": "6wypr7QfYzmN3aQ7JnCXLgBWCQZDJ2uGGHuw3Kq7pump",
+    "owner": "ZXezTa6K1KEtbZwodqu6ScPWraVVdu1Y1AjotR5se5p",
+    "ui_amount": "793100000",
+    "decimals": 6,
+    "delta": "793100000"
+  },
+  "authority_wsol_balances": 0,
+  "second_pass": {
+    "pool_account": "HgqBvdmsoZfMEAwK2NQeK92p9QLLnf6qLgF8pu83BdpM",
+    "native_sol_balances": [
+      {
+        "account": "ZXezTa6K1KEtbZwodqu6ScPWraVVdu1Y1AjotR5se5p",
+        "pre_lamports": 91052039280,
+        "post_lamports": 4976585153,
+        "delta_sol": "-86.075454127"
+      },
+      {
+        "account": "6wypr7QfYzmN3aQ7JnCXLgBWCQZDJ2uGGHuw3Kq7pump",
+        "pre_lamports": 0,
+        "post_lamports": 2773680,
+        "delta_sol": "0.00277368"
+      },
+      {
+        "account": "5cjcW9wExnJJiqgLjq7DEG75Pm6JBgE1hNv4B2vHXUW6",
+        "pre_lamports": 3017682,
+        "post_lamports": 406793138,
+        "delta_sol": "0.403775456"
+      },
+      {
+        "account": "AGoA6mJWWMQbX9cnk3QFvjvc8hwi1Y91nu1A827YJdon",
+        "pre_lamports": 0,
+        "post_lamports": 1513840,
+        "delta_sol": "0.00151384"
+      },
+      {
+        "account": "FvarTKmqEd2b6GKtCVeUGmsLoBh69eNHHadtptXzofiT",
+        "pre_lamports": 0,
+        "post_lamports": 1513840,
+        "delta_sol": "0.00151384"
+      },
+      {
+        "account": "HgqBvdmsoZfMEAwK2NQeK92p9QLLnf6qLgF8pu83BdpM",
+        "pre_lamports": 0,
+        "post_lamports": 85665847311,
+        "delta_sol": "85.665847311"
+      }
+    ]
+  },
+  "manual_valuation_delta_matched": {
+    "method": "vaults identified by delta-matching the boundary trade (SOL/token vault deltas equal the trade size, same owner WLHv2UAZm6z4 for L1/L2; I4 SOL leg is the curve account native balance, token leg the curve-owned token vault)",
+    "sol_vault": null,
+    "sol_amount": "85.665847311",
+    "sol_usd": "6045.211565931576888349081890",
+    "token_vault": "FvarTKmqEd2b6GKtCVeUGmsLoBh69eNHHadtptXzofiT",
+    "token_amount": "206900000",
+    "token_usd": "1564.885753126636404542943961",
+    "total_usd": "7610.097319058213292892025851",
+    "side_gap_pct": "58.87343650106438695045251183",
+    "caveat": "vault identity INFERRED by delta-matching, not proven by pool-account decode; bonding-curve pools: the token side valued at the marginal price is NOT realisable liquidity (curve price falls as you sell), so the two-sided total overstates exitable liquidity \u2014 methodology question for the founder/track (a)/(c), not a measurement error"
+  }
+}

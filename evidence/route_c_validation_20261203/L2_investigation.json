@@ -1,0 +1,133 @@
+{
+  "code": "L2",
+  "pool": "5MgC5q1wPQQqNkf4ms7nZCjvgK5dC3MaifB1tN6Uvy5a",
+  "mint": "3fHNF75ArhodnM4ojtNWBtBZ5fv7vh7ZpLoKac3Ezp5x",
+  "dex": "raydium-launchlab",
+  "sample_created": "2026-12-01T22:25:18Z",
+  "T": "2026-12-02T22:25:18Z",
+  "T_epoch": 1796250318,
+  "route_c": {
+    "status": "FAILED \u2014 see failure record",
+    "failure": {
+      "code": "L2",
+      "pool": "5MgC5q1wPQQqNkf4ms7nZCjvgK5dC3MaifB1tN6Uvy5a",
+      "method": "scripts/route_c_measure.py as-is",
+      "error_type": "tailproof.liquidity.route_c.VaultIdentificationError",
+      "error": "expected exactly 1 SOL vault and 1 token vault for pool 5MgC5q1wPQQqNkf4ms7nZCjvgK5dC3MaifB1tN6Uvy5a; found 0 SOL and 0 token vaults among pool/authority-owned balances",
+      "stage": "find_vaults on boundary transaction"
+    }
+  },
+  "manual_boundary": {
+    "tx_hash": "ufdUbTujUV5gL5TJ1SPS1J5VdtmZkWBkNsjufSWMKkBqqhNetL2uEak9cayHTp1eGCaMJa7QZVTY43PePSxXou3",
+    "block_timestamp": "2026-12-02T18:04:14Z",
+    "price_from_in_usd": "0.0000141893048364306823899582387078289622570486598983168007252604046",
+    "price_to_in_usd": "72.170095050704234893363095929237678070416821081",
+    "from_token_address": "3fHNF75ArhodnM4ojtNWBtBZ5fv7vh7ZpLoKac3Ezp5x",
+    "to_token_address": "So11111111111111111111111111111111111111112",
+    "volume_in_usd": "1.2377838152874044859325705588259498690732420286201004917481857120117131608",
+    "raw_tx_saved": "L2_boundary_raw.json",
+    "post_token_balances": [
+      {
+        "accountIndex": 2,
+        "mint": "So11111111111111111111111111111111111111112",
+        "owner": "9sHpTfmVpCfP2zexRNK6j38NBchMv1RWpdXPK5NEcZan",
+        "uiAmountString": "0.000022729",
+        "decimals": 9
+      },
+      {
+        "accountIndex": 3,
+        "mint": "So11111111111111111111111111111111111111112",
+        "owner": "WLHv2UAZm6z4KyaaELi5pjdbJh6RESMva1Rnn8pJVVh",
+        "uiAmountString": "6.461773074",
+        "decimals": 9
+      },
+      {
+        "accountIndex": 6,
+        "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "owner": "CeGo4wh5yi7BWcbLvV77esRkk1f9vdKbFEHycKFb78aE",
+        "uiAmountString": "2589.812211",
+        "decimals": 6
+      },
+      {
+        "accountIndex": 8,
+        "mint": "3fHNF75ArhodnM4ojtNWBtBZ5fv7vh7ZpLoKac3Ezp5x",
+        "owner": "5wRMqkSVeKzS78usHwR1TTsjxUKqpKrrWYeLLfC48i7z",
+        "uiAmountString": "0",
+        "decimals": 6
+      },
+      {
+        "accountIndex": 12,
+        "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "owner": "5wRMqkSVeKzS78usHwR1TTsjxUKqpKrrWYeLLfC48i7z",
+        "uiAmountString": "1.200135",
+        "decimals": 6
+      },
+      {
+        "accountIndex": 14,
+        "mint": "So11111111111111111111111111111111111111112",
+        "owner": "CJ1fhvsz9FwFM54JyXpNvAj6dvxtiRQjMhYmG1aQVVX8",
+        "uiAmountString": "2544.541950601",
+        "decimals": 9
+      },
+      {
+        "accountIndex": 15,
+        "mint": "3fHNF75ArhodnM4ojtNWBtBZ5fv7vh7ZpLoKac3Ezp5x",
+        "owner": "WLHv2UAZm6z4KyaaELi5pjdbJh6RESMva1Rnn8pJVVh",
+        "uiAmountString": "996093991.190956",
+        "decimals": 6
+      },
+      {
+        "accountIndex": 16,
+        "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "owner": "HMe5zRnABjEU3mRvics2yQVmUtovGGd4RrGtHkQaNSHL",
+        "uiAmountString": "1796.441193",
+        "decimals": 6
+      },
+      {
+        "accountIndex": 17,
+        "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "owner": "EPUHjseXG3izk3MVUJ1PcyWT9xeBhtAnq8gUpq3j8Uni",
+        "uiAmountString": "321968.917894",
+        "decimals": 6
+      },
+      {
+        "accountIndex": 18,
+        "mint": "So11111111111111111111111111111111111111112",
+        "owner": "56XVRVAsgWv6ADaxzoNnbL38LMoWKM5WiSAhrAWUbd2p",
+        "uiAmountString": "0.000241379",
+        "decimals": 9
+      }
+    ]
+  },
+  "anchor": {
+    "found": false,
+    "trade": null,
+    "window": [
+      "2026-12-02T22:25",
+      "2026-12-02T22:30"
+    ],
+    "page1_trades": 0,
+    "complete": true
+  },
+  "liquidity_events": {
+    "error": "CoinGecko HTTP 400"
+  },
+  "coingecko_trades_in_window": {
+    "window": [
+      "2026-12-02T18:04",
+      "2026-12-02T22:26"
+    ],
+    "pages_fetched": 1,
+    "complete": true,
+    "count_in_(boundary,T]": 0,
+    "tx_hashes": []
+  },
+  "mint_decimals_rpc": {
+    "decimals_byte44": 6,
+    "data_len": 82
+  },
+  "vault_walk": {
+    "status": "SKIPPED \u2014 no vaults/boundary identified",
+    "reason": "route_c failed and manual vault identification did not yield vaults"
+  }
+}

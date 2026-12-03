@@ -1,0 +1,48 @@
+{
+  "code": "X1",
+  "pool": "7N4Wx5XTDzAxiLn9zc9bSUzPXxDRWkT9noUuxzAKpSLz",
+  "mint": "GJAFwWjJ3vnTsrQVabjBVK2TYB1YtRCQXRDfDgUnpump",
+  "dex": "meteora",
+  "sample_created": "2024-11-21T13:48:00Z",
+  "T": "2024-11-22T13:48:00Z",
+  "T_epoch": 1732283280,
+  "route_c": {
+    "status": "FAILED \u2014 see failure record",
+    "failure": {
+      "code": "X1",
+      "pool": "7N4Wx5XTDzAxiLn9zc9bSUzPXxDRWkT9noUuxzAKpSLz",
+      "method": "scripts/route_c_measure.py as-is",
+      "error_type": "tailproof.providers.coingecko.errors.BadRequestError",
+      "error": "CoinGecko HTTP 400",
+      "stage": "CoinGecko trades/range (boundary lookup); get_pool for this pool returned 200 earlier, so the 400 is specific to the trades endpoint for this Meteora pool"
+    }
+  },
+  "manual_boundary": {
+    "status": "boundary lookup failed",
+    "error": "CoinGecko HTTP 400"
+  },
+  "anchor": {
+    "found": false,
+    "trade": null,
+    "window": [
+      "2024-11-22T13:48",
+      "2024-11-22T13:53"
+    ],
+    "page1_trades": 0,
+    "complete": true
+  },
+  "liquidity_events": {
+    "error": "CoinGecko HTTP 400"
+  },
+  "coingecko_trades_in_window": {
+    "error": "no boundary block_time"
+  },
+  "mint_decimals_rpc": {
+    "decimals_byte44": 6,
+    "data_len": 82
+  },
+  "vault_walk": {
+    "status": "SKIPPED \u2014 no vaults/boundary identified",
+    "reason": "route_c failed and manual vault identification did not yield vaults"
+  }
+}

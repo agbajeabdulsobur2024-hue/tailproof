@@ -1,0 +1,3679 @@
+{
+  "code": "A1",
+  "pool": "Fe7bpDYCs74GqiCUF14HwgUMToPKV1d9mDYVX5BTohFr",
+  "mint": "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM",
+  "dex": "pumpswap",
+  "sample_created": "2026-10-07T01:44:30Z",
+  "T": "2026-10-08T01:44:30Z",
+  "T_epoch": 1791423870,
+  "route_c": {
+    "status": "measured",
+    "boundary_tx": "22BVhDQYintNpF99xVtxAH17NN3qDSoZ99um6ojya3TQC2TawTYRFhpbmb968V9D8NKKscokzUDHA2Dbdhdv2xBF",
+    "boundary_block_timestamp": "2026-10-08T01:43:51Z",
+    "boundary_seconds_before_t": 39.0,
+    "slot": 454400252,
+    "block_time": 1791423831,
+    "liquidity_usd": "65865.04907551135046957713615",
+    "side_gap_pct": "2.539190944536353325934677182",
+    "data_quality": "large_side_gap",
+    "sol_vault": {
+      "address": "9z96dHZQS2UYNxfdFTfcgL9C5K33JSPB7F8VYAgqeiTN",
+      "mint": "So11111111111111111111111111111111111111112",
+      "owner": "Fe7bpDYCs74GqiCUF14HwgUMToPKV1d9mDYVX5BTohFr",
+      "raw_amount": "276082377547",
+      "ui_amount": "276.082377547",
+      "decimals": 9
+    },
+    "token_vault": {
+      "address": "BrJJqWdyXtHHocPZuVwRdNSwJraNEc3VmGjguTpSGy5A",
+      "mint": "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM",
+      "owner": "Fe7bpDYCs74GqiCUF14HwgUMToPKV1d9mDYVX5BTohFr",
+      "raw_amount": "91459646483726",
+      "ui_amount": "91459646.483726",
+      "decimals": 6
+    },
+    "sol_usd": "32096.30485688577057770825978",
+    "token_usd": "33768.74421862557989186887637"
+  },
+  "anchor": {
+    "found": true,
+    "trade": {
+      "tx_hash": "4JfqptRnyyraAKwAqV3icP3sn2esKA5FchQq6kGGVipAYj2TeLykf1tU8WPPkzWcYfhLiXBPzH1r46uSRtLfbJBM",
+      "block_timestamp": "2026-10-08T01:48:54Z",
+      "price_from_in_usd": "116.140594258580786737289644166089216913157865505",
+      "price_to_in_usd": "0.000356879254189452279950941468654427892524418016598052354678762755",
+      "from_token_address": "So11111111111111111111111111111111111111112",
+      "to_token_address": "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM"
+    },
+    "window": [
+      "2026-10-08T01:44",
+      "2026-10-08T01:49"
+    ],
+    "page1_trades": 33,
+    "complete": true
+  },
+  "liquidity_events": {
+    "status": 200,
+    "count": 4,
+    "events": [
+      {
+        "block_timestamp": "2026-11-19T22:18:46Z",
+        "kind": "remove",
+        "volume_in_usd": "13.7935444445095193519568840345000728210227812636609626534242214723557332"
+      },
+      {
+        "block_timestamp": "2026-11-19T14:58:12Z",
+        "kind": "add",
+        "volume_in_usd": "14.786744220266557963427849673134913020627105391295619405616251768683578"
+      },
+      {
+        "block_timestamp": "2026-11-10T00:20:38Z",
+        "kind": "remove",
+        "volume_in_usd": "7.4701031113996315647932850352650558935722859710442324841979499217741414"
+      },
+      {
+        "block_timestamp": "2026-11-09T23:30:10Z",
+        "kind": "add",
+        "volume_in_usd": "7.7081317244970331938844049936263411150269187568517858236912419185713536"
+      }
+    ]
+  },
+  "coingecko_trades_in_window": {
+    "window": [
+      "2026-10-08T01:43",
+      "2026-10-08T01:45"
+    ],
+    "pages_fetched": 1,
+    "complete": true,
+    "count_in_(boundary,T]": 0,
+    "tx_hashes": []
+  },
+  "mint_decimals_rpc": {
+    "decimals_byte44": 6,
+    "data_len": 374
+  },
+  "vault_walk": {
+    "anchor_sig": "4JfqptRnyyraAKwAqV3icP3sn2esKA5FchQq6kGGVipAYj2TeLykf1tU8WPPkzWcYfhLiXBPzH1r46uSRtLfbJBM",
+    "per_vault": {
+      "sol": {
+        "vault": "9z96dHZQS2UYNxfdFTfcgL9C5K33JSPB7F8VYAgqeiTN",
+        "pages_walked": 1,
+        "sigs_returned": 449,
+        "reached_boundary": false
+      },
+      "token": {
+        "vault": "BrJJqWdyXtHHocPZuVwRdNSwJraNEc3VmGjguTpSGy5A",
+        "pages_walked": 1,
+        "sigs_returned": 449,
+        "reached_boundary": false
+      }
+    },
+    "in_window": [],
+    "in_window_count": 155,
+    "in_window_signatures": [
+      {
+        "signature": "YcGB8g4bp4tq21JmmM8zsmbfFokWxKBHare36t6CRDVTVEVHajioAaaPp7sUrz16atnYegRXRK7u19JsX2nyLHE",
+        "slot": 454400293,
+        "blockTime": 1791423842,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "ZYVjXezLnrjsxzHJPECR6dr2s9MHG8XEjXDgmo1JWYbR4ynSFw9448NHDnJFGyqYbvDW63GWvUp81hUmW1xF7Fc",
+        "slot": 454400292,
+        "blockTime": 1791423842,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "3R6sP3BFQh3dxbU8qcY2MNkWfcoY3NpoCX34rfeDunx9cLr8XNjG6X1hD8XKsT6pfee3sqAGSBwDWfAuye5GYYzz",
+        "slot": 454400292,
+        "blockTime": 1791423842,
+        "err": null
+      },
+      {
+        "signature": "3of3YGCNhPDe9TEVQ4A1ApugTWy66YRWZcPAUDbkKGfPffYB5WjQRCiptVyjuvzACUNttJWxthmsrbsLUNKMTVu3",
+        "slot": 454400291,
+        "blockTime": 1791423842,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "4fw6gdaBvg8zNoyTF28Qj8XApRsXMx3LHbwKu5EQvdf8Q1GSavL88yfG2p461yGafCd7jqaueqmeJKomb6XDi9bH",
+        "slot": 454400291,
+        "blockTime": 1791423842,
+        "err": null
+      },
+      {
+        "signature": "5Cnh7U7bksgarPK9Wdo5d4mVaVWYrgd8U5sQVTGvXYinHqWWmXzooi62L4RVaZqA9keh8edaMZgoqV1pMFbrFUw3",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null
+      },
+      {
+        "signature": "2snJgYRzjBxs6VVEnrdhTE17qWnBDUvMDi91bmAgD5As7iGqxxhAXCPAibJhSiy5sjUfS1MXLn6MxLM5bY1NNsCf",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null
+      },
+      {
+        "signature": "4npy6wX58aCv9dqcZKwT5Qaqk8jVXkdu4gmiAGt56HW9gXAM4A6hdTxbBCyQLamQza1MPx25zm5363zH1AqcL1Rp",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null
+      },
+      {
+        "signature": "3bkRWKv2nr3d4G7uiPbim77EApbjcgT2b9ZrMW8EqNYaCd9yMWKN3FW2NvmYV7sK9VZYc1ovcBbzwMzeb6CHMybw",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null
+      },
+      {
+        "signature": "5bPKxNmJwqPUJzypZqAkVohzES3V4nJKv4HyE7ubu4aKJsgcBXnsVSYUkYHEa8Z4MrCP7yGSgh2Fv518E5WN8vVp",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null
+      },
+      {
+        "signature": "33EeDLdFAkJtsNZnyc8Tmuvcea4raXrLY1DbAUMGwnJUDMStwWiYUfLw7CQWLRorKv5GFvvc9T1N2twidvWxeDto",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null
+      },
+      {
+        "signature": "2HQKAQ4M9EHYnivpDAKnpSUExAgijhxhetB2TEB5aWsSYeMSizfXcUHRk8acKyAw1RhTeivNGZU4DvAb2EkpRpYS",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null
+      },
+      {
+        "signature": "2d4prJVYWeo8NkLsuRM4d1CHDKHEgMjnsdnwrEtwGB4Z2vuFN7jckGAt1iGypYNm4MspsbSFRzMFdT7dkqi23J1i",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null
+      },
+      {
+        "signature": "4kxsCQJmjwwxaMYy2memDK7HRukRrqK6g7LqxGu2Qr7em1Zc4SurZMAtrQnP286xnsTbwZz9gQt8gBkrA9G7GMWF",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null
+      },
+      {
+        "signature": "3ZusbZx1P7fmQj472uB7DgLHrtfPia1bAMXVF1D3idGdyukZJtAq2fhgFmmAo8Q3r8KeVJrR19MULN4Qqezaw3LH",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "3cnt6jxXKQP8nHY7kYmJxrAu9bD8Xd9LKT4yAPnM1zNpaown1ag2eRPzeJjw2cku4tADTcEbWDHo6qGoRm5svsvM",
+        "slot": 454400289,
+        "blockTime": 1791423841,
+        "err": null
+      },
+      {
+        "signature": "2qhp2NiWn5ps6igjy2wPqnJgcEqcuTevBmtwA48FThJkWMTPtLyKcj7vVvTpYXVAyBrL8MZ3msAhNt7pwqD2hk66",
+        "slot": 454400289,
+        "blockTime": 1791423841,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "5iaJwfWu3HZyJgb481RQgSxNaFZ9RbPUSRrCStvKAwaW6d98U4raiT5L8ik8Gp8wFrzV7PTK44HNmg6ZRPAh4dDm",
+        "slot": 454400288,
+        "blockTime": 1791423841,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "5aaEZYqQV3byXQo64mJDng81MSedFTi2KeXhf9uo9BnuQBJd1bgdgdfPs4JUawzXWDfkKjRNmMWgkgrnHmZVLPvu",
+        "slot": 454400288,
+        "blockTime": 1791423841,
+        "err": null
+      },
+      {
+        "signature": "YUJtoDU8TpRmetoh8ELPqaEr8YyxsDQvqzWoyfWGhEkwVwoK7iWa8MDr2heNcFBosgANs5B8HJUWpK58srvtFmn",
+        "slot": 454400288,
+        "blockTime": 1791423841,
+        "err": null
+      },
+      {
+        "signature": "3a8JVkVS72H73mnTCu2Q6Rb96AhHDRrqa2m9w6GW3vhGrg44eeghbi56EdTGNhUGFJcrnnHd4bewUf4mdTH3wwLJ",
+        "slot": 454400287,
+        "blockTime": 1791423841,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "YhC6rEZrMxXkKmWk3HPQnnkZyrxdpTuVmG6oNizayDdCLrsFpznhitakWxW6kxu6LcQBGimbxXzSU9quND9QoWi",
+        "slot": 454400286,
+        "blockTime": 1791423840,
+        "err": null
+      },
+      {
+        "signature": "ND3wk88ji31JcsGTy6XKLvxUKL4VRpyA7ke8rsaDymRfWgoHdRHERgXHx4tFwQNFPCSjTeQNS4pTN8LD3G6soxU",
+        "slot": 454400286,
+        "blockTime": 1791423840,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "5qojQUaMGyS4xgcwMy8SRDvsgZ1j8iffYCakf6JcZDwKBzHoQm1nYsSJYu3uvmAL5BdzkRHVaHfvgx4B9FnfdT4J",
+        "slot": 454400286,
+        "blockTime": 1791423840,
+        "err": null
+      },
+      {
+        "signature": "29nTj63CUyDxvf8Ee6UoReLmXHoKhkmcej8A7sp5JpcyDKpBWDd5ueWseKZ2PtMgfW3aayxTq6y6adSt7w5vD4Zp",
+        "slot": 454400285,
+        "blockTime": 1791423840,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "2x7HC77ndNJazigPCVuxbDJitV4rtUW8GCTbrFyWp3fbiVxXKcmTcxVY79PGa3tSma6jAwCfnzEPvXQdH6hsHAbq",
+        "slot": 454400285,
+        "blockTime": 1791423840,
+        "err": null
+      },
+      {
+        "signature": "2BKhnJyJSfdxe3SE3ZDkNqHhHmqY88B95eNQpVQh1efmAvsjqSwENcgTMg3bPeUdxGWSXUAHRtTShAaeDbqGiegi",
+        "slot": 454400284,
+        "blockTime": 1791423840,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "2Fy3EC9VbaepKTYvPJWs5ngHqjJjC3jNBWqUZvbPNF99BTojaVrea7uK9ALbbwoXwmeVwZDAFpiKLzbGpPbYiVoM",
+        "slot": 454400283,
+        "blockTime": 1791423840,
+        "err": null
+      },
+      {
+        "signature": "3mXnZVXejNpDKHsZBmQzCtqWKRu9v4oruSew5bvTLYzPMg9G2Md4p3AoLydNqnr99GnL8uhB8V9cUhkaUTrnXckz",
+        "slot": 454400283,
+        "blockTime": 1791423840,
+        "err": null
+      },
+      {
+        "signature": "3ny3fifubTpvk6jtx3ec9bpAcFeNTENgySn593uVghkAmykRCY2hxmpTaD3RAhWq5k8fS2Npp7Zc7CyRJyeU1odQ",
+        "slot": 454400283,
+        "blockTime": 1791423840,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "65A8ny5aGK3i5p1jsMJAEVWkTzdc1RpVjGnt5J6xEVPLcBi9tZzGmmQjzbnJsCAjWdCBQhwMBvb4LjhF1WviVAGL",
+        "slot": 454400282,
+        "blockTime": 1791423839,
+        "err": null
+      },
+      {
+        "signature": "4jTpNcZLan7hu2w56eCvHu8TyFET52ahFTEaPcULJkagxGqAawmVJ3fUzNamtepp1xNhJPwKsmXYMtX8nMk2kGtp",
+        "slot": 454400282,
+        "blockTime": 1791423839,
+        "err": null
+      },
+      {
+        "signature": "59h9vqy1Fv8QUfHHUreBWBcYhCZQAwPMhKhRRddHdjD2bRWyf13y4oLa8VZthyUHwPG2g3RCRtf6sYPNEeenxvFd",
+        "slot": 454400282,
+        "blockTime": 1791423839,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "2GLrn5eQPcYSMeyNR37fXxxBaF9Ccm7ppPRUi7PZg6vPw5Vn5dtUmom2BkJhSST4MWs43mkpawiF9ghsHbvArcUm",
+        "slot": 454400281,
+        "blockTime": 1791423839,
+        "err": null
+      },
+      {
+        "signature": "J2jMkCrm13VTzuJEXHohmFc5nWfgkTTox9ofQskNxrHKVbx82BtZeE3MTqas7KMiMGYz4Ro3Aag54v3abkWQmRY",
+        "slot": 454400281,
+        "blockTime": 1791423839,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "5PAh9YyhWYuScWLJLBir3nSPpRsbYHUdCsStx9f74enT1mRNpiKqf2nJXxqPM7HLkE6wX3qq3DxRDco64mLneYb6",
+        "slot": 454400281,
+        "blockTime": 1791423839,
+        "err": null
+      },
+      {
+        "signature": "4j1LufHvyi3kVkgBoYu4ohzEZx87J2nc3efH74149tHxFFnUr8E3SUa5bFthL6oX3ZrdcxcGuLBoM7yxqUkBDCx",
+        "slot": 454400280,
+        "blockTime": 1791423839,
+        "err": null
+      },
+      {
+        "signature": "3SKEVWmVkxMjsFdMLHUgkGtYJRdRybduiZk9cs4hkZTXzPkBeh6TagCBDVNWnqCTTDG7e2DVgZFFf4vhcTUKkBSx",
+        "slot": 454400280,
+        "blockTime": 1791423839,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "3s8m6US6mWNuxXTgswQF6JgmEvoLhkRNd5s45b75aTW1ciXyyVf2xjiKzNdM4rhrTFwopHMPW8BTKnBwqb9yEvt3",
+        "slot": 454400280,
+        "blockTime": 1791423839,
+        "err": null
+      },
+      {
+        "signature": "3vASz5KeVxgTrwoQLJVMwijohRoEp6zYEW6vu8xiGZssPMRtomEZQXriAHQZARwaDLqRCUjJaa6KKSm7417e3y2L",
+        "slot": 454400280,
+        "blockTime": 1791423839,
+        "err": null
+      },
+      {
+        "signature": "4FNtzUFh9FroCWTKUX5YunJA4Jevsbxr5nU5mARQMdT1MdXetxX9pHTPEGAQ3Wpbjj2jfWs8SEBdVb3PBoDTFL7x",
+        "slot": 454400279,
+        "blockTime": 1791423838,
+        "err": null
+      },
+      {
+        "signature": "4vxK3yH7Lu9CNnvjokDMvrou7tJhXzkcNwvTmtAkKmUigE4wQmcBDLt3yNW8DNRHu7XT5iJiSLCR71JE9wuZNrJ1",
+        "slot": 454400279,
+        "blockTime": 1791423838,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "4wsdfYgnVtcbqCukXMJEcDoBcoUrp39tTwyGbeJKU6StkZHqSPZfnnWdAESFTToz1gMuvHSU5pfL8wnJxUsYvW6X",
+        "slot": 454400279,
+        "blockTime": 1791423838,
+        "err": null
+      },
+      {
+        "signature": "3gqgFV7hhZVQ1XdXCCxn7uupgsA2RNJAC7if4gEsBDqGa2pFEXtkfpGizCnJJse9YLeaAd6w1DiaoTW8EUV11uJU",
+        "slot": 454400278,
+        "blockTime": 1791423838,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "621JQcReVQsaWd8HH8uX91GjViwTsifzP8NGvmBtvcg3CZS1dQsx6KRWhsJYzqRhF73irJAmebXgCJa6bBCLNe9i",
+        "slot": 454400278,
+        "blockTime": 1791423838,
+        "err": null
+      },
+      {
+        "signature": "3SFe7kTmPYwKL6g52DqqU26fehCwMQGPG2Dej7bQxMchox2sYRuXP6r4bDaikYnWF8LHRpJuydWXMiNHW8QDhCbi",
+        "slot": 454400278,
+        "blockTime": 1791423838,
+        "err": null
+      },
+      {
+        "signature": "4jDdyhodCDnFvKsiZwt5sKT4kpNqoJSwrpEWzfqSsqAnyUcRupchfdcdh9C9YU9fsPteBntNYtyGPbCTvhJfFZg8",
+        "slot": 454400277,
+        "blockTime": 1791423838,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "5QFs7u9oyAcF85mXWTTki8okHTwg5jef7GPWZYUCizR3PFRuTiJoQAvPVr1DwaDsqRvMMz4m42ooPGWTiT9cdQXq",
+        "slot": 454400277,
+        "blockTime": 1791423838,
+        "err": null
+      },
+      {
+        "signature": "4uZTgfLVMm4Wb4XxThRths1DQFYRASY9XKodcddrbH62ep3DnfvMm4FHSBdrQNUstRCgnJ4wgUYa3jegoLrxYt6M",
+        "slot": 454400277,
+        "blockTime": 1791423838,
+        "err": null
+      },
+      {
+        "signature": "jNH6sCZuynz4jVDScvVcg6q6dvWeN3W3D2K1888pKs69CWhdc7zNtv4Q7i39jr7r3iRqjcHzhcTFZFPToXTqfrw",
+        "slot": 454400276,
+        "blockTime": 1791423838,
+        "err": null
+      },
+      {
+        "signature": "123NnxZYfSz79oD6LVcnyyzBGek8u9Z7gZgc7tfcjw4gzuPnX3V37aCXR7CLb2sEiVJXnTpcaBBMZmQUxC6u2XzW",
+        "slot": 454400276,
+        "blockTime": 1791423838,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "5psSja9uspkHw5U3wyE4yRsHqcQHHLUb2sF5uAosxPKv4TPzvKdZWWyHhBNDtf7sjAXU3Wq4auh1Lu7X6KE4dSxW",
+        "slot": 454400276,
+        "blockTime": 1791423838,
+        "err": null
+      },
+      {
+        "signature": "4VsJ8iAyEdLKyF2WuejBgBgePG4ybmjaFNEMdeJKAPX4FN8TxvcJ1TotytC4dic8zsoJ7BHt4KvBngEiB42Yctca",
+        "slot": 454400275,
+        "blockTime": 1791423838,
+        "err": null
+      },
+      {
+        "signature": "i3V3RUabSa9h6RwXJ6FfQR2suQpNMkKStDT54P5au25MVLKqJKhKPVcwkTFzTq5Cf5Kb1GHhhz4p6AUb5r2uLoc",
+        "slot": 454400274,
+        "blockTime": 1791423837,
+        "err": null
+      },
+      {
+        "signature": "42vPVMrnTKKLXTuvJTRtyF63RTxuhmn3kgtQG4EB9z43sLbPE5B1pxPX66hcDYSur7m6AmD5GSb12XP2K4kN6wfU",
+        "slot": 454400274,
+        "blockTime": 1791423837,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "36rKkob5ZJzoqwCXXwB1vf9mMptupYmJJeNtaLUqgUcPEmMh1EoHaMNanrAg2EywWbe6qtSdMEaS6ob4H8xiPa6a",
+        "slot": 454400274,
+        "blockTime": 1791423837,
+        "err": null
+      },
+      {
+        "signature": "3wjPfSDNYL1HGoBgcTDxVfQ3sbe39wdiH9nKGuJGCL9WSWMtNUXHC5XBAASsEsGSg7SMDzPRG52c1TEAZ4jcPEem",
+        "slot": 454400273,
+        "blockTime": 1791423837,
+        "err": null
+      },
+      {
+        "signature": "3MKyvU5X23B3oP372uYxqQgn5mr9S1eiTbePqLGpZvCN3odLtJsCQ5s7yJabPkykvn6WDZZ8XeegzUnGf71P8HSk",
+        "slot": 454400273,
+        "blockTime": 1791423837,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "2TpZEUZZc64aXFyBJicGaRHspsw4z8LyPczpXL6FSRxEK1ccLzMcGX4hSMTaBgrooY8Jnyjv3f6RsJA8CyCtrRVW",
+        "slot": 454400273,
+        "blockTime": 1791423837,
+        "err": null
+      },
+      {
+        "signature": "4K6LGxEymEW3YEuvkUeLQTGDDvisA7RLJWr9PjGi5MGAYMf3uM6aoN8w66KZga9KEV6uX68jcDL6zAnGBMST7ReG",
+        "slot": 454400272,
+        "blockTime": 1791423837,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "3FbevmjRAXAUN8CjHwH2N6Ad6UrEJutKbWVAzTXLkc6wDVCegAAJXQ18GdXkYyMSMpnegCX55RpKMcbjdXZ8b2ad",
+        "slot": 454400272,
+        "blockTime": 1791423837,
+        "err": null
+      },
+      {
+        "signature": "4vmpRRuwpCqQK6NWqKKxgTYB4VeQ3wGxx9gafCpYyBZ3xrPVAksexMWQ4zWMihTqd8gopaNAzUXKAFdxsQvDg2rP",
+        "slot": 454400272,
+        "blockTime": 1791423837,
+        "err": null
+      },
+      {
+        "signature": "4EAanhweqYLpFnwY2XSxynr2DFUUUJS5CBjHRY8BDNEsPDuUj74nF7J4hCbuS2K4jBHowGGvLJsBdMc6A1girLYz",
+        "slot": 454400271,
+        "blockTime": 1791423836,
+        "err": null
+      },
+      {
+        "signature": "3BDjkyuv8iLEpLjqKG5SfbrkqBZAuLVLVYNwBhHwtiiyUPFybb7YtfxiHoNQzjRcdLaKH7856ZYcWbjrdc2YUvqi",
+        "slot": 454400271,
+        "blockTime": 1791423836,
+        "err": null
+      },
+      {
+        "signature": "ZSWwtRCbBguQwayWkmYTi18v9mRRFwTA9HUku6vG9iCDVoLGmPHpLT8CBeMEbJLtGhkVEcBWbSHEJDru27RsZUU",
+        "slot": 454400271,
+        "blockTime": 1791423836,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "3w9GgF9aYXaiSbTZ6C5iNwMMoYiXCfiCY6HxqgSM2ipc4cb54YgNx1mixvZK6bNY5pHcAkdaJzVA8BoueYTTzEAi",
+        "slot": 454400270,
+        "blockTime": 1791423836,
+        "err": null
+      },
+      {
+        "signature": "2r1xzi976k4po4D86DUCFEv9yRzUQonC5xLDEG9B3iXa5FgXZRZPBHcZ1wtSGrMCYPcSwhBrUDvFXjyErW4nq4Cs",
+        "slot": 454400270,
+        "blockTime": 1791423836,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "2W9r2TNW4XiC2PdhMWwHv6h4Pne7e8dkpZsn6oAsyLRJ6R3oGy4HweQKyxfZf7t3wjdnFK2dMb5TY3vsgJAYwqen",
+        "slot": 454400270,
+        "blockTime": 1791423836,
+        "err": null
+      },
+      {
+        "signature": "3RrbxEUfM4uPJ9RkR6ApGZrmJCQCZc7wTAnitJwwt19SsF8YMEtQxqAEq7xnWuB3VHPhoBhp61jM44n6fEWE9TNr",
+        "slot": 454400269,
+        "blockTime": 1791423836,
+        "err": null
+      },
+      {
+        "signature": "5Dnd8Gj79tjohFnVtrmPuLDgK6PxdzwG5CKtnrRquEGs4zq7vD7tYK3DbiEkv21f4azN8gmzg7HRu8Y5iV34iAVF",
+        "slot": 454400269,
+        "blockTime": 1791423836,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "5471qqSaCkmtjLYFUBWLsCMw7SBhuTWZnmtND6c7uN1Au3DufqrsHZ3wUPNBAAjwTjuXQUKPBfpKJPmtsHA8rBJG",
+        "slot": 454400269,
+        "blockTime": 1791423836,
+        "err": null
+      },
+      {
+        "signature": "5pGoaicGv2q5y1TtQatCYB1RxajeNZM3WyVcYzz6TWaHJ1gdyHSnFSnss2wJh8pzGGXKiUBqHc2f5BArz6zwRF7q",
+        "slot": 454400268,
+        "blockTime": 1791423836,
+        "err": null
+      },
+      {
+        "signature": "CmujgxgF6AMA9QdgkL6CzD8b8pcazTEas5G5AdGs6t12MvbCcVXPk3AyFJpJq9RzBQ1ZzgA5Zy5Evhr2srhXXP2",
+        "slot": 454400268,
+        "blockTime": 1791423836,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "2d3WuXiX1r6ncWfLbneNvcR8AQNkhnY7fFzqja4et8xkumqAvs252ANWCVyMTEX2vLMCVqsfqqCE4a5deBa2JRi1",
+        "slot": 454400268,
+        "blockTime": 1791423836,
+        "err": null
+      },
+      {
+        "signature": "3NNvSZ6Ymo6GKXvHcmaX5WzAbscEgsYGzzsfcU2MQVa4VszBbTjhshCHrkdHzJ5e7qJRNVhVid4DFuz4P2HWQ5Hr",
+        "slot": 454400268,
+        "blockTime": 1791423836,
+        "err": null
+      },
+      {
+        "signature": "3eoE4Vhr2GFdCJPEC3YUX45MbACRbZvcBTfJrnfyfJp7EVR6kvtCDDhPR8N8rQ5AC7fkMP2uCSDh4s7aX7RdeMCu",
+        "slot": 454400268,
+        "blockTime": 1791423836,
+        "err": null
+      },
+      {
+        "signature": "3RBWuYh5LNXPjLVvUcV2a2becWRm6v3WmjHRY1wdn2zj1bReFsy5Toy1bVCdRbEqwNRKgorxw9xi3VihPF2r3btt",
+        "slot": 454400267,
+        "blockTime": 1791423835,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "3gB58sRXzuguSsUs8T5cMavwJyQvrxQJ7jMDc4u6TNhwgfgWSAKPcbcKp5dXPjkXYyTJgKVKekqYp2uGDEX3AB1V",
+        "slot": 454400267,
+        "blockTime": 1791423835,
+        "err": null
+      },
+      {
+        "signature": "54MtMbvaWEeErRH9scoae6DzFepRKhabAHjEciMpkw3M4Cv8SZo1tWMx1zVycYiHKnEmn2QbDcuyAe2tQ24CfrgL",
+        "slot": 454400267,
+        "blockTime": 1791423835,
+        "err": null
+      },
+      {
+        "signature": "3s5cp71Sqcz7BhhR9qP5Vt1q29mTA8ea3NTdXJgwbbKVcYfNoEeH9iR6W1TiS3FMPjCbdoPTKLcefr4s4B4hjBjq",
+        "slot": 454400267,
+        "blockTime": 1791423835,
+        "err": null
+      },
+      {
+        "signature": "3htsBaKRVRNbFRuAftCzyMnB9MineT4ND5hZMTkbpdqxkn3cTH3eqVKXtDKYGbPT2iHPCxSsLx6c5anBgGje19YE",
+        "slot": 454400266,
+        "blockTime": 1791423835,
+        "err": null
+      },
+      {
+        "signature": "3U7eCxXmZJEh1saKJY9UMA5FosyhGhtc6qgda1SyLM4mNQrcFs6u4GSXVKLRWY4xPwywpc5UYY7HRWomb86x1uwm",
+        "slot": 454400266,
+        "blockTime": 1791423835,
+        "err": null
+      },
+      {
+        "signature": "Z51kMdpJ1jFYL33E6uxtsQyAN2HQyGoLK2gciXxwMuzntAqtDfS5J6iivu6wzEXifMEFBce5TqFGpgEMAi4qh95",
+        "slot": 454400266,
+        "blockTime": 1791423835,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "3uGN8hU2b9Uyjv9m5qygq78t8DXCxLScmBERtqr6VyEhUpPsacEhTXYnaqVoDEU3cMxtJgmptAgw5dtQ3Ry7gmiQ",
+        "slot": 454400266,
+        "blockTime": 1791423835,
+        "err": null
+      },
+      {
+        "signature": "4eqpdrVURNbgy7oKRGqfEvaSEsxaU9PJYkDkVPZig89NUouYbsqo4sFjkLVHDixdQx4yekDnvEeP73RoMqzYbQyw",
+        "slot": 454400266,
+        "blockTime": 1791423835,
+        "err": null
+      },
+      {
+        "signature": "5E8uspP9uMzeHHu6HmBKmXmEmbGgX4CjNvyN5DbehksDuSnQfHn9WpHpqfY4gYbWp6rN5fRRrZAQnMKAv3kD1dds",
+        "slot": 454400265,
+        "blockTime": 1791423835,
+        "err": null
+      },
+      {
+        "signature": "5UDLitK9aXQTm9qnhQ88mMH1hGqs7n2aNtZ8EaUsBJHWNpMDCf24fwQjtf8PU5V2gtD32ZwsiLdnTg7VGi2dN6LQ",
+        "slot": 454400265,
+        "blockTime": 1791423835,
+        "err": null
+      },
+      {
+        "signature": "4nRi524RPmxxwVkJgHtzwJStqc2wMpLpxNGG7LMCDsTzah8CJuvVZxm6a3Ny4PaLbhhbkYF7eRMoGtHDVSkmSFBA",
+        "slot": 454400265,
+        "blockTime": 1791423835,
+        "err": null
+      },
+      {
+        "signature": "34Ws1HfKxmEYnywj5pB8XY8ArvLjB4Gsh6x34j66jo8AuwufC6SVRcBYdBBcJWYkq2CYGJuWpc6gcUEpZUNPjhCW",
+        "slot": 454400265,
+        "blockTime": 1791423835,
+        "err": null
+      },
+      {
+        "signature": "5pvVFA3GQ1E9SyCSsYBtHXyj3MeJR4P3v5i2jDmyzX1cSR94fBcb1weQ1ZtT5uv747yvYFREzKQnixqTDyX5xH6C",
+        "slot": 454400265,
+        "blockTime": 1791423835,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "3z5yK4K7gJxftrhrT4oUvRn2mPBcTdidFEQRyfCBvsxAVCGrfMVciSpQoJkDrfJgudsJmWMhhfCb8QVFmqgeyZme",
+        "slot": 454400265,
+        "blockTime": 1791423835,
+        "err": null
+      },
+      {
+        "signature": "ekrEXbm99tjUKXaqmjsUutXSDgXksum3gS3gAxC2Nva5Ts6YRSdoZN14oUA47nBHwBKw5GwsuVCdHysjzn6Pmay",
+        "slot": 454400264,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "4KNaxYkRvqhNgdzLDezhhju89LuBCYWX2qR69doVv7Fr3xm5fHhuMvamixWptRKFMKtzUrC1wniFhHnJj9VNTez5",
+        "slot": 454400264,
+        "blockTime": 1791423834,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "3MqHL2ALaS2hbgC7xdQy3Z7j7yxmhG6apvN5mziyyoF6GYJP3HhCEiJsGQ6nKWF8G6jM9vfCNEiwaESEim2nuAyB",
+        "slot": 454400264,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "43ZHXDqieJZ8S73adCEME1xSsqRYBqzJKdj6gfuPu6LpKDPBwmNaRAER8pidkvZaNyxu2RjxmPV9JJh4Dm2xkfgE",
+        "slot": 454400263,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "4JeMkuUARh9XtT33SS18EjZ2xTL9rHC3peju845LCgvrw7NBx3SgxFHKVd8bSMXfR6tTuanj9tmpTBnWVAonAnLs",
+        "slot": 454400263,
+        "blockTime": 1791423834,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "t5G8bvdf4u6qkEe1fqWbh3J6tBkPsN5ogt1dvgdhE8ji7mGz5jk9gzXtdsy5JhkrMLA9zz1qvYTHJkPpzjYCG6i",
+        "slot": 454400263,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "2U5xBouMYMxaRhqGqek3QmZzsjAphmvGgR8rWcrLLAJqo4b8USxTH9SjfRbSNMeSoWBo7xi14b3LuLNbJhsiVbod",
+        "slot": 454400263,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "5gnrhJrVmF1tn7bc34t44AgWaBzrzpFujEzSeR9VgDtwtp3CSFXG58MQM5BV4vLdFz3BQ96kmA4xqMtG1DtGCx4L",
+        "slot": 454400263,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "3CQHaZa9MdfdoKA9BRoLw83zeUYjCSfgWDDg5PBWsTSCbpcCNkynhQhq8JWpRJHXRbEE1dHLbyb7nCr7EACsMvHF",
+        "slot": 454400263,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "42CKGTTXjFwo9RDHrzY1S6AY73WgtUEvs5xVy37614MHSK9v8jYjTgZDaTeQwyzTXJYGgWroZ3K8CiFk7YKDD26b",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "2vETJY9PaR7RbqWuD3V4gjEmTahtkqFQcuTkG6rtFPDLQ4HaTPJUxJ3sNqoCsudNFhXsZFbsMEwLDCaBV3sgG5JP",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "4hbTq7C8HwJ45icG5vY2kA9RdzYPRhtfV8wkn962wVwd9cGJHa36g6TjXUDqr66rU6MhFRZWjbsVoQk8E9eLpeWQ",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "3K7iVrCmNkcnhgVfNPzN2Fyhfdm6sKYV2Dgx7LJXgbre5nmfCKCUNsaXCDdjkGdk2MvunqzATWicx4Zhh1e9p5Vk",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "4AAgEXU8dijVZhsVC9KurHEwQjJyQ2Run9mQazxD1hphUBY6BYQa4xYmTpefynwBWoAGu13gHzPKRQF8DSxvTeHn",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "32WuZijXPniMY9R4rGnwPiRpjyjWaM2me3tFHQvSuwC71VunFWpUWiXzJBfQSMQRacf4AZr3RBUToTLfT9fEnGZH",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "2Kz53brbsNZJwJQ5N75H6PsTR5WP4cngucZN562fnGntVc5dnAJcGiPPqnNsXGnb2Utj4tM4FDxaTph4ud7f34vh",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "29X1GxBPCa6SSZjpPodKZ7sQsrKN9DBpFjY7ePYkS17MeyCKYyQoDhSh5dvqT1UtNhQa1u8imVT9huRutsnhAaFh",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "4ajSN6VTgd7yWt7EKgu9EqbQa4Kyx7XqnWoVbZhCM53oMt52Qyp6JLV6gBEBD5zSNXrJXUA6wpzkMQucyUGZC2gt",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "2uzHhA1E55CDDBQCVozdytfwR3ipq9f1zeVN2XLnHNNvbU7TsQokV2jYnUgd6wvZL7naATkFps657m9hnpTbhGA8",
+        "slot": 454400261,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "2YHDsYmXN1nynS6xHAqBekAjvXYb2AzcBRpN1wYnPAHopAd8oq8o5HWJ2DRYuxJagwx7WZcVuk7rf8UhkCGHiJos",
+        "slot": 454400261,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "37V3P5cWeVBHVaFMHUj9sFqpMRPscCQKpgw6csCSz7Jr4rbAoS28gxvDW9C6JGQXiiNFApA9TdKVtV8TT8r8peWV",
+        "slot": 454400261,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "5oktiKCnWoAvNhd3BPEhnMvBweqqupyLdyhCvKqnzQWzFejaXDBq1kPDWUYY4764iepyhFh9WFCydRrUpwn8CpU7",
+        "slot": 454400261,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "2NzsZUjLBGjcHT5wfh66rMwuARnBe7FWHLZndfcWvAUQk7temQ1reHTiJgwTXkHaxd7EcZZEJdqj755FcJU8Ltfs",
+        "slot": 454400261,
+        "blockTime": 1791423834,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "5FvBf6oCXR5v4ugGDjZ3gYTcy8xjZfWBQZT5Rx7RCsZtRL3uB6rAPpyojW8XicPb3DxUBi8XUofWCTWYFD7Q7j9x",
+        "slot": 454400261,
+        "blockTime": 1791423834,
+        "err": null
+      },
+      {
+        "signature": "2Aq2ZFGVAWM5RkuxqPawwtVj5sWMsJP85Sapk2atX6WK2ZGVRMJX3jUsQk6Gmvrsh31JBBDuJPxSFAChfdb4zNpN",
+        "slot": 454400260,
+        "blockTime": 1791423833,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "4bnYXmbsWksPDiuNzzS9ZcueXBSx1U5wGQSZ9nQKmV7krkRMHjSVFruDeVrVedyf7fJA5pbKc28Eto1rXuhjDXZM",
+        "slot": 454400260,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "4RsVCrnnDscffQD9jrbBZVUCtbHeAHg72azA6z8cv8ptFmi424p4c5xgaVTfriawiFFErZVKJZTJA8uwuqvaAQYi",
+        "slot": 454400260,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "29bSkhAvPfa7e1k76QvjTzVindRHfFMjus7Uoo53vdcXjNpmgfnFH9cXCs4b7LnvbmZKYM4ZW4Hb9oZHWxwKpiSX",
+        "slot": 454400260,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "qG2B7mo7Wb2u62fMZMDykcb1TcXYm3pJDPp1JpBRKihSBkvVSvfyfB9T51hap15jcjKZCnkzkxC8rvBS1BBKFJB",
+        "slot": 454400260,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "5THkVtCAWEYsSz8j1sA6Pd4KyQ4RP9CuX34SS9etughCwzsFiwK7ffrmzqF4yfZ2keMBtu48FBqa92TPcSnXUnyK",
+        "slot": 454400259,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "2hvtAV6sC7Up9JxqQ6SAZCi213LYNrAMnZoBCnQAdWQ6G4yofEbYpo5XZn6XbpHBkvcyjr6bjYgyfTtrW6djMoQ",
+        "slot": 454400259,
+        "blockTime": 1791423833,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "5xGbWU5Rs87QXvEDTZgrSQhwh8mhVa85dDw34ySq4B2b4Z4qydYMrjCHebxagu2adMywAKQ7z4pDQz3XZcYiq7Xt",
+        "slot": 454400259,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "3VYzkQa9NdkXsC9vw6kyS2NeAGcqNkBLLF58rpjo5PaCT6NN9yT6GP5vowAAZzbAMmSqq44t9EmvNU3fMyepLxdR",
+        "slot": 454400259,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "rCk5E239sYLSmWM5bFFfUc23HzTfoWGqvyMqGLHyi1FCTBLCGCSadHeZo9eMxSMgvxoouaGyz6Q2D3mxsFFMce1",
+        "slot": 454400259,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "66uqaDAG8xLEHrWHBg4oH6YshhR9iPJ6f3qmZpb1RuqhCcDHTN7WKJbjGEe1wvjDz91uGpX16K45xit7vwTXfUYf",
+        "slot": 454400259,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "5QbMKfrxn8PYKDxbBP2ZbgU6fuPU4JQwGaPLy5CixJLC7rj9U6JvB6YDXcR5PdDcLMbB6EyFzHBwyb3EXUdFQYui",
+        "slot": 454400258,
+        "blockTime": 1791423833,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "JSeA5VQGeXCmP7ebXuEXy6xj3wZi4KD8xxAFfjZWWPrfuxKAJZAepvs2kryr57WXbYJ4p5HFu1WvDC7wWhtTQB1",
+        "slot": 454400258,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "676Qwxn63u9MHdQVDxfmZvK1bGy7zpstE8dtg6SERk7ME76EbJaWdQYBCTLVATLqAMNe7JwKQkiCZ2Q1E1Rdr9a9",
+        "slot": 454400258,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "5vRZdYzzQzPTc4bzgjwpDDZLfV97NDxMUVhvoDFMxduVu4QmhVFcJ5fF5q69sd2cFYk6JUop9zMG81YiEoxy9jgc",
+        "slot": 454400258,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "4HDRcEkg1qvCyerFfY2RphwCpeU5VT4GMS6UNDx3tUZCLxtkGhXVCQknaBNWYKuTBLyw9GgDcQfgfqZsAjqgxfHG",
+        "slot": 454400257,
+        "blockTime": 1791423833,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "4aeHiR8rc7bKNGwMLpD7tSepCM4jrw6Kw48i7aprJTBZwDmgpTVnnPcAVrMrEubgadMeW84ZLqmdir7XfYdPL3mp",
+        "slot": 454400257,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "2QBprk2S7jpv8qXTth7KR9s9k7kWyU2XT9Qk189AwjjKkMS6pzjaZrTsiAXNyMMAZHQW6eBaPCVX2PKdQse2nzSX",
+        "slot": 454400257,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "3Dk9XMisT6tgZKvBg3YNE3Ta4pX4rwWWcA2ZESNWeNdp7FvUvF8jGPUtKaJtaRbRRpRigtKKJmo74YWf4KHCwThj",
+        "slot": 454400257,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "3PtL7nRN7tKbFDUfUihyrJjVB3KPaj9FUMnK49Govi67xkJ3XbnUd5BYWTa6mS5LvkxVHtkfNwPXdHyhaoeEfoap",
+        "slot": 454400257,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "8zXVWjs9bCCXBWkSkLeWYDtPLgZUFMFSK1pbw9hnQ7Y3bkuWkVLBnJhHoaaye978tTZ786DoUcqKVAD2SeQ7HGW",
+        "slot": 454400257,
+        "blockTime": 1791423833,
+        "err": null
+      },
+      {
+        "signature": "QZithS5hviMjzkyDjGxbqgjLdnez6nejFo49BMyQwMMXfhKJXjgb9g9kP33e6YnU4kd1xNGXcYvSnZ6inRF6tGJ",
+        "slot": 454400256,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "35rd6SZncxty2GC5GPpGiS5R6kqjLUSV1GmcbzSqYxRy7iZVBdxye7HEWiv9LkmXqmNH6ij4eQNDBN8NSxURQqTr",
+        "slot": 454400256,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "3b96vzP79ATjPeeRjvtfhoZccEDZUrFNsJ7hRJ3xaPd2pRYXKp1KgLJEqU1XtthBY3ijkkehbGHe3judibvp7cTq",
+        "slot": 454400256,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "52hkivYgAuj2HchA9BC78Pq2R218YwghtpAnCynsgWn2PHALM2uzcRrsuYNMdyfj6x1GQeADeYW9botW4Xo41VhW",
+        "slot": 454400256,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "qWcBkB8J81xEBwjK1vyV1dMyHUxVLrxSV3aneLuq5u3ntGGNghRymza28yzCGdDFWRavkKt8MyJJiutunxrAHHH",
+        "slot": 454400256,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "tdPBZdvfbjyFzVqTf2QGf21jxkcAmUPpZMz9nuyPhpMwmtHRBom9cGUpfhBNZHdcCaEHEPALfm7naYsSny57QNV",
+        "slot": 454400256,
+        "blockTime": 1791423832,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        }
+      },
+      {
+        "signature": "CMDJVqkP2FRki9AiT6DkKGfcAhR4P1zU3CCZJG9xycjvZp48kpLB5GjhMK1W9ohfjhs7tPd2sTR54MfpeaaXjzU",
+        "slot": 454400256,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "4EEVXJCNV1BAEDPaqxovrmDQHaFvNq3dCusLEEZELXUfa4WuodWpnnKzmDvaMcc971bfeFRW5SM19h4E6bBAxQV9",
+        "slot": 454400255,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "21PhAP2o2rHAzcEaxc222QouLkquE95kvfqKLtm2mBKvfouidJpKKRa7Pp9bxLYkRNpzCS9UdquRyQh4k3DbNtE6",
+        "slot": 454400255,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "3NcHakf39JW8Xnf6uKoUVBmFAGDUCQyWHtaVxdZmj3ueMqczAdHvgZt317R6kDmoRh3iFoJMnmCwAh7N6gNUMDPn",
+        "slot": 454400255,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "2Hb43nnFnTi1EfWSATnGMWLQcLYumX3MSLXi9tUuZzub6vzPAJ4rprSKig9koRGLser34onfHFjsb2xa7wp1mxRP",
+        "slot": 454400255,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "3NaABt3j4RsfwGtGgvSU1kGEBqBZbfduQ6tTiWU9FvMN2u53cCtt2Z9edRyEESo97sqBZGsnSqKWyeB7Ty7MrTHQ",
+        "slot": 454400254,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "3VqEJXoG7XymKLtiZ5mPaoC4cgtqNx3txosmRL63mmN1rCmac6oqNf6RBkv85DhRxa2APiMu4MmBNqJLJ7o1ferF",
+        "slot": 454400254,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "2PzgBVL3h8CDKAimKGdDD6bMHKMRUYy4hXfAfxBVwEMGZ2unqZWYAHBvaM5BAXYkTy7Evcvy76nKi7vAtm3riTF2",
+        "slot": 454400254,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "5joKfgZ4Jmuyj5qzARhFugwBnhvKeCTR7HbZhokrZV8HtnMhaD9PBDTx23WE7U2s4i3zqa35iaKA8KJD4PEH5rVF",
+        "slot": 454400254,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "2yrKEcCnEt8TAyiCsaqPTzQyCLMJTN1PhPokuM8mPQ8MeB28MqAiCqAAXXArVgdbUS6ujhAC35WgPVUB7xEtniEt",
+        "slot": 454400253,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "2JeXUKhWDCpqcuByV4tLZq1mxs3KGtZaxCS8Lk3xD1CcCWCcdz9jsaomYDkJQkVthmr5pGrVBXY6NLbjgJxsbcRQ",
+        "slot": 454400253,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "6rMBK4BK3BjrYmqez9wL46HFhQJEeGhTYoaGf3bdXmZVaTheBPN4mTC6DnMxiDxa8QEGazJVyRt883ZUSktMqFo",
+        "slot": 454400253,
+        "blockTime": 1791423832,
+        "err": null
+      },
+      {
+        "signature": "3VvYRjrSkihLjqQcNTi2azRe6Yeq5Mn9YK7ouJSrPUde8iWrQAJGBr8922XfivkSVNxzbYEow6heRykBmkjsiqN2",
+        "slot": 454400253,
+        "blockTime": 1791423832,
+        "err": null
+      }
+    ],
+    "same_second_newer_count": 12,
+    "same_second_newer_signatures": [
+      {
+        "signature": "34VEqCeNmfbw7SHPrdvjd9kWoJrUo19vc44Z3ykoY7hXt12n4ymnWgYHs1ASPvimB1mbU2auUJNfhoqfbzMcFKnq",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null
+      },
+      {
+        "signature": "ekN7VDpvNcSpwQbmnYeFsYefhsthDSY5N39zsCSnQdhDvE3BAwJxBSUjcdfLwPnBGqgiXLSrvRTcTgq8ZXEfkEG",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null
+      },
+      {
+        "signature": "tEsBTQVKp4uLLkBLXA5mL3DUwS8tvtoGp6UFbKPB7gwd7QLqQLr98w7FSYC1Bjqw5GhmjTQZE2knWGSkpF42Pf1",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null
+      },
+      {
+        "signature": "4eAByNupDmZirBM4DsqhcURuRew4fYiQbgq5grwrFcHz7zqT8q26L7FK1oxYeMvYeC57quT9LNAFZmh2xx3jpUHa",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null
+      },
+      {
+        "signature": "5QhNCoJ6tS4j3qHnV3pMSwbNoRAN64YCuULyH8NagAkvonP2JXps7QfsCuFYGiCn4mCuZHauVv4oYTXVfK4JawyZ",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null
+      },
+      {
+        "signature": "JwzGEN3zv8UoZ3DRojc1anXmfKS68sFetipCLiwG8EJd8AQU1dxSPjjxPx5eAZyJ86QTzW9GkWg9ME8nFEjk3wE",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null
+      },
+      {
+        "signature": "zHuMfFWWiERU994r2hXGW75QUddRPLLUBcCd8UdS1ithcbFNQNf4s6BCzSiqtvRDgoxyHrLmz3i1jb7C3aBwZ4k",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null
+      },
+      {
+        "signature": "67QfnwdtV6fVSfEVssDiqCkJNuYDjAnDZVpbuQ8fJYyBUMFdF19BdWw4gi6VredDj8fV1nHkc1C1UfJGAWb96YQi",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null
+      },
+      {
+        "signature": "3M3eBqqT9QGiUXT5Bxpa482ki8FB4xpvZEsfPPrHguy1PyHRYuDHh82jm2ieM8dnuocLH3t4YpMHYju33Z3tbQJq",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null
+      },
+      {
+        "signature": "3efgtECUxYq1pTtKSk4ifKVzoN2M6fF8m2eVUsQgwLsyj8iPsySczyL2ybo2bLuQqA24Cvq4nCFj1ej6gXHm9Kx3",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null
+      },
+      {
+        "signature": "2SKd1E84wWsv1fBcHBCp74eSh9yP6JbLTHXXWersjFzKSHY4hLnGcXFJmR79x7vPjQuVXD1G3bjGcuXTSyu7Pfbp",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null
+      },
+      {
+        "signature": "2Zu1JQGxsXdmBmuPBmu16EyT5pYpYx5o2QbcHweEVmpsFWU2UnD8Hwk85cWNKgMHvVdG2xPuHRYeKdYi86kuAnBj",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null
+      }
+    ],
+    "txs_fetched": 167,
+    "fetch_note": "exhaustive: all 167 in-window txs fetched",
+    "classifications": [
+      {
+        "signature": "YcGB8g4bp4tq21JmmM8zsmbfFokWxKBHare36t6CRDVTVEVHajioAaaPp7sUrz16atnYegRXRK7u19JsX2nyLHE",
+        "slot": 454400293,
+        "blockTime": 1791423842,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "ZYVjXezLnrjsxzHJPECR6dr2s9MHG8XEjXDgmo1JWYbR4ynSFw9448NHDnJFGyqYbvDW63GWvUp81hUmW1xF7Fc",
+        "slot": 454400292,
+        "blockTime": 1791423842,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "3R6sP3BFQh3dxbU8qcY2MNkWfcoY3NpoCX34rfeDunx9cLr8XNjG6X1hD8XKsT6pfee3sqAGSBwDWfAuye5GYYzz",
+        "slot": 454400292,
+        "blockTime": 1791423842,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3of3YGCNhPDe9TEVQ4A1ApugTWy66YRWZcPAUDbkKGfPffYB5WjQRCiptVyjuvzACUNttJWxthmsrbsLUNKMTVu3",
+        "slot": 454400291,
+        "blockTime": 1791423842,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "4fw6gdaBvg8zNoyTF28Qj8XApRsXMx3LHbwKu5EQvdf8Q1GSavL88yfG2p461yGafCd7jqaueqmeJKomb6XDi9bH",
+        "slot": 454400291,
+        "blockTime": 1791423842,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "5Cnh7U7bksgarPK9Wdo5d4mVaVWYrgd8U5sQVTGvXYinHqWWmXzooi62L4RVaZqA9keh8edaMZgoqV1pMFbrFUw3",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2snJgYRzjBxs6VVEnrdhTE17qWnBDUvMDi91bmAgD5As7iGqxxhAXCPAibJhSiy5sjUfS1MXLn6MxLM5bY1NNsCf",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4npy6wX58aCv9dqcZKwT5Qaqk8jVXkdu4gmiAGt56HW9gXAM4A6hdTxbBCyQLamQza1MPx25zm5363zH1AqcL1Rp",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3bkRWKv2nr3d4G7uiPbim77EApbjcgT2b9ZrMW8EqNYaCd9yMWKN3FW2NvmYV7sK9VZYc1ovcBbzwMzeb6CHMybw",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "5bPKxNmJwqPUJzypZqAkVohzES3V4nJKv4HyE7ubu4aKJsgcBXnsVSYUkYHEa8Z4MrCP7yGSgh2Fv518E5WN8vVp",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "33EeDLdFAkJtsNZnyc8Tmuvcea4raXrLY1DbAUMGwnJUDMStwWiYUfLw7CQWLRorKv5GFvvc9T1N2twidvWxeDto",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2HQKAQ4M9EHYnivpDAKnpSUExAgijhxhetB2TEB5aWsSYeMSizfXcUHRk8acKyAw1RhTeivNGZU4DvAb2EkpRpYS",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2d4prJVYWeo8NkLsuRM4d1CHDKHEgMjnsdnwrEtwGB4Z2vuFN7jckGAt1iGypYNm4MspsbSFRzMFdT7dkqi23J1i",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4kxsCQJmjwwxaMYy2memDK7HRukRrqK6g7LqxGu2Qr7em1Zc4SurZMAtrQnP286xnsTbwZz9gQt8gBkrA9G7GMWF",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3ZusbZx1P7fmQj472uB7DgLHrtfPia1bAMXVF1D3idGdyukZJtAq2fhgFmmAo8Q3r8KeVJrR19MULN4Qqezaw3LH",
+        "slot": 454400290,
+        "blockTime": 1791423842,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "3cnt6jxXKQP8nHY7kYmJxrAu9bD8Xd9LKT4yAPnM1zNpaown1ag2eRPzeJjw2cku4tADTcEbWDHo6qGoRm5svsvM",
+        "slot": 454400289,
+        "blockTime": 1791423841,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2qhp2NiWn5ps6igjy2wPqnJgcEqcuTevBmtwA48FThJkWMTPtLyKcj7vVvTpYXVAyBrL8MZ3msAhNt7pwqD2hk66",
+        "slot": 454400289,
+        "blockTime": 1791423841,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "5iaJwfWu3HZyJgb481RQgSxNaFZ9RbPUSRrCStvKAwaW6d98U4raiT5L8ik8Gp8wFrzV7PTK44HNmg6ZRPAh4dDm",
+        "slot": 454400288,
+        "blockTime": 1791423841,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "5aaEZYqQV3byXQo64mJDng81MSedFTi2KeXhf9uo9BnuQBJd1bgdgdfPs4JUawzXWDfkKjRNmMWgkgrnHmZVLPvu",
+        "slot": 454400288,
+        "blockTime": 1791423841,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "YUJtoDU8TpRmetoh8ELPqaEr8YyxsDQvqzWoyfWGhEkwVwoK7iWa8MDr2heNcFBosgANs5B8HJUWpK58srvtFmn",
+        "slot": 454400288,
+        "blockTime": 1791423841,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3a8JVkVS72H73mnTCu2Q6Rb96AhHDRrqa2m9w6GW3vhGrg44eeghbi56EdTGNhUGFJcrnnHd4bewUf4mdTH3wwLJ",
+        "slot": 454400287,
+        "blockTime": 1791423841,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "2Fy3EC9VbaepKTYvPJWs5ngHqjJjC3jNBWqUZvbPNF99BTojaVrea7uK9ALbbwoXwmeVwZDAFpiKLzbGpPbYiVoM",
+        "slot": 454400283,
+        "blockTime": 1791423840,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "J2jMkCrm13VTzuJEXHohmFc5nWfgkTTox9ofQskNxrHKVbx82BtZeE3MTqas7KMiMGYz4Ro3Aag54v3abkWQmRY",
+        "slot": 454400281,
+        "blockTime": 1791423839,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "4vxK3yH7Lu9CNnvjokDMvrou7tJhXzkcNwvTmtAkKmUigE4wQmcBDLt3yNW8DNRHu7XT5iJiSLCR71JE9wuZNrJ1",
+        "slot": 454400279,
+        "blockTime": 1791423838,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "4uZTgfLVMm4Wb4XxThRths1DQFYRASY9XKodcddrbH62ep3DnfvMm4FHSBdrQNUstRCgnJ4wgUYa3jegoLrxYt6M",
+        "slot": 454400277,
+        "blockTime": 1791423838,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "36rKkob5ZJzoqwCXXwB1vf9mMptupYmJJeNtaLUqgUcPEmMh1EoHaMNanrAg2EywWbe6qtSdMEaS6ob4H8xiPa6a",
+        "slot": 454400274,
+        "blockTime": 1791423837,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4EAanhweqYLpFnwY2XSxynr2DFUUUJS5CBjHRY8BDNEsPDuUj74nF7J4hCbuS2K4jBHowGGvLJsBdMc6A1girLYz",
+        "slot": 454400271,
+        "blockTime": 1791423836,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "5Dnd8Gj79tjohFnVtrmPuLDgK6PxdzwG5CKtnrRquEGs4zq7vD7tYK3DbiEkv21f4azN8gmzg7HRu8Y5iV34iAVF",
+        "slot": 454400269,
+        "blockTime": 1791423836,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "3RBWuYh5LNXPjLVvUcV2a2becWRm6v3WmjHRY1wdn2zj1bReFsy5Toy1bVCdRbEqwNRKgorxw9xi3VihPF2r3btt",
+        "slot": 454400267,
+        "blockTime": 1791423835,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "3uGN8hU2b9Uyjv9m5qygq78t8DXCxLScmBERtqr6VyEhUpPsacEhTXYnaqVoDEU3cMxtJgmptAgw5dtQ3Ry7gmiQ",
+        "slot": 454400266,
+        "blockTime": 1791423835,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2U5xBouMYMxaRhqGqek3QmZzsjAphmvGgR8rWcrLLAJqo4b8USxTH9SjfRbSNMeSoWBo7xi14b3LuLNbJhsiVbod",
+        "slot": 454400263,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4AAgEXU8dijVZhsVC9KurHEwQjJyQ2Run9mQazxD1hphUBY6BYQa4xYmTpefynwBWoAGu13gHzPKRQF8DSxvTeHn",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "37V3P5cWeVBHVaFMHUj9sFqpMRPscCQKpgw6csCSz7Jr4rbAoS28gxvDW9C6JGQXiiNFApA9TdKVtV8TT8r8peWV",
+        "slot": 454400261,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "29bSkhAvPfa7e1k76QvjTzVindRHfFMjus7Uoo53vdcXjNpmgfnFH9cXCs4b7LnvbmZKYM4ZW4Hb9oZHWxwKpiSX",
+        "slot": 454400260,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "66uqaDAG8xLEHrWHBg4oH6YshhR9iPJ6f3qmZpb1RuqhCcDHTN7WKJbjGEe1wvjDz91uGpX16K45xit7vwTXfUYf",
+        "slot": 454400259,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2QBprk2S7jpv8qXTth7KR9s9k7kWyU2XT9Qk189AwjjKkMS6pzjaZrTsiAXNyMMAZHQW6eBaPCVX2PKdQse2nzSX",
+        "slot": 454400257,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "52hkivYgAuj2HchA9BC78Pq2R218YwghtpAnCynsgWn2PHALM2uzcRrsuYNMdyfj6x1GQeADeYW9botW4Xo41VhW",
+        "slot": 454400256,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2Hb43nnFnTi1EfWSATnGMWLQcLYumX3MSLXi9tUuZzub6vzPAJ4rprSKig9koRGLser34onfHFjsb2xa7wp1mxRP",
+        "slot": 454400255,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "6rMBK4BK3BjrYmqez9wL46HFhQJEeGhTYoaGf3bdXmZVaTheBPN4mTC6DnMxiDxa8QEGazJVyRt883ZUSktMqFo",
+        "slot": 454400253,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2BKhnJyJSfdxe3SE3ZDkNqHhHmqY88B95eNQpVQh1efmAvsjqSwENcgTMg3bPeUdxGWSXUAHRtTShAaeDbqGiegi",
+        "slot": 454400284,
+        "blockTime": 1791423840,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "59h9vqy1Fv8QUfHHUreBWBcYhCZQAwPMhKhRRddHdjD2bRWyf13y4oLa8VZthyUHwPG2g3RCRtf6sYPNEeenxvFd",
+        "slot": 454400282,
+        "blockTime": 1791423839,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "3s8m6US6mWNuxXTgswQF6JgmEvoLhkRNd5s45b75aTW1ciXyyVf2xjiKzNdM4rhrTFwopHMPW8BTKnBwqb9yEvt3",
+        "slot": 454400280,
+        "blockTime": 1791423839,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "621JQcReVQsaWd8HH8uX91GjViwTsifzP8NGvmBtvcg3CZS1dQsx6KRWhsJYzqRhF73irJAmebXgCJa6bBCLNe9i",
+        "slot": 454400278,
+        "blockTime": 1791423838,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "123NnxZYfSz79oD6LVcnyyzBGek8u9Z7gZgc7tfcjw4gzuPnX3V37aCXR7CLb2sEiVJXnTpcaBBMZmQUxC6u2XzW",
+        "slot": 454400276,
+        "blockTime": 1791423838,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "3wjPfSDNYL1HGoBgcTDxVfQ3sbe39wdiH9nKGuJGCL9WSWMtNUXHC5XBAASsEsGSg7SMDzPRG52c1TEAZ4jcPEem",
+        "slot": 454400273,
+        "blockTime": 1791423837,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3RrbxEUfM4uPJ9RkR6ApGZrmJCQCZc7wTAnitJwwt19SsF8YMEtQxqAEq7xnWuB3VHPhoBhp61jM44n6fEWE9TNr",
+        "slot": 454400269,
+        "blockTime": 1791423836,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3NNvSZ6Ymo6GKXvHcmaX5WzAbscEgsYGzzsfcU2MQVa4VszBbTjhshCHrkdHzJ5e7qJRNVhVid4DFuz4P2HWQ5Hr",
+        "slot": 454400268,
+        "blockTime": 1791423836,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3htsBaKRVRNbFRuAftCzyMnB9MineT4ND5hZMTkbpdqxkn3cTH3eqVKXtDKYGbPT2iHPCxSsLx6c5anBgGje19YE",
+        "slot": 454400266,
+        "blockTime": 1791423835,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "5UDLitK9aXQTm9qnhQ88mMH1hGqs7n2aNtZ8EaUsBJHWNpMDCf24fwQjtf8PU5V2gtD32ZwsiLdnTg7VGi2dN6LQ",
+        "slot": 454400265,
+        "blockTime": 1791423835,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4KNaxYkRvqhNgdzLDezhhju89LuBCYWX2qR69doVv7Fr3xm5fHhuMvamixWptRKFMKtzUrC1wniFhHnJj9VNTez5",
+        "slot": 454400264,
+        "blockTime": 1791423834,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "5gnrhJrVmF1tn7bc34t44AgWaBzrzpFujEzSeR9VgDtwtp3CSFXG58MQM5BV4vLdFz3BQ96kmA4xqMtG1DtGCx4L",
+        "slot": 454400263,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2YHDsYmXN1nynS6xHAqBekAjvXYb2AzcBRpN1wYnPAHopAd8oq8o5HWJ2DRYuxJagwx7WZcVuk7rf8UhkCGHiJos",
+        "slot": 454400261,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4bnYXmbsWksPDiuNzzS9ZcueXBSx1U5wGQSZ9nQKmV7krkRMHjSVFruDeVrVedyf7fJA5pbKc28Eto1rXuhjDXZM",
+        "slot": 454400260,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "5xGbWU5Rs87QXvEDTZgrSQhwh8mhVa85dDw34ySq4B2b4Z4qydYMrjCHebxagu2adMywAKQ7z4pDQz3XZcYiq7Xt",
+        "slot": 454400259,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "676Qwxn63u9MHdQVDxfmZvK1bGy7zpstE8dtg6SERk7ME76EbJaWdQYBCTLVATLqAMNe7JwKQkiCZ2Q1E1Rdr9a9",
+        "slot": 454400258,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3PtL7nRN7tKbFDUfUihyrJjVB3KPaj9FUMnK49Govi67xkJ3XbnUd5BYWTa6mS5LvkxVHtkfNwPXdHyhaoeEfoap",
+        "slot": 454400257,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "34VEqCeNmfbw7SHPrdvjd9kWoJrUo19vc44Z3ykoY7hXt12n4ymnWgYHs1ASPvimB1mbU2auUJNfhoqfbzMcFKnq",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": true
+      },
+      {
+        "signature": "YhC6rEZrMxXkKmWk3HPQnnkZyrxdpTuVmG6oNizayDdCLrsFpznhitakWxW6kxu6LcQBGimbxXzSU9quND9QoWi",
+        "slot": 454400286,
+        "blockTime": 1791423840,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "ND3wk88ji31JcsGTy6XKLvxUKL4VRpyA7ke8rsaDymRfWgoHdRHERgXHx4tFwQNFPCSjTeQNS4pTN8LD3G6soxU",
+        "slot": 454400286,
+        "blockTime": 1791423840,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "5qojQUaMGyS4xgcwMy8SRDvsgZ1j8iffYCakf6JcZDwKBzHoQm1nYsSJYu3uvmAL5BdzkRHVaHfvgx4B9FnfdT4J",
+        "slot": 454400286,
+        "blockTime": 1791423840,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "29nTj63CUyDxvf8Ee6UoReLmXHoKhkmcej8A7sp5JpcyDKpBWDd5ueWseKZ2PtMgfW3aayxTq6y6adSt7w5vD4Zp",
+        "slot": 454400285,
+        "blockTime": 1791423840,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "2x7HC77ndNJazigPCVuxbDJitV4rtUW8GCTbrFyWp3fbiVxXKcmTcxVY79PGa3tSma6jAwCfnzEPvXQdH6hsHAbq",
+        "slot": 454400285,
+        "blockTime": 1791423840,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3mXnZVXejNpDKHsZBmQzCtqWKRu9v4oruSew5bvTLYzPMg9G2Md4p3AoLydNqnr99GnL8uhB8V9cUhkaUTrnXckz",
+        "slot": 454400283,
+        "blockTime": 1791423840,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3ny3fifubTpvk6jtx3ec9bpAcFeNTENgySn593uVghkAmykRCY2hxmpTaD3RAhWq5k8fS2Npp7Zc7CyRJyeU1odQ",
+        "slot": 454400283,
+        "blockTime": 1791423840,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "65A8ny5aGK3i5p1jsMJAEVWkTzdc1RpVjGnt5J6xEVPLcBi9tZzGmmQjzbnJsCAjWdCBQhwMBvb4LjhF1WviVAGL",
+        "slot": 454400282,
+        "blockTime": 1791423839,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4jTpNcZLan7hu2w56eCvHu8TyFET52ahFTEaPcULJkagxGqAawmVJ3fUzNamtepp1xNhJPwKsmXYMtX8nMk2kGtp",
+        "slot": 454400282,
+        "blockTime": 1791423839,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2GLrn5eQPcYSMeyNR37fXxxBaF9Ccm7ppPRUi7PZg6vPw5Vn5dtUmom2BkJhSST4MWs43mkpawiF9ghsHbvArcUm",
+        "slot": 454400281,
+        "blockTime": 1791423839,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "5PAh9YyhWYuScWLJLBir3nSPpRsbYHUdCsStx9f74enT1mRNpiKqf2nJXxqPM7HLkE6wX3qq3DxRDco64mLneYb6",
+        "slot": 454400281,
+        "blockTime": 1791423839,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4j1LufHvyi3kVkgBoYu4ohzEZx87J2nc3efH74149tHxFFnUr8E3SUa5bFthL6oX3ZrdcxcGuLBoM7yxqUkBDCx",
+        "slot": 454400280,
+        "blockTime": 1791423839,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3SKEVWmVkxMjsFdMLHUgkGtYJRdRybduiZk9cs4hkZTXzPkBeh6TagCBDVNWnqCTTDG7e2DVgZFFf4vhcTUKkBSx",
+        "slot": 454400280,
+        "blockTime": 1791423839,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "3vASz5KeVxgTrwoQLJVMwijohRoEp6zYEW6vu8xiGZssPMRtomEZQXriAHQZARwaDLqRCUjJaa6KKSm7417e3y2L",
+        "slot": 454400280,
+        "blockTime": 1791423839,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4FNtzUFh9FroCWTKUX5YunJA4Jevsbxr5nU5mARQMdT1MdXetxX9pHTPEGAQ3Wpbjj2jfWs8SEBdVb3PBoDTFL7x",
+        "slot": 454400279,
+        "blockTime": 1791423838,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4wsdfYgnVtcbqCukXMJEcDoBcoUrp39tTwyGbeJKU6StkZHqSPZfnnWdAESFTToz1gMuvHSU5pfL8wnJxUsYvW6X",
+        "slot": 454400279,
+        "blockTime": 1791423838,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3gqgFV7hhZVQ1XdXCCxn7uupgsA2RNJAC7if4gEsBDqGa2pFEXtkfpGizCnJJse9YLeaAd6w1DiaoTW8EUV11uJU",
+        "slot": 454400278,
+        "blockTime": 1791423838,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "3SFe7kTmPYwKL6g52DqqU26fehCwMQGPG2Dej7bQxMchox2sYRuXP6r4bDaikYnWF8LHRpJuydWXMiNHW8QDhCbi",
+        "slot": 454400278,
+        "blockTime": 1791423838,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4jDdyhodCDnFvKsiZwt5sKT4kpNqoJSwrpEWzfqSsqAnyUcRupchfdcdh9C9YU9fsPteBntNYtyGPbCTvhJfFZg8",
+        "slot": 454400277,
+        "blockTime": 1791423838,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "5QFs7u9oyAcF85mXWTTki8okHTwg5jef7GPWZYUCizR3PFRuTiJoQAvPVr1DwaDsqRvMMz4m42ooPGWTiT9cdQXq",
+        "slot": 454400277,
+        "blockTime": 1791423838,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "jNH6sCZuynz4jVDScvVcg6q6dvWeN3W3D2K1888pKs69CWhdc7zNtv4Q7i39jr7r3iRqjcHzhcTFZFPToXTqfrw",
+        "slot": 454400276,
+        "blockTime": 1791423838,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "5psSja9uspkHw5U3wyE4yRsHqcQHHLUb2sF5uAosxPKv4TPzvKdZWWyHhBNDtf7sjAXU3Wq4auh1Lu7X6KE4dSxW",
+        "slot": 454400276,
+        "blockTime": 1791423838,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4VsJ8iAyEdLKyF2WuejBgBgePG4ybmjaFNEMdeJKAPX4FN8TxvcJ1TotytC4dic8zsoJ7BHt4KvBngEiB42Yctca",
+        "slot": 454400275,
+        "blockTime": 1791423838,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "i3V3RUabSa9h6RwXJ6FfQR2suQpNMkKStDT54P5au25MVLKqJKhKPVcwkTFzTq5Cf5Kb1GHhhz4p6AUb5r2uLoc",
+        "slot": 454400274,
+        "blockTime": 1791423837,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "42vPVMrnTKKLXTuvJTRtyF63RTxuhmn3kgtQG4EB9z43sLbPE5B1pxPX66hcDYSur7m6AmD5GSb12XP2K4kN6wfU",
+        "slot": 454400274,
+        "blockTime": 1791423837,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "3MKyvU5X23B3oP372uYxqQgn5mr9S1eiTbePqLGpZvCN3odLtJsCQ5s7yJabPkykvn6WDZZ8XeegzUnGf71P8HSk",
+        "slot": 454400273,
+        "blockTime": 1791423837,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "2TpZEUZZc64aXFyBJicGaRHspsw4z8LyPczpXL6FSRxEK1ccLzMcGX4hSMTaBgrooY8Jnyjv3f6RsJA8CyCtrRVW",
+        "slot": 454400273,
+        "blockTime": 1791423837,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4K6LGxEymEW3YEuvkUeLQTGDDvisA7RLJWr9PjGi5MGAYMf3uM6aoN8w66KZga9KEV6uX68jcDL6zAnGBMST7ReG",
+        "slot": 454400272,
+        "blockTime": 1791423837,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "3FbevmjRAXAUN8CjHwH2N6Ad6UrEJutKbWVAzTXLkc6wDVCegAAJXQ18GdXkYyMSMpnegCX55RpKMcbjdXZ8b2ad",
+        "slot": 454400272,
+        "blockTime": 1791423837,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4vmpRRuwpCqQK6NWqKKxgTYB4VeQ3wGxx9gafCpYyBZ3xrPVAksexMWQ4zWMihTqd8gopaNAzUXKAFdxsQvDg2rP",
+        "slot": 454400272,
+        "blockTime": 1791423837,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3BDjkyuv8iLEpLjqKG5SfbrkqBZAuLVLVYNwBhHwtiiyUPFybb7YtfxiHoNQzjRcdLaKH7856ZYcWbjrdc2YUvqi",
+        "slot": 454400271,
+        "blockTime": 1791423836,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "ZSWwtRCbBguQwayWkmYTi18v9mRRFwTA9HUku6vG9iCDVoLGmPHpLT8CBeMEbJLtGhkVEcBWbSHEJDru27RsZUU",
+        "slot": 454400271,
+        "blockTime": 1791423836,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "3w9GgF9aYXaiSbTZ6C5iNwMMoYiXCfiCY6HxqgSM2ipc4cb54YgNx1mixvZK6bNY5pHcAkdaJzVA8BoueYTTzEAi",
+        "slot": 454400270,
+        "blockTime": 1791423836,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2r1xzi976k4po4D86DUCFEv9yRzUQonC5xLDEG9B3iXa5FgXZRZPBHcZ1wtSGrMCYPcSwhBrUDvFXjyErW4nq4Cs",
+        "slot": 454400270,
+        "blockTime": 1791423836,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "2W9r2TNW4XiC2PdhMWwHv6h4Pne7e8dkpZsn6oAsyLRJ6R3oGy4HweQKyxfZf7t3wjdnFK2dMb5TY3vsgJAYwqen",
+        "slot": 454400270,
+        "blockTime": 1791423836,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "5471qqSaCkmtjLYFUBWLsCMw7SBhuTWZnmtND6c7uN1Au3DufqrsHZ3wUPNBAAjwTjuXQUKPBfpKJPmtsHA8rBJG",
+        "slot": 454400269,
+        "blockTime": 1791423836,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "5pGoaicGv2q5y1TtQatCYB1RxajeNZM3WyVcYzz6TWaHJ1gdyHSnFSnss2wJh8pzGGXKiUBqHc2f5BArz6zwRF7q",
+        "slot": 454400268,
+        "blockTime": 1791423836,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "CmujgxgF6AMA9QdgkL6CzD8b8pcazTEas5G5AdGs6t12MvbCcVXPk3AyFJpJq9RzBQ1ZzgA5Zy5Evhr2srhXXP2",
+        "slot": 454400268,
+        "blockTime": 1791423836,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "2d3WuXiX1r6ncWfLbneNvcR8AQNkhnY7fFzqja4et8xkumqAvs252ANWCVyMTEX2vLMCVqsfqqCE4a5deBa2JRi1",
+        "slot": 454400268,
+        "blockTime": 1791423836,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3eoE4Vhr2GFdCJPEC3YUX45MbACRbZvcBTfJrnfyfJp7EVR6kvtCDDhPR8N8rQ5AC7fkMP2uCSDh4s7aX7RdeMCu",
+        "slot": 454400268,
+        "blockTime": 1791423836,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3gB58sRXzuguSsUs8T5cMavwJyQvrxQJ7jMDc4u6TNhwgfgWSAKPcbcKp5dXPjkXYyTJgKVKekqYp2uGDEX3AB1V",
+        "slot": 454400267,
+        "blockTime": 1791423835,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "54MtMbvaWEeErRH9scoae6DzFepRKhabAHjEciMpkw3M4Cv8SZo1tWMx1zVycYiHKnEmn2QbDcuyAe2tQ24CfrgL",
+        "slot": 454400267,
+        "blockTime": 1791423835,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3s5cp71Sqcz7BhhR9qP5Vt1q29mTA8ea3NTdXJgwbbKVcYfNoEeH9iR6W1TiS3FMPjCbdoPTKLcefr4s4B4hjBjq",
+        "slot": 454400267,
+        "blockTime": 1791423835,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3U7eCxXmZJEh1saKJY9UMA5FosyhGhtc6qgda1SyLM4mNQrcFs6u4GSXVKLRWY4xPwywpc5UYY7HRWomb86x1uwm",
+        "slot": 454400266,
+        "blockTime": 1791423835,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "Z51kMdpJ1jFYL33E6uxtsQyAN2HQyGoLK2gciXxwMuzntAqtDfS5J6iivu6wzEXifMEFBce5TqFGpgEMAi4qh95",
+        "slot": 454400266,
+        "blockTime": 1791423835,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "4eqpdrVURNbgy7oKRGqfEvaSEsxaU9PJYkDkVPZig89NUouYbsqo4sFjkLVHDixdQx4yekDnvEeP73RoMqzYbQyw",
+        "slot": 454400266,
+        "blockTime": 1791423835,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "5E8uspP9uMzeHHu6HmBKmXmEmbGgX4CjNvyN5DbehksDuSnQfHn9WpHpqfY4gYbWp6rN5fRRrZAQnMKAv3kD1dds",
+        "slot": 454400265,
+        "blockTime": 1791423835,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4nRi524RPmxxwVkJgHtzwJStqc2wMpLpxNGG7LMCDsTzah8CJuvVZxm6a3Ny4PaLbhhbkYF7eRMoGtHDVSkmSFBA",
+        "slot": 454400265,
+        "blockTime": 1791423835,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "34Ws1HfKxmEYnywj5pB8XY8ArvLjB4Gsh6x34j66jo8AuwufC6SVRcBYdBBcJWYkq2CYGJuWpc6gcUEpZUNPjhCW",
+        "slot": 454400265,
+        "blockTime": 1791423835,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "5pvVFA3GQ1E9SyCSsYBtHXyj3MeJR4P3v5i2jDmyzX1cSR94fBcb1weQ1ZtT5uv747yvYFREzKQnixqTDyX5xH6C",
+        "slot": 454400265,
+        "blockTime": 1791423835,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "3z5yK4K7gJxftrhrT4oUvRn2mPBcTdidFEQRyfCBvsxAVCGrfMVciSpQoJkDrfJgudsJmWMhhfCb8QVFmqgeyZme",
+        "slot": 454400265,
+        "blockTime": 1791423835,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "ekrEXbm99tjUKXaqmjsUutXSDgXksum3gS3gAxC2Nva5Ts6YRSdoZN14oUA47nBHwBKw5GwsuVCdHysjzn6Pmay",
+        "slot": 454400264,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3MqHL2ALaS2hbgC7xdQy3Z7j7yxmhG6apvN5mziyyoF6GYJP3HhCEiJsGQ6nKWF8G6jM9vfCNEiwaESEim2nuAyB",
+        "slot": 454400264,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "43ZHXDqieJZ8S73adCEME1xSsqRYBqzJKdj6gfuPu6LpKDPBwmNaRAER8pidkvZaNyxu2RjxmPV9JJh4Dm2xkfgE",
+        "slot": 454400263,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4JeMkuUARh9XtT33SS18EjZ2xTL9rHC3peju845LCgvrw7NBx3SgxFHKVd8bSMXfR6tTuanj9tmpTBnWVAonAnLs",
+        "slot": 454400263,
+        "blockTime": 1791423834,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "t5G8bvdf4u6qkEe1fqWbh3J6tBkPsN5ogt1dvgdhE8ji7mGz5jk9gzXtdsy5JhkrMLA9zz1qvYTHJkPpzjYCG6i",
+        "slot": 454400263,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3CQHaZa9MdfdoKA9BRoLw83zeUYjCSfgWDDg5PBWsTSCbpcCNkynhQhq8JWpRJHXRbEE1dHLbyb7nCr7EACsMvHF",
+        "slot": 454400263,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "42CKGTTXjFwo9RDHrzY1S6AY73WgtUEvs5xVy37614MHSK9v8jYjTgZDaTeQwyzTXJYGgWroZ3K8CiFk7YKDD26b",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2vETJY9PaR7RbqWuD3V4gjEmTahtkqFQcuTkG6rtFPDLQ4HaTPJUxJ3sNqoCsudNFhXsZFbsMEwLDCaBV3sgG5JP",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4hbTq7C8HwJ45icG5vY2kA9RdzYPRhtfV8wkn962wVwd9cGJHa36g6TjXUDqr66rU6MhFRZWjbsVoQk8E9eLpeWQ",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3K7iVrCmNkcnhgVfNPzN2Fyhfdm6sKYV2Dgx7LJXgbre5nmfCKCUNsaXCDdjkGdk2MvunqzATWicx4Zhh1e9p5Vk",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "32WuZijXPniMY9R4rGnwPiRpjyjWaM2me3tFHQvSuwC71VunFWpUWiXzJBfQSMQRacf4AZr3RBUToTLfT9fEnGZH",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2Kz53brbsNZJwJQ5N75H6PsTR5WP4cngucZN562fnGntVc5dnAJcGiPPqnNsXGnb2Utj4tM4FDxaTph4ud7f34vh",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "29X1GxBPCa6SSZjpPodKZ7sQsrKN9DBpFjY7ePYkS17MeyCKYyQoDhSh5dvqT1UtNhQa1u8imVT9huRutsnhAaFh",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "4ajSN6VTgd7yWt7EKgu9EqbQa4Kyx7XqnWoVbZhCM53oMt52Qyp6JLV6gBEBD5zSNXrJXUA6wpzkMQucyUGZC2gt",
+        "slot": 454400262,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2uzHhA1E55CDDBQCVozdytfwR3ipq9f1zeVN2XLnHNNvbU7TsQokV2jYnUgd6wvZL7naATkFps657m9hnpTbhGA8",
+        "slot": 454400261,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "5oktiKCnWoAvNhd3BPEhnMvBweqqupyLdyhCvKqnzQWzFejaXDBq1kPDWUYY4764iepyhFh9WFCydRrUpwn8CpU7",
+        "slot": 454400261,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2NzsZUjLBGjcHT5wfh66rMwuARnBe7FWHLZndfcWvAUQk7temQ1reHTiJgwTXkHaxd7EcZZEJdqj755FcJU8Ltfs",
+        "slot": 454400261,
+        "blockTime": 1791423834,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "5FvBf6oCXR5v4ugGDjZ3gYTcy8xjZfWBQZT5Rx7RCsZtRL3uB6rAPpyojW8XicPb3DxUBi8XUofWCTWYFD7Q7j9x",
+        "slot": 454400261,
+        "blockTime": 1791423834,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2Aq2ZFGVAWM5RkuxqPawwtVj5sWMsJP85Sapk2atX6WK2ZGVRMJX3jUsQk6Gmvrsh31JBBDuJPxSFAChfdb4zNpN",
+        "slot": 454400260,
+        "blockTime": 1791423833,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "4RsVCrnnDscffQD9jrbBZVUCtbHeAHg72azA6z8cv8ptFmi424p4c5xgaVTfriawiFFErZVKJZTJA8uwuqvaAQYi",
+        "slot": 454400260,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "qG2B7mo7Wb2u62fMZMDykcb1TcXYm3pJDPp1JpBRKihSBkvVSvfyfB9T51hap15jcjKZCnkzkxC8rvBS1BBKFJB",
+        "slot": 454400260,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "5THkVtCAWEYsSz8j1sA6Pd4KyQ4RP9CuX34SS9etughCwzsFiwK7ffrmzqF4yfZ2keMBtu48FBqa92TPcSnXUnyK",
+        "slot": 454400259,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2hvtAV6sC7Up9JxqQ6SAZCi213LYNrAMnZoBCnQAdWQ6G4yofEbYpo5XZn6XbpHBkvcyjr6bjYgyfTtrW6djMoQ",
+        "slot": 454400259,
+        "blockTime": 1791423833,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "3VYzkQa9NdkXsC9vw6kyS2NeAGcqNkBLLF58rpjo5PaCT6NN9yT6GP5vowAAZzbAMmSqq44t9EmvNU3fMyepLxdR",
+        "slot": 454400259,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "rCk5E239sYLSmWM5bFFfUc23HzTfoWGqvyMqGLHyi1FCTBLCGCSadHeZo9eMxSMgvxoouaGyz6Q2D3mxsFFMce1",
+        "slot": 454400259,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "5QbMKfrxn8PYKDxbBP2ZbgU6fuPU4JQwGaPLy5CixJLC7rj9U6JvB6YDXcR5PdDcLMbB6EyFzHBwyb3EXUdFQYui",
+        "slot": 454400258,
+        "blockTime": 1791423833,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "JSeA5VQGeXCmP7ebXuEXy6xj3wZi4KD8xxAFfjZWWPrfuxKAJZAepvs2kryr57WXbYJ4p5HFu1WvDC7wWhtTQB1",
+        "slot": 454400258,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "5vRZdYzzQzPTc4bzgjwpDDZLfV97NDxMUVhvoDFMxduVu4QmhVFcJ5fF5q69sd2cFYk6JUop9zMG81YiEoxy9jgc",
+        "slot": 454400258,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4HDRcEkg1qvCyerFfY2RphwCpeU5VT4GMS6UNDx3tUZCLxtkGhXVCQknaBNWYKuTBLyw9GgDcQfgfqZsAjqgxfHG",
+        "slot": 454400257,
+        "blockTime": 1791423833,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "4aeHiR8rc7bKNGwMLpD7tSepCM4jrw6Kw48i7aprJTBZwDmgpTVnnPcAVrMrEubgadMeW84ZLqmdir7XfYdPL3mp",
+        "slot": 454400257,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3Dk9XMisT6tgZKvBg3YNE3Ta4pX4rwWWcA2ZESNWeNdp7FvUvF8jGPUtKaJtaRbRRpRigtKKJmo74YWf4KHCwThj",
+        "slot": 454400257,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "8zXVWjs9bCCXBWkSkLeWYDtPLgZUFMFSK1pbw9hnQ7Y3bkuWkVLBnJhHoaaye978tTZ786DoUcqKVAD2SeQ7HGW",
+        "slot": 454400257,
+        "blockTime": 1791423833,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "QZithS5hviMjzkyDjGxbqgjLdnez6nejFo49BMyQwMMXfhKJXjgb9g9kP33e6YnU4kd1xNGXcYvSnZ6inRF6tGJ",
+        "slot": 454400256,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "35rd6SZncxty2GC5GPpGiS5R6kqjLUSV1GmcbzSqYxRy7iZVBdxye7HEWiv9LkmXqmNH6ij4eQNDBN8NSxURQqTr",
+        "slot": 454400256,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3b96vzP79ATjPeeRjvtfhoZccEDZUrFNsJ7hRJ3xaPd2pRYXKp1KgLJEqU1XtthBY3ijkkehbGHe3judibvp7cTq",
+        "slot": 454400256,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "qWcBkB8J81xEBwjK1vyV1dMyHUxVLrxSV3aneLuq5u3ntGGNghRymza28yzCGdDFWRavkKt8MyJJiutunxrAHHH",
+        "slot": 454400256,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "tdPBZdvfbjyFzVqTf2QGf21jxkcAmUPpZMz9nuyPhpMwmtHRBom9cGUpfhBNZHdcCaEHEPALfm7naYsSny57QNV",
+        "slot": 454400256,
+        "blockTime": 1791423832,
+        "err": {
+          "InstructionError": [
+            5,
+            {
+              "Custom": 7
+            }
+          ]
+        },
+        "authority_wsol_balances": 0,
+        "shape": "failed",
+        "same_second": false
+      },
+      {
+        "signature": "CMDJVqkP2FRki9AiT6DkKGfcAhR4P1zU3CCZJG9xycjvZp48kpLB5GjhMK1W9ohfjhs7tPd2sTR54MfpeaaXjzU",
+        "slot": 454400256,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "4EEVXJCNV1BAEDPaqxovrmDQHaFvNq3dCusLEEZELXUfa4WuodWpnnKzmDvaMcc971bfeFRW5SM19h4E6bBAxQV9",
+        "slot": 454400255,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "21PhAP2o2rHAzcEaxc222QouLkquE95kvfqKLtm2mBKvfouidJpKKRa7Pp9bxLYkRNpzCS9UdquRyQh4k3DbNtE6",
+        "slot": 454400255,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3NcHakf39JW8Xnf6uKoUVBmFAGDUCQyWHtaVxdZmj3ueMqczAdHvgZt317R6kDmoRh3iFoJMnmCwAh7N6gNUMDPn",
+        "slot": 454400255,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3NaABt3j4RsfwGtGgvSU1kGEBqBZbfduQ6tTiWU9FvMN2u53cCtt2Z9edRyEESo97sqBZGsnSqKWyeB7Ty7MrTHQ",
+        "slot": 454400254,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3VqEJXoG7XymKLtiZ5mPaoC4cgtqNx3txosmRL63mmN1rCmac6oqNf6RBkv85DhRxa2APiMu4MmBNqJLJ7o1ferF",
+        "slot": 454400254,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2PzgBVL3h8CDKAimKGdDD6bMHKMRUYy4hXfAfxBVwEMGZ2unqZWYAHBvaM5BAXYkTy7Evcvy76nKi7vAtm3riTF2",
+        "slot": 454400254,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "5joKfgZ4Jmuyj5qzARhFugwBnhvKeCTR7HbZhokrZV8HtnMhaD9PBDTx23WE7U2s4i3zqa35iaKA8KJD4PEH5rVF",
+        "slot": 454400254,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2yrKEcCnEt8TAyiCsaqPTzQyCLMJTN1PhPokuM8mPQ8MeB28MqAiCqAAXXArVgdbUS6ujhAC35WgPVUB7xEtniEt",
+        "slot": 454400253,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "2JeXUKhWDCpqcuByV4tLZq1mxs3KGtZaxCS8Lk3xD1CcCWCcdz9jsaomYDkJQkVthmr5pGrVBXY6NLbjgJxsbcRQ",
+        "slot": 454400253,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "3VvYRjrSkihLjqQcNTi2azRe6Yeq5Mn9YK7ouJSrPUde8iWrQAJGBr8922XfivkSVNxzbYEow6heRykBmkjsiqN2",
+        "slot": 454400253,
+        "blockTime": 1791423832,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": false
+      },
+      {
+        "signature": "ekN7VDpvNcSpwQbmnYeFsYefhsthDSY5N39zsCSnQdhDvE3BAwJxBSUjcdfLwPnBGqgiXLSrvRTcTgq8ZXEfkEG",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": true
+      },
+      {
+        "signature": "tEsBTQVKp4uLLkBLXA5mL3DUwS8tvtoGp6UFbKPB7gwd7QLqQLr98w7FSYC1Bjqw5GhmjTQZE2knWGSkpF42Pf1",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": true
+      },
+      {
+        "signature": "4eAByNupDmZirBM4DsqhcURuRew4fYiQbgq5grwrFcHz7zqT8q26L7FK1oxYeMvYeC57quT9LNAFZmh2xx3jpUHa",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": true
+      },
+      {
+        "signature": "5QhNCoJ6tS4j3qHnV3pMSwbNoRAN64YCuULyH8NagAkvonP2JXps7QfsCuFYGiCn4mCuZHauVv4oYTXVfK4JawyZ",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": true
+      },
+      {
+        "signature": "JwzGEN3zv8UoZ3DRojc1anXmfKS68sFetipCLiwG8EJd8AQU1dxSPjjxPx5eAZyJ86QTzW9GkWg9ME8nFEjk3wE",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": true
+      },
+      {
+        "signature": "zHuMfFWWiERU994r2hXGW75QUddRPLLUBcCd8UdS1ithcbFNQNf4s6BCzSiqtvRDgoxyHrLmz3i1jb7C3aBwZ4k",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": true
+      },
+      {
+        "signature": "67QfnwdtV6fVSfEVssDiqCkJNuYDjAnDZVpbuQ8fJYyBUMFdF19BdWw4gi6VredDj8fV1nHkc1C1UfJGAWb96YQi",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": true
+      },
+      {
+        "signature": "3M3eBqqT9QGiUXT5Bxpa482ki8FB4xpvZEsfPPrHguy1PyHRYuDHh82jm2ieM8dnuocLH3t4YpMHYju33Z3tbQJq",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": true
+      },
+      {
+        "signature": "3efgtECUxYq1pTtKSk4ifKVzoN2M6fF8m2eVUsQgwLsyj8iPsySczyL2ybo2bLuQqA24Cvq4nCFj1ej6gXHm9Kx3",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": true
+      },
+      {
+        "signature": "2SKd1E84wWsv1fBcHBCp74eSh9yP6JbLTHXXWersjFzKSHY4hLnGcXFJmR79x7vPjQuVXD1G3bjGcuXTSyu7Pfbp",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": true
+      },
+      {
+        "signature": "2Zu1JQGxsXdmBmuPBmu16EyT5pYpYx5o2QbcHweEVmpsFWU2UnD8Hwk85cWNKgMHvVdG2xPuHRYeKdYi86kuAnBj",
+        "slot": 454400252,
+        "blockTime": 1791423831,
+        "err": null,
+        "authority_wsol_balances": 0,
+        "vault_deltas": {
+          "sol": "0E-9",
+          "token": "0.000000"
+        },
+        "shape": "zero",
+        "same_second": true
+      }
+    ],
+    "multihop_txs_in_window": [],
+    "summary": {
+      "in_window": 167,
+      "fetched": 167,
+      "trade_shaped": 0,
+      "lp_like": 0,
+      "zero": 130,
+      "failed": 37,
+      "other": 0,
+      "multihop": 0,
+      "same_second_newer": 12,
+      "same_second_trade_shaped": 0
+    }
+  }
+}

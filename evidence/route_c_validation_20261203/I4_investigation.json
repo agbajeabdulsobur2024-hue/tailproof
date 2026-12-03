@@ -1,0 +1,77 @@
+{
+  "code": "I4",
+  "pool": "HgqBvdmsoZfMEAwK2NQeK92p9QLLnf6qLgF8pu83BdpM",
+  "mint": "6wypr7QfYzmN3aQ7JnCXLgBWCQZDJ2uGGHuw3Kq7pump",
+  "dex": "pump-fun",
+  "sample_created": "2026-11-28T22:37:04Z",
+  "T": "2026-11-29T22:37:04Z",
+  "T_epoch": 1795991824,
+  "route_c": {
+    "status": "FAILED \u2014 see failure record",
+    "failure": {
+      "code": "I4",
+      "pool": "HgqBvdmsoZfMEAwK2NQeK92p9QLLnf6qLgF8pu83BdpM",
+      "method": "scripts/route_c_measure.py as-is",
+      "error_type": "tailproof.liquidity.route_c.VaultIdentificationError",
+      "error": "expected exactly 1 SOL vault and 1 token vault for pool HgqBvdmsoZfMEAwK2NQeK92p9QLLnf6qLgF8pu83BdpM; found 0 SOL and 1 token vaults among pool/authority-owned balances",
+      "stage": "find_vaults on boundary transaction"
+    }
+  },
+  "manual_boundary": {
+    "tx_hash": "2U33YWu1z3u2rSAjFZ5KX7FDuRgbdCYj1iPp9Ez4pwGDh9UeVBMcCX4PF9KFJw4SppGACQSLEbp3cqDHi5pbgSVS",
+    "block_timestamp": "2026-11-28T22:37:04Z",
+    "price_from_in_usd": "70.567346914636027562971242412968186485505755328",
+    "price_to_in_usd": "0.0000075634884153051542027208504626342146811262651224683661520168",
+    "from_token_address": "So11111111111111111111111111111111111111112",
+    "to_token_address": "6wypr7QfYzmN3aQ7JnCXLgBWCQZDJ2uGGHuw3Kq7pump",
+    "volume_in_usd": "5998.60266217851735713198828544002339503097578757849566075355328",
+    "raw_tx_saved": "I4_boundary_raw.json",
+    "post_token_balances": [
+      {
+        "accountIndex": 9,
+        "mint": "6wypr7QfYzmN3aQ7JnCXLgBWCQZDJ2uGGHuw3Kq7pump",
+        "owner": "ZXezTa6K1KEtbZwodqu6ScPWraVVdu1Y1AjotR5se5p",
+        "uiAmountString": "793100000",
+        "decimals": 6
+      },
+      {
+        "accountIndex": 13,
+        "mint": "6wypr7QfYzmN3aQ7JnCXLgBWCQZDJ2uGGHuw3Kq7pump",
+        "owner": "HgqBvdmsoZfMEAwK2NQeK92p9QLLnf6qLgF8pu83BdpM",
+        "uiAmountString": "206900000",
+        "decimals": 6
+      }
+    ]
+  },
+  "anchor": {
+    "found": false,
+    "trade": null,
+    "window": [
+      "2026-11-29T22:37",
+      "2026-11-29T22:42"
+    ],
+    "page1_trades": 0,
+    "complete": true
+  },
+  "liquidity_events": {
+    "error": "CoinGecko HTTP 400"
+  },
+  "coingecko_trades_in_window": {
+    "window": [
+      "2026-11-28T22:37",
+      "2026-11-29T22:38"
+    ],
+    "pages_fetched": 1,
+    "complete": true,
+    "count_in_(boundary,T]": 0,
+    "tx_hashes": []
+  },
+  "mint_decimals_rpc": {
+    "decimals_byte44": 6,
+    "data_len": 418
+  },
+  "vault_walk": {
+    "status": "SKIPPED \u2014 no vaults/boundary identified",
+    "reason": "route_c failed and manual vault identification did not yield vaults"
+  }
+}

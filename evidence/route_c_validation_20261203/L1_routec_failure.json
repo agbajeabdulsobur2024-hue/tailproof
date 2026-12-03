@@ -1,0 +1,8 @@
+{
+  "code": "L1",
+  "pool": "AJrxQgRskBFfwz4TkQQcqUNzFsJe6G1f76NvJz2uwZWP",
+  "method": "scripts/route_c_measure.py as-is",
+  "error_type": "tailproof.liquidity.route_c.VaultIdentificationError",
+  "error": "expected exactly 1 SOL vault and 1 token vault for pool AJrxQgRskBFfwz4TkQQcqUNzFsJe6G1f76NvJz2uwZWP; found 0 SOL and 0 token vaults among pool/authority-owned balances",
+  "stage": "find_vaults on boundary transaction"
+}

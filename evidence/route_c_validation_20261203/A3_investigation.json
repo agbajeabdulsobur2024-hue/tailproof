@@ -1,0 +1,213 @@
+{
+  "code": "A3",
+  "pool": "FnzKY6x7entQ1eR3D225dQyT7ybfka4PskBMQhb8L3CC",
+  "mint": "9cRCn9rGT8V2imeM2BaKs13yhMEais3ruM3rPvTGpump",
+  "dex": "pumpswap",
+  "sample_created": "2026-06-16T21:05:48Z",
+  "T": "2026-06-17T21:05:48Z",
+  "T_epoch": 1781730348,
+  "route_c": {
+    "status": "measured",
+    "boundary_tx": "TZDYD2ZAmRh7fZvBwYVxdqUgWnUSjfK3d16YRP7SkytynWYoFrzCoX1mHRumZ4eQfzbE5JfHqsrKH8eVWpXKaA7",
+    "boundary_block_timestamp": "2026-06-17T21:04:29Z",
+    "boundary_seconds_before_t": 79.0,
+    "slot": 427148014,
+    "block_time": 1781730269,
+    "liquidity_usd": "35446.25611521384218408361301",
+    "side_gap_pct": "0.04129360126956246450573957626",
+    "data_quality": "ok",
+    "sol_vault": {
+      "address": "DaXhQ3pfN3J5dQnXxVU8YqW9bwA3RUVxXvq2iBjTDVt4",
+      "mint": "So11111111111111111111111111111111111111112",
+      "owner": "FnzKY6x7entQ1eR3D225dQyT7ybfka4PskBMQhb8L3CC",
+      "raw_amount": "246026511670",
+      "ui_amount": "246.02651167",
+      "decimals": 9
+    },
+    "token_vault": {
+      "address": "BmCXK8QFCHgjiqGm7peAtBbZpFPJNsp5fYP5rSRazMS8",
+      "mint": "9cRCn9rGT8V2imeM2BaKs13yhMEais3ruM3rPvTGpump",
+      "owner": "FnzKY6x7entQ1eR3D225dQyT7ybfka4PskBMQhb8L3CC",
+      "raw_amount": "84088934353417",
+      "ui_amount": "84088934.353417",
+      "decimals": 6
+    },
+    "sol_usd": "17730.44657543952324496553252",
+    "token_usd": "17715.80953977431893911808049"
+  },
+  "anchor": {
+    "found": true,
+    "trade": {
+      "tx_hash": "3HLGwFGNPVSwBva53SyAG8bF1xiPFsiCsbETYCmNs1T6i9zv257FDLAmShAB4VdWSJ2PgamLDJ8uB2hm7U2eix1z",
+      "block_timestamp": "2026-06-17T21:09:48Z",
+      "price_from_in_usd": "0.000227571042396195079683755462272813304621069971577733187210161906",
+      "price_to_in_usd": "72.132748303427660447495417191851884853229572891",
+      "from_token_address": "9cRCn9rGT8V2imeM2BaKs13yhMEais3ruM3rPvTGpump",
+      "to_token_address": "So11111111111111111111111111111111111111112"
+    },
+    "window": [
+      "2026-06-17T21:05",
+      "2026-06-17T21:10"
+    ],
+    "page1_trades": 41,
+    "complete": true
+  },
+  "liquidity_events": {
+    "status": 200,
+    "count": 20,
+    "events": [
+      {
+        "block_timestamp": "2026-11-15T01:22:37Z",
+        "kind": "remove",
+        "volume_in_usd": "29.56629916493350107578238386143036689324023272988536611795832360925214"
+      },
+      {
+        "block_timestamp": "2026-11-15T01:22:25Z",
+        "kind": "remove",
+        "volume_in_usd": "26.0146247490357402666141881678501540322795138443628921528063749148117"
+      },
+      {
+        "block_timestamp": "2026-11-15T01:22:15Z",
+        "kind": "remove",
+        "volume_in_usd": "26.0356231298330449902160660670081409389787847836994835788736517000219"
+      },
+      {
+        "block_timestamp": "2026-11-15T01:22:06Z",
+        "kind": "remove",
+        "volume_in_usd": "26.0785767344813439771015993758237482772207793710277648650578106787176"
+      },
+      {
+        "block_timestamp": "2026-11-15T01:21:56Z",
+        "kind": "remove",
+        "volume_in_usd": "26.0791246201745067626203973946632338080567433009540591138357603508182"
+      },
+      {
+        "block_timestamp": "2026-11-15T01:21:47Z",
+        "kind": "remove",
+        "volume_in_usd": "26.0792096201821502762043757019921806280370237072653000759560088963792"
+      },
+      {
+        "block_timestamp": "2026-11-15T01:21:39Z",
+        "kind": "remove",
+        "volume_in_usd": "26.0626187185187607458583475699220105843629111953998098515408195113641"
+      },
+      {
+        "block_timestamp": "2026-11-14T22:15:28Z",
+        "kind": "remove",
+        "volume_in_usd": "25.114264103645409841919220829199236079014919034442646590331661832333575"
+      },
+      {
+        "block_timestamp": "2026-11-14T22:14:01Z",
+        "kind": "remove",
+        "volume_in_usd": "12.5558336583827614068247180829993703874871631213070349625918786880178"
+      },
+      {
+        "block_timestamp": "2026-11-14T22:09:50Z",
+        "kind": "remove",
+        "volume_in_usd": "12.5095204749155849438946183786653427199857841953565059438123204197433"
+      },
+      {
+        "block_timestamp": "2026-11-14T21:44:52Z",
+        "kind": "remove",
+        "volume_in_usd": "12.781932369619706701777604789622204788081831408096635766361377358225675"
+      },
+      {
+        "block_timestamp": "2026-11-14T21:44:35Z",
+        "kind": "remove",
+        "volume_in_usd": "5.114788148691025924224108342400658008561400538553797634492332525882322"
+      },
+      {
+        "block_timestamp": "2026-11-14T21:44:24Z",
+        "kind": "remove",
+        "volume_in_usd": "5.112490337990218347411387769263716597818456906499215064764073650761728"
+      },
+      {
+        "block_timestamp": "2026-11-14T21:12:55Z",
+        "kind": "remove",
+        "volume_in_usd": "2.545318620105143658165028897668736863435976489265952607013588394607292"
+      },
+      {
+        "block_timestamp": "2026-11-14T21:12:45Z",
+        "kind": "remove",
+        "volume_in_usd": "2.5467723969600589391059734778331560044560427955098360242014351406464"
+      },
+      {
+        "block_timestamp": "2026-11-13T15:25:19Z",
+        "kind": "remove",
+        "volume_in_usd": "14.93819988396573788255140853412446722387950212726867958893061405288656"
+      },
+      {
+        "block_timestamp": "2026-11-13T15:24:47Z",
+        "kind": "add",
+        "volume_in_usd": "14.944127298059413074487374955458478340977093072954325032733025777210802"
+      },
+      {
+        "block_timestamp": "2026-11-09T01:25:07Z",
+        "kind": "add",
+        "volume_in_usd": "53.94439193180214674923578057513039444934724848620234391735941172090128"
+      },
+      {
+        "block_timestamp": "2026-11-08T12:58:10Z",
+        "kind": "remove",
+        "volume_in_usd": "87.42463210757774495432260235395115338251482355547938139297023961761432"
+      },
+      {
+        "block_timestamp": "2026-11-07T04:34:57Z",
+        "kind": "add",
+        "volume_in_usd": "46.6725853241822697165789776138096158461387642920169670165425117296625"
+      }
+    ]
+  },
+  "coingecko_trades_in_window": {
+    "window": [
+      "2026-06-17T21:04",
+      "2026-06-17T21:06"
+    ],
+    "pages_fetched": 1,
+    "complete": true,
+    "count_in_(boundary,T]": 0,
+    "tx_hashes": []
+  },
+  "mint_decimals_rpc": {
+    "decimals_byte44": 6,
+    "data_len": 401
+  },
+  "vault_walk": {
+    "anchor_sig": "3HLGwFGNPVSwBva53SyAG8bF1xiPFsiCsbETYCmNs1T6i9zv257FDLAmShAB4VdWSJ2PgamLDJ8uB2hm7U2eix1z",
+    "per_vault": {
+      "sol": {
+        "vault": "DaXhQ3pfN3J5dQnXxVU8YqW9bwA3RUVxXvq2iBjTDVt4",
+        "pages_walked": 2,
+        "sigs_returned": 47,
+        "reached_boundary": false
+      },
+      "token": {
+        "vault": "BmCXK8QFCHgjiqGm7peAtBbZpFPJNsp5fYP5rSRazMS8",
+        "pages_walked": 2,
+        "sigs_returned": 47,
+        "reached_boundary": false
+      }
+    },
+    "in_window": [],
+    "in_window_count": 0,
+    "in_window_signatures": [],
+    "same_second_newer_count": 0,
+    "same_second_newer_signatures": [],
+    "txs_fetched": 0,
+    "fetch_note": "all in-window + same-second txs",
+    "classifications": [],
+    "multihop_txs_in_window": [],
+    "summary": {
+      "in_window": 0,
+      "fetched": 0,
+      "trade_shaped": 0,
+      "lp_like": 0,
+      "zero": 0,
+      "failed": 0,
+      "other": 0,
+      "multihop": 0,
+      "same_second_newer": 0,
+      "same_second_trade_shaped": 0
+    }
+  }
+}

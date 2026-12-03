@@ -1,0 +1,277 @@
+{
+  "design": "Reuse the 5 original pools from evidence/route_c_accuracy_20261202 (NOT re-measured) + 10 new pools deliberately selected from research/feasibility/sample.json (18 pools). T = pool_created_at + 24h for every pool; pool_created_at verified against the CoinGecko pool endpoint for all 15 pools (all matched sample.json exactly, 3 Dec 2026).",
+  "notes": [
+    "Classifications EXACT / APPROXIMATE / UNAVAILABLE are working labels for track (c)'s data model; EXACT means the boundary trade is verified as the on-chain-last vault tx <= T AND no LP-shaped tx occurs in (boundary, T], up to the valuation uncertainty (half the side gap).",
+    "V06 corrected_total_usd is filled in by I5_correction.json once the I5 correction script lands; the SAMPLE.json value is updated by the validate script run, not by hand.",
+    "CoinGecko usage: /key 4,012 used before this track's measurements (3 Dec 2026); see research/signal_a/expanded_validation.md for the after-reading."
+  ],
+  "pools": [
+    {
+      "T": "2024-10-20T11:36:39Z",
+      "classification": "APPROXIMATE",
+      "code": "A4",
+      "corrected_total_usd": 749581,
+      "created": "2024-10-19T11:36:39Z",
+      "dex": "raydium",
+      "evidence": "evidence/route_c_accuracy_20261202/ACT.json + SUMMARY.json",
+      "id": "O1",
+      "mint": "GJAFwWjJ3vnTsrQVabjBVK2TYB1YtRCQXRDfDgUnpump",
+      "name": "ACT / SOL",
+      "origin": "original",
+      "pool": "B4PHSkL6CeZbxVqm1aUPQuVpc5ERFcaZj7u9dhtphmVX"
+    },
+    {
+      "T": "2024-11-01T15:06:47Z",
+      "classification": "EXACT",
+      "code": "A5",
+      "corrected_total_usd": 93302,
+      "created": "2024-10-31T15:06:47Z",
+      "dex": "raydium",
+      "evidence": "evidence/route_c_accuracy_20261202/Pnut.json + SUMMARY.json",
+      "id": "O2",
+      "mint": "2qEHjDLDLbuBgRYvsxhc5D6uDWAivNFZGan56P1tpump",
+      "name": "Pnut / SOL",
+      "origin": "original",
+      "pool": "4AZRPNEfCJ7iw28rJu5aUyeQhYcvdcNm8cswyL51AY9i"
+    },
+    {
+      "T": "2026-10-28T19:13:28Z",
+      "classification": "EXACT",
+      "code": "M1",
+      "corrected_total_usd": 131860,
+      "created": "2026-10-27T19:13:28Z",
+      "dex": "pumpswap",
+      "evidence": "evidence/route_c_accuracy_20261202/JOB.json + SUMMARY.json",
+      "id": "O3",
+      "mint": "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+      "name": "JOB / SOL",
+      "origin": "original",
+      "pool": "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8"
+    },
+    {
+      "T": "2026-11-30T17:24:56Z",
+      "classification": "EXACT",
+      "code": "M5",
+      "corrected_total_usd": 3802283,
+      "created": "2026-11-29T17:24:56Z",
+      "dex": "pumpswap",
+      "evidence": "evidence/route_c_accuracy_20261202/ABR.json + SUMMARY.json",
+      "id": "O4",
+      "mint": "R9Gr9oUoJYPSoudnAgWDQX1HY3Cbv3LQujToNE6pump",
+      "name": "ABR / SOL",
+      "origin": "original",
+      "pool": "5ogNiNC1Qv7cDojsGgJnPUBGDfyW1g8n177FGjpi1UQb"
+    },
+    {
+      "T": "2026-11-30T22:22:07Z",
+      "classification": "EXACT",
+      "code": "M2",
+      "corrected_total_usd": 84454,
+      "created": "2026-11-29T22:22:07Z",
+      "dex": "pumpswap",
+      "evidence": "evidence/route_c_accuracy_20261202/GROKTIMUS.json + SUMMARY.json",
+      "id": "O5",
+      "mint": "569Mcff7sfW4C1JryZN67YUYjNfE6zMhX1Sx4co8pump",
+      "name": "GROKTIMUS / SOL",
+      "origin": "original",
+      "pool": "2ubbtHUHAP2oQd9619SKz3nQCFXWSfLQYn4MoPNYQZJf"
+    },
+    {
+      "T": "2026-10-08T01:44:30Z",
+      "classification": "EXACT",
+      "code": "A1",
+      "created": "2026-10-07T01:44:30Z",
+      "dex": "pumpswap",
+      "evidence": "evidence/route_c_validation_20261203/A1_routec.json",
+      "id": "V01",
+      "measured_total_usd": 65865.05,
+      "mint": "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM",
+      "name": "CLAUDIA / SOL",
+      "origin": "new",
+      "pool": "Fe7bpDYCs74GqiCUF14HwgUMToPKV1d9mDYVX5BTohFr"
+    },
+    {
+      "T": "2026-07-27T16:32:43Z",
+      "classification": "EXACT",
+      "code": "A2",
+      "created": "2026-07-26T16:32:43Z",
+      "dex": "pumpswap",
+      "evidence": "evidence/route_c_validation_20261203/A2_routec.json",
+      "id": "V02",
+      "measured_total_usd": 325756.07,
+      "mint": "Ai66LHZG9MCzg1WKdawwqduVAXpNDUuV8M3uyq5ppump",
+      "name": "CATE / SOL",
+      "origin": "new",
+      "pool": "HMzvsEEmtzHhvZNw9uwbaG85HCTmFnkbhzUx16cy7ca3"
+    },
+    {
+      "T": "2026-06-17T21:05:48Z",
+      "classification": "EXACT",
+      "code": "A3",
+      "created": "2026-06-16T21:05:48Z",
+      "dex": "pumpswap",
+      "evidence": "evidence/route_c_validation_20261203/A3_routec.json",
+      "id": "V03",
+      "measured_total_usd": 35446.26,
+      "mint": "9cRCn9rGT8V2imeM2BaKs13yhMEais3ruM3rPvTGpump",
+      "name": "ANSEM / SOL",
+      "origin": "new",
+      "pool": "FnzKY6x7entQ1eR3D225dQyT7ybfka4PskBMQhb8L3CC"
+    },
+    {
+      "T": "2026-12-01T06:34:25Z",
+      "classification": "APPROXIMATE",
+      "code": "M3",
+      "corrected_total_usd": 32070.13,
+      "created": "2026-11-30T06:34:25Z",
+      "dex": "pumpswap",
+      "evidence": "evidence/route_c_validation_20261203/M3_routec.json + M3_correction.json",
+      "id": "V04",
+      "measured_total_usd": 32289.84,
+      "mint": "ACb7gZZvc73phDQfaLxUffHcdBymyiJsGCqioFQrpump",
+      "name": "Chadmas / SOL",
+      "origin": "new",
+      "pool": "4xhLMdWLPbwpjRhrCxz2XhjGzWMTFtqNzQNLPKYVRahX"
+    },
+    {
+      "T": "2026-11-29T22:37:04Z",
+      "classification": "EXACT",
+      "code": "M4",
+      "created": "2026-11-28T22:37:04Z",
+      "dex": "pumpswap",
+      "evidence": "evidence/route_c_validation_20261203/M4_routec.json",
+      "id": "V05",
+      "measured_total_usd": 175011.88,
+      "mint": "6wypr7QfYzmN3aQ7JnCXLgBWCQZDJ2uGGHuw3Kq7pump",
+      "name": "KarenBench / SOL",
+      "origin": "new",
+      "pool": "8GhU9seoX3SkwthDMDz9gLnR8tasbsZjfYcMfXZtyUyL"
+    },
+    {
+      "T": "2026-12-02T03:56:28Z",
+      "classification": "APPROXIMATE",
+      "code": "I5",
+      "corrected_total_usd": 0.00027847151336059353,
+      "created": "2026-12-01T03:56:28Z",
+      "dex": "pumpswap",
+      "evidence": "evidence/route_c_validation_20261203/I5_routec.json + I5_correction.json",
+      "id": "V06",
+      "measured_total_usd": 115741.13,
+      "mint": "R9Gr9oUoJYPSoudnAgWDQX1HY3Cbv3LQujToNE6pump",
+      "name": "ABR / SOL (duplicate pool)",
+      "origin": "new",
+      "pool": "4EqpAhyVqux6M1pAjxmv2bfLbsruTFFt5bKvsVsdcPrv"
+    },
+    {
+      "T": "2026-11-25T16:08:10Z",
+      "classification": "UNAVAILABLE",
+      "code": "L1",
+      "created": "2026-11-24T16:08:10Z",
+      "dex": "raydium-launchlab",
+      "evidence": "evidence/route_c_validation_20261203/L1_boundary_raw.json + L1_rawtx_analysis.json",
+      "id": "V07",
+      "manual_total_usd": 2109.65,
+      "measured_total_usd": null,
+      "mint": "Fv5S2NZbYFC8mT21BaZQ8iw5GRiwjRLmoWxookyR6rZR",
+      "name": "OTIME / SOL",
+      "origin": "new",
+      "pool": "AJrxQgRskBFfwz4TkQQcqUNzFsJe6G1f76NvJz2uwZWP"
+    },
+    {
+      "T": "2026-12-02T22:25:18Z",
+      "classification": "UNAVAILABLE",
+      "code": "L2",
+      "created": "2026-12-01T22:25:18Z",
+      "dex": "raydium-launchlab",
+      "evidence": "evidence/route_c_validation_20261203/L2_boundary_raw.json + L2_rawtx_analysis.json",
+      "id": "V08",
+      "manual_total_usd": 14600.23,
+      "measured_total_usd": null,
+      "mint": "3fHNF75ArhodnM4ojtNWBtBZ5fv7vh7ZpLoKac3Ezp5x",
+      "name": "FOMOGUY / SOL",
+      "origin": "new",
+      "pool": "5MgC5q1wPQQqNkf4ms7nZCjvgK5dC3MaifB1tN6Uvy5a"
+    },
+    {
+      "T": "2024-11-22T13:48:00Z",
+      "classification": "UNAVAILABLE",
+      "code": "X1",
+      "created": "2024-11-21T13:48:00Z",
+      "dex": "meteora",
+      "evidence": "evidence/route_c_validation_20261203/X1_routec_failure.json + X1_investigation.json",
+      "id": "V09",
+      "manual_total_usd": null,
+      "measured_total_usd": null,
+      "mint": "GJAFwWjJ3vnTsrQVabjBVK2TYB1YtRCQXRDfDgUnpump",
+      "name": "ACT / USDC",
+      "origin": "new",
+      "pool": "7N4Wx5XTDzAxiLn9zc9bSUzPXxDRWkT9noUuxzAKpSLz"
+    },
+    {
+      "T": "2026-11-29T22:37:04Z",
+      "classification": "UNAVAILABLE",
+      "code": "I4",
+      "created": "2026-11-28T22:37:04Z",
+      "dex": "pump-fun",
+      "evidence": "evidence/route_c_validation_20261203/I4_boundary_raw.json + I4_rawtx_analysis.json",
+      "id": "V10",
+      "manual_total_usd": 7610.1,
+      "measured_total_usd": null,
+      "mint": "6wypr7QfYzmN3aQ7JnCXLgBWCQZDJ2uGGHuw3Kq7pump",
+      "name": "KarenBench / SOL (bonding curve)",
+      "origin": "new",
+      "pool": "HgqBvdmsoZfMEAwK2NQeK92p9QLLnf6qLgF8pu83BdpM"
+    }
+  ],
+  "queued_for_remeasurement": [
+    {
+      "code": "L1",
+      "pool": "AJrxQgRskBFfwz4TkQQcqUNzFsJe6G1f76NvJz2uwZWP",
+      "reason": "boundary trade is a Jupiter multi-hop route (JUP6 SharedAccountsRoute, LaunchLab + Whirlpool legs) through a Raydium LaunchLab pool; find_vaults found 0 SOL / 0 token vaults (fail-loud). Note: the narrow multi-hop detector (two Raydium-authority WSOL balances) does NOT fire here \u2014 LaunchLab vaults are owned by WLHv2UAZm6z4, not the AMM authority. Raw-tx analysis attached (L1_rawtx_analysis.json); manual delta-matched valuation $2,109.65 (side gap 88.38%, bonding-curve caveat)."
+    },
+    {
+      "code": "L2",
+      "pool": "5MgC5q1wPQQqNkf4ms7nZCjvgK5dC3MaifB1tN6Uvy5a",
+      "reason": "boundary trade is a Jupiter multi-hop route (JUP6 SharedAccountsRoute, LaunchLab + Whirlpool legs) through a Raydium LaunchLab pool; find_vaults found 0 SOL / 0 token vaults (fail-loud). Note: the narrow multi-hop detector (two Raydium-authority WSOL balances) does NOT fire here \u2014 LaunchLab vaults are owned by WLHv2UAZm6z4, not the AMM authority. Raw-tx analysis attached (L2_rawtx_analysis.json); manual delta-matched valuation $14,600.23 (side gap 93.61%, bonding-curve caveat)."
+    }
+  ],
+  "sample": "Route C expanded validation sample, 3 Dec 2026 (track b)",
+  "selection_criteria": [
+    {
+      "criterion": "Raydium AMM v4 pools",
+      "result": "COVERED by originals only (ACT, Pnut). No new Raydium AMM v4 pool exists in sample.json; none added."
+    },
+    {
+      "criterion": "PumpSwap pools",
+      "result": "COVERED: 3 originals (JOB, ABR, GROKTIMUS) + 6 new (CLAUDIA, CATE, ANSEM, Chadmas, KarenBench, ABR-duplicate)."
+    },
+    {
+      "criterion": "Different pool ages",
+      "result": "COVERED: 2024 (ACT, Pnut, ACT-Meteora), mid-2026 (CATE Jul, ANSEM Jun), Oct-Dec 2026 (rest)."
+    },
+    {
+      "criterion": "Different liquidity sizes",
+      "result": "COVERED: ~$32k (Chadmas) to ~$3.8M (ABR); small/mid/large all present."
+    },
+    {
+      "criterion": "Pools with multi-hop transactions",
+      "result": "COVERED (two senses, distinguished in the report): (a) narrow find_vaults sense \u2014 two Raydium-authority-owned WSOL balances in one tx: NO new pool boundary triggers it (validate script counts 0 for all 10 new boundaries; ACT in-window case already documented by track C). (b) general sense \u2014 Jupiter SharedAccountsRoute through 2+ pools: L1 + L2 boundary trades ARE Jupiter multi-hop routes (JUP6 top-level program, LaunchLab + Whirlpool legs) \u2014 QUEUED FOR RE-MEASUREMENT after track (a) vault fix. The narrow detector does not fire for LaunchLab routes because their vaults are owned by the LaunchLab authority WLHv2UAZm6z4, not the Raydium AMM authority."
+    },
+    {
+      "criterion": "Pools with LP deposits/withdrawals",
+      "result": "PARTLY COVERED: I5 has a VERIFIED LP remove in (boundary, T] (see I5_correction.json). NO in-window LP deposit was found in any pool; deposits remain uncovered in-window. Liquidity_events endpoints list later deposits/removes for A1/A2/A3 (all weeks-months after T)."
+    },
+    {
+      "criterion": "Pools with no observed LP events",
+      "result": "COVERED: A1, A2, A3, M3, M4 + all 5 originals (vault-walk verified, no LP-shaped tx in window)."
+    },
+    {
+      "criterion": "Pools with unusual price movements",
+      "result": "COVERED: Pnut -14% token in 49s (original); M3 -1.31% token within one second + 4.09% side gap; A1 2.54% side gap; I5 -99.7% via LP remove."
+    },
+    {
+      "criterion": "Relevant Raydium pool variants",
+      "result": "COVERED as variants, all UNAVAILABLE via Route C code: Raydium LaunchLab bonding curves (L1 OTIME, L2 FOMOGUY), Meteora USDC-quote pool (X1 ACT/USDC), pump-fun bonding curve (I4 KarenBench). Manual raw-tx analysis done for L1/L2/I4; X1 has no boundary trade (CoinGecko 400)."
+    }
+  ]
+}

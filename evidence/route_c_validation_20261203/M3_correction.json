@@ -1,0 +1,43 @@
+{
+  "code": "M3",
+  "pool": "4xhLMdWLPbwpjRhrCxz2XhjGzWMTFtqNzQNLPKYVRahX",
+  "T": "2026-12-01T06:34:25Z",
+  "measured_boundary_tx": "5CdTi3YqU8LBXTXbZFSLkY2W6LU97NQGfiJkkR2FRkA7SDXd2sQscuj3g53h96LrSPyfsJbjAtZcVoMUFak3AfJi",
+  "measured_total_usd": "32289.84295756909100007460112",
+  "same_second_trades": [
+    {
+      "signature": "5CdTi3YqU8LBXTXbZFSLkY2W6LU97NQGfiJkkR2FRkA7SDXd2sQscuj3g53h96LrSPyfsJbjAtZcVoMUFak3AfJi",
+      "transactionIndex": 93,
+      "role": "boundary"
+    },
+    {
+      "signature": "3gaFc3fhK9EvqroqbhwbAZ8DHgQ4aKKZ1mCNJPT5ijgwpfwGpGfBDEhCSCck7WkvJy67YeqmSJsqHa9Yr4FbCXum",
+      "transactionIndex": 161,
+      "role": "same-second"
+    },
+    {
+      "signature": "2Nvk72EnJVocXSE29QaHL3Q4qbUsNYyeJeMMY1Nr7mveqo7Etak5RZXhRgdZqRPSwsND4xZUm1YPvD3EREpH7RYD",
+      "transactionIndex": 169,
+      "role": "same-second"
+    }
+  ],
+  "last_same_second_trade": {
+    "tx_hash": "2Nvk72EnJVocXSE29QaHL3Q4qbUsNYyeJeMMY1Nr7mveqo7Etak5RZXhRgdZqRPSwsND4xZUm1YPvD3EREpH7RYD",
+    "block_timestamp": "2026-12-01T06:34:25Z",
+    "price_from_in_usd": "0.0002111220474865102630288108331361330777615934548178263362525034",
+    "price_to_in_usd": "73.1671817678167028190629365365021638113858026",
+    "from_token_address": "ACb7gZZvc73phDQfaLxUffHcdBymyiJsGCqioFQrpump",
+    "to_token_address": "So11111111111111111111111111111111111111112",
+    "cg_pages_to_find": 5
+  },
+  "net_delta_sol": "-0.000039166",
+  "net_delta_token": "13.450831",
+  "corrected_sol_balance": "211.641541493",
+  "corrected_token_balance": "78556045.289085",
+  "corrected_balances_verified_vs_last_tx_post": true,
+  "corrected_sol_usd": "15485.21513603925180169915855",
+  "corrected_token_usd": "16584.91312387465421309091949",
+  "corrected_total_usd": "32070.12825991390601479007804",
+  "correction_usd": "-219.71469765518498528452308",
+  "coingecko_calls_this_script": 15
+}

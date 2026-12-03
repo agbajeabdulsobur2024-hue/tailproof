@@ -1,0 +1,112 @@
+{
+  "code": "M4",
+  "pool": "8GhU9seoX3SkwthDMDz9gLnR8tasbsZjfYcMfXZtyUyL",
+  "mint": "6wypr7QfYzmN3aQ7JnCXLgBWCQZDJ2uGGHuw3Kq7pump",
+  "dex": "pumpswap",
+  "sample_created": "2026-11-28T22:37:04Z",
+  "T": "2026-11-29T22:37:04Z",
+  "T_epoch": 1795991824,
+  "route_c": {
+    "status": "measured",
+    "boundary_tx": "5zMXhCJCJtSCpyHMVSspZrMkHSWRtJXCE8biRC32smnmhE5kexPEB5wXXmtWYi92Ucfeyqdaz5suHXyCbTQDQr9N",
+    "boundary_block_timestamp": "2026-11-29T22:37:04Z",
+    "boundary_seconds_before_t": 0.0,
+    "slot": 475528852,
+    "block_time": 1795991824,
+    "liquidity_usd": "175011.8818325462735410511729",
+    "side_gap_pct": "0.8078046372952614317897531135",
+    "data_quality": "ok",
+    "sol_vault": {
+      "address": "HXyK8JtBD8xn9Q4yyfyy6kJc3QR4oUTei5TD8KAT8hbZ",
+      "mint": "So11111111111111111111111111111111111111112",
+      "owner": "8GhU9seoX3SkwthDMDz9gLnR8tasbsZjfYcMfXZtyUyL",
+      "raw_amount": "1232110868628",
+      "ui_amount": "1232.110868628",
+      "decimals": 9
+    },
+    "token_vault": {
+      "address": "gCahjm2qP43gqAkAxWZwPqAPtnBxTaZoqXgyspRjwmH",
+      "mint": "6wypr7QfYzmN3aQ7JnCXLgBWCQZDJ2uGGHuw3Kq7pump",
+      "owner": "8GhU9seoX3SkwthDMDz9gLnR8tasbsZjfYcMfXZtyUyL",
+      "raw_amount": "16850605748871",
+      "ui_amount": "16850605.748871",
+      "decimals": 6
+    },
+    "sol_usd": "86799.06386764263079005744523",
+    "token_usd": "88212.81796490364275099372764"
+  },
+  "anchor": {
+    "found": true,
+    "trade": {
+      "tx_hash": "p2ERSn6T2fQ27cb1DrACSKUVZYLBPzBtQWg29XP1umk6u8rvgeKAnW9fr1Xkm4Xi7JHGwmyEqtBMfv2Fygf3pdx",
+      "block_timestamp": "2026-11-29T22:42:00Z",
+      "price_from_in_usd": "70.39315353469394120891593876964409755808438599",
+      "price_to_in_usd": "0.0053747940509739678858444632892341593178059359287046193167652365",
+      "from_token_address": "So11111111111111111111111111111111111111112",
+      "to_token_address": "6wypr7QfYzmN3aQ7JnCXLgBWCQZDJ2uGGHuw3Kq7pump"
+    },
+    "window": [
+      "2026-11-29T22:37",
+      "2026-11-29T22:42"
+    ],
+    "page1_trades": 100,
+    "complete": false
+  },
+  "liquidity_events": {
+    "status": 200,
+    "count": 0,
+    "events": []
+  },
+  "coingecko_trades_in_window": {
+    "window": [
+      "2026-11-29T22:37",
+      "2026-11-29T22:38"
+    ],
+    "pages_fetched": 2,
+    "complete": true,
+    "count_in_(boundary,T]": 0,
+    "tx_hashes": []
+  },
+  "mint_decimals_rpc": {
+    "decimals_byte44": 6,
+    "data_len": 418
+  },
+  "vault_walk": {
+    "anchor_sig": "p2ERSn6T2fQ27cb1DrACSKUVZYLBPzBtQWg29XP1umk6u8rvgeKAnW9fr1Xkm4Xi7JHGwmyEqtBMfv2Fygf3pdx",
+    "per_vault": {
+      "sol": {
+        "vault": "HXyK8JtBD8xn9Q4yyfyy6kJc3QR4oUTei5TD8KAT8hbZ",
+        "pages_walked": 3,
+        "sigs_returned": 1062,
+        "reached_boundary": false
+      },
+      "token": {
+        "vault": "gCahjm2qP43gqAkAxWZwPqAPtnBxTaZoqXgyspRjwmH",
+        "pages_walked": 3,
+        "sigs_returned": 1061,
+        "reached_boundary": false
+      }
+    },
+    "in_window": [],
+    "in_window_count": 0,
+    "in_window_signatures": [],
+    "same_second_newer_count": 0,
+    "same_second_newer_signatures": [],
+    "txs_fetched": 0,
+    "fetch_note": "all in-window + same-second txs",
+    "classifications": [],
+    "multihop_txs_in_window": [],
+    "summary": {
+      "in_window": 0,
+      "fetched": 0,
+      "trade_shaped": 0,
+      "lp_like": 0,
+      "zero": 0,
+      "failed": 0,
+      "other": 0,
+      "multihop": 0,
+      "same_second_newer": 0,
+      "same_second_trade_shaped": 0
+    }
+  }
+}
