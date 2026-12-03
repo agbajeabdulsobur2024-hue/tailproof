@@ -483,6 +483,102 @@ ownership/layouts remain UNKNOWN (D-14) — no CPMM/CLMM transaction
 exists in repo evidence — so they stay out until independently
 investigated, not by default.
 
+## D-20 — Classification reconciliation: corrected tally 7/4/4; A1 EXACT → APPROXIMATE; rules v2026-12-03.2 (track (a), 3 Dec 2026)
+
+**Reconciliation outcome (VERIFIED):**
+`research/signal_a/classification_reconciliation.md` reconciles
+all 15 Route C measurements against the actual records. The
+delivery report §6 sentence "the five RECORDED (pre-fix)
+measurements are all APPROXIMATE under D-15" is TRUE about the
+RECORDED records (2 Dec, minute-truncated T; saved as
+`RouteCResult` dicts in `evidence/route_c_live_20261202/` with
+`vault_evidence: null` — the classifier returns APPROXIMATE for
+all five as saved). The §6 table classifies the CORRECTED
+records (fixed-code re-run values) with no record-version label.
+Both statements were true about different records; the table was
+assembled by hand, never produced by the classifier.
+
+**One classification changes (dated correction, old value
+preserved):** A1 CLAUDIA EXACT → **APPROXIMATE**. Side gap
+2.539% exceeds D-15's 2% EXACT limit
+(`classifications.py` `SIDE_GAP_EXACT_MAX_PCT`; the saved
+`data_quality` is itself `"large_side_gap"`); valuation
+uncertainty ~±$836 (~1.27%). The table had applied track (b)'s
+working EXACT definition (uncertainty noted, never gated)
+instead of D-15's. No other table row changes; no value changed
+— only A1's label, on evidence that was in the record all
+along.
+
+**Corrected tally: 7 EXACT / 4 APPROXIMATE / 4 UNAVAILABLE**
+(was 8/3/4). EXACT-eligible: JOB, ABR, GROKTIMUS, Pnut, CATE
+(A2), ANSEM (A3), KarenBench (M4). APPROXIMATE: ACT
+(same-second, ~$3 bound), A1 (gap 2.539%), M3 Chadmas
+(corrected $32,070.13, gap 3.43%), I5 ABR-duplicate (corrected
+~$0.00028, targeted walk, dust gap 52.913%). UNAVAILABLE: L1
+OTIME, L2 FOMOGUY (LaunchLab, re-measurement REFUSED), X1
+ACT/USDC (no boundary trade), I4 KarenBench curve (bonding
+curve, re-measurement REFUSED).
+
+**Supersession note:** D-16's and D-19's "8 EXACT / 3
+APPROXIMATE / 4 UNAVAILABLE" tallies, and the delivery report
+§6 table, are superseded IN THIS RESPECT by D-20. They are not
+rewritten here (not this track's files) — the coordinator
+reconciles them. The D-19 scope lock itself is unaffected: the
+four UNAVAILABLE pools are exactly the out-of-scope types.
+
+**Rule change v2026-12-03.1 → v2026-12-03.2**
+(`src/tailproof/liquidity/classifications.py`): (1) new
+APPROXIMATE reason `intervening_check_partial` —
+`intervening_check_partial is True` (with
+`intervening_check_performed is True`) → APPROXIMATE, so a
+targeted/sampled walk (I5: 103 of 16,695 signatures) can no
+longer read as exhaustive; (2) record identity — new
+`measurement_record_id` input, `record_id_for(result)`
+(`"<pool>:<boundary_tx_hash>"`, signature fallback),
+`attach_classification` stamps `classification_record_id`,
+new `classification_matches_record` predicate, so a
+classification cannot silently carry over to a re-measurement.
+Thresholds (side gap 2%, staleness 300 s), the aggregation
+guard, and every D-15 rule as written are UNCHANGED. Tests:
+41 new (11 synthetic unit + 30 evidence/construction
+integration); classification subset 121 passed; full suite 392
+passed; `scripts/validate_route_c_sample.py` 71 passed.
+
+**Founder qualification (B) — carried, not resolved.** The
+founder's review (3 Dec 2026 ~05:23 WAT) accepts D-16 only WITH
+QUALIFICATION on LP deposit detection: no in-window deposit was
+found in any of the 15 pools, so deposit detection in-window is
+UNVERIFIED, and a measurement must not be silently classified
+EXACT merely because no deposit was found. The 7 EXACT verdicts
+above are issued under D-15 as written WITH that qualification
+attached (reconciliation report §5.7): where coverage is
+exhaustive, deposit absence is established by per-tx delta
+classification (same-sign shapes flagged LP-like, as the I5
+withdrawal demonstrates), but the verdicts do not claim
+demonstrated deposit-detection completeness. If track (b)'s
+sequenced deposit-detection work shows delta classification
+insufficient for deposits, or the founder so directs, the EXACT
+set must be revisited (fallback: APPROXIMATE or UNAVAILABLE).
+Deposit-detection rule work stays with track (b); this track
+made no deposit rule change.
+
+**Recorded, not fixed here:** the I5 remove tx is REFUSED by
+`identify_vaults` (fail-loud — the remove instruction's layout
+binds non-vault accounts); the correction used a known-address
+balance lookup, and the `route_c.py` comment claiming
+deposit/withdraw share the swap vault slots does not hold for
+this remove instruction. That observation belongs to track (a)'s
+code and is recorded in the reconciliation report (§3.11(f));
+`route_c.py` was not touched. **Also recorded:** no saved
+corrected `RouteCResult` dict exists for any pool (D-18 gap) —
+every "corrected" classification in the reconciliation is a
+labelled CONSTRUCTED dict. **Coordinator note:** this task
+assigns the reconciliation to "track (a)"; the committed
+eligibility gate calls the same work "track (b)'s
+reconciliation" — substance matches (rules v2026-12-03.2,
+D-20, `intervening_check_partial`, `classification_record_id`);
+only the label differs.
+
 ## Superseded
 
 - **Broad "cheapest path" assignment (2 Dec 2026 evening):** five
