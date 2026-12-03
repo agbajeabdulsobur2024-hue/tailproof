@@ -10,7 +10,11 @@ from the relevant section(s) only, with question-relevant
 evidence refs — honesty-boundary questions (copycat,
 coordinated trading, recent change, comparison) answered UNKNOWN
 with why and what would close the gap, and assistant validation
-errors. Provider loading is patched at
+errors, and the investigate_token guard (3 Dec 2026): a completed
+or running investigation for the token asked about removes
+investigate_token from the offered tools, while no investigation,
+a failed investigation (retry), and a different mint named this
+turn keep it offered. Provider loading is patched at
 ``backend.assistant._load_provider``.
 """
 
@@ -488,10 +492,14 @@ def test_assistant_mocked_gemini_receives_summary_and_restricted_tools(
     assert "999 trades" in joined
     assert f"Current investigation: {inv}" in joined
     # Tool schemas restricted to the liquidity question's tools.
+    # Guard (3 Dec 2026): a completed investigation for this
+    # token is already in context, so investigate_token is NOT
+    # offered — offering it let the model start a duplicate
+    # engine run for an already-investigated token.
     offered = {
         t["function"]["name"] for t in provider.seen_tools[0]
     }
-    assert offered == {"investigate_token", "get_liquidity_observations"}
+    assert offered == {"get_liquidity_observations"}
     # Evidence refs are the liquidity section's refs only.
     assert body["evidence_refs"]
     assert not any(".md" in r for r in body["evidence_refs"])
@@ -691,3 +699,328 @@ def test_assistant_evidence_refs_deduped_with_mint_and_onchain_body(
     assert any("check-9Pq7aLAb.md" in r for r in refs)
     assert "On-chain references:" in body["reply"]
     assert "52uZBtUyRxXGtestboundarytxhash" in body["reply"]
+
+# -- investigate_token guard (3 Dec 2026) ----------------------------------
+# Root cause: investigate_token was listed first in every category
+# of _CATEGORY_TOOLS and the only narrowing branch kept it when NO
+# investigation was in context — nothing removed it when a
+# completed investigation already was. A model returning it for
+# an already-investigated mint started a fresh engine run
+# (~15 live CoinGecko calls, no dedup in start_investigation).
+# The guard removes investigate_token from the offered schemas
+# when a completed (or still running) investigation for the token
+# being asked about is already in context — except when this turn
+# names a different mint, or the in-context investigation failed
+# (retry). All tests use mocked providers and the fake runner:
+# no live calls, no network.
+
+# Wrapped SOL mint: a valid-format mint distinct from JOB_MINT,
+# used as the "different token" in the comparison test.
+OTHER_MINT = "So11111111111111111111111111111111111111112"
+
+
+def _offered_tool_names(provider) -> set:
+    return {t["function"]["name"] for t in provider.seen_tools[0]}
+
+
+def test_assistant_completed_investigation_excludes_investigate_token(
+    client, monkeypatch
+):
+    """Guard (a): completed in context → investigate_token NOT offered.
+
+    Follow-up about the already-investigated token is answered
+    from the stored report via the read tools only; no duplicate
+    engine run is started.
+    """
+    record = _completed_investigation(client)
+    inv = record["investigation_id"]
+    provider = RecordingProvider(
+        name="gemini",
+        first=lambda messages: AssistantReply(
+            text="",
+            tool_calls=[
+                ToolCall(
+                    name="get_liquidity_observations",
+                    arguments={"investigation_id": inv},
+                )
+            ],
+            provider="gemini",
+        ),
+        final_text=(
+            "Liquidity for JOB: boundary liquidity $131859.82, "
+            "classification EXACT."
+        ),
+    )
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: provider
+    )
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": inv,
+            "message": "What is happening with its liquidity?",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is False
+    assert _offered_tool_names(provider) == {
+        "get_liquidity_observations"
+    }
+    assert body["tool_calls"] == [
+        {
+            "name": "get_liquidity_observations",
+            "arguments": {"investigation_id": inv},
+        }
+    ]
+    assert "131859.82" in body["reply"]
+    # No duplicate investigation was started.
+    assert len(client.store.list_investigations()) == 1
+
+
+def test_assistant_completed_investigation_same_mint_named_excludes_investigate_token(
+    client, monkeypatch
+):
+    """Guard (a, exact reported case): follow-up repeats the same mint.
+
+    Naming the already-investigated mint in the message must not
+    re-offer investigate_token for it.
+    """
+    record = _completed_investigation(client)
+    inv = record["investigation_id"]
+    provider = RecordingProvider(
+        name="gemini",
+        first=lambda messages: AssistantReply(
+            text="",
+            tool_calls=[
+                ToolCall(
+                    name="get_liquidity_observations",
+                    arguments={"investigation_id": inv},
+                )
+            ],
+            provider="gemini",
+        ),
+        final_text=(
+            "Liquidity for JOB: boundary liquidity $131859.82, "
+            "classification EXACT."
+        ),
+    )
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: provider
+    )
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": inv,
+            "message": f"What is the liquidity of {JOB_MINT}?",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert _offered_tool_names(provider) == {
+        "get_liquidity_observations"
+    }
+    assert body["tool_calls"] == [
+        {
+            "name": "get_liquidity_observations",
+            "arguments": {"investigation_id": inv},
+        }
+    ]
+    assert len(client.store.list_investigations()) == 1
+
+
+def test_assistant_no_investigation_still_offers_investigate_token_only(
+    client, monkeypatch
+):
+    """Guard (b): no investigation in context → legitimate path kept.
+
+    The model is offered only investigate_token, calls it, and a
+    fresh investigation starts.
+    """
+    provider = RecordingProvider(
+        name="gemini",
+        first=lambda messages: AssistantReply(
+            text="",
+            tool_calls=[
+                ToolCall(
+                    name="investigate_token",
+                    arguments={"mint": JOB_MINT},
+                )
+            ],
+            provider="gemini",
+        ),
+        final_text="Investigation started for JOB.",
+    )
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: provider
+    )
+    resp = client.post(
+        "/api/assistant",
+        json={"message": f"Investigate this token: {JOB_MINT}"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is False
+    assert _offered_tool_names(provider) == {"investigate_token"}
+    assert body["tool_calls"] == [
+        {"name": "investigate_token", "arguments": {"mint": JOB_MINT}}
+    ]
+    investigation_id = client.store.get_session(body["session_id"])[
+        "current_investigation_id"
+    ]
+    record = _poll_completed(client, investigation_id)
+    assert record["status"] == "completed"
+
+
+def test_assistant_running_investigation_excludes_investigate_token(
+    client, monkeypatch
+):
+    """Guard (c, running): a run already in flight is not duplicated.
+
+    A follow-up while the investigation is still running is
+    offered only the read tools; the model cannot start a second
+    engine run for the same token while the first is in flight.
+    """
+    from backend.store import new_investigation
+
+    running = new_investigation(JOB_MINT, None)
+    client.store.save_investigation(running)
+    provider = RecordingProvider(
+        name="gemini",
+        first=lambda messages: AssistantReply(
+            text="That investigation is still running.",
+            provider="gemini",
+        ),
+        final_text="That investigation is still running.",
+    )
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: provider
+    )
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": running["investigation_id"],
+            "message": "What is happening with its liquidity?",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is False
+    assert _offered_tool_names(provider) == {
+        "get_liquidity_observations"
+    }
+    assert body["tool_calls"] == []
+    assert len(client.store.list_investigations()) == 1
+
+
+def test_assistant_failed_investigation_still_offers_investigate_token(
+    client, monkeypatch
+):
+    """Guard (c, failed): a failed investigation stays retryable.
+
+    A failed record has no report and no run in flight, so
+    investigate_token must remain offered — retrying via the
+    assistant is the legitimate path, and it starts a new run.
+    """
+    from backend.store import new_investigation
+
+    failed = new_investigation(JOB_MINT, None)
+    failed["status"] = "failed"
+    failed["error"] = "boom"
+    client.store.save_investigation(failed)
+    provider = RecordingProvider(
+        name="gemini",
+        first=lambda messages: AssistantReply(
+            text="",
+            tool_calls=[
+                ToolCall(
+                    name="investigate_token",
+                    arguments={"mint": JOB_MINT},
+                )
+            ],
+            provider="gemini",
+        ),
+        final_text="Investigation restarted for JOB.",
+    )
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: provider
+    )
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": failed["investigation_id"],
+            "message": "Try investigating this token again.",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is False
+    assert "investigate_token" in _offered_tool_names(provider)
+    assert body["tool_calls"] == [
+        {"name": "investigate_token", "arguments": {"mint": JOB_MINT}}
+    ]
+    new_id = client.store.get_session(body["session_id"])[
+        "current_investigation_id"
+    ]
+    assert new_id != failed["investigation_id"]
+    record = _poll_completed(client, new_id)
+    assert record["status"] == "completed"
+
+
+def test_assistant_completed_investigation_different_mint_still_offers_investigate_token(
+    client, monkeypatch
+):
+    """Guard (c, different mint): a second token stays investigable.
+
+    Comparison names the current token first and a new mint
+    second ("compare A and B"); investigate_token must stay
+    offered so the model can start the second token's
+    investigation — the comparison routing hint tells it to.
+    """
+    record = _completed_investigation(client)
+    inv = record["investigation_id"]
+    provider = RecordingProvider(
+        name="gemini",
+        first=lambda messages: AssistantReply(
+            text="",
+            tool_calls=[
+                ToolCall(
+                    name="investigate_token",
+                    arguments={"mint": OTHER_MINT},
+                )
+            ],
+            provider="gemini",
+        ),
+        final_text="Investigation started for the second token.",
+    )
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: provider
+    )
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": inv,
+            "message": (
+                f"Compare {JOB_MINT} and {OTHER_MINT} — "
+                "which has more volume?"
+            ),
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is False
+    assert _offered_tool_names(provider) == {
+        "investigate_token",
+        "get_market_overview",
+        "get_liquidity_observations",
+    }
+    assert body["tool_calls"] == [
+        {"name": "investigate_token", "arguments": {"mint": OTHER_MINT}}
+    ]
+    new_id = client.store.get_session(body["session_id"])[
+        "current_investigation_id"
+    ]
+    assert new_id != inv
+    new_record = _poll_completed(client, new_id)
+    assert new_record["status"] == "completed"
+    assert new_record["mint"] == OTHER_MINT

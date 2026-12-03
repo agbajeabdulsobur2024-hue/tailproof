@@ -268,12 +268,17 @@ _CATEGORY_SECTIONS: dict[str, frozenset] = {
     "comparison": frozenset({"verdict"}),
 }
 
-# Tools the LLM path offers per category (investigate_token is
-# always offered: a question may name a token with no investigation
-# yet). The classifier pre-selects; the model still decides whether
-# to call. get_evidence is offered for evidence questions; the
-# model must supply a ref fragment (a filename, tx hash, or pool
-# address from the summary).
+# Tools the LLM path offers per category. investigate_token is
+# listed in every category because a question may name a token
+# with no investigation yet — but it is NOT always offered:
+# handle_assistant removes it when a completed (or still running)
+# investigation for the token being asked about is already in
+# context (see _investigation_already_covers_token). Without that
+# guard a follow-up about an already-investigated token could
+# start a duplicate engine run. The classifier pre-selects; the
+# model still decides whether to call. get_evidence is offered
+# for evidence questions; the model must supply a ref fragment
+# (a filename, tx hash, or pool address from the summary).
 _CATEGORY_TOOLS: dict[str, tuple[str, ...]] = {
     "liquidity": ("investigate_token", "get_liquidity_observations"),
     "volume-market": ("investigate_token", "get_market_overview"),
@@ -483,6 +488,43 @@ def _extract_mint(message: str) -> str | None:
         except ValueError:
             continue
     return None
+
+
+def _investigation_already_covers_token(
+    current_record: dict | None, mint: str | None, message: str
+) -> bool:
+    """True when starting a fresh investigation would only duplicate one.
+
+    The investigation in context already covers the token being
+    asked about when its status is ``completed`` (a stored report
+    exists to answer from) or ``running`` (an engine run for that
+    token is already in flight), and this turn names no different
+    mint — neither the request's ``mint`` nor any valid mint in
+    the message text. A ``failed`` investigation covers nothing:
+    there is no report and no run in flight, so a retry stays
+    possible. A different mint is not covered by definition, so
+    investigating it (e.g. the second token of a comparison)
+    stays possible. Every mint found in the message is checked,
+    not just the first: "compare A and B" names the current token
+    first and the new one second.
+    """
+    if current_record is None:
+        return False
+    if current_record.get("status") not in ("completed", "running"):
+        return False
+    current_mint = current_record.get("mint")
+    if mint is not None and mint != current_mint:
+        return False
+    from tailproof.service import validate_mint_address
+
+    for candidate in _MINT_RE.findall(message or ""):
+        try:
+            named = validate_mint_address(candidate)
+        except ValueError:
+            continue
+        if named != current_mint:
+            return False
+    return True
 
 
 def _load_provider_chain() -> list:
@@ -984,6 +1026,22 @@ def handle_assistant(store, tools, session, message, mint, investigation_id):
         if not current:
             # No investigation yet: only starting one is useful.
             tool_names = ("investigate_token",)
+        elif _investigation_already_covers_token(
+            current_record, mint, message
+        ):
+            # A completed (or still running) investigation for the
+            # token being asked about is already in context.
+            # Offering investigate_token as well would let the
+            # model start a duplicate engine run for that token
+            # (~15 live CoinGecko calls; start_investigation has
+            # no dedup / already-investigated guard), so only the
+            # read tools for the stored report are offered. A
+            # different mint named this turn, and a failed
+            # investigation (retry), are not covered — see the
+            # helper — so investigate_token stays offered for them.
+            tool_names = tuple(
+                name for name in tool_names if name != "investigate_token"
+            )
         tool_schemas = [
             tool.schema()
             for name, tool in tools.items()
