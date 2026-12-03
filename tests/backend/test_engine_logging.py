@@ -20,8 +20,14 @@ JOB_MINT = "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump"
 
 
 def _stub_engine(monkeypatch, progress_lines):
-    def _fake_check_mint(mint, *, coingecko, rpc, store, pool, progress):
+    def _fake_check_mint(
+        mint, *, coingecko, rpc, store, pool, progress,
+        market_checkpoint_dir=None,
+    ):
         assert callable(progress), "progress callback must be passed"
+        assert market_checkpoint_dir is not None, (
+            "C1 checkpoint dir must be passed through"
+        )
         for line in progress_lines:
             progress(line)
         return SimpleNamespace(
