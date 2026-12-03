@@ -432,6 +432,14 @@ def _summarize_with_resume(
     if fetch_ckpt is None and stored is not None:
         agg_path.unlink(missing_ok=True)
         stored = None
+    if fetch_ckpt is not None and stored is None and fetch_ckpt.pages_fetched > 0:
+        # Aggregate missing but the checkpoint holds fetched pages: the
+        # filtered sums for those pages are unrecoverable (the checkpoint
+        # holds only the RAW total, which covers the ceiling-minute tail).
+        # Discard the checkpoint and re-fetch cleanly rather than report
+        # a "complete" volume with pages missing.
+        ckpt_path.unlink(missing_ok=True)
+        fetch_ckpt = None
 
     # -- completed window: reuse with zero trades/range calls ---------
     if fetch_ckpt is not None and fetch_ckpt.complete:
