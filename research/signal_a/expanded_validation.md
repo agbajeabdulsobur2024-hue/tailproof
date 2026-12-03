@@ -16,6 +16,20 @@ accounts. No Scout code, config, VPS, services or automations touched.
 No credentials in any file, commit, log, or doc. No full historical
 extraction. No production deployment.
 
+> **CORRECTION (audit milestone, 3 Dec 2026 — see
+> `docs/DELIVERY_2026-12-03_AUDIT.md`, D-22):** the §6 tally in
+> this report — **8 EXACT / 3 APPROXIMATE / 4 UNAVAILABLE** — is
+> superseded. Corrected tally: **0 EXACT / 11 APPROXIMATE / 4
+> UNAVAILABLE** (D-20: A1 CLAUDIA EXACT → APPROXIMATE, side gap
+> 2.539% > 2%; D-21: rules v2026-12-03.3 require proven walk
+> completeness and demonstrated deposit detection — no current
+> measurement carries those attestations). The §6 table classified
+> the corrected re-measurements without a record-version label; the
+> reconciliation is in
+> `research/signal_a/classification_reconciliation.md`. Values are
+> unchanged; only labels. This report's text is preserved as
+> written; the correction is recorded here and in D-22.
+
 ## 0. Bottom line
 
 **Route C works exactly on ordinary PumpSwap/Raydium CPMM pools — and

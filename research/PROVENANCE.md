@@ -164,3 +164,50 @@ readings this milestone: 3,989 (delivery synthesis) → 4,012
 (track (b) start) → 4,178 (track (a) finish) → 4,205
 (track (b) finish) → 4,206 (coordinator synthesis). Total
 milestone spend: 217 calls, all live-test and probe calls. $0 total.
+
+## 7. Created in this repo during the Measurement Integrity Audit and D-17 Lock (tracks (a)+(b)+(c) + coordinator synthesis, 3 Dec 2026)
+
+Founder review of the Route C milestone (3 Dec 2026 ~05:23 WAT):
+engineering milestone successful, but the Signal A experiment NOT
+yet authorised to consume the measurements; two issues — (A) the
+classification table contradicts the report, (B) LP deposit
+detection remains unverified — plus the founder-approved D-17 scope
+lock. $0 spent. No Scout code touched. No backtest run. No Feb–Sep
+extraction.
+
+| Repo path | Author track / commit | Date | sha256 | Status |
+|---|---|---|---|---|
+| `research/signal_a/classification_reconciliation.md` | Track (a) / `b4f54a1` | 3 Dec 2026 | `bba8cb44f3b0ab738e44a89e39c047a1cc6b350933e18fe793cf018e3cad9aaa` | Pool-by-pool reconciliation (15 pools, 9 fields each); root cause: RECORDED vs CORRECTED records conflated, table assembled by hand; A1 EXACT → APPROXIMATE; tally 7/4/4 (D-20). Disclosure: report file overwritten mid-write and rebuilt from verified findings; §§4–9 + appendix unaffected |
+| `src/tailproof/liquidity/classifications.py` | Track (a) `b4f54a1` (v2026-12-03.2) + track (b) code in same commit (v2026-12-03.3) | 3 Dec 2026 | — (see git; rules v2026-12-03.3) | Rules v2026-12-03.2: record identity + `intervening_check_partial`; v2026-12-03.3: walk-completeness + deposit-detection gates (D-21). Commit-sweep note: the 3.3 code landed inside `b4f54a1`, whose message names only track (a); history not rewritten (see D-21) |
+| `tests/unit/test_classification_reconciliation.py` | Track (a) / `b4f54a1` | 3 Dec 2026 | — (see git) | 11 tests, synthetic |
+| `tests/integration/test_classification_reconciliation_evidence.py` | Track (a) / `b4f54a1` | 3 Dec 2026 | — (see git) | 30 tests, historical-evidence / CONSTRUCTED as labelled |
+| `research/signal_a/lp_deposit_detection.md` | Track (b) / `ee590ab` | 3 Dec 2026 | `5525d21d7fc5c6eda6f09bdcf77ed60e573c4e4e3fa69f2ae5602b52c6e6fa2b` | Six-question investigation; real deposits for both programs; VERIFIED blind spot in shape-only classification (A1 buy+deposit, withdraw+sell); rules v2026-12-03.3 + D-21; before/after 7/4/4 → 0/11/4 |
+| `src/tailproof/liquidity/events.py` | Track (b) / `ee590ab` | 3 Dec 2026 | `85db7d118b4de0ccc4b26ff9ebe7cdf3dd1c14d5906c2e46575d0af33db86c12` | Discriminator-first event classifier (deposit/withdrawal/trade/fee_claim/mixed/creation/zero_delta/failed/unknown); `DEPOSIT_DETECTION_ATTESTATIONS` |
+| `tests/unit/test_lp_deposit_detection.py` | Track (b) / `ee590ab` | 3 Dec 2026 | `5edcf0b492bb08d7480647657919012c5a76ceb241a15aafd2a5ca1f54913d65` | 38 tests, offline; real-evidence + labelled-synthetic + rule tests |
+| `evidence/route_c_validation_20261203/` (11 new files) | Track (b) / `ee590ab` | 3 Dec 2026 | sha256s in `research/signal_a/lp_deposit_detection.md` | Raydium/PumpSwap deposit + withdraw txs, A1 LP mint census, mixed txs, failed deposit, Raydium walk signatures |
+| `src/tailproof/experiments/eligibility.py` | Track (c) / `00d32cf` | 3 Dec 2026 | `5ba366f6b4ffcf7a0d208d56f8ea1dc55c008944a616e2c0b508434e3480534e` | Experiment-runner gate: D-19 scope enforcement, EXACT-only default, loud non-EXACT opt-in, event-verification evidence required (REJECT, not downgrade), BoundaryTrade persistence (D-18) |
+| `tests/test_eligibility.py` | Track (c) / `00d32cf` | 3 Dec 2026 | `0dadb9e38f335921d8ea9505cb62912565ff1722305cdfe6de07a23ccc1d08ad` | 41 tests covering every eligibility contract |
+| `docs/DECISIONS.md` | Tracks (a)(b)(c) + coordinator synthesis | 3 Dec 2026 | — (see git) | D-19 (D-17 scope lock, founder), D-20 (reconciliation, tally 7/4/4), D-21 (deposit detection, rules v2026-12-03.3, tally 0/11/4), D-22 (audit synthesis, operative tally 0/11/4); dated correction notes on D-16 and D-19 |
+| `docs/DELIVERY_2026-12-03_AUDIT.md` | Coordinator / (this synthesis commit — see git log) | 3 Dec 2026 | `8a40fd31aef60e0e10cc06d1a6993c6d86626f69921f6a9890a7cff98f9785c0` | Audit delivery report (8 deliverables) |
+| `docs/DELIVERY_2026-12-03_ROUTE_C.md` | Coordinator / (this synthesis commit) | 3 Dec 2026 | — (see git) | Dated correction note added (§6 tally 8/3/4 superseded); original text preserved |
+| `research/signal_a/expanded_validation.md` | Coordinator / (this synthesis commit) | 3 Dec 2026 | — (see git) | Dated correction note added (§6 tally 8/3/4 superseded); original text preserved |
+| `docs/RESEARCH_STATUS.md` | Coordinator / (this synthesis commit) | 3 Dec 2026 | — (see git) | Tally corrections (8/3/4 → 0/11/4, D-22); eligibility-test count corrected 38 → 41 |
+| `src/tailproof/liquidity/route_c.py` | Synthesis fix / `9265147` | 3 Dec 2026 | — (see git) | Comment only, no logic: LP layouts differ from swap layouts (PumpSwap deposit [9]/[10] vs swap [7]/[8]; Raydium [6]/[7] vs [4]/[5] or [5]/[6]); the shared-slots claim was VERIFIED FALSE |
+
+Test-suite record for this milestone: the v2026-12-03.3 gates
+introduced 50 failures (coordinator's independent run: 50 failed,
+380 passed) in tests written against v2026-12-03.1/2. Fixed in
+commit `9265147` by updating test expectations to the new rules
+(real pools) and supplying the new required fields to synthetic
+fixtures only — no attestation field added to any real-pool record,
+no rule weakened. Final state, verified by the coordinator:
+**430 passed, 0 failed** (429 passed + 1 transient live-RPC
+failure in `test_live_vault_walk_net_delta_matches_investigation[JOB]`,
+passed on re-run).
+
+CoinGecko usage at synthesis: **4,480 / 500,000 calls used**
+(read live by the coordinator, 3 Dec 2026). Sequence of `/key`
+readings this milestone: 4,206 (start) → 4,261 (track (c) finish)
+→ 4,262 (track (b) finish) → 4,263 (track (a) finish) → 4,480
+(coordinator synthesis). Total milestone spend: 274 calls, all
+live-test and probe calls. $0 total.

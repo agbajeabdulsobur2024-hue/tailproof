@@ -17,7 +17,7 @@ evidence), **INFERRED** (follows from verified facts), **UNKNOWN**
 | 3. Signal A experiment | 2 Dec | INCONCLUSIVE |
 | 4. $0 free-path assignment | 2 Dec, 18:52–19:15 WAT | Free path EXISTS (Route C); replay route FAILED |
 | 5. Trade-count survey | 2 Dec, 19:16–20:31 UTC | YES — a 3,000-pool cohort fits the CoinGecko cap |
-| Route C milestone: measurement classifications (track (c)) + multi-hop vault fix (track (a)) + expanded validation (track (b)) | 3 Dec | Classifications built (80 new tests); multi-hop fix VERIFIED landed, full suite 310 passed, 0 failed; 15-pool sample 8 EXACT / 3 APPROXIMATE / 4 UNAVAILABLE; verdict CONDITIONAL NO for unrestricted cohort scale, CONDITIONAL GO for a scoped pilot (D-16) |
+| Route C milestone: measurement classifications (track (c)) + multi-hop vault fix (track (a)) + expanded validation (track (b)) | 3 Dec | Classifications built (80 new tests); multi-hop fix VERIFIED landed, full suite 310 passed, 0 failed; 15-pool sample 8 EXACT / 3 APPROXIMATE / 4 UNAVAILABLE at the time — **CORRECTED by the audit milestone (3 Dec, D-22) to 0 EXACT / 11 APPROXIMATE / 4 UNAVAILABLE**; verdict CONDITIONAL NO for unrestricted cohort scale, CONDITIONAL GO for a scoped pilot (D-16) |
 
 **Standing position:** Signal A is UNVALIDATED. No predictive signal
 is validated. No historical population exists. No product is built.
@@ -346,6 +346,17 @@ track (a) (multi-hop vault discovery) in parallel. $0 spent.
   Queued L1/L2/I4 re-measurement (coordinator): all three still
   REFUSED under the fixed code — LaunchLab/bonding curves remain
   UNAVAILABLE (D-17).
+- **CORRECTION (audit milestone, 3 Dec 2026, D-22):** the
+  "8 EXACT, 3 APPROXIMATE, 4 UNAVAILABLE" tally above is
+  superseded. Corrected tally: **0 EXACT / 11 APPROXIMATE / 4
+  UNAVAILABLE** (D-20: A1 CLAUDIA EXACT → APPROXIMATE, side gap
+  2.539% > 2%; D-21: rules v2026-12-03.3 require proven walk
+  completeness and demonstrated deposit detection — no current
+  measurement carries those attestations). Values unchanged; only
+  labels. The M3/I5 corrections and the multi-hop fix are
+  unaffected. Full reconciliation:
+  `research/signal_a/classification_reconciliation.md`; deposit
+  investigation: `research/signal_a/lp_deposit_detection.md`.
 - **Cohort-readiness verdict: CONDITIONAL NO for unrestricted
   cohort scale; CONDITIONAL GO for a scoped pilot** (D-16,
   coordinator's synthesis). The experiment-runner wiring that stamps
@@ -361,7 +372,7 @@ track (a) (multi-hop vault discovery) in parallel. $0 spent.
   default remains mandatory; the Signal A experiment is NOT yet
   authorised to consume these measurements. The experiment-runner
   eligibility gate is built (`src/tailproof/experiments/
-  eligibility.py`, 38 tests): D-19 scope enforcement with explicit
+  eligibility.py`, 41 tests): D-19 scope enforcement with explicit
   per-pool rejection reasons, EXACT-only default with loud opt-in
   reported separately, event-verification evidence required on every
   admitted record, and the `BoundaryTrade` record type (price,
@@ -382,7 +393,9 @@ track (a) (multi-hop vault discovery) in parallel. $0 spent.
 3. What is Route C's ground-truth accuracy for L(T) at cohort
    scale? (Five-pool accuracy answered — JOB/ABR/GROKTIMUS/Pnut
    EXACT, ACT APPROXIMATE with a ~$3 bound; 15-pool sample answered
-   8 EXACT / 3 APPROXIMATE / 4 UNAVAILABLE; remaining: multi-hop
+   8 EXACT / 3 APPROXIMATE / 4 UNAVAILABLE at the time — CORRECTED
+   by the audit milestone (D-22) to 0 EXACT / 11 APPROXIMATE / 4
+   UNAVAILABLE under rules v2026-12-03.3; remaining: multi-hop
    boundary frequency — fix landed and verified, frequency at cohort
    scale UNKNOWN — public-RPC reliability at 3,000-pool scale,
    independent reserve cross-check.)

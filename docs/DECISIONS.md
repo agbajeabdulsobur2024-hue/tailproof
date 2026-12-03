@@ -388,6 +388,21 @@ Recorded by the coordinator on the basis of this milestone's evidence
   cross-check. Do NOT build the Feb–Sep indexer yet. Do NOT run the
   Signal A backtest yet.
 
+**Correction note (audit milestone, 3 Dec 2026, D-22):** the
+"8 EXACT, 3 APPROXIMATE, 4 UNAVAILABLE" tally in this entry is
+superseded and must not be cited as the current tally. It was
+corrected first to 7/4/4 (D-20: A1 CLAUDIA EXACT → APPROXIMATE,
+side gap 2.539% > 2% limit) and then to **0 EXACT / 11 APPROXIMATE
+/ 4 UNAVAILABLE** (D-21: rules v2026-12-03.3 require proven walk
+completeness and demonstrated deposit detection; no current
+measurement carries those attestations). The verdict above
+(CONDITIONAL NO / CONDITIONAL GO for a scoped pilot) stands, and
+is strengthened by the correction: with zero EXACT-eligible
+measurements, no pilot cohort can be admitted until re-measurement
+with complete walk evidence and saved boundary Trades (D-18)
+restores EXACT eligibility. This entry's original text is preserved
+verbatim; the correction is recorded here and in D-22.
+
 ## D-17 — LaunchLab and bonding-curve scope (coordinator, 3 Dec 2026)
 
 **SUPERSEDED by D-19 (founder-approved lock, 3 Dec 2026).** This
@@ -482,6 +497,17 @@ L1/L2/I4 under the fixed vault code. CPMM/CLMM vault
 ownership/layouts remain UNKNOWN (D-14) — no CPMM/CLMM transaction
 exists in repo evidence — so they stay out until independently
 investigated, not by default.
+
+**Correction note (audit milestone, 3 Dec 2026, D-22):** the
+"8 EXACT / 3 APPROXIMATE / 4 UNAVAILABLE" evidence basis above is
+superseded: corrected first to 7/4/4 (D-20) and then to **0 EXACT /
+11 APPROXIMATE / 4 UNAVAILABLE** (D-21, rules v2026-12-03.3).
+The scope lock itself is unaffected — the four UNAVAILABLE pools
+are still exactly the out-of-scope types, and the CPMM/CLMM
+UNKNOWN status is unchanged. What changes is the evidence basis
+for EXACT eligibility: no current measurement is EXACT-eligible,
+so the gate admits nothing until re-measurement (D-22). This
+entry's original text is preserved verbatim.
 
 ## D-20 — Classification reconciliation: corrected tally 7/4/4; A1 EXACT → APPROXIMATE; rules v2026-12-03.2 (track (a), 3 Dec 2026)
 
@@ -687,6 +713,109 @@ no CPMM/CLMM coverage (out of scope, D-19); no production walk
 driver yet (the classifier and walk checks exist; the driver that
 records walk completeness per walk is coordinator
 re-measurement work).
+
+## D-22 — Measurement Integrity Audit: reconciliation accepted, 0/11/4 operative tally, experiment still not authorised (coordinator synthesis, 3 Dec 2026)
+
+Founder review of the Route C milestone (3 Dec 2026 ~05:23 WAT)
+accepted the multi-hop correction and the I5 critical finding, and
+accepted D-16 only WITH the qualification that the eight EXACT
+classifications were not independently established. This milestone
+resolved both of the founder's issues.
+
+**Task 1 — classification discrepancy: RESOLVED (track (a),
+`research/signal_a/classification_reconciliation.md`, D-20).**
+Root cause (VERIFIED): both contradictory statements were true
+about different records. The "five RECORDED measurements are all
+APPROXIMATE" sentence describes the 2 Dec recorded records
+(minute-truncated T, `vault_evidence: null`); the §6 table
+classifies the later corrected re-measurements with no
+record-version label, and the table was assembled by hand — the
+validation script never called the classifier. One substantive
+correction: A1 CLAUDIA EXACT → APPROXIMATE (side gap 2.539% >
+2% D-15 limit). Corrected tally at D-20: 7 EXACT / 4 APPROXIMATE /
+4 UNAVAILABLE. Rules v2026-12-03.2 added record identity
+(`classification_record_id`) and the `intervening_check_partial`
+reason.
+
+**Task 2 — LP deposit detection: INVESTIGATED, gap confirmed and
+closed by conservative rules (track (b),
+`research/signal_a/lp_deposit_detection.md`, D-21).** Real deposit
+transactions classified for both programs (PumpSwap
+`3Vx2b7bCFLGYfDjoEG4N6UXYd5HHDFH5WzoPDZEqorQ1D1Y7vAGYQ65TbkR3555TcrfugMTDyujdBK6xKQhQQ1Ko`;
+Raydium AMM V4
+`4dA2R5u986jKnDHJ8rMKHBS1Vhd7DwvEmyCGmeHsTvm1htGxer5UJYWHpkPqQg3tMLhzUMkDy8yvB5z7ZMo5mNAg`).
+Central finding (VERIFIED): a shape-only "zero LP events" claim
+is a blind spot — two real A1 transactions hide a genuine LP
+instruction behind net trade-shaped deltas (buy+deposit and
+withdraw+sell). A new discriminator-first event classifier
+(`src/tailproof/liquidity/events.py`) identifies
+deposit/withdrawal/trade/fee_claim/mixed/creation/zero_delta/
+failed/unknown. Rules v2026-12-03.3 (D-21): EXACT requires
+`deposit_detection_verified=True` (program-level attestation) or
+the empty-window exemption, plus proven walk completeness;
+incomplete or absent walk evidence → APPROXIMATE; contradictory
+walk evidence → UNAVAILABLE. The `route_c.py` comment claiming
+deposit/withdraw share the swap vault slots was VERIFIED FALSE
+for both programs (PumpSwap deposit vaults [9]/[10] vs swap
+[7]/[8]; Raydium [6]/[7] vs [4]/[5] or [5]/[6]) and corrected in
+commit `9265147`.
+
+**Operative tally (D-21, computed programmatically, values
+unchanged — labels only): 0 EXACT / 11 APPROXIMATE / 4
+UNAVAILABLE.** The seven D-20 EXACTs (JOB, ABR, GROKTIMUS, Pnut,
+A2, A3, M4) become APPROXIMATE
+(`walk_completeness_unverified`, `deposit_detection_unverified`);
+ACT, A1, M3, I5 stay APPROXIMATE; L1, L2, X1, I4 stay UNAVAILABLE.
+The 8/3/4 tally in the Route C delivery report §6, D-16, D-19's
+evidence basis, `docs/RESEARCH_STATUS.md`, and
+`research/signal_a/expanded_validation.md` §6 is superseded;
+those texts are preserved with dated correction notes pointing
+here, not rewritten.
+
+**Consequence: no measurement is currently EXACT-eligible, and
+the Signal A experiment is still NOT authorised to consume these
+measurements.** The eligibility gate (D-19) already fails closed:
+it admits nothing without a saved boundary Trade (D-18), and no
+measurement so far carries one. Restoration path (D-21): a
+re-measurement that (a) saves complete walk evidence
+(`walk_complete=True` proven, signature pages saved), (b) re-checks
+the saved in-window transactions with the discriminator-aware
+classifier and attaches `deposit_detection_verified=True`, and
+(c) saves the boundary Trade with price, timestamp, slot and
+signature. Until such re-measured data exists, the pilot cohort
+cannot be admitted — this is the intended consequence of the
+founder's evidence standard, not a test artifact.
+
+**Tasks 3–4 — D-17 locked as D-19; experiment-runner integration
+designed and contracts implemented (track (c)).** Scope:
+Raydium AMM V4 + PumpSwap SOL-quote IN; LaunchLab, bonding
+curves, Meteora USDC-quote, CPMM/CLMM OUT. Gate:
+`src/tailproof/experiments/eligibility.py::admit_observations()` /
+`prepare_experiment_records()` runs before `run_signal_a`;
+unsupported types rejected with explicit reason codes; EXACT-only
+default; non-EXACT opt-in needs a reason and is reported
+separately; missing event-verification evidence is rejected, not
+downgraded; Boundary Trade persistence implemented
+(`BoundaryTrade`, write-once via `EvidenceStore`). Measurement-side
+Trade stamping in `route_c.py` is designed but NOT implemented —
+part of the re-measurement work below.
+
+**Test suite:** 430 passed, 0 failed (coordinator's independent
+run: 429 passed + 1 transient live-RPC failure in
+`test_live_vault_walk_net_delta_matches_investigation[JOB]`,
+passed on re-run). The 50 failures the new v2026-12-03.3 gates
+introduced were fixed by updating test expectations to the new
+rules (real pools) and supplying the new required fields to
+synthetic fixtures only (commit `9265147`); no attestation field
+was added to any real-pool record, no rule was weakened.
+
+**Next in order (founder's sequence):** (5) multi-hop frequency
+survey; (6) throughput/host decision for historical extraction.
+Before either can admit a pilot cohort, the re-measurement work
+above must produce EXACT-eligible data. Do NOT build the Feb–Sep
+indexer yet. Do NOT run the Signal A backtest yet. The $3,000
+Bitquery purchase remains off the table unless explicitly approved.
+CoinGecko usage at synthesis: 4,480 / 500,000.
 
 ## Superseded
 

@@ -17,6 +17,20 @@ Labels: **VERIFIED** (ran it / read the primary source),
 **INFERRED** (follows from verified facts; what would confirm it is
 stated), **UNKNOWN** (cannot be established).
 
+> **CORRECTION (audit milestone, 3 Dec 2026 — see
+> `docs/DELIVERY_2026-12-03_AUDIT.md`, D-22):** the §6 tally in
+> this report — **8 EXACT / 3 APPROXIMATE / 4 UNAVAILABLE** — is
+> superseded. The classification table classified the corrected
+> re-measurements without a record-version label, and one row was
+> wrong. Corrected tally: **0 EXACT / 11 APPROXIMATE / 4
+> UNAVAILABLE** (D-20: A1 CLAUDIA EXACT → APPROXIMATE, side gap
+> 2.539% > 2%; D-21: rules v2026-12-03.3 require proven walk
+> completeness and demonstrated deposit detection — no current
+> measurement carries those attestations). Values are unchanged;
+> only labels. The multi-hop fix, the M3/I5 corrections, and the
+> D-16 verdict in this report are unaffected. This report's text is
+> preserved as written; the correction is recorded here and in D-22.
+
 ---
 
 ## 1. Initial diagnosis of the multi-hop Raydium limitation
