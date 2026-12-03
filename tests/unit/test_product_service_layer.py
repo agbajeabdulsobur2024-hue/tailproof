@@ -329,6 +329,54 @@ def test_check_mint_skips_ohlcv_for_pumpswap_pool(tmp_path):
     assert market.ohlcv_candles is None
 
 
+def test_check_mint_raydium_route_c_failure_keeps_plain_error_kind(tmp_path):
+    """Rebase hardening (Gemini branch × OHLCV): with a Raydium pool,
+    ``dex`` reaches the market summary (OHLCV is attempted once) and
+    a failing Route C measurement still yields the branch's
+    plain-language ``LIQUIDITY_MEASUREMENT_FAILED`` kind — in the
+    observation and in the errors list — not the raw exception."""
+    from tailproof.experiments.evidence import EvidenceStore
+    from tailproof.providers.coingecko.client import (
+        OhlcvCandle,
+        OhlcvResult,
+    )
+    from tailproof.service import LIQUIDITY_MEASUREMENT_FAILED, check_mint
+
+    # No trades: Route C has no boundary trade (MissingDataError),
+    # while the market summary still completes.
+    cg, rpc = _stub_clients(
+        pools=[_token_pool(JOB_POOL, dex="raydium", base=JOB_MINT,
+                           quote=WSOL)],
+        trades=[])
+    # One synthetic candle (2026-10-27T20:00Z, the first window
+    # bucket); test data only, never a measurement.
+    cg.ohlcv_result = OhlcvResult(
+        pool=JOB_POOL, from_iso="2026-10-27T19:13",
+        to_iso="2026-10-28T19:13:00Z",
+        candles=[OhlcvCandle(timestamp_unix=1793131200,
+                             open=Decimal("100"), high=Decimal("105"),
+                             low=Decimal("95"), close=Decimal("102"),
+                             volume_usd=Decimal("10"))],
+        status="AVAILABLE", hours_expected=24, candles_received=1,
+        missing_hours=23, bad_ohlc=0, pages_fetched=1, calls_made=1)
+    store = EvidenceStore(tmp_path / "evidence")
+    outcome = check_mint(JOB_MINT, coingecko=cg, rpc=rpc, store=store)
+    assert outcome.status == "completed"
+    # dex reached the market summary: OHLCV attempted once.
+    assert len(cg.ohlcv_calls) == 1
+    assert cg.ohlcv_calls[0][0] == JOB_POOL
+    # The market summary itself is intact (no error).
+    market = outcome.market_summaries[0]
+    assert market.error is None
+    assert market.ohlcv_candles_received == 1
+    # Route C failed, and the failure is the plain kind, not raw text.
+    assert len(outcome.observations) == 1
+    assert outcome.observations[0].error == LIQUIDITY_MEASUREMENT_FAILED
+    assert LIQUIDITY_MEASUREMENT_FAILED in outcome.errors
+    # No classification is claimed on a failed measurement.
+    assert outcome.observations[0].classification is None
+
+
 def test_verified_walk_supersedes_unchecked_limitation(tmp_path):
     """Synthesis fix (coordinator's own JOB demo): once the classifier
     has judged the measurement EXACT, the observation's limitation
