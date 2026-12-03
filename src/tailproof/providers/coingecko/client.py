@@ -245,6 +245,101 @@ class TradesResult:
         return len(self.trades)
 
 
+@dataclass
+class OhlcvCandle:
+    """One hourly OHLCV candle (all money fields Decimal)."""
+
+    timestamp_unix: int
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume_usd: Decimal
+
+    def to_dict(self) -> dict:
+        return {
+            "timestamp_unix": self.timestamp_unix,
+            "timestamp_iso": datetime.fromtimestamp(
+                self.timestamp_unix, tz=timezone.utc
+            ).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "open": str(self.open),
+            "high": str(self.high),
+            "low": str(self.low),
+            "close": str(self.close),
+            "volume_usd": str(self.volume_usd),
+        }
+
+
+@dataclass
+class OhlcvResult:
+    """Result of an hourly OHLCV fetch for one pool over one window.
+
+    ``status`` is ``AVAILABLE`` (candles present),
+    ``NOT_AVAILABLE_EMPTY`` (no candles after repeated retests —
+    recorded as unavailable, never as proof of no trading), or
+    ``ERROR`` (the fetch failed; see ``error`` — the partial series,
+    if any, is discarded, because an incomplete series would
+    misstate coverage). ``candle_volume_usd`` is a cross-check only:
+    it is never the window volume (window volume comes from trade
+    rows). ``bad_ohlc`` counts rows excluded from the series:
+    malformed rows (wrong length / unparseable numbers) and rows
+    failing the OHLC consistency check (``high < max(open, close)``
+    or ``low > min(open, close)`` — the feasibility ``analyse()``
+    convention).
+    """
+
+    pool: str
+    from_iso: str
+    to_iso: str
+    candles: list[OhlcvCandle]  # ascending by time
+    status: str
+    hours_expected: int
+    candles_received: int
+    missing_hours: int
+    bad_ohlc: int
+    pages_fetched: int
+    calls_made: int
+    error: str | None = None
+
+    @property
+    def candle_volume_usd(self) -> Decimal | None:
+        """Sum of candle volumes, or ``None`` when there are no candles.
+
+        Cross-check only — never the window volume."""
+        if not self.candles:
+            return None
+        total = Decimal("0")
+        for candle in self.candles:
+            total += candle.volume_usd
+        return total
+
+
+def _parse_ohlcv_row(row: object) -> OhlcvCandle | None:
+    """Parse one OHLCV row ``[ts, open, high, low, close, volume]``.
+
+    Returns ``None`` for a rejected row: wrong length, an
+    unparseable timestamp or number, or a row failing the OHLC
+    consistency check. Rejected rows are counted by the caller in
+    ``bad_ohlc`` — the count is the number of rows excluded from
+    the series, whatever the reason.
+    """
+    if not isinstance(row, (list, tuple)) or len(row) != 6:
+        return None
+    ts = row[0]
+    if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+        return None
+    values = [_decimal(v) for v in row[1:]]
+    if any(v is None for v in values):
+        return None
+    open_, high, low, close, volume = values
+    if high < max(open_, close) or low > min(open_, close):
+        return None
+    return OhlcvCandle(
+        timestamp_unix=int(ts), open=open_, high=high, low=low,
+        close=close, volume_usd=volume,
+    )
+
+
 def _parse_iso_ts(value: str) -> datetime | None:
     """Parse an ISO timestamp (``Z`` or offset) or return ``None``.
 
@@ -715,6 +810,167 @@ class CoinGeckoClient:
             duplicates_seen=duplicates,
             skipped_missing_volume=skipped,
             complete=not truncated,
+        )
+
+    # -- OHLCV -----------------------------------------------------------
+    def ohlcv_hourly(
+        self,
+        pool_address: str,
+        from_iso: str,
+        to_iso: str,
+        *,
+        network: str = "solana",
+        empty_retries: int = 3,
+    ) -> OhlcvResult:
+        """Fetch hourly OHLCV candles for ``[from_iso, to_iso)``.
+
+        Endpoint (recorded specification):
+        ``GET /onchain/networks/{network}/pools/{pool}/ohlcv/hour``
+        with ``aggregate=1&limit=1000&currency=usd`` and
+        ``before_timestamp`` pagination (1-candle overlap, deduped
+        by timestamp). Rows are ``[timestamp_unix, open, high, low,
+        close, volume]``, newest-first. Candles are assumed
+        timestamped at the bucket start (the GeckoTerminal
+        convention for this endpoint family); the window filter
+        keeps candles with ``from_iso <= ts < to_iso``. A live
+        probe (Step 0, deferred) will confirm the bucket alignment.
+
+        **Step 0 live probe DEFERRED** (founder stop order, 3 Dec
+        2026 — non-production live CoinGecko probes stopped while
+        the usage reconciliation is a priority): the hourly endpoint
+        shape is implemented from the recorded specification (the
+        feasibility script verified 1m/day on the same path family;
+        the baseline records ACT returning 24 contiguous hourly
+        candles). It has NOT been re-verified live. A response whose
+        shape differs from the recorded one is reported as status
+        ``ERROR`` rather than misread as data.
+
+        A single empty ``ohlcv_list`` is transient, not absence:
+        the page is re-requested up to ``empty_retries`` times on a
+        spaced schedule before absence is recorded. Only after
+        repeated retests is a window with no candles reported
+        ``NOT_AVAILABLE_EMPTY``. Gaps are never forward-filled: a
+        missing hour is "no trade observed". HTTP/transport failures
+        are reported as ``ERROR`` (the partial series, if any, is
+        discarded — an incomplete series would misstate coverage).
+        """
+        from_iso = validate_iso(from_iso, name="from")
+        to_iso = validate_iso(to_iso, name="to")
+        if not isinstance(pool_address, str) or not pool_address.strip():
+            raise ValueError("pool_address must be a non-empty pool address")
+        pool_address = pool_address.strip()
+        from_dt = _parse_iso_ts(from_iso)
+        to_dt = _parse_iso_ts(to_iso)
+        if from_dt is None or to_dt is None or to_dt <= from_dt:
+            raise ValueError(
+                "ohlcv window must satisfy from_iso < to_iso; got "
+                f"[{from_iso}, {to_iso})"
+            )
+        from_unix = int(from_dt.timestamp())
+        to_unix = int(to_dt.timestamp())
+        hours_expected = int((to_dt - from_dt).total_seconds() // 3600)
+
+        candles_by_ts: dict[int, OhlcvCandle] = {}
+        bad_ohlc = 0
+        pages_fetched = 0
+        calls_made = 0
+        error: str | None = None
+        status = "AVAILABLE"
+
+        def _fetch_page(before: int) -> list:
+            """One OHLCV page; returns the raw ``ohlcv_list``.
+
+            Raises :class:`MissingDataError` when the response shape
+            differs from the recorded specification, and propagates
+            the transport/HTTP errors :meth:`_request` raises after
+            its retries.
+            """
+            nonlocal calls_made
+            path = (
+                f"/onchain/networks/{network}/pools/{pool_address}/ohlcv/hour"
+                f"?aggregate=1&limit=1000&currency=usd&before_timestamp={before}"
+            )
+            body = self._request("GET", path)
+            calls_made += 1
+            if not isinstance(body, dict):
+                raise MissingDataError("ohlcv/hour returned a non-object body")
+            data = body.get("data")
+            if not isinstance(data, dict):
+                raise MissingDataError("ohlcv/hour returned no 'data' field")
+            attrs = data.get("attributes")
+            if not isinstance(attrs, dict) or "ohlcv_list" not in attrs:
+                raise MissingDataError("ohlcv/hour returned no 'ohlcv_list'")
+            rows = attrs["ohlcv_list"]
+            if not isinstance(rows, list):
+                raise MissingDataError("ohlcv/hour 'ohlcv_list' is not a list")
+            return rows
+
+        try:
+            before_ts = to_unix
+            while True:
+                # -- one pagination step, with the empty-200 retest loop --
+                rows: list = []
+                attempts = 0
+                while True:
+                    rows = _fetch_page(before_ts)
+                    if rows:
+                        break
+                    attempts += 1
+                    if attempts > empty_retries:
+                        break
+                    self._sleep(float(2 ** (attempts - 1)))
+                pages_fetched += 1
+                if not rows:
+                    # Empty after retests: no (more) candles exist.
+                    break
+                new_rows = 0
+                earliest: int | None = None
+                for row in rows:
+                    candle = _parse_ohlcv_row(row)
+                    if candle is None:
+                        bad_ohlc += 1
+                        continue
+                    ts = candle.timestamp_unix
+                    if earliest is None or ts < earliest:
+                        earliest = ts
+                    if ts in candles_by_ts:
+                        continue
+                    if not (from_unix <= ts < to_unix):
+                        continue
+                    candles_by_ts[ts] = candle
+                    new_rows += 1
+                if earliest is None or earliest <= from_unix:
+                    break
+                if new_rows == 0 and earliest >= before_ts:
+                    # No progress: the API returned nothing new.
+                    break
+                before_ts = earliest
+        except (CoinGeckoError, MissingDataError) as exc:
+            # Discard the partial series: an incomplete series would
+            # misstate coverage (fetched hours would be
+            # indistinguishable from no-trade hours).
+            candles_by_ts = {}
+            bad_ohlc = 0
+            error = f"ohlcv/hour lookup failed: {exc}"
+            status = "ERROR"
+
+        candles = sorted(
+            candles_by_ts.values(), key=lambda c: c.timestamp_unix)
+        if status != "ERROR":
+            status = "AVAILABLE" if candles else "NOT_AVAILABLE_EMPTY"
+        return OhlcvResult(
+            pool=pool_address,
+            from_iso=from_iso,
+            to_iso=to_iso,
+            candles=candles,
+            status=status,
+            hours_expected=hours_expected,
+            candles_received=len(candles),
+            missing_hours=max(0, hours_expected - len(candles)),
+            bad_ohlc=bad_ohlc,
+            pages_fetched=pages_fetched,
+            calls_made=calls_made,
+            error=error,
         )
 
     def last_trade_at_or_before(

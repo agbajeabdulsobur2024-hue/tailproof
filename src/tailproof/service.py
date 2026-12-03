@@ -309,7 +309,7 @@ def check_mint(
     _say(f"Market summary for [{from_iso}, {to_iso})")
     market = summarize_pool_market(
         coingecko, pool_address=selected.address, token_mint=mint,
-        from_iso=from_iso, to_iso=to_iso,
+        from_iso=from_iso, to_iso=to_iso, dex=selected.dex,
         checkpoint_dir=market_checkpoint_dir,
     )
     if market.error:

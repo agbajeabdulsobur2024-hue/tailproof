@@ -24,11 +24,20 @@ Sources, and their limits (all VERIFIED in docs/DATA_SOURCES.md):
   warning (ABR: $3.5B reserve vs $3.2k FDV) and is never used as
   liquidity. Historical liquidity must not be inferred from
   trading volume.
-- OHLCV: no OHLCV method is provided here. Hourly pool OHLCV is
-  verified to work for Raydium only and returns empty for
-  PumpSwap pools; until a Raydium-only hourly path is verified
-  live for the pool in question, OHLCV is reported as
-  "not available", never synthesised.
+- OHLCV: hourly pool OHLCV is implemented for Raydium pools only
+  (``CoinGeckoClient.ohlcv_hourly``), gated on the pool's DEX; any
+  other DEX — including PumpSwap — costs zero calls and is recorded
+  as not available for that DEX, citing the probe evidence. A
+  Raydium pool returning empty after retests is recorded as
+  unavailable, never as proof of no trading (the CoinGecko dex id
+  does not distinguish AMM V4 from CPMM/CLMM, and OHLCV was
+  verified on AMM V4 only). The candle volume sum is a cross-check
+  only and is never the window volume. NOTE: the hourly endpoint
+  shape is implemented from the recorded specification; the live
+  re-verification of that shape (plan Step 0/5) is DEFERRED pending
+  the CoinGecko usage reconciliation (founder stop order, 3 Dec
+  2026) — a response whose shape differs is recorded as an OHLCV
+  error, never misread as data.
 - Checkpoint resume (Phase C, C1): the client supports
   ``checkpoint_path`` resume but a bare ``summarize_pool_market``
   call never passes one, so every check re-fetches the first
@@ -228,6 +237,24 @@ OHLCV_NOT_AVAILABLE = (
     "pool. No OHLCV is synthesised or substituted."
 )
 
+OHLCV_NOT_AVAILABLE_DEX = (
+    "OHLCV not available for this DEX ({dex}): hourly pool OHLCV "
+    "is verified to work for Raydium pools only and returns empty "
+    "for PumpSwap pools (probe evidence, baseline §1.7). No OHLCV "
+    "is synthesised or substituted."
+)
+
+OHLCV_NOT_AVAILABLE_EMPTY = (
+    "OHLCV not available: the pool returned no hourly candles "
+    "after repeated retests; recorded as unavailable, never as "
+    "proof of no trading. No OHLCV is synthesised or substituted."
+)
+
+OHLCV_ERROR = (
+    "OHLCV lookup failed; recorded as unavailable. No OHLCV is "
+    "synthesised or substituted."
+)
+
 
 @dataclass
 class MarketSummary:
@@ -247,6 +274,17 @@ class MarketSummary:
     current_reserve_in_usd: str | None = None
     current_as_of: str | None = None  # "CURRENT" label: pool state now, not history
     ohlcv_status: str = OHLCV_NOT_AVAILABLE
+    # Hourly OHLCV series (Raydium only). ``ohlcv_candles`` is a list
+    # of serialised candles, or ``None`` when no OHLCV was attempted
+    # (non-Raydium DEX) or the lookup failed; an empty list means the
+    # pool was attempted and returned no candles. ``ohlcv_candle_
+    # volume_usd`` is the candle volume sum — a cross-check only,
+    # never the window volume.
+    ohlcv_candles: list[dict] | None = None
+    ohlcv_hours_expected: int | None = None
+    ohlcv_candles_received: int | None = None
+    ohlcv_candle_volume_usd: Decimal | None = None
+    ohlcv_error: str | None = None
     reserve_warning: str = RESERVE_WARNING
     error: str | None = None
     skipped_missing_volume: int = 0
@@ -267,6 +305,14 @@ class MarketSummary:
             "current_reserve_in_usd": self.current_reserve_in_usd,
             "current_as_of": self.current_as_of,
             "ohlcv_status": self.ohlcv_status,
+            "ohlcv_candles": self.ohlcv_candles,
+            "ohlcv_hours_expected": self.ohlcv_hours_expected,
+            "ohlcv_candles_received": self.ohlcv_candles_received,
+            "ohlcv_candle_volume_usd": (
+                str(self.ohlcv_candle_volume_usd)
+                if self.ohlcv_candle_volume_usd is not None else None
+            ),
+            "ohlcv_error": self.ohlcv_error,
             "reserve_warning": self.reserve_warning,
             "error": self.error,
             "skipped_missing_volume": self.skipped_missing_volume,
@@ -281,6 +327,7 @@ def summarize_pool_market(
     from_iso: str,
     to_iso: str,
     network: str = "solana",
+    dex: str | None = None,
     max_pages: int = 10,
     checkpoint_dir: str | Path | None = None,
     max_new_pages: int = 10,
@@ -291,6 +338,13 @@ def summarize_pool_market(
     a capped fetch is reported partial, never complete. Provider
     failures are recorded in ``error`` with the numeric fields left
     ``None`` — missing data is never zero.
+
+    ``dex`` is the CoinGecko dex id of the pool (``"raydium"``,
+    ``"pumpswap"``, ...). It gates the hourly OHLCV attempt: only
+    ``"raydium"`` is attempted; any other DEX — including
+    ``"pumpswap"`` — costs zero OHLCV calls and is recorded as not
+    available for that DEX. When ``dex`` is ``None`` (unknown), no
+    OHLCV call is made either.
 
     With ``checkpoint_dir`` set, the fetch resumes across checks:
     each check fetches at most ``max_new_pages`` new pages (the
@@ -312,12 +366,12 @@ def summarize_pool_market(
         return _summarize_without_resume(
             client, summary, pool_address=pool_address,
             token_mint=token_mint, from_iso=from_iso, to_iso=to_iso,
-            network=network, max_pages=max_pages,
+            network=network, dex=dex, max_pages=max_pages,
         )
     return _summarize_with_resume(
         client, summary, pool_address=pool_address,
         token_mint=token_mint, from_iso=from_iso, to_iso=to_iso,
-        network=network, checkpoint_dir=checkpoint_dir,
+        network=network, dex=dex, checkpoint_dir=checkpoint_dir,
         max_new_pages=max_new_pages,
     )
 
@@ -357,6 +411,7 @@ def _summarize_without_resume(
     from_iso: str,
     to_iso: str,
     network: str,
+    dex: str | None,
     max_pages: int,
 ) -> MarketSummary:
     """The original single-shot fetch (no checkpoint directory)."""
@@ -384,8 +439,11 @@ def _summarize_without_resume(
     summary.pages_fetched = result.pages_fetched
     summary.skipped_missing_volume = (
         result.skipped_missing_volume + unparseable)
-    return _attach_current_state(
+    summary = _attach_current_state(
         client, summary, pool_address=pool_address, network=network)
+    return _attach_ohlcv(
+        client, summary, pool_address=pool_address, dex=dex,
+        from_iso=from_iso, to_iso=to_iso, network=network)
 
 
 def _summarize_with_resume(
@@ -397,6 +455,7 @@ def _summarize_with_resume(
     from_iso: str,
     to_iso: str,
     network: str,
+    dex: str | None,
     checkpoint_dir: str | Path,
     max_new_pages: int,
 ) -> MarketSummary:
@@ -458,9 +517,12 @@ def _summarize_with_resume(
             summary.volume_data_quality = stored.volume_data_quality
             summary.pages_fetched = stored.pages_fetched
             summary.skipped_missing_volume = stored.skipped_missing_volume
-            return _attach_current_state(
+            summary = _attach_current_state(
                 client, summary, pool_address=pool_address,
                 network=network)
+            return _attach_ohlcv(
+                client, summary, pool_address=pool_address, dex=dex,
+                from_iso=from_iso, to_iso=to_iso, network=network)
 
     # -- fetch up to max_new_pages new pages --------------------------
     try:
@@ -497,8 +559,78 @@ def _summarize_with_resume(
         pages_fetched=result.pages_fetched,
         complete=result.complete,
     ))
-    return _attach_current_state(
+    summary = _attach_current_state(
         client, summary, pool_address=pool_address, network=network)
+    return _attach_ohlcv(
+        client, summary, pool_address=pool_address, dex=dex,
+        from_iso=from_iso, to_iso=to_iso, network=network)
+
+
+def _attach_ohlcv(
+    client: CoinGeckoClient,
+    summary: MarketSummary,
+    *,
+    pool_address: str,
+    dex: str | None,
+    from_iso: str,
+    to_iso: str,
+    network: str,
+) -> MarketSummary:
+    """Attempt the Raydium-only hourly OHLCV enrichment.
+
+    Gated on the pool's DEX: only ``"raydium"`` is attempted (the
+    hourly endpoint is verified for Raydium AMM V4 pools only; the
+    CoinGecko dex id does not distinguish AMM V4 from CPMM/CLMM,
+    so a Raydium pool returning empty after retests is recorded as
+    unavailable, never as proof of no trading). Any other DEX —
+    including ``"pumpswap"`` — costs ZERO calls and is recorded as
+    not available for that DEX, citing the probe evidence. An
+    unknown DEX (``None``) is likewise not attempted.
+
+    Failure isolation: any OHLCV failure is recorded in the
+    summary's OHLCV fields and NEVER fails the check — window
+    volume, Route C and the report complete exactly as before.
+    OHLCV is enrichment, not a gate. The candle volume sum is a
+    cross-check only and is never assigned to ``volume_usd``.
+    """
+    if dex != "raydium":
+        summary.ohlcv_status = OHLCV_NOT_AVAILABLE_DEX.format(
+            dex=dex or "unknown")
+        return summary
+    try:
+        result = client.ohlcv_hourly(
+            pool_address, from_iso, to_iso, network=network)
+    except Exception as exc:  # failure isolation: never fail the check
+        summary.ohlcv_error = f"OHLCV lookup failed: {exc}"
+        summary.ohlcv_status = OHLCV_ERROR
+        return summary
+    if result.status == "NOT_AVAILABLE_EMPTY":
+        summary.ohlcv_status = OHLCV_NOT_AVAILABLE_EMPTY
+        summary.ohlcv_candles = []
+        summary.ohlcv_hours_expected = result.hours_expected
+        summary.ohlcv_candles_received = 0
+        summary.ohlcv_candle_volume_usd = None
+        return summary
+    if result.status == "ERROR":
+        summary.ohlcv_error = result.error or "OHLCV lookup failed"
+        summary.ohlcv_status = OHLCV_ERROR
+        return summary
+    if result.status != "AVAILABLE":
+        summary.ohlcv_error = (
+            f"OHLCV lookup failed: unexpected status {result.status!r}"
+        )
+        summary.ohlcv_status = OHLCV_ERROR
+        return summary
+    summary.ohlcv_status = (
+        f"OHLCV available: {result.candles_received} hourly candles, "
+        f"{result.candles_received}/{result.hours_expected} hours "
+        "covered in the window."
+    )
+    summary.ohlcv_candles = [c.to_dict() for c in result.candles]
+    summary.ohlcv_hours_expected = result.hours_expected
+    summary.ohlcv_candles_received = result.candles_received
+    summary.ohlcv_candle_volume_usd = result.candle_volume_usd
+    return summary
 
 
 def _attach_current_state(
