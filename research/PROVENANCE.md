@@ -1,6 +1,6 @@
 # Tailproof — Research Provenance
 
-**Updated: 2 Dec 2026.** Every imported artifact, its source, and its
+**Updated: 3 Dec 2026.** Every imported artifact, its source, and its
 integrity hash. "Verbatim" means byte-identical to the source at
 import time (verified with `diff` for text files, sha256 below).
 Nothing in `research/` has been edited after import; the frozen
@@ -97,3 +97,35 @@ audit notes its cache overwrote transient empty responses).
 substitute for the source reports: where a summary and a report
 disagree, the report governs and the discrepancy should be recorded
 in `docs/DECISIONS.md`.
+
+## 5. Created in this repo during the Route C milestone (tracks (a) + (c), 3 Dec 2026)
+
+Work in parallel: track (a) multi-hop vault discovery, track (c)
+measurement classifications + tests + docs/provenance. $0 spent.
+No Scout code touched. Track (a)'s implementation files were
+uncommitted at the time this section was written (its working-tree
+changes to `src/tailproof/liquidity/route_c.py`,
+`src/tailproof/providers/solana_rpc/client.py`, and its new
+`tests/unit/test_vault_discovery.py` and
+`evidence/route_c_validation_20261203/` are track (a)'s to commit
+and record — they are NOT listed with hashes here, because an
+uncommitted working-tree file has no stable hash to record).
+
+| Repo path | Author track / commit | Date | sha256 | Status |
+|---|---|---|---|---|
+| `research/signal_a/multihop_diagnosis.md` | Track (a) / `f4a3d6a` | 3 Dec 2026 | `26e65ef4943848ee341b3125f13727e7483d71805d2f3843d039d4ef1b13f019` | Original diagnosis (committed); `find_vaults` owner+mint-only refusal reproduced on the real ACT multi-hop tx; fix design Layer 1 instruction-layout / Layer 2 owner-unique / Layer 3 fail-loud (see D-14) |
+| `src/tailproof/liquidity/classifications.py` | Track (c) / `8793983` | 3 Dec 2026 | `2e0e602397525cce108d582b967bd400504904879983bdeb1f04ee9b946ae08a` | Original module; EXACT/APPROXIMATE/UNAVAILABLE rules v2026-12-03.1, aggregation guard (see D-15) |
+| `tests/unit/test_classifications.py` | Track (c) / `8793983` | 3 Dec 2026 | `646efb29fc34604beedaac04887b9caa58ad8f52ec119d984da1123ccc68d989` | Original tests; SYNTHETIC fixtures (62 tests) |
+| `tests/integration/test_classifications_evidence.py` | Track (c) / `8793983` | 3 Dec 2026 | `4345664cbfa4c05bdccf45c852fa7db4717eda61346bbe6bfa0cffa66d0beaa7` | Original tests; HISTORICAL EVIDENCE offline (18 tests) |
+| `docs/ARCHITECTURE.md` | Track (c) / `8793983` | 3 Dec 2026 | `2a50c8053acf12f4ab6dcec94f3b768ec94ff97c81fed235a74c43ced05213a6` | Updated: Route C as measurement path, classification flow (§2a), built-vs-planned |
+| `docs/RESEARCH_STATUS.md` | Track (c) / `8793983` | 3 Dec 2026 | `9af832d685933a4b6449a37840e4afa9242ea6cad1023a14cdb1704e77a2ed93` | Updated: current validation state, corrected L(T) classifications, multi-hop fix status |
+| `docs/DECISIONS.md` | Track (c) / `8793983` | 3 Dec 2026 | `235e8cbe40bc49116101de7d33562c246e1812923a03fb523bd24990a73239fd` | Updated: D-14 vault-identification method, D-15 classification rules, D-16 cohort-readiness PENDING |
+| `research/PROVENANCE.md` | Track (c) / (this commit — see git log) | 3 Dec 2026 | — (this file; hash not self-recorded) | Updated: this §5 |
+
+Test-suite record for this milestone: baseline 204 passed, 0 failed
+(3 Dec 2026, before the milestone); final full run 307 collected,
+301 passed, 6 failed — the 6 are baseline live ACT/Pnut tests
+failing on track (a)'s uncommitted `route_c.py` (see
+`docs/RESEARCH_STATUS.md` and D-14); track (c) 80/80 pass,
+track (a)'s `test_vault_discovery.py` 23/23 pass. No CoinGecko spend
+beyond the live-test calls inside the suite runs; $0 total.
