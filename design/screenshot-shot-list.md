@@ -53,18 +53,43 @@ reported by the pass:
 **As-found observation from that pass (not staged):** the home Recent
 list showed SIX investigations at 11:31 UTC (four at 11:19 UTC),
 including GIGACHAD — two investigations no workstream submitted.
-Unexplained; recorded as an observation only. Any future capture must
-record the Recent list as found at capture time and must not stage it.
-No new investigations are to be submitted during a capture pass.
+Unexplained; recorded as an observation only. A later live snapshot
+(11:34 UTC) found the API still listing exactly the same FOUR records,
+so the six-vs-four discrepancy is under a separate read-only
+reconciliation (home Recent data source — API vs localStorage vs seeded
+entries — is unestablished). Any future capture must record the Recent
+list as found at capture time AND the `/api/investigations` count
+alongside it, and must not stage it. No new investigations are to be
+submitted during a capture pass.
 
-### Mobile 360px — UNAVAILABLE
+### Founder acceptance (3 Dec 2026 ~12:34 WAT)
+
+The founder accepted the 1919px desktop screenshots as desktop
+evidence — they establish the current desktop presentation. (Six frames
+were reported captured, refs i1, i2, i5, i7, i8, i9; the founder's
+acceptance covers the desktop evidence set. The ref-to-shot mapping is
+still unconfirmed in this workstream — the image files have not been
+inspected here.)
+
+The assistant-panel defect stays **OPEN (P0)**. Its acceptance criteria
+now include the missing visible close control: no clipping or
+inaccessible text, no overlapping notice, a visible usable close
+control, and correct behaviour with long errors / JSON / long messages.
+A screenshot after the fix is required (see protocol item 6). The
+defect closes only after the underlying cause is fixed AND deployed
+behaviour is verified — not on a code change or a passing test alone.
+
+Mobile stays **NOT YET TESTED** until actual device evidence exists.
+
+### Mobile 360px — UNAVAILABLE / NOT YET TESTED
 
 Viewport resize is blocked in both cloud browser environments (fixed
 1919×998 window; DevTools shortcuts, zoom, menus and window dragging
 all without effect; no resize control exists on the agent side). No
 360px screenshot of the deployed app exists. The mobile shots below are
-the specification for **founder real-device capture**. Do not claim
-responsive verification based on CSS inspection alone.
+the specification for **founder real-device capture**. Mobile stays NOT
+YET TESTED until actual device evidence exists (founder, 3 Dec 2026).
+Do not claim responsive verification based on CSS inspection alone.
 
 ### Intermediate widths 768 / 1024 / 1280 / 1440 — NOT YET TESTED
 
@@ -123,7 +148,12 @@ capture.
    and the values visible (price, FDV, Recent list contents as found).
 6. After the Defect 6 fix lands and redeploys, re-capture D6 at 1919px
    and M4 at 360px from the ACTUAL RENDERED result — a CSS inspection
-   is not sufficient evidence that the fix works.
+   is not sufficient evidence that the fix works. The re-capture must
+   show the defect's acceptance criteria met: no clipping or
+   inaccessible text, no overlapping amber notice, a visible usable
+   close control, and correct behaviour with long errors / JSON / long
+   messages. The defect closes only after the underlying cause is fixed
+   AND deployed behaviour is verified.
 7. If a shot cannot be captured, record it as UNAVAILABLE with the
    reason — never substitute a CSS audit, a description, or a shot of a
    different width.
