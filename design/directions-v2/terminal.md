@@ -125,7 +125,8 @@ rows on mobile with identical field order.
 
 ## 5. How it differs from the other directions
 - **Vs "The Dossier" (editorial):** a workstation, not a document. Command
-  line instead of cover; 2×2 tiles instead of a single-scroll narrative;
+  line instead of cover; DES lead + MKT/LIQ pair + EVID appendix instead
+  of a single-scroll narrative;
   mono data type instead of editorial/serif display; margin rail replaced
   by the EVID tile + linked selection; amber instead of lime/teal;
   no gradients at all.
