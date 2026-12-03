@@ -251,8 +251,7 @@ export function CommandPalette({
 
               <p className="border-t border-line px-2 pb-1 pt-2 text-[11px] leading-relaxed text-fg-faint">
                 ⌘K to open · Esc to close · Enter investigates the mint
-                above. An investigation takes about 25 seconds live and
-                uses exactly 15 CoinGecko calls.
+                above. An investigation usually takes about 25 seconds.
               </p>
             </div>
           </div>
