@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { Activity, Clock, Home, Search } from "lucide-react";
+import { Activity, ArrowLeftRight, Clock, Home, Search } from "lucide-react";
 import { HealthCard, HealthDot } from "@/components/HealthStatus";
 
 const NAV = [
@@ -8,6 +8,48 @@ const NAV = [
   { href: "/#recent", label: "Recent", icon: Clock },
   { href: "/#about", label: "About", icon: Activity },
 ];
+
+/**
+ * Comparison (Screen D) is P1: the entry is visible but disabled, so
+ * the information architecture is complete without a feature that
+ * does not exist yet. The deferred capability is labelled in plain
+ * words — it is never silently absent and never faked.
+ */
+function CompareEntry({ mobile = false }: { mobile?: boolean }) {
+  if (mobile) {
+    return (
+      <span
+        aria-disabled="true"
+        title="Token comparison is coming in a later milestone (P1)"
+        className="flex min-h-14 flex-1 cursor-not-allowed flex-col items-center justify-center gap-1 text-xs text-fg-faint"
+      >
+        <ArrowLeftRight className="size-5" aria-hidden />
+        Compare
+        <span className="rounded-full border border-line px-1.5 py-px text-[10px] font-medium uppercase tracking-wide text-fg-faint">
+          Soon
+        </span>
+      </span>
+    );
+  }
+  return (
+    <span
+      aria-disabled="true"
+      title="Token comparison is coming in a later milestone (P1)"
+      className="flex min-h-11 cursor-not-allowed flex-col justify-center gap-0.5 rounded-md px-3 py-1.5 text-sm text-fg-faint"
+    >
+      <span className="flex items-center gap-3">
+        <ArrowLeftRight className="size-4" aria-hidden />
+        Compare
+        <span className="rounded-full border border-line px-1.5 py-px text-[10px] font-medium uppercase tracking-wide text-fg-faint">
+          Soon
+        </span>
+      </span>
+      <span className="pl-7 text-[11px] leading-tight">
+        Coming in a later milestone
+      </span>
+    </span>
+  );
+}
 
 /**
  * App shell: desktop sidebar (lg+), mobile bottom nav, content column.
@@ -46,6 +88,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {label}
             </Link>
           ))}
+          <CompareEntry />
         </nav>
         <div className="mt-auto space-y-3 px-5 pb-6 pt-4">
           <div className="rounded-md border border-line bg-surface-2 p-3">
@@ -58,9 +101,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Suspense>
           </div>
           <p className="text-xs leading-relaxed text-fg-faint">
-            Evidence-backed checks. No score, no validated signal, no
-            safety claim — absence of evidence is not evidence of
-            safety.
+            <Link href="/#about" className="underline-offset-4 hover:text-fg hover:underline">
+              How to read a Tailproof report →
+            </Link>
           </p>
         </div>
       </aside>
@@ -91,7 +134,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Content */}
-      <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-6 sm:px-6 lg:px-10 lg:pb-12 lg:pt-8 xl:max-w-6xl">
+      <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-6 sm:px-6 lg:px-10 lg:pb-12 lg:pt-8">
         {children}
       </main>
 
@@ -114,6 +157,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {label}
           </Link>
         ))}
+        <CompareEntry mobile />
       </nav>
     </div>
   );

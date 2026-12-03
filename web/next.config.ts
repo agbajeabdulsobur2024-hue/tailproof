@@ -7,9 +7,15 @@ import type { NextConfig } from "next";
  * `/api/*` paths on this Next.js server, which rewrites (server-side
  * proxy) them to the FastAPI backend at API_INTERNAL_URL.
  *
- * API_INTERNAL_URL is read when `next start` loads this config, so the
- * value is a runtime value (Railway private URL in production), not a
- * build-time value. Local default is the backend on 127.0.0.1:8000.
+ * API_INTERNAL_URL is read when this config is evaluated — which
+ * happens at BUILD time as well as runtime: `next build` generates
+ * the `/api/*` rewrite destinations from it. Railway does not expose
+ * service variables to build stages unless declared as ARG, so the
+ * value must be available during the build (web/Dockerfile declares
+ * `ARG API_INTERNAL_URL` in both stages — founder's fix, commit
+ * 538fa30, "Fix Railway Next.js backend URL build configuration");
+ * the same value is then used at runtime by `next start`. Local
+ * default is the backend on 127.0.0.1:8000.
  * NEXT_PUBLIC_API_URL is intentionally NOT used: no browser-to-backend
  * calls exist, so no API base is ever inlined into client code.
  */

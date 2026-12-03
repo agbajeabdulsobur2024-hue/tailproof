@@ -11,11 +11,13 @@ import { validateMint } from "@/lib/format";
 /** Demo token from the product milestone (JOB, PumpSwap). */
 export const DEMO_MINT = "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump";
 
+/** Example questions (design spec §3): each fills the question
+ *  field; submitting starts the investigation and opens the
+ *  assistant with that question as the first turn. */
 const EXAMPLE_QUESTIONS = [
-  "What's happening with this token?",
-  "Is the volume suspicious?",
-  "Has liquidity been removed?",
-  "Show me the evidence.",
+  "What do we know about this token?",
+  "What is happening with its liquidity?",
+  "Which pools matter most?",
 ];
 
 /**
@@ -57,11 +59,11 @@ export function MintForm() {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4" aria-label="Investigate a token">
+    <form onSubmit={submit} className="space-y-5" aria-label="Investigate a token">
       <div>
         <label
           htmlFor="mint"
-          className="mb-1.5 block text-sm font-medium text-fg"
+          className="mb-2 block text-sm font-medium text-fg"
         >
           Solana token mint address
         </label>
@@ -76,10 +78,10 @@ export function MintForm() {
             autoCorrect="off"
             spellCheck={false}
             inputMode="text"
-            className="font-mono text-xs sm:text-sm"
+            className="h-14 py-3 font-mono text-base"
             aria-describedby={error ? "mint-error" : "mint-hint"}
           />
-          <Button type="submit" size="lg" disabled={starting} className="shrink-0">
+          <Button type="submit" size="lg" disabled={starting} className="h-14 w-full shrink-0 px-6 sm:w-auto">
             {starting ? (
               <>
                 <Loader2 className="size-4 animate-spin" aria-hidden />

@@ -1,11 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2, MessageSquareText, Send, Wrench } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Loader2,
+  MessageSquareText,
+  RotateCcw,
+  Send,
+  Wrench,
+  X,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Markdown } from "@/lib/markdown";
 import { sendAssistantMessage } from "@/lib/api";
 import type { AssistantToolCall } from "@/lib/types";
 import { shortAddress, solscanTxUrl } from "@/lib/format";
@@ -15,6 +24,8 @@ interface ChatMessage {
   id: number;
   role: "user" | "assistant";
   content: string;
+  /** Unix ms; rendered as a quiet timestamp under the message. */
+  ts: number;
   toolCalls?: AssistantToolCall[];
   evidenceRefs?: string[];
   provider?: string;
@@ -23,6 +34,43 @@ interface ChatMessage {
 
 const SESSION_KEY = (investigationId: string) =>
   `tailproof:assistant-session:${investigationId}`;
+const TRANSCRIPT_KEY = (investigationId: string) =>
+  `tailproof:assistant-transcript:${investigationId}`;
+const AUTOSENT_KEY = (investigationId: string) =>
+  `tailproof:assistant-autosent:${investigationId}`;
+
+/** Read the persisted transcript (empty array when absent/unreadable). */
+function readTranscript(investigationId: string): ChatMessage[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(TRANSCRIPT_KEY(investigationId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as ChatMessage[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (m) => m && typeof m.content === "string" && m.role,
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** Follow-up chips shown after each assistant answer (design
+ *  spec §5). */
+const FOLLOW_UPS = [
+  "What remains unverified?",
+  "What should we investigate next?",
+  "Explain this in plain English.",
+];
+
+function formatTime(ts: number): string {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 /** Render one evidence ref line; link bare signatures to Solscan. */
 function EvidenceRefLine({ text }: { text: string }) {
@@ -48,13 +96,48 @@ function EvidenceRefLine({ text }: { text: string }) {
   );
 }
 
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch {
+          // Clipboard unavailable; fall back to selecting via a
+          // temporary textarea is overkill for a convenience button.
+          return;
+        }
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }}
+      className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-fg-faint transition-colors hover:text-fg"
+    >
+      {copied ? (
+        <Check className="size-3.5 text-accent" aria-hidden />
+      ) : (
+        <Copy className="size-3.5" aria-hidden />
+      )}
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
 /**
  * Screen C — AI investigation assistant.
  *
- * Right-hand panel on desktop, full-screen sheet on mobile (the page
- * renders this component in both places). It talks only to the
- * backend assistant endpoint, which owns session context and tool
- * calls; the frontend never invents an answer.
+ * SINGLE instance: the investigation page mounts this component
+ * once, and CSS switches it between a right-hand panel (lg+) and a
+ * full-screen sheet (below lg), so the transcript survives a
+ * breakpoint change. The transcript is persisted in localStorage
+ * per investigation and restored on reopen.
+ *
+ * It talks only to the backend assistant endpoint, which owns
+ * session context and tool calls; the frontend never invents an
+ * answer.
  *
  * Honest fallback: when the backend reports `fallback: true` (no LLM
  * configured), the reply is a quote of the stored deterministic
@@ -66,20 +149,28 @@ export function AssistantPanel({
   investigationId,
   ready,
   initialQuestion,
-  compact = false,
+  onClose,
 }: {
   mint: string;
   investigationId: string;
   /** True once the investigation completed or failed. */
   ready: boolean;
   initialQuestion?: string | null;
-  compact?: boolean;
+  /** Sheet close button (below lg only); the lg panel has no close. */
+  onClose?: () => void;
 }) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    // Lazy initializer: restore the persisted transcript once.
+    readTranscript(investigationId),
+  );
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [fallbackSeen, setFallbackSeen] = useState(false);
+  // Lazy initializer: restore the fallback banner if any stored reply
+  // was a deterministic quote.
+  const [fallbackSeen, setFallbackSeen] = useState<boolean>(() =>
+    readTranscript(investigationId).some((m) => m.fallback),
+  );
   const [sessionId, setSessionId] = useState<string | null>(() => {
     // Lazy initializer (not an effect): read the persisted session id
     // once. Guarded for server rendering, where localStorage is absent.
@@ -93,22 +184,46 @@ export function AssistantPanel({
   const autoSentRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const idRef = useRef(0);
+  const messagesRef = useRef(messages);
+
+  // Keep the id counter ahead of any restored messages.
+  useEffect(() => {
+    const maxId = messages.reduce((acc, m) => Math.max(acc, m.id), 0);
+    if (maxId > idRef.current) idRef.current = maxId;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+    try {
+      localStorage.setItem(TRANSCRIPT_KEY(investigationId), JSON.stringify(messages));
+    } catch {
+      // Non-fatal: transcript just won't survive a reload.
+    }
+  }, [messages, investigationId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, sending]);
 
-  async function send(text: string) {
+  async function send(text: string, opts?: { appendUser?: boolean }) {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
     setError(null);
     setSending(true);
-    const userMsg: ChatMessage = {
-      id: ++idRef.current,
-      role: "user",
-      content: trimmed,
-    };
-    setMessages((m) => [...m, userMsg]);
+    const appendUser = opts?.appendUser ?? true;
+    if (appendUser) {
+      const userMsg: ChatMessage = {
+        id: ++idRef.current,
+        role: "user",
+        content: trimmed,
+        // send() is an event/effect-driven action, never render; the
+        // timestamp is recorded at send time by design.
+        // eslint-disable-next-line react-hooks/purity
+        ts: Date.now(),
+      };
+      setMessages((m) => [...m, userMsg]);
+    }
     setInput("");
     try {
       const res = await sendAssistantMessage({
@@ -130,6 +245,8 @@ export function AssistantPanel({
           id: ++idRef.current,
           role: "assistant",
           content: res.reply,
+          // The reply's arrival time, recorded in send().
+          ts: Date.now(),
           toolCalls: res.tool_calls ?? [],
           evidenceRefs: res.evidence_refs ?? [],
           provider: res.provider,
@@ -147,28 +264,79 @@ export function AssistantPanel({
     }
   }
 
+  /** Re-ask the question behind an assistant reply, replacing it. */
+  function retry(messageId: number) {
+    if (sending) return;
+    const current = messagesRef.current;
+    const idx = current.findIndex((m) => m.id === messageId);
+    if (idx < 0) return;
+    let user: ChatMessage | undefined;
+    for (let i = idx - 1; i >= 0; i--) {
+      if (current[i].role === "user") {
+        user = current[i];
+        break;
+      }
+    }
+    if (!user) return;
+    setError(null);
+    setMessages(current.slice(0, idx));
+    // send() appends nothing when appendUser is false; the original
+    // user message stays in place.
+    void send(user.content, { appendUser: false });
+  }
+
   // First turn from the home screen's question box, sent once the
   // investigation has finished so the assistant can quote the report.
+  // The autosent flag survives reload, so a restored transcript is
+  // never re-asked.
   useEffect(() => {
-    if (ready && initialQuestion && !autoSentRef.current) {
-      autoSentRef.current = true;
-      send(initialQuestion);
+    if (!ready || !initialQuestion || autoSentRef.current) return;
+    let alreadySent = false;
+    try {
+      alreadySent =
+        localStorage.getItem(AUTOSENT_KEY(investigationId)) === "1" ||
+        messagesRef.current.some(
+          (m) => m.role === "user" && m.content === initialQuestion,
+        );
+    } catch {
+      alreadySent = messagesRef.current.some(
+        (m) => m.role === "user" && m.content === initialQuestion,
+      );
     }
+    if (alreadySent) return;
+    autoSentRef.current = true;
+    try {
+      localStorage.setItem(AUTOSENT_KEY(investigationId), "1");
+    } catch {
+      // Non-fatal.
+    }
+    void send(initialQuestion);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, initialQuestion]);
 
+  const lastMessage = messages[messages.length - 1];
+  const showFollowUps =
+    !sending && lastMessage?.role === "assistant" && ready;
+
   return (
-    <div
-      className={cn(
-        "flex min-h-0 flex-col",
-        compact ? "h-full" : "h-[560px] lg:h-[calc(100vh-14rem)] lg:sticky lg:top-8",
-      )}
-    >
+    <div className="flex min-h-0 flex-1 flex-col lg:h-[calc(100vh-5rem)] lg:flex-none">
       <div className="border-b border-line pb-3">
-        <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
-          <MessageSquareText className="size-4 text-accent" aria-hidden />
-          Investigation assistant
-        </h2>
+        <div className="flex items-start justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
+            <MessageSquareText className="size-4 text-accent" aria-hidden />
+            Investigation assistant
+          </h2>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close assistant"
+              className="rounded-md p-1.5 text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg lg:hidden"
+            >
+              <X className="size-5" aria-hidden />
+            </button>
+          )}
+        </div>
         <p className="mt-1 text-xs leading-relaxed text-fg-muted">
           Ask follow-up questions about this token. The assistant keeps
           the investigation in context — you don&apos;t need to repeat
@@ -200,7 +368,7 @@ export function AssistantPanel({
                 <li key={q}>
                   <button
                     type="button"
-                    onClick={() => send(q)}
+                    onClick={() => void send(q)}
                     disabled={!ready}
                     className="rounded-full border border-line bg-surface-2 px-3 py-1.5 text-xs text-fg-muted transition-colors hover:border-line-strong hover:text-fg disabled:opacity-50"
                   >
@@ -227,20 +395,25 @@ export function AssistantPanel({
                 : "mr-2 border-line bg-surface",
             )}
           >
-            <p className="mb-1 text-xs font-medium text-fg-faint">
-              {m.role === "user" ? "You" : "Tailproof"}
+            <p className="mb-1 flex flex-wrap items-center gap-x-2 text-xs font-medium text-fg-faint">
+              <span>{m.role === "user" ? "You" : "Tailproof"}</span>
               {m.provider && m.role === "assistant" && (
-                <span className="ml-2 font-normal">via {m.provider}</span>
+                <span className="font-normal">via {m.provider}</span>
               )}
               {m.fallback && (
-                <Badge variant="warn" className="ml-2">
-                  deterministic quote
-                </Badge>
+                <Badge variant="warn">deterministic quote</Badge>
               )}
+              <span className="ml-auto font-normal tabular-nums">
+                {formatTime(m.ts)}
+              </span>
             </p>
-            <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg">
-              {m.content}
-            </p>
+            {m.role === "assistant" ? (
+              <Markdown text={m.content} />
+            ) : (
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg">
+                {m.content}
+              </p>
+            )}
             {m.toolCalls && m.toolCalls.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {m.toolCalls.map((t, i) => (
@@ -265,12 +438,46 @@ export function AssistantPanel({
                 </ul>
               </details>
             )}
+            <div className="mt-2 flex items-center gap-1 border-t border-line pt-2">
+              <CopyButton text={m.content} label="Copy message" />
+              {m.role === "assistant" && (
+                <button
+                  type="button"
+                  onClick={() => retry(m.id)}
+                  disabled={sending || !ready}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-fg-faint transition-colors hover:text-fg disabled:opacity-50"
+                >
+                  <RotateCcw className="size-3.5" aria-hidden />
+                  Retry
+                </button>
+              )}
+            </div>
           </div>
         ))}
         {sending && (
-          <div className="space-y-2">
-            <Skeleton className="h-4 w-3/4" />
-            <Skeleton className="h-4 w-1/2" />
+          <p
+            className="flex items-center gap-2 text-sm text-fg-muted"
+            aria-label="Assistant is answering"
+          >
+            <Loader2 className="size-4 animate-spin text-accent" aria-hidden />
+            Checking the report…
+          </p>
+        )}
+        {showFollowUps && (
+          <div className="space-y-1.5">
+            <p className="text-xs text-fg-faint">Follow up:</p>
+            <div className="flex flex-wrap gap-2">
+              {FOLLOW_UPS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => void send(q)}
+                  className="rounded-full border border-line bg-surface-2 px-3 py-1.5 text-xs text-fg-muted transition-colors hover:border-line-strong hover:text-fg"
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
           </div>
         )}
         <div ref={bottomRef} />
@@ -286,18 +493,26 @@ export function AssistantPanel({
         className="flex gap-2 border-t border-line pt-3"
         onSubmit={(e) => {
           e.preventDefault();
-          send(input);
+          void send(input);
         }}
       >
         <Input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask about this investigation…"
+          placeholder={
+            ready
+              ? "Ask about this investigation…"
+              : "Wait for the investigation to finish…"
+          }
           aria-label="Ask the investigation assistant"
           autoComplete="off"
-          disabled={sending}
+          disabled={sending || !ready}
         />
-        <Button type="submit" disabled={sending || !input.trim()} aria-label="Send">
+        <Button
+          type="submit"
+          disabled={sending || !ready || !input.trim()}
+          aria-label="Send"
+        >
           {sending ? (
             <Loader2 className="size-4 animate-spin" aria-hidden />
           ) : (
