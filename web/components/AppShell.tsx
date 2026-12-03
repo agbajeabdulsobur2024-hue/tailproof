@@ -190,6 +190,26 @@ function CommandBar() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Navigating to a new page resets the command bar: the typed value
+  // and hint belong to the page they were typed on — a Recent-row
+  // navigation used to leave the previous mint and hint behind.
+  // This is the documented "adjust state during render" pattern for
+  // resetting state when a value changes (not an effect: calling
+  // setState synchronously in an effect is a cascading render).
+  // Hash-only jumps (section links) do not change the pathname, so
+  // the bar keeps its state there; the "/" focus shortcut, the
+  // grammar, and hint behaviour on the page itself are untouched.
+  // The start is reset too: a successful start navigates away while
+  // `starting` is still true, which would otherwise leave the bar
+  // disabled on the new page.
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (prevPathname !== pathname) {
+    setPrevPathname(pathname);
+    setValue("");
+    setHintText(null);
+    setStarting(false);
+  }
+
   const wat = now
     ? new Intl.DateTimeFormat("en-GB", {
         timeZone: "Africa/Lagos",

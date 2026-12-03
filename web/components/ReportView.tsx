@@ -17,6 +17,7 @@ import type {
 } from "@/lib/types";
 import { isPlainLanguageSummary } from "@/lib/types";
 import {
+  formatBoundaryLiquidity,
   formatGeneratedAt,
   formatInt,
   formatPct,
@@ -293,7 +294,10 @@ function LiquidityObservationView({ obs }: { obs: LiquidityObservation }) {
               Boundary liquidity
             </p>
             <p className="mt-1 flex flex-wrap items-center gap-2 font-mono text-2xl text-fg tabular-nums">
-              {formatUsd(obs.boundary_liquidity_usd)}
+              {formatBoundaryLiquidity(
+                obs.boundary_liquidity_usd,
+                obs.classification,
+              )}
               <ClassificationBadge classification={obs.classification} />
             </p>
             {/* Terminal LIQ sub-line (fixes G11): T fully explained
@@ -369,11 +373,29 @@ function LiquidityObservationView({ obs }: { obs: LiquidityObservation }) {
               Limitation: {obs.limitation}
             </p>
           )}
-          {obs.classification !== "EXACT" && (
+          {/* Non-EXACT wording is classification-aware: the old
+              line said "APPROXIMATE is never presented as EXACT"
+              for every non-EXACT measurement, including
+              UNAVAILABLE ones — where no figure is usable at all.
+              APPROXIMATE reads as an estimate (≈); UNAVAILABLE
+              reads as missing, never as a figure. */}
+          {obs.classification === "UNAVAILABLE" ? (
             <p className="text-xs text-warn">
-              This measurement is not presented as EXACT. APPROXIMATE is
-              never presented as EXACT.
+              No usable measurement — required evidence is missing or
+              contradictory, so no figure is reported as a
+              measurement.
             </p>
+          ) : obs.classification === "APPROXIMATE" ? (
+            <p className="text-xs text-warn">
+              ≈ Approximate, not exact — a defensible estimate with
+              a known limitation; see the reasons below.
+            </p>
+          ) : (
+            obs.classification !== "EXACT" && (
+              <p className="text-xs text-warn">
+                This measurement is not presented as EXACT.
+              </p>
+            )
           )}
         </>
       )}
@@ -589,9 +611,14 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
       <>
         Boundary liquidity{" "}
         <strong className="font-semibold text-fg tabular-nums">
-          {formatUsd(liquidity.boundary_liquidity_usd)}
+          {formatBoundaryLiquidity(
+            liquidity.boundary_liquidity_usd,
+            liquidity.classification,
+          )}
         </strong>{" "}
-        {liquidity.classification ?? "unclassified"} at T
+        {liquidity.classification === "UNAVAILABLE"
+          ? "no usable measurement at T"
+          : `${liquidity.classification ?? "unclassified"} at T`}
       </>
     ) : (
       <>
@@ -945,10 +972,19 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
         ),
       });
     } else {
+      // The figure is qualified by its classification: an
+      // APPROXIMATE figure carries ≈ (an estimate, never exact);
+      // an UNAVAILABLE measurement has no usable figure at all —
+      // the engine still computes a number, but reporting it here
+      // would present it as a measurement.
+      const body =
+        obs.classification === "UNAVAILABLE"
+          ? `No usable liquidity figure for this pool, classified UNAVAILABLE under rules ${obs.classification_version ?? "unknown"} — required evidence is missing or contradictory, so no measurement is reported. A non-EXACT measurement cannot support a conclusion beyond insufficient evidence.`
+          : `${obs.classification === "APPROXIMATE" ? "≈" : ""}${formatUsd(obs.boundary_liquidity_usd)} at ${shortAddress(obs.boundary_tx_hash ?? "", 8, 8) || "no boundary trade"}, classified ${obs.classification ?? "UNCLASSIFIED"}. ${obs.classification === "APPROXIMATE" ? "An approximate figure is an estimate, not an exact measurement. " : ""}A non-EXACT measurement cannot support a conclusion beyond insufficient evidence.`;
       findings.push({
         level: "OBSERVED",
         title: `Boundary liquidity — ${shortAddress(obs.pool, 8, 6)}`,
-        body: `${formatUsd(obs.boundary_liquidity_usd)} at ${shortAddress(obs.boundary_tx_hash ?? "", 8, 8) || "no boundary trade"}, classified ${obs.classification ?? "UNCLASSIFIED"}. A non-EXACT measurement cannot support a conclusion beyond insufficient evidence.`,
+        body,
         evidence: (
           <>
             {obs.boundary_tx_hash && (
@@ -1184,7 +1220,10 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
                         <p className="font-mono text-xs text-fg-muted tabular-nums">
                           Boundary liquidity{" "}
                           <span className="text-fg">
-                            {formatUsd(obs.boundary_liquidity_usd)}
+                            {formatBoundaryLiquidity(
+                              obs.boundary_liquidity_usd,
+                              obs.classification,
+                            )}
                           </span>{" "}
                           <ClassificationBadge
                             classification={obs.classification}

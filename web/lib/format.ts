@@ -87,6 +87,31 @@ export function truncateHash(
   return `${value.slice(0, head)}…${value.slice(-tail)}`;
 }
 
+/**
+ * Boundary-liquidity figure qualified by its Route C classification
+ * (display only — the engine's value and classification are
+ * unchanged):
+ * - EXACT (or unclassified): the figure as-is.
+ * - APPROXIMATE: prefixed with ≈ — a defensible estimate, never an
+ *   exact figure; a precise-looking dollar amount on its own would
+ *   read as exact.
+ * - UNAVAILABLE: "Unknown" — required evidence is missing or
+ *   contradictory, so the number the engine computed is not a
+ *   usable measurement and is never shown as one. (service.py sets
+ *   boundary_liquidity_usd regardless of classification, so the
+ *   figure must be withheld here, not merely badged.)
+ */
+export function formatBoundaryLiquidity(
+  value: string | number | null | undefined,
+  classification: string | null | undefined,
+): string {
+  if (classification === "UNAVAILABLE") return UNKNOWN;
+  const formatted = formatUsd(value);
+  if (formatted === UNKNOWN) return UNKNOWN;
+  if (classification === "APPROXIMATE") return `≈${formatted}`;
+  return formatted;
+}
+
 /** One-decimal share of a total, e.g. 9 of 17 → "52.9%". */
 export function formatShare(count: number, total: number): string {
   if (!total || total <= 0) return UNKNOWN;

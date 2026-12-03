@@ -1,4 +1,8 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { Check, Copy } from "lucide-react";
+import { truncateHash } from "@/lib/format";
 
 /**
  * Minimal Markdown renderer for assistant replies — hand-rolled, zero
@@ -22,7 +26,10 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
   let m: RegExpExecArray | null;
   let k = 0;
   while ((m = re.exec(text)) !== null) {
-    if (m.index > last) nodes.push(text.slice(last, m.index));
+    if (m.index > last)
+      nodes.push(
+        ...renderTextWithHashes(text.slice(last, m.index), `${keyPrefix}-t${k}`),
+      );
     const key = `${keyPrefix}-${k++}`;
     if (m[1]) {
       nodes.push(
@@ -56,8 +63,85 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     }
     last = m.index + m[0].length;
   }
-  if (last < text.length) nodes.push(text.slice(last));
+  if (last < text.length)
+    nodes.push(...renderTextWithHashes(text.slice(last), `${keyPrefix}-t${k}`));
   return nodes;
+}
+
+/**
+ * One full SHA-256 hash inside assistant text, truncated on display
+ * per settled decision D1 (same rule as EvidenceExplorer: 12…8) —
+ * the deterministic fallback quote carries the stored evidence
+ * files' hashes inline ("<file> sha256 <64-hex>"), and a full
+ * 64-char hash in running text is unreadable and overflows narrow
+ * panels. The complete hash stays reachable: copy copies the full
+ * value, "show full" reveals it inline, and the message-level Copy
+ * button still copies the untouched reply. The quote's wording is
+ * unchanged — only the hash's display form changes.
+ *
+ * Only bare 64-hex runs are matched (word boundaries both sides),
+ * so a hash inside a longer hex run is never half-truncated, and
+ * hashes inside `code` spans and fenced code blocks are left
+ * verbatim — code is quoted content, not prose.
+ */
+const HASH_SPLIT_RE = /(\b[0-9a-fA-F]{64}\b)/;
+const HASH_ONLY_RE = /^[0-9a-fA-F]{64}$/;
+
+function HashToken({ hash }: { hash: string }) {
+  const [showFull, setShowFull] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(hash);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard unavailable; the full hash is still reachable
+      // via "show full".
+    }
+  }
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-1 font-mono text-[0.85em] break-all">
+      <span title={showFull ? undefined : hash}>
+        {showFull ? hash : truncateHash(hash)}
+      </span>
+      <button
+        type="button"
+        onClick={() => void copy()}
+        aria-label="Copy full SHA-256 hash"
+        title="Copy full hash"
+        className="inline-flex items-center p-0.5 text-fg-faint hover:text-fg"
+      >
+        {copied ? (
+          <Check className="size-3.5 text-accent" aria-hidden />
+        ) : (
+          <Copy className="size-3.5" aria-hidden />
+        )}
+        <span className="sr-only">{copied ? "Copied" : "Copy"}</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => setShowFull((v) => !v)}
+        aria-expanded={showFull}
+        className="px-0.5 font-mono text-[0.85em] text-fg-faint underline-offset-4 hover:text-fg hover:underline"
+      >
+        {showFull ? "hide full" : "show full"}
+      </button>
+    </span>
+  );
+}
+
+/** Split plain prose on bare 64-hex hashes, rendering each as a
+ *  HashToken; non-hash segments pass through as text. */
+function renderTextWithHashes(text: string, keyPrefix: string): ReactNode[] {
+  return text.split(HASH_SPLIT_RE).map((part, i) => {
+    if (HASH_ONLY_RE.test(part)) {
+      return <HashToken key={`${keyPrefix}-h${i}`} hash={part} />;
+    }
+    return part;
+  });
 }
 
 interface Block {
