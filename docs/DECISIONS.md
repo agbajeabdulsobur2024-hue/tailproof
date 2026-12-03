@@ -1083,6 +1083,47 @@ blockers (deployment already verified live 3 Dec 2026 ~11:19 WAT).
 The full Tailproof product vision (blueprint) remains the governing
 destination.
 
+## D-32 — Gemini key live on Railway; provider-specific env vars; live provider verification in scope (founder, 3 Dec 2026 ~11:36 WAT)
+
+The founder added the Gemini API key to the Railway `tailproof` API
+service as env var `GEMINI_API_KEY` (name only — the value is
+server-side only and is never in chat, code, logs, or reports). The
+existing code expected `LLM_PROVIDER` + `LLM_API_KEY`, so the
+resolution is a code change, not a founder action: the Gemini
+provider reads `GEMINI_API_KEY` (provider-specific name), with
+`LLM_API_KEY` kept as a generic fallback if present; the same
+pattern for Groq (`GROQ_API_KEY`, `LLM_API_KEY` as fallback). The
+founder is NOT asked to set a second variable or re-enter the key.
+Provider chain: Gemini → Groq → deterministic fallback; a missing
+Groq key skips cleanly to deterministic.
+
+Live provider verification is now in scope for the A1+B milestone
+and is governed by a strict standard: Gemini must NOT be reported
+as connected merely because the env var exists. Verification
+requires an ACTUAL successful API call and a REAL end-to-end
+assistant response through the deployed app after the code is
+pushed and the founder's service redeploys (the team does not
+deploy or restart Railway): a real question via `/api/assistant`
+must return provider `"gemini"`, fallback `false`, and an answer
+that addresses the question with report-grounded content and
+relevant evidence refs, then a follow-up without repeating the
+mint. The failure path (provider failure → deterministic fallback,
+fallback `true`, honest label, never a fabricated answer) must be
+verified live or with mocks. If live verification cannot be
+completed because the redeploy has not landed yet, that is stated
+plainly with exactly what is needed — mock results are never
+presented as live results.
+
+The configured Gemini model identifier must be checked against
+what the live API currently accepts; if the code's identifier is
+retired/unavailable it is updated to a currently available Gemini
+Flash model with reliable function calling, with the change
+recorded with evidence. Groq live verification is BLOCKED (no Groq
+key provided; no Groq account is created and no key obtained by
+the team) — the fallback is code-complete and mock-tested only.
+Keys stay server-side; no frontend exposure. $0; no billing, paid
+services, or upgrades.
+
 ## Superseded
 
 - **Broad "cheapest path" assignment (2 Dec 2026 evening):** five
