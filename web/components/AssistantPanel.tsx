@@ -395,6 +395,11 @@ export function AssistantPanel({
           <h2 className="font-mono text-xs font-semibold uppercase tracking-widest">
             <span className="text-accent">ASK</span>
             <span className="text-fg"> — Assistant</span>
+            {contextLabel && (
+              <span className="font-normal normal-case tracking-normal text-fg-muted">
+                {" "}· Context: {contextLabel}
+              </span>
+            )}
           </h2>
           {onClose && (
             <button
@@ -407,21 +412,14 @@ export function AssistantPanel({
             </button>
           )}
         </div>
-        {contextLabel && (
-          <p className="mt-1 font-mono text-xs text-fg-muted">
-            Context: {contextLabel}
-          </p>
-        )}
-        <p className="mt-1 text-xs leading-relaxed text-fg-muted">
-          Ask follow-up questions about this token. The assistant keeps
-          the investigation in context — you don&apos;t need to repeat
-          the mint address.
+        <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+          Ask follow-up questions — the investigation stays in context.
         </p>
         {fallbackReason !== null && (
           <p className="mt-2 border-l-2 border-line-strong pl-3 text-xs leading-relaxed text-fg-muted">
             {fallbackReason === "provider_failed"
-              ? "The configured language model is unavailable right now, so answers are quoted from the stored investigation report — not generated AI. The report itself is still shown in full."
-              : "No language model is configured for this deployment, so answers are quoted from the deterministic investigation report — not generated AI. The report itself is still shown in full."}
+              ? "The language model is unavailable — answers are quoted from the stored report, not generated."
+              : "No language model is configured — answers are quoted from the stored report, not generated."}
           </p>
         )}
       </div>
@@ -459,15 +457,19 @@ export function AssistantPanel({
             key={m.id}
             className="min-w-0 border-t border-line pt-3 first:border-t-0 first:pt-0"
           >
-            <p className="flex flex-wrap items-baseline gap-x-2 font-mono text-xs uppercase tracking-widest text-fg-faint">
-              <span className="text-fg">
+            <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-fg-faint">
+              <span className="text-sm font-semibold tracking-tight text-fg">
                 {m.role === "user" ? "You" : "Tailproof"}
               </span>
-              {m.fallback && <span>Deterministic quote</span>}
-              {m.role === "assistant" && m.provider && (
-                <span>Provider: {m.provider}</span>
+              {m.fallback && (
+                <span className="font-mono uppercase tracking-widest">
+                  Deterministic quote
+                </span>
               )}
-              <span className="ml-auto normal-case tracking-normal tabular-nums">
+              {m.role === "assistant" && m.provider && (
+                <span className="font-mono">Provider: {m.provider}</span>
+              )}
+              <span className="ml-auto tabular-nums">
                 {formatTime(m.ts)}
               </span>
             </p>

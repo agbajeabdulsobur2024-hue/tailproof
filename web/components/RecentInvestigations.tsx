@@ -11,7 +11,17 @@ function verdictBadge(inv: InvestigationSummary) {
   if (!inv.verdict) return <Badge variant="muted">No verdict</Badge>;
   if (inv.verdict === INSUFFICIENT_EVIDENCE)
     return <Badge variant="warn">Insufficient evidence</Badge>;
-  return <Badge variant="accent">Checks run — no risk conclusion</Badge>;
+  // Full verdict wording on desktop; the short form on phones, where
+  // the row is already 4 lines tall and the full verdict appears in
+  // the reason line below (R-13).
+  return (
+    <Badge variant="accent">
+      <span className="sm:hidden">Checks run</span>
+      <span className="hidden sm:inline">
+        Checks run — no risk conclusion
+      </span>
+    </Badge>
+  );
 }
 
 /**
@@ -60,10 +70,10 @@ export function RecentInvestigations({
             <li key={inv.investigation_id}>
               <Link
                 href={`/investigations/${inv.investigation_id}`}
-                className="flex min-w-0 flex-col gap-1 py-3 transition-colors hover:bg-surface-2/50 sm:flex-row sm:items-center sm:gap-4 sm:px-2"
+                className="group flex min-w-0 flex-col gap-1 py-3 transition-colors hover:bg-surface-2 sm:flex-row sm:items-center sm:gap-4 sm:px-2"
               >
                 <span className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="min-w-0 font-mono text-sm break-all">
+                  <span className="min-w-0 font-mono text-sm break-all group-hover:underline group-hover:underline-offset-4">
                     {shortAddress(inv.mint, 8, 8)}
                   </span>
                   {verdictBadge(inv)}

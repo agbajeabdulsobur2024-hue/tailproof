@@ -26,6 +26,7 @@
   --color-fg-dim: #536170; /* dim type */
   --color-accent: #ffa028; /* functional amber — see header note */
   --color-accent-dim: #c77f1a; /* amber border / dim amber */
+  --color-accent-bright: #ffb54d; /* primary hover — brighter, never dimmer (R-40) */
   --color-accent-ink: #000000; /* text on an amber fill */
   --color-warn: #f2b85b; /* PARTIAL / cap marker */
   --color-danger: #f17878; /* failed only */
@@ -37,6 +38,24 @@
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono",
     "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /*
+   * Type roles (R-01, R-02) — three voices, no new font:
+   * - display: Geist sans, semibold, tight tracking — token name,
+   *   verdict sentence, section titles, finding titles (used via
+   *   font-sans + font-semibold + tracking-tight at the call site).
+   * - body: sans, text-sm/leading-relaxed — already the default.
+   * - technical: Geist mono, tabular — data only (addresses, hashes,
+   *   figures, codes, timestamps, tags).
+   * One label scale (R-02): text-label (11px tracked-wide labels)
+   * and text-caption (12px captions) replace the scattered
+   * text-[11px]/text-xs + tracking-widest pairs.
+   */
+  --text-label: 0.6875rem;
+  --text-label--line-height: 1.45;
+  --text-label--letter-spacing: 0.14em;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.5;
 
   /* Zero border-radius everywhere (terminal.html §2). */
   --radius-xs: 0;

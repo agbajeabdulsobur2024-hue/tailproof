@@ -58,6 +58,25 @@ export function formatUtc(iso: string | null | undefined): string {
   return d.toISOString().replace("T", " ").replace("Z", " UTC");
 }
 
+/** Short UTC timestamp for dense cells ("27 Oct 2026, 19:13 UTC") —
+ *  additive helper (R-19). The full value stays in `title`. */
+export function formatUtcShort(iso: string | null | undefined): string {
+  if (!iso) return UNKNOWN;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return (
+    d.toLocaleString("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: "UTC",
+    }) + " UTC"
+  );
+}
+
 /** "Generated 3 Dec 2026, 07:51 UTC" — the freshness label for a report. */
 export function formatGeneratedAt(iso: string | null | undefined): string {
   if (!iso) return UNKNOWN;

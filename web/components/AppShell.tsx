@@ -271,7 +271,7 @@ function CommandBar() {
             ref={inputRef}
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            placeholder="Paste a Solana mint, or type JOB for the demo — then DES <GO>"
+            placeholder="Mint address, or JOB"
             autoComplete="off"
             autoCapitalize="off"
             autoCorrect="off"
@@ -307,9 +307,13 @@ function CommandBar() {
 
       {/* Function codes — visible links to the section anchors
           (contract: #des #mkt #pools #liq #evid #ask). Typed, not
-          menu'd, on mobile — so this row is desktop only. */}
+          menu'd, on mobile — so this row is desktop only. R-04 /
+          DEF-768: the row is horizontally scrollable (scrollbar
+          hidden) so a wide nav can never clip a link at the viewport
+          edge, and the descriptive labels hide below lg so the full
+          code row fits at 768px. */}
       <nav
-        className="mx-auto hidden w-full max-w-[1180px] items-center gap-1 border-t border-line px-3 py-1.5 font-mono text-xs sm:px-5 md:flex"
+        className="mx-auto hidden w-full max-w-[1180px] items-center gap-1 overflow-x-auto border-t border-line px-3 py-1.5 font-mono text-xs [scrollbar-width:none] sm:px-5 md:flex [&::-webkit-scrollbar]:hidden"
         aria-label="Functions"
       >
         {FN_CODES.map((code) => {
@@ -321,12 +325,12 @@ function CommandBar() {
               aria-current={active ? "true" : undefined}
               className={
                 active
-                  ? "shrink-0 px-1.5 py-1 font-bold text-accent"
-                  : "shrink-0 px-1.5 py-1 text-fg-muted hover:text-fg"
+                  ? "shrink-0 border-b-2 border-accent px-1.5 py-1 font-bold text-accent"
+                  : "shrink-0 border-b-2 border-transparent px-1.5 py-1 text-fg-muted hover:text-fg"
               }
             >
               {code}
-              <span className="ml-1.5 font-normal normal-case text-fg-faint">
+              <span className="ml-1.5 hidden font-normal normal-case text-fg-faint lg:inline">
                 {FN_LABEL[code]}
               </span>
             </Link>
@@ -337,23 +341,23 @@ function CommandBar() {
         </span>
         <Link
           href="/#recent"
-          className="shrink-0 px-1.5 py-1 text-fg-muted hover:text-fg"
+          className="shrink-0 border-b-2 border-transparent px-1.5 py-1 text-fg-muted hover:text-fg"
         >
           MON
-          <span className="ml-1.5 font-normal normal-case text-fg-faint">
+          <span className="ml-1.5 hidden font-normal normal-case text-fg-faint lg:inline">
             recent
           </span>
         </Link>
         <Link
           href="/#about"
-          className="shrink-0 px-1.5 py-1 text-fg-muted hover:text-fg"
+          className="shrink-0 border-b-2 border-transparent px-1.5 py-1 text-fg-muted hover:text-fg"
         >
           HELP
-          <span className="ml-1.5 font-normal normal-case text-fg-faint">
+          <span className="ml-1.5 hidden font-normal normal-case text-fg-faint lg:inline">
             guide
           </span>
         </Link>
-        <span className="ml-auto hidden text-fg-dim lg:block">
+        <span className="ml-auto hidden shrink-0 text-fg-dim lg:block">
           / focuses the command line
         </span>
       </nav>
@@ -374,6 +378,114 @@ function CommandBar() {
   );
 }
 
+/** Quiet footer status line. No health, usage, or version.
+ *  R-08: investigation pages carry their own status bar (ENGINE /
+ *  DURATION / INV) — the global footer would stack a second footer
+ *  ~40px below it, so it is hidden on /investigations/*. This reads
+ *  the pathname, so it renders behind a Suspense boundary (the
+ *  fallback shows the footer; it swaps out after hydration on
+ *  investigation pages). */
+function ShellFooter() {
+  const pathname = usePathname();
+  if (pathname?.startsWith("/investigations/")) return null;
+  return (
+    <footer className="border-t border-line bg-surface-2">
+      <div className="mx-auto flex w-full max-w-[1180px] flex-wrap gap-x-4 gap-y-1 px-4 py-2 font-mono text-label text-fg-faint sm:px-5">
+        <span>TAILPROOF</span>
+        <span>Evidence-led Solana token intelligence</span>
+        <span className="ml-auto">No numeric score · No safety claim</span>
+      </div>
+    </footer>
+  );
+}
+
+function ShellFooterFallback() {
+  return (
+    <footer className="border-t border-line bg-surface-2">
+      <div className="mx-auto flex w-full max-w-[1180px] flex-wrap gap-x-4 gap-y-1 px-4 py-2 font-mono text-label text-fg-faint sm:px-5">
+        <span>TAILPROOF</span>
+        <span>Evidence-led Solana token intelligence</span>
+        <span className="ml-auto">No numeric score · No safety claim</span>
+      </div>
+    </footer>
+  );
+}
+
+/** Mobile bottom nav — top-level navigation only. The
+ *  investigation-page phone switcher (Report / Pools / Ask) belongs
+ *  to workstream C, not this nav. R-07: the active item wears amber
+ *  + aria-current. Reads pathname + hash, so it renders behind a
+ *  Suspense boundary like the footer. */
+function MobileNav() {
+  const pathname = usePathname();
+  const [hash, setHash] = useState("");
+  useEffect(() => {
+    const sync = () => setHash(window.location.hash);
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+  const mobileActive =
+    pathname === "/"
+      ? hash === "#recent"
+        ? "Recent"
+        : hash === "#about"
+          ? "About"
+          : "Investigate"
+      : null;
+  return (
+    <nav
+      className="fixed inset-x-0 bottom-0 z-40 flex items-stretch justify-around border-t border-line bg-surface-2 pb-[env(safe-area-inset-bottom)] md:hidden"
+      aria-label="Primary mobile"
+    >
+      {[
+        { href: "/", label: "Investigate" },
+        { href: "/#recent", label: "Recent" },
+        { href: "/#about", label: "About" },
+      ].map(({ href, label }) => {
+        const active = mobileActive === label;
+        return (
+          <Link
+            key={href}
+            href={href}
+            aria-current={active ? "page" : undefined}
+            className={
+              active
+                ? "flex min-h-14 flex-1 items-center justify-center border-t-2 border-accent font-mono text-xs uppercase tracking-[0.08em] text-accent"
+                : "flex min-h-14 flex-1 items-center justify-center border-t-2 border-transparent font-mono text-xs uppercase tracking-[0.08em] text-fg-muted hover:text-fg"
+            }
+          >
+            {label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function MobileNavFallback() {
+  return (
+    <nav
+      className="fixed inset-x-0 bottom-0 z-40 flex items-stretch justify-around border-t border-line bg-surface-2 pb-[env(safe-area-inset-bottom)] md:hidden"
+      aria-label="Primary mobile"
+    >
+      {[
+        { href: "/", label: "Investigate" },
+        { href: "/#recent", label: "Recent" },
+        { href: "/#about", label: "About" },
+      ].map(({ href, label }) => (
+        <Link
+          key={href}
+          href={href}
+          className="flex min-h-14 flex-1 items-center justify-center border-t-2 border-transparent font-mono text-xs uppercase tracking-[0.08em] text-fg-muted hover:text-fg"
+        >
+          {label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col bg-ink text-fg">
@@ -389,36 +501,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {children}
       </main>
 
-      {/* Quiet footer status line. No health, usage, or version. */}
-      <footer className="border-t border-line bg-surface-2">
-        <div className="mx-auto flex w-full max-w-[1180px] flex-wrap gap-x-4 gap-y-1 px-4 py-2 font-mono text-[11px] text-fg-faint sm:px-5">
-          <span>TAILPROOF</span>
-          <span>Evidence-led Solana token intelligence</span>
-          <span className="ml-auto">No numeric score · No safety claim</span>
-        </div>
-      </footer>
+      <Suspense fallback={<ShellFooterFallback />}>
+        <ShellFooter />
+      </Suspense>
 
-      {/* Mobile bottom nav — top-level navigation only. The
-          investigation-page phone switcher (Report / Pools / Ask)
-          belongs to workstream C, not this nav. */}
-      <nav
-        className="fixed inset-x-0 bottom-0 z-40 flex items-stretch justify-around border-t border-line bg-surface-2 pb-[env(safe-area-inset-bottom)] md:hidden"
-        aria-label="Primary mobile"
-      >
-        {[
-          { href: "/", label: "Investigate" },
-          { href: "/#recent", label: "Recent" },
-          { href: "/#about", label: "About" },
-        ].map(({ href, label }) => (
-          <Link
-            key={href}
-            href={href}
-            className="flex min-h-14 flex-1 items-center justify-center font-mono text-xs uppercase tracking-[0.08em] text-fg-muted hover:text-fg"
-          >
-            {label}
-          </Link>
-        ))}
-      </nav>
+      <Suspense fallback={<MobileNavFallback />}>
+        <MobileNav />
+      </Suspense>
     </div>
   );
 }

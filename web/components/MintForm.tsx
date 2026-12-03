@@ -69,7 +69,7 @@ export function MintForm() {
         >
           Mint — Solana token mint address
         </label>
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <Input
             id="mint"
             value={mint}
@@ -80,12 +80,21 @@ export function MintForm() {
             autoCorrect="off"
             spellCheck={false}
             inputMode="text"
-            className="h-14 py-3 font-mono text-base"
+            className={
+              error
+                ? "h-14 border-danger py-3 font-mono text-base focus-visible:border-danger focus-visible:ring-danger"
+                : "h-14 py-3 font-mono text-base"
+            }
             aria-describedby={error ? "mint-error" : "mint-hint"}
           />
-          <Button type="submit" size="lg" disabled={starting} className="h-14 w-full shrink-0 px-6 sm:w-auto">
-            {starting ? "Starting…" : "Investigate"}
-          </Button>
+          <div className="flex shrink-0 items-center gap-3">
+            <Button type="submit" size="lg" disabled={starting} className="h-14 shrink-0 px-6 max-sm:flex-1">
+              {starting ? "Starting…" : "Investigate"}
+            </Button>
+            <span className="text-xs whitespace-nowrap text-fg-faint">
+              Usually ~25 seconds
+            </span>
+          </div>
         </div>
         {error ? (
           <p id="mint-error" role="alert" className="mt-2 text-sm text-danger">
@@ -117,21 +126,23 @@ export function MintForm() {
         />
         <p className="mt-2 text-xs leading-relaxed text-fg-faint">
           <span className="font-mono uppercase tracking-[0.1em] text-fg-muted">
-            Example questions —{" "}
+            Example questions
           </span>
-          {EXAMPLE_QUESTIONS.map((q, i) => (
-            <span key={q}>
-              {i > 0 && <span aria-hidden> · </span>}
+        </p>
+        <ul className="mt-1 divide-y divide-line border-y border-line">
+          {EXAMPLE_QUESTIONS.map((q) => (
+            <li key={q}>
               <button
                 type="button"
                 onClick={() => setQuestion(q)}
-                className="text-left text-fg-muted underline-offset-4 hover:text-fg hover:underline"
+                className="flex min-h-9 w-full touch-manipulation items-center gap-2 py-1.5 text-left text-xs text-fg-muted underline-offset-4 hover:text-fg hover:underline"
               >
+                <span aria-hidden className="text-fg-faint">›</span>
                 {q}
               </button>
-            </span>
+            </li>
           ))}
-        </p>
+        </ul>
       </div>
 
       <button

@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetchInvestigation, startInvestigation } from "@/lib/api";
 import type { Investigation } from "@/lib/types";
-import { formatUtc } from "@/lib/format";
+import { formatUtc, shortAddress } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const POLL_MS = 2500;
@@ -155,17 +155,37 @@ export default function InvestigationPage({ id }: { id: string }) {
   }
 
   /** The ASK strip: hand the question to the panel, reopen it if
-   *  dismissed, and bring it into view. Instant, no animation. */
+   *  dismissed, and bring it into view. Instant, no animation.
+   *  R-31: the strip also switches to the Ask phone below lg —
+   *  without it, at tablet widths the question was sent but the
+   *  user saw nothing (#ask hidden unless mobileView === "ask"). */
   function submitStrip(e: React.FormEvent) {
     e.preventDefault();
     const question = stripInput.trim();
     if (!question || askDisabledReason) return;
     setPanelDismissed(false);
+    setMobileView("ask");
     setStripInput("");
     setAskRequest({ text: question, nonce: Date.now() });
     document
       .getElementById("ask")
       ?.scrollIntoView({ behavior: "auto", block: "start" });
+  }
+
+  /** Focus the docked panel's own input (R-32 focus-affordance):
+   *  at lg, when the panel is visible, the ASK strip is an
+   *  affordance that opens/focuses the panel instead of a second
+   *  input. The panel input is reached through the DOM — the
+   *  panel owns its ref. */
+  function focusPanelInput() {
+    document
+      .getElementById("ask")
+      ?.scrollIntoView({ behavior: "auto", block: "start" });
+    setTimeout(() => {
+      document
+        .querySelector<HTMLElement>("#ask input")
+        ?.focus();
+    }, 0);
   }
 
   /** Retry a failed investigation as a NEW record for the same mint.
@@ -203,7 +223,7 @@ export default function InvestigationPage({ id }: { id: string }) {
       </Link>
 
       {error && !inv ? (
-        <div className="rounded-lg border border-danger/40 bg-danger/10 p-4 sm:p-5">
+        <div className="border border-danger/40 p-4 sm:p-5">
           <p className="text-sm font-medium text-danger">
             Could not load this investigation
           </p>
@@ -212,8 +232,10 @@ export default function InvestigationPage({ id }: { id: string }) {
       ) : !inv ? (
         <div className="space-y-3" aria-label="Loading investigation">
           <Skeleton className="h-8 w-2/3" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-2/3" />
+          <Skeleton className="h-4 w-1/2" />
           <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-48 w-full" />
         </div>
       ) : (
         <div className="space-y-8">
@@ -232,6 +254,37 @@ export default function InvestigationPage({ id }: { id: string }) {
             </p>
           </div>
 
+          {/* Mobile phone-switcher (C owns): Report / Pools / Ask.
+              Below lg only; AppShell's bottom nav stays top-level.
+              R-30: it sits directly under the token identity block,
+              so at 360/768px the reader reaches it without scrolling
+              past the overview + verdict. Touch targets are min-h-11;
+              the active phone's code wears the accent. No animation
+              on switch. */}
+          <div
+            role="tablist"
+            aria-label="Investigation views"
+            className="grid grid-cols-3 border-y border-line lg:hidden"
+          >
+            {MOBILE_VIEWS.map((view) => (
+              <button
+                key={view.id}
+                type="button"
+                role="tab"
+                aria-selected={mobileView === view.id}
+                onClick={() => switchMobileView(view.id)}
+                className={cn(
+                  "min-h-11 touch-manipulation border-b-2 px-2 py-2 font-mono text-xs font-semibold uppercase tracking-widest select-none",
+                  mobileView === view.id
+                    ? "border-accent text-accent"
+                    : "border-transparent text-fg-muted",
+                )}
+              >
+                {view.label}
+              </button>
+            ))}
+          </div>
+
           {inv.status === "running" && (
             <div className="py-2">
               <p className="flex items-center gap-2 text-sm font-medium">
@@ -241,15 +294,20 @@ export default function InvestigationPage({ id }: { id: string }) {
               <p className="mt-2 text-sm leading-relaxed text-fg-muted">
                 {RUNNING_NOTE}
               </p>
-              <div className="mt-3 space-y-2">
+              {/* Skeletons shaped like the report that will land
+                  (R-34): overview line + DES rows, so the layout
+                  does not jump when the report arrives. */}
+              <div className="mt-3 space-y-2" aria-hidden>
                 <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-11/12" />
                 <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-4 w-3/4" />
               </div>
             </div>
           )}
 
           {inv.status === "failed" && (
-            <div className="rounded-lg border border-danger/40 bg-danger/10 p-4 sm:p-5">
+            <div className="border border-danger/40 p-4 sm:p-5">
               <p className="text-sm font-medium text-danger">
                 Investigation failed
               </p>
@@ -282,34 +340,6 @@ export default function InvestigationPage({ id }: { id: string }) {
               <ReportHeader investigation={inv} />
             </div>
           )}
-
-          {/* Mobile phone-switcher (C owns): Report / Pools / Ask.
-              Below lg only; AppShell's bottom nav stays top-level.
-              Touch targets are min-h-11; the active phone's code
-              wears the accent. No animation on switch. */}
-          <div
-            role="tablist"
-            aria-label="Investigation views"
-            className="grid grid-cols-3 border-y border-line lg:hidden"
-          >
-            {MOBILE_VIEWS.map((view) => (
-              <button
-                key={view.id}
-                type="button"
-                role="tab"
-                aria-selected={mobileView === view.id}
-                onClick={() => switchMobileView(view.id)}
-                className={cn(
-                  "min-h-11 touch-manipulation border-b-2 px-2 py-2 font-mono text-xs font-semibold uppercase tracking-widest select-none",
-                  mobileView === view.id
-                    ? "border-accent text-accent"
-                    : "border-transparent text-fg-muted",
-                )}
-              >
-                {view.label}
-              </button>
-            ))}
-          </div>
 
           {/* One assistant instance in all states, in the same tree
               position, so its state survives the running → completed
@@ -376,17 +406,45 @@ export default function InvestigationPage({ id }: { id: string }) {
             </div>
           </div>
 
-          {/* ASK docked strip (terminal.html §6, .askline): the
-              assistant as a function at the foot of the page — a
-              real question input + amber ASK button carrying the
-              example question. Submitting hands the question to the
-              panel and opens it. Shown at md+ (tablet/desktop
-              docked strip); below md the Ask phone's own input is
-              the question entry, so the strip is not duplicated. */}
+          {/* ASK docked strip (terminal.html §6, .askline).
+              R-32 (focus-affordance): at lg, when the panel is
+              already visible, the strip is a focus/open affordance
+              — one question input is enough, and the panel's own
+              input is the real one. It stays a real input below lg
+              (tablet: the panel is a separate phone) and at lg when
+              the panel is dismissed. Shown at md+; below md the Ask
+              phone's own input is the question entry. */}
           <div className="border-t border-line pt-3 max-md:hidden">
+            {!panelDismissed ? (
+              <div className="hidden lg:block">
+                <button
+                  type="button"
+                  onClick={focusPanelInput}
+                  disabled={askDisabledReason !== null}
+                  className="flex w-full items-center gap-2 border border-line-strong bg-surface px-3 py-2.5 text-left text-sm text-fg-faint hover:border-accent hover:text-fg disabled:opacity-50"
+                >
+                  <span aria-hidden className="font-mono font-semibold text-accent">
+                    ASK&gt;
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {EXAMPLE_QUESTION}
+                  </span>
+                  <span className="shrink-0 font-mono text-xs text-fg-faint">
+                    panel open — ask there
+                  </span>
+                </button>
+                <p className="mt-2 text-xs text-fg-muted">
+                  The assistant panel is open beside the report — type
+                  your question there.
+                </p>
+              </div>
+            ) : null}
             <form
               onSubmit={submitStrip}
-              className="flex flex-wrap items-center gap-2"
+              className={cn(
+                "flex flex-wrap items-center gap-2",
+                !panelDismissed && "lg:hidden",
+              )}
             >
               <span
                 aria-hidden
@@ -413,7 +471,7 @@ export default function InvestigationPage({ id }: { id: string }) {
                 ASK
               </Button>
             </form>
-            <p className="mt-2 text-xs text-fg-muted">
+            <p className={cn("mt-2 text-xs text-fg-muted", !panelDismissed && "lg:hidden")}>
               <button
                 type="button"
                 onClick={() => setStripInput(EXAMPLE_QUESTION)}
@@ -452,9 +510,11 @@ export default function InvestigationPage({ id }: { id: string }) {
                   : "unknown"}
               </span>
             </span>
-            <span className="min-w-0 break-all">
+            <span className="min-w-0 break-all" title={inv.investigation_id}>
               INV{" "}
-              <span className="text-fg-muted">{inv.investigation_id}</span>
+              <span className="text-fg-muted">
+                {shortAddress(inv.investigation_id, 8, 8)}
+              </span>
             </span>
           </footer>
         </div>

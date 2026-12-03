@@ -15,7 +15,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-accent font-mono font-bold uppercase tracking-[0.08em] text-accent-ink hover:bg-accent-dim",
+          "bg-accent font-mono font-bold uppercase tracking-[0.08em] text-accent-ink hover:bg-accent-bright",
         secondary:
           "bg-surface-3 text-fg hover:bg-line-strong border border-line",
         outline:

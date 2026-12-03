@@ -22,6 +22,7 @@ const badgeVariants = cva(
         info: "border-info text-info",
         muted: "border-line text-fg-faint",
         outline: "border-line-strong text-fg-muted",
+        violet: "border-violet text-violet",
       },
     },
     defaultVariants: {

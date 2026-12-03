@@ -22,19 +22,15 @@ async function RecentSection() {
  */
 export default function Home() {
   return (
-    <div className="space-y-8 md:space-y-10">
+    <div className="space-y-6 md:space-y-8">
       <section aria-label="Investigate a token">
-        <h1 className="font-mono text-xs uppercase tracking-[0.14em] text-fg-faint">
+        <h1 className="text-2xl font-semibold tracking-tight text-fg sm:text-3xl">
           Investigate a token
         </h1>
 
-        <div className="mt-4 max-w-3xl">
+        <div className="mt-4">
           <MintForm />
         </div>
-
-        <p className="mt-4 text-xs leading-relaxed text-fg-faint">
-          An investigation usually takes about 25 seconds.
-        </p>
       </section>
 
       <Suspense

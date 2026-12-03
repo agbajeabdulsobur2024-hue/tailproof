@@ -33,16 +33,16 @@ function EvidenceFileRow({ entry }: { entry: EvidenceEntry }) {
       {entry.note && (
         <p className="mt-1 pl-6 text-xs text-fg-muted">{entry.note}</p>
       )}
-      <p className="mt-1 flex flex-wrap items-center gap-1 pl-6 font-mono text-xs text-fg-faint break-all">
+      <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-6 font-mono text-xs text-fg-faint break-all">
         <span title={entry.sha256}>sha256 {display}</span>
         <CopyButton value={entry.sha256} label="Copy full SHA-256" />
-      </p>
-      <p className="pl-6">
+        {/* Compact inline toggle (R-28): no min-h-11 button of its
+            own — five files no longer cost a row each. */}
         <button
           type="button"
           onClick={() => setShowFull((v) => !v)}
           aria-expanded={showFull}
-          className="min-h-11 py-2 font-mono text-[11px] tracking-widest text-accent uppercase underline-offset-4 hover:underline"
+          className="font-mono text-[11px] tracking-widest text-accent uppercase underline-offset-4 hover:underline"
         >
           {showFull ? "Hide full hash" : "Show full hash"}
         </button>
@@ -82,7 +82,7 @@ export function EvidenceExplorer({
   return (
     <div className="space-y-8">
       <section aria-label="On-chain references">
-        <h3 className="mb-3 text-sm font-semibold text-fg">
+        <h3 className="mb-3 border-b border-line pb-2 text-sm font-semibold tracking-tight text-fg">
           On-chain references
         </h3>
         {boundaryTxs.length === 0 && pools.length === 0 ? (
@@ -160,7 +160,7 @@ export function EvidenceExplorer({
       </section>
 
       <section aria-label="Stored evidence files">
-        <h3 className="mb-3 text-sm font-semibold text-fg">
+        <h3 className="mb-3 border-b border-line pb-2 text-sm font-semibold tracking-tight text-fg">
           Stored evidence files
         </h3>
         {entries.length === 0 ? (
@@ -179,10 +179,8 @@ export function EvidenceExplorer({
         )}
         <p className="mt-3 text-xs leading-relaxed text-fg-faint">
           Display truncates SHA-256 hashes; the full value is available
-          via copy or “Show full”. Full hashes live in the
-          investigation record (check-job.json). Hashes are shown as
-          received — no in-browser verification endpoint exists yet, so
-          a hash on its own does not prove the file.
+          via copy or “Show full”. Hashes are shown as received — a hash
+          on its own does not prove the file.
         </p>
       </section>
     </div>

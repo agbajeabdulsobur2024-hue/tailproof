@@ -26,6 +26,7 @@ import {
   formatUsd,
   formatUsdCompact,
   formatUtc,
+  formatUtcShort,
   humanizeReasonCode,
   jupiterTokenUrl,
   shortAddress,
@@ -70,9 +71,7 @@ function ConfidenceBadge({ confidence }: { confidence: string | null }) {
  * evidence table, §9 C5); UNKNOWN wears grey and never red (§4 note,
  * fixes G16); VERIFIED has no explicit tag rule, so it renders neutral.
  * INFERRED wears violet (§9 C5: "violet reserved for data-only use
- * (INFERRED tag)"); the shared Badge has no violet variant, so that one
- * tag is rendered directly in the direction's violet, in the same
- * hairline/mono shape as the other tags.
+ * (INFERRED tag)"); the shared Badge carries the violet variant (R-39).
  */
 function FindingLevelTag({
   level,
@@ -82,16 +81,15 @@ function FindingLevelTag({
   if (level === "VERIFIED") return <Badge variant="default">VERIFIED</Badge>;
   if (level === "OBSERVED") return <Badge variant="info">OBSERVED</Badge>;
   if (level === "UNKNOWN") return <Badge variant="muted">UNKNOWN</Badge>;
-  return (
-    <span className="inline-flex items-center rounded-none border border-[#a78bfa] px-1.5 py-px font-mono text-[10px] uppercase tracking-wider whitespace-nowrap text-[#a78bfa]">
-      INFERRED
-    </span>
-  );
+  return <Badge variant="violet">INFERRED</Badge>;
 }
 
 /**
- * Panel header, terminal-style: mono function code + title, meta at the
- * right, hairline beneath. Sections are separated by hairlines, not boxes.
+ * Panel header, terminal-style: mono function code + sans semibold
+ * title (R-17 — the code stays mono amber, the title is the display
+ * voice), meta at the right, hairline beneath. Sections are separated
+ * by a stronger hairline and wider rhythm than the rows inside them
+ * (R-03a: depth by rhythm, not cards).
  */
 function Section({
   id,
@@ -110,18 +108,19 @@ function Section({
     <section
       id={id}
       aria-label={title}
-      className="min-w-0 scroll-mt-24 border-t border-line pt-4"
+      className="min-w-0 scroll-mt-24 border-t border-line-strong pt-5"
     >
       <div className="flex items-baseline justify-between gap-4 border-b border-line pb-2">
-        <h2
-          className="font-mono text-xs font-semibold tracking-widest text-fg uppercase"
-        >
-          {code ? <span className="text-accent">{code}</span> : null}
-          {code ? " — " : null}
-          {title}
+        <h2 className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-fg">
+          {code ? (
+            <span className="font-mono text-xs font-semibold tracking-widest text-accent">
+              {code} —
+            </span>
+          ) : null}
+          <span className="text-sm font-semibold tracking-tight">{title}</span>
         </h2>
         {meta ? (
-          <span className="shrink-0 font-mono text-[11px] tracking-widest text-fg-faint uppercase">
+          <span className="shrink-0 font-mono text-label tracking-widest text-fg-faint uppercase">
             {meta}
           </span>
         ) : null}
@@ -149,7 +148,7 @@ function Rowline({
         stack ? "flex-col" : "flex-wrap items-baseline justify-between",
       )}
     >
-      <dt className="shrink-0 font-mono text-[11px] tracking-widest text-fg-faint uppercase">
+      <dt className="shrink-0 font-mono text-label tracking-widest text-fg-faint uppercase">
         {label}
       </dt>
       <dd
@@ -189,7 +188,7 @@ function FindingRow({
           {String(index).padStart(2, "0")}
         </span>
         <FindingLevelTag level={level} />
-        <span className="font-medium">{title}</span>
+        <span className="text-[15px] font-semibold tracking-tight">{title}</span>
       </p>
       <p className="mt-1.5 text-sm leading-relaxed text-fg-muted">{body}</p>
       {evidence && (
@@ -247,8 +246,10 @@ function WalkCheck({
         )}
         {state === "no" && (
           <>
-            <XCircle className="size-4 text-danger" aria-hidden />
-            <span className="text-fg">No</span>
+            {/* Neutral, not a failure (R-24): a negative walk fact is
+                informative; red is reserved for actual failures. */}
+            <XCircle className="size-4 text-fg-faint" aria-hidden />
+            <span className="text-fg-muted">No</span>
           </>
         )}
         {state === "unknown" && (
@@ -290,7 +291,7 @@ function LiquidityObservationView({ obs }: { obs: LiquidityObservation }) {
       ) : (
         <>
           <div>
-            <p className="font-mono text-[11px] tracking-widest text-fg-faint uppercase">
+            <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
               Boundary liquidity
             </p>
             <p className="mt-1 flex flex-wrap items-center gap-2 font-mono text-2xl text-fg tabular-nums">
@@ -318,8 +319,11 @@ function LiquidityObservationView({ obs }: { obs: LiquidityObservation }) {
             </div>
             <div>
               <dt className="text-xs text-fg-faint">Horizon T</dt>
-              <dd className="font-mono text-xs break-all">
-                {obs.horizon_iso ? formatUtc(obs.horizon_iso) : "Unknown"}
+              <dd
+                className="font-mono text-xs break-all"
+                title={obs.horizon_iso ?? undefined}
+              >
+                {obs.horizon_iso ? formatUtcShort(obs.horizon_iso) : "Unknown"}
               </dd>
             </div>
           </dl>
@@ -379,20 +383,24 @@ function LiquidityObservationView({ obs }: { obs: LiquidityObservation }) {
               UNAVAILABLE ones — where no figure is usable at all.
               APPROXIMATE reads as an estimate (≈); UNAVAILABLE
               reads as missing, never as a figure. */}
+          {/* R-41: warn is reserved for PARTIAL / the cap marker.
+              These classification notes are informational, so they
+              read in muted text — an APPROXIMATE or UNAVAILABLE
+              measurement is not a warning. */}
           {obs.classification === "UNAVAILABLE" ? (
-            <p className="text-xs text-warn">
+            <p className="text-xs leading-relaxed text-fg-muted">
               No usable measurement — required evidence is missing or
               contradictory, so no figure is reported as a
               measurement.
             </p>
           ) : obs.classification === "APPROXIMATE" ? (
-            <p className="text-xs text-warn">
+            <p className="text-xs leading-relaxed text-fg-muted">
               ≈ Approximate, not exact — a defensible estimate with
               a known limitation; see the reasons below.
             </p>
           ) : (
             obs.classification !== "EXACT" && (
-              <p className="text-xs text-warn">
+              <p className="text-xs leading-relaxed text-fg-muted">
                 This measurement is not presented as EXACT.
               </p>
             )
@@ -426,7 +434,7 @@ function WindowCoverage({ m }: { m: MarketSummary }) {
   return (
     <figure>
       <div
-        className="relative h-2.5 w-full border border-line-strong bg-surface-2"
+        className="relative h-3 w-full border border-line-strong bg-surface-2"
         role="img"
         aria-label={`${m.trade_count} trades retrieved of a ${cap}-trade fetch cap (${m.pages_fetched} pages of 100); volume is a lower bound, not the window total.`}
       >
@@ -448,22 +456,22 @@ function WindowCoverage({ m }: { m: MarketSummary }) {
           </span>{" "}
           of a {formatInt(cap)}-trade fetch cap ({m.pages_fetched} pages
           × 100)
+          {capped && (
+            <>
+              {" "}
+              <span className="text-warn">▮ cap</span>
+            </>
+          )}
         </span>
-        <span>
-          Window {formatUtc(m.from_iso)} → {formatUtc(m.to_iso)}
+        <span title={`${formatUtc(m.from_iso)} → ${formatUtc(m.to_iso)}`}>
+          Window {formatUtcShort(m.from_iso)} → {formatUtcShort(m.to_iso)}
         </span>
       </figcaption>
-      <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+      <p className="mt-1 text-xs leading-relaxed text-fg-muted">
         {capped ? (
           <>
             {formatInt(m.trade_count)} trades retrieved · page-capped ·
-            volume is a lower bound.{" "}
-            <span className="font-medium text-fg">
-              Coverage beyond the cap is unknown, not zero.
-            </span>{" "}
-            <span className="text-warn">▮ cap</span> — the bar is
-            deliberately near-full at the cap: the cap marker and the
-            caption prevent the full bar from reading as completeness.
+            volume is a lower bound.
           </>
         ) : (
           <>
@@ -473,6 +481,11 @@ function WindowCoverage({ m }: { m: MarketSummary }) {
           </>
         )}
       </p>
+      {capped && (
+        <p className="mt-0.5 text-xs font-medium text-fg">
+          Coverage beyond the cap is unknown, not zero.
+        </p>
+      )}
     </figure>
   );
 }
@@ -547,28 +560,41 @@ function PoolCompositionStrip({
         ))}
       </div>
       <figcaption className="mt-2.5">
-        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
-          {segments.map((s) => (
-            <li key={s.program} className="flex items-center gap-1.5">
-              <span
-                aria-hidden
+        <table className="w-full text-xs">
+          <tbody>
+            {segments.map((s) => (
+              <tr
+                key={s.program}
                 className={cn(
-                  "size-2 shrink-0",
-                  s.measurable ? "bg-accent" : "bg-line-strong",
+                  "border-b border-line last:border-b-0",
+                  s.measurable && "text-accent",
                 )}
-              />
-              <span className={cn(s.measurable && "font-medium text-accent")}>
-                {programLabel(s.program)} —{" "}
-                <span className="tabular-nums text-fg">{s.count}</span>
-                {" · "}
-                <span className="tabular-nums">
+              >
+                <td className="py-1 pr-2">
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "size-2 shrink-0",
+                        s.measurable ? "bg-accent" : "bg-line-strong",
+                      )}
+                    />
+                    <span className={cn(s.measurable && "font-medium")}>
+                      {programLabel(s.program)}
+                      {s.measurable ? " (measurable)" : ""}
+                    </span>
+                  </span>
+                </td>
+                <td className="py-1 pr-2 text-right font-medium text-fg tabular-nums">
+                  {s.count}
+                </td>
+                <td className="py-1 text-right text-fg-muted tabular-nums">
                   {formatShare(s.count, pools.length)}
-                </span>
-                {s.measurable ? " (measurable)" : ""}
-              </span>
-            </li>
-          ))}
-        </ul>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         <p className="mt-1.5 text-xs leading-relaxed text-fg-faint">
           {pools.length} pools by program. Only {measurableCount}{" "}
           {measurableCount === 1 ? "is" : "are"} measurable under the
@@ -663,26 +689,28 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
 
   return (
     <div>
-      <p className="border-b border-line pb-3 text-sm leading-relaxed text-fg-muted">
-        <span className="font-mono text-[11px] tracking-widest text-fg-faint uppercase">
+      <p className="border-b border-line pb-3 text-[15px] leading-relaxed text-fg-muted">
+        <span className="font-mono text-label tracking-widest text-fg-faint uppercase">
           Overview ·{" "}
         </span>
         {overviewParts.map((part, i) => (
           <Fragment key={i}>
             {i > 0 ? <span aria-hidden> · </span> : null}
-            {part}
+            {/* Each fact is one non-breaking segment, so wrapping
+                happens at fact boundaries only (R-15). */}
+            <span className="whitespace-nowrap">{part}</span>
           </Fragment>
         ))}
       </p>
       <div className="py-3">
-        <p className="text-sm leading-relaxed">
-          <span className="font-mono text-[11px] tracking-widest text-fg-faint uppercase">
+        <p className="text-lg leading-snug">
+          <span className="font-mono text-label tracking-widest text-fg-faint uppercase">
             Verdict —{" "}
           </span>
-          <span className="text-fg">{report.verdict}</span>
+          <span className="font-semibold text-fg">{report.verdict}</span>
         </p>
         <p className="mt-1.5 text-sm leading-relaxed text-fg-muted">
-          <span className="font-mono text-[11px] tracking-widest text-fg-faint uppercase">
+          <span className="font-mono text-label tracking-widest text-fg-faint uppercase">
             Reason —{" "}
           </span>
           {report.verdict_reason}
@@ -735,14 +763,22 @@ function MarketSummaryView({
           )}
         </Rowline>
         <Rowline label="Pool created">
-          {pool?.pool_created_at
-            ? formatUtc(pool.pool_created_at)
-            : "Unknown"}
+          {pool?.pool_created_at ? (
+            <span title={formatUtc(pool.pool_created_at)}>
+              {formatUtcShort(pool.pool_created_at)}
+            </span>
+          ) : (
+            "Unknown"
+          )}
         </Rowline>
         <Rowline label="Window">
-          {formatUtc(m.from_iso)} → {formatUtc(m.to_iso)}
+          <span title={`${formatUtc(m.from_iso)} → ${formatUtc(m.to_iso)}`}>
+            {formatUtcShort(m.from_iso)} → {formatUtcShort(m.to_iso)}
+          </span>
         </Rowline>
-        <Rowline label="T (boundary)">{formatUtc(m.to_iso)}</Rowline>
+        <Rowline label="T (boundary)">
+          <span title={formatUtc(m.to_iso)}>{formatUtcShort(m.to_iso)}</span>
+        </Rowline>
         <Rowline label="Trades">
           {m.trade_count === null ? (
             "Unknown"
@@ -813,36 +849,40 @@ function MarketSummaryView({
           volume or trade count is shown for it.
         </p>
       ) : (
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
-          <div>
-            <dt className="text-xs text-fg-faint">Pages fetched</dt>
-            <dd className="font-medium tabular-nums">
+        <>
+          {/* Rowlines, not a grid: the old 3-cell grid left its third
+              cell empty (R-22). */}
+          <dl>
+            <Rowline label="Pages fetched">
               {m.pages_fetched === null
                 ? "Unknown"
                 : formatInt(m.pages_fetched)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-fg-faint">Data quality</dt>
-            <dd className="font-medium">
+            </Rowline>
+            <Rowline label="Data quality">
               {m.volume_data_quality ?? "Unknown"}
-            </dd>
-          </div>
-          {m.current_reserve_in_usd !== null && (
-            <div className="col-span-2">
-              <dt className="text-xs text-fg-faint">
-                Current reserve (USD)
-              </dt>
-              <dd className="font-medium tabular-nums">
+            </Rowline>
+            {m.current_reserve_in_usd !== null && (
+              <Rowline label="Current reserve (USD)">
                 {formatUsd(m.current_reserve_in_usd)}
-              </dd>
-              <dd className="mt-1 text-xs leading-relaxed text-warn">
-                {m.reserve_warning ??
-                  "Unreliable on long-tail pools; shown for completeness only and never used as historical liquidity."}
-              </dd>
-            </div>
+              </Rowline>
+            )}
+          </dl>
+          {m.current_reserve_in_usd !== null && (
+            /* Quiet full-width footnote below the rows (R-22): the
+               dense amber paragraph inside the grid is gone; warn
+               survives only on the word "Unreliable". */
+            <p className="text-xs leading-relaxed text-fg-muted">
+              <span className="text-warn">Unreliable</span> on long-tail
+              pools —{" "}
+              {(() => {
+                const w =
+                  m.reserve_warning ??
+                  "Unreliable on long-tail pools; shown for completeness only and never used as historical liquidity.";
+                return w.replace(/^Unreliable on long-tail pools[;:]?\s*/i, "");
+              })()}
+            </p>
           )}
-        </dl>
+        </>
       )}
       {/* Price history renders the engine's own OHLCV status verbatim
           — never the hardcoded "not available" line (fixes G13). */}
@@ -1008,9 +1048,9 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
   }
 
   return (
-    <div className="space-y-10 sm:space-y-12">
+    <div className="space-y-12 sm:space-y-14">
       {/* DES — identity + findings, full-width lead. */}
-      <Section id="des" code="DES" title="Identity + findings" meta="LEAD">
+      <Section id="des" code="DES" title="Identity + findings">
         <dl>
           <Rowline label="Token">
             {identity.name ?? "Unknown token"}
@@ -1030,18 +1070,16 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
             </span>
           </Rowline>
           <Rowline label="Confidence">
-            <ConfidenceBadge confidence={identity.confidence} />
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <ConfidenceBadge confidence={identity.confidence} />
+              {identity.confidence === "MEDIUM" && (
+                <span className="text-xs text-fg-faint">
+                  resolver-only record; max MEDIUM
+                </span>
+              )}
+            </span>
           </Rowline>
-          {identity.confidence === "MEDIUM" && (
-            <Rowline label="Confidence cap">
-              <span className="text-fg-muted">
-                resolver-only record; max MEDIUM
-              </span>
-            </Rowline>
-          )}
-          <Rowline label="LaunchLab lineage">
-            Unknown <Badge variant="muted">UNKNOWN</Badge>
-          </Rowline>
+          <Rowline label="LaunchLab lineage">Unknown</Rowline>
           <Rowline label="Decimals">
             {identity.decimals ?? "Unknown"}
           </Rowline>
@@ -1050,8 +1088,8 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
           </Rowline>
           <Rowline label="Discovery">
             {identity.pools_complete
-              ? "discovery complete"
-              : "may be incomplete — the discovery hit a provider limit"}
+              ? "Complete"
+              : "May be incomplete — the discovery hit a provider limit"}
           </Rowline>
         </dl>
         {identity.confidence === "MEDIUM" && (
@@ -1078,9 +1116,9 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
             </a>
           </p>
         )}
-        <h3 className="mt-6 mb-1 font-mono text-[11px] tracking-widest text-fg uppercase">
+        <h3 className="mt-6 mb-1 text-sm font-semibold tracking-tight text-fg">
           Findings{" "}
-          <span className="text-fg-faint normal-case">
+          <span className="font-normal text-fg-faint">
             — numbered, evidence inline
           </span>
         </h3>
@@ -1090,17 +1128,22 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
           ))}
         </ol>
         <p className="mt-3 text-xs leading-relaxed text-fg-faint">
-          Finding levels use the engine&apos;s classifications VERIFIED /
-          OBSERVED / INFERRED / UNKNOWN. UNKNOWN wears the grey unknown
-          tag — never the red error colour. Each finding links to its
-          evidence in the EVID section; the link is the finding&apos;s
-          row, not a separate tab-hunt.
+          Each finding is labelled VERIFIED, OBSERVED, INFERRED or
+          UNKNOWN, and links to its evidence in the EVID section
+          below — the link is the finding&apos;s row, not a separate
+          tab-hunt.
         </p>
       </Section>
 
-      {/* MKT + LIQ side by side; stacked in fixed order below lg. */}
-      <div className="grid gap-10 sm:gap-12 lg:grid-cols-2">
-        <Section id="mkt" code="MKT" title="Market window" meta="1/2">
+      {/* MKT + LIQ side by side; stacked in fixed order below xl
+          (R-18: ~340px columns at lg wrapped long UTC timestamps). */}
+      <div className="grid gap-12 xl:grid-cols-2">
+        <Section
+          id="mkt"
+          code="MKT"
+          title="Market window"
+          meta={`Market · ${report.market.length} window${report.market.length === 1 ? "" : "s"}`}
+        >
           {report.market.length === 0 ? (
             <p className="text-sm text-fg-muted">
               No market summary was produced for this check.
@@ -1119,7 +1162,12 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
           )}
         </Section>
 
-        <Section id="liq" code="LIQ" title="Boundary liquidity" meta="2/2">
+        <Section
+          id="liq"
+          code="LIQ"
+          title="Boundary liquidity"
+          meta={`Liquidity · ${report.liquidity_observations.length} pool${report.liquidity_observations.length === 1 ? "" : "s"}`}
+        >
           {report.liquidity_observations.length === 0 ? (
             <p className="text-sm text-fg-muted">
               No liquidity measurement was performed in this check.
@@ -1166,9 +1214,12 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
             <ul className="divide-y divide-line border-y border-line">
               {pools.map((p) =>
                 p.measurable_candidate ? (
-                  <li key={p.address} className="space-y-2 py-4">
+                  <li
+                    key={p.address}
+                    className="space-y-2 bg-surface-2 px-3 py-4"
+                  >
                     <p className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-sm font-medium">
+                      <span className="text-sm font-semibold tracking-tight">
                         {p.name ?? "Unnamed pool"}
                       </span>
                       <Badge variant="accent">Measurable</Badge>
@@ -1187,13 +1238,22 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
                     <dl className="grid grid-cols-2 gap-2 text-xs md:grid-cols-4">
                       <div>
                         <dt className="text-fg-faint">Program</dt>
-                        <dd className="text-fg-muted">{p.program ?? "Unknown"}</dd>
+                        <dd className="text-fg-muted">
+                          {programLabel(p.program)}
+                        </dd>
                       </div>
                       <div>
                         <dt className="text-fg-faint">Created</dt>
-                        <dd className="text-fg-muted">
+                        <dd
+                          className="text-fg-muted"
+                          title={
+                            p.pool_created_at
+                              ? formatUtc(p.pool_created_at)
+                              : undefined
+                          }
+                        >
                           {p.pool_created_at
-                            ? formatUtc(p.pool_created_at)
+                            ? formatUtcShort(p.pool_created_at)
                             : "Unknown"}
                         </dd>
                       </div>
@@ -1236,7 +1296,7 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
                 ) : (
                   <li key={p.address} className="py-3">
                     <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span className="text-sm font-medium">
+                      <span className="text-sm font-semibold tracking-tight">
                         {p.name ?? "Unnamed pool"}
                       </span>
                       <Badge variant="muted">Not measured</Badge>
@@ -1254,6 +1314,14 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
                       {programLabel(p.program)}
                       {p.is_base_side ? " · Base-side" : " · Quote-side"}
                       {p.quote_is_wsol ? " · SOL quote" : ""}
+                      {p.pool_created_at ? (
+                        <span title={formatUtc(p.pool_created_at)}>
+                          {" · Created "}
+                          {formatUtcShort(p.pool_created_at)}
+                        </span>
+                      ) : (
+                        " · Created Unknown"
+                      )}
                       {p.not_measured_reason
                         ? ` — ${p.not_measured_reason}`
                         : ""}
@@ -1305,7 +1373,12 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
       </Section>
 
       {/* Evidence — the full-width appendix. */}
-      <Section id="evid" code="EVID" title="Evidence" meta="APPENDIX">
+      <Section
+        id="evid"
+        code="EVID"
+        title="Evidence"
+        meta={`Evidence · ${report.evidence_entries.length} file${report.evidence_entries.length === 1 ? "" : "s"}`}
+      >
         <EvidenceExplorer
           observations={report.liquidity_observations}
           entries={report.evidence_entries}
