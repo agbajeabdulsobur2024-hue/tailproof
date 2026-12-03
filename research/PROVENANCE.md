@@ -44,6 +44,17 @@ and the JSON's recorded sha256 for the markdown manifest
 references a `research/manifest/AMENDMENTS.md` that does not exist yet;
 creating it is for a future manifest-amendment decision, not this track.
 
+## 4. Created in this repo during the build (coordinator synthesis, 3 Dec 2026)
+
+These were written by the build tracks, not imported. Provenance is
+track + commit; sha256 taken at synthesis time.
+
+| Repo path | Author track / commit | Date | sha256 | Status |
+|---|---|---|---|---|
+| `research/signal_a/route_c_accuracy_investigation.md` | Track C (verification) / `b2b9a0c` | 3 Dec 2026 | `9d933296b5d093d7b26e23a4eb9e0ea843ebf1b077be90c73afd72669ae0607b` | Original investigation; supersedes the 2 Dec recorded L(T) values (see D-13) |
+| `research/population/old_faithful_one_day_report.md` | Track D (population) / `4a29f42` | 3 Dec 2026 | `ef72ad9ad133b8879bbd3e4af833174d2e02a2ff772480174b80253d7a790296` | Original investigation; proves the 427 is a ~2.2 h truncated slice (see D-10, D-11) |
+| `evidence/reports/trade-count-survey-ADDENDUM_2026-12-03.md` | Coordinator synthesis | 3 Dec 2026 | — (written at synthesis; see git log) | Addendum only; the original survey report was NOT edited |
+
 ## 2. Referenced, not copied (small files in the research workspace)
 
 These are cited in the imported reports and are small enough to

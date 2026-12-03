@@ -90,9 +90,21 @@ way to avoid saying which one you mean when it matters.
 
 - One owner per file. Do not create a second fix, register entry, or
   monitor for work that already exists — check first.
-- This track owns: `docs/`, `AGENTS.md`, `research/**`,
-  `evidence/reports/`, and `README.md` updates. Do NOT write code
-  under `src/` or `tests/` (other tracks own those).
+- Track ownership (parallel build, Dec 2026; coordinator maintains
+  this file): docs + research imports — docs track; CoinGecko client
+  + Route C — client track (`src/tailproof/providers/`,
+  `src/tailproof/liquidity/`, `src/tailproof/config/client.py`);
+  Route C accuracy + test verification — verification track;
+  population discovery — population track
+  (`src/tailproof/population/`, `research/population/`); reproducible
+  experiment infrastructure — infra track
+  (`src/tailproof/experiments/`, `src/tailproof/data/`,
+  `src/tailproof/identity/`, `evidence/manifests/`). Shared files
+  (`AGENTS.md`, `README.md`, `docs/DECISIONS.md`,
+  `research/PROVENANCE.md`) are edited only by the coordinator
+  during synthesis, with the change noted in the commit message.
+  Earlier wording that assigned whole trees to one track is
+  superseded by this split (corrected 3 Dec 2026).
 - Read `docs/RESEARCH_STATUS.md`, `docs/DATA_SOURCES.md`, and
   `docs/DECISIONS.md` before starting work that touches research,
   providers, or past decisions. Where documentation conflicts, the

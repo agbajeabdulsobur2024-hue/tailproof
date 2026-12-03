@@ -243,14 +243,67 @@ Report: `evidence/reports/trade-count-survey-REPORT.md`.
   availability. No R was computed for any pool. The experiment
   verdict stays INCONCLUSIVE.
 
+## Corrections since import (3 Dec 2026 — coordinator synthesis)
+
+These supersede statements in the imported verbatim reports above.
+The original reports were NOT rewritten; the corrections live here
+and in `docs/DECISIONS.md` (D-10 to D-13).
+
+1. **L(T) values corrected (track C).** The 2 Dec recorded values
+   were the liquidity at the last trade ≤ minute(T), not ≤ T — the
+   implementation truncated T to minute precision and missed 2–62
+   trades in the final partial minute. Corrected: ACT $749,581
+   (was $744,056); JOB $131,860 (was $131,333); ABR $3,802,283
+   (was $3,804,022); GROKTIMUS $84,454 (was $84,529); Pnut
+   $93,302 (was $100,496 — a real 49-second price crash, not a
+   method artifact). Verdict: JOB/ABR/GROKTIMUS/Pnut exact L(T)
+   up to valuation uncertainty (~±0.8%); ACT an approximation with
+   bounded error (~$3 total). No LP event occurred in (boundary, T]
+   for any pool. See
+   `research/signal_a/route_c_accuracy_investigation.md`.
+2. **The 427 Bitquery records are a ~2.2-hour slice, not a day
+   (track D, proven).** `create_pool` rows cover 00:00:27–02:13:20
+   UTC only; zero creation rows of any protocol after 02:13:20
+   although other LP activity continues to 06:40:02. A stratified
+   block sample found 6 real PumpSwap creations in hours 03–06
+   absent from the sample; ~770 pools inferred missed in
+   03:00–06:40 alone. The 427 remain a comparison dataset, never
+   ground truth and never a population frame.
+3. **Trade-count survey random group reconsidered (D-10).** The 28
+   random pools describe a ~2.2-hour window's launches, not a full
+   day's. The cost-per-pool measurement and the fits-in-cap verdict
+   survive; the day-representativeness claim is bounded. See the
+   addendum in `evidence/reports/`.
+4. **Old Faithful one-day test (track D).** Free public access
+   VERIFIED (no account/key/payment); decoder verified on a
+   1,000-slot Old Faithful scan (14/14 exact, coverage audit
+   passed). Full-day reconstruction NOT yet established; measured
+   throughput 1.37 slots/s from this VM (~18 h for the 6.7-hour
+   slice, ~65 h for a full day, ~464 days for Feb–Sep). Feb–Sep
+   CAR transfer extrapolated at ~90 TB (128 epochs × ~700 GB
+   mean, from HEAD-verified epoch sizes 527–868 GB) — an
+   extrapolation, not a measured fact; the measured throughput
+   governs and is worse than the bandwidth-only estimate.
+5. **Dune probe closed (D-12).** Free access is view-only; no
+   account created; do not create one without an explicit change
+   of decision.
+6. **Bottleneck restated.** Historical data acquisition and
+   population completeness — not API pricing. CoinGecko volume
+   looks affordable; Route C is promising pending cohort-scale
+   accuracy work; Old Faithful data is public but extraction
+   needs substantial infrastructure.
+
 ## Open questions (carried forward)
 
 1. Can Signal A beat the cohort base rate out-of-sample? (Gate 1 —
    the decisive unknown.)
-2. What is the population frame? (Route A one-day Old Faithful test
-   in progress — see `docs/DECISIONS.md`.)
-3. What is Route C's ground-truth accuracy for L(T), and how do
-   intervening LP events between the boundary trade and T affect it?
+2. What is the population frame? (Old Faithful method passes on the
+   tested window; full-day reconstruction and Feb–Sep build host
+   undecided — founder decision; see `docs/DECISIONS.md` D-11.)
+3. What is Route C's ground-truth accuracy for L(T) at cohort
+   scale? (Five-pool accuracy answered — see correction 1 above;
+   remaining: multi-hop boundary frequency, public-RPC reliability
+   at 3,000-pool scale, independent reserve cross-check.)
 4. Which CoinGecko tier unlocks the gated endpoints, and what is the
    exact daily-OHLCV depth rule? (UNKNOWN.)
 5. Can the secondary flag (unique traders < 100) be measured at $0,

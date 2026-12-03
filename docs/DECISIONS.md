@@ -176,6 +176,66 @@ Tailproof must not claim validated risk warnings. Until Gates 2–3
 pass, it must not claim historical coverage it does not have. Until
 Gate 5 passes, it has a product, not a business.
 
+## D-10 — Trade-count survey random group reconsidered (founder, 3 Dec 2026)
+
+The 427 Bitquery records cover ~2.2 hours, not a full day (proven by
+the Old Faithful test, D-11). The survey's random group (28 pools
+drawn from the 427) therefore describes a ~2.2-hour window's launches,
+not a full day's. What survives: the cost-per-pool measurement
+(median 17.5 pages, mean 32.4 pages) and the verdict that a 3,000-pool
+cohort run fits the CoinGecko cap. What is now bounded: any claim
+that the group represents a day's launches. The survey report itself
+was NOT rewritten; the reconsideration is recorded here and in
+`evidence/reports/trade-count-survey-ADDENDUM_2026-12-03.md`.
+
+## D-11 — Old Faithful one-day test verdict (founder assessment, 3 Dec 2026)
+
+Old Faithful is technically viable but operationally unproven at full
+scale. VERIFIED: free public archive access, no payment or
+credentials; decoder reproduced 12 known pool creations from real
+blocks (smoke controls) and 14/14 on a 1,000-slot Old Faithful scan
+with coverage audit passed; failed creation attempts identified;
+partial scan found genuine PumpSwap creations missing from the 427.
+NOT yet verified: complete one-day reconstruction; coverage across
+all relevant programs; every instruction variant; Feb–Sep transfer
+estimate accuracy. Describe Old Faithful as a promising, technically
+demonstrated discovery method — NOT a completed population solution.
+Decision rule applied: the method passes on the tested window, which
+justifies building the historical indexer in principle — but the
+measured throughput (1.37 slots/s from this VM; ~464 days for
+Feb–Sep) means the build must wait for a founder decision on
+compute/host. Do not spend weeks building an indexer before knowing
+whether the necessary compute and bandwidth are obtainable at $0.
+The 427-pool October cohort remains an explicitly limited pilot.
+
+## D-12 — Dune probe closed (founder, 3 Dec 2026)
+
+DO NOT create a Dune account. The no-new-accounts constraint stands
+and must not be quietly weakened because another route became
+difficult. Dune free access is view-only (0 credits, no query
+execution, no API — verified from Dune's own docs); any enumeration
+query needs an account. The probe stays closed at the view-only
+finding. Revisiting needs an explicit change of decision.
+
+## D-13 — Corrected L(T) values supersede the recorded values (track C, 3 Dec 2026)
+
+The 2 Dec recorded L(T) values were NOT exact: the implementation
+truncated T to minute precision for the CoinGecko `to` parameter,
+missing 2–62 trades in the final partial minute. Corrected values
+(verified live with fixed code): ACT $749,581 (was $744,056);
+JOB $131,860 (was $131,333); ABR $3,802,283 (was $3,804,022);
+GROKTIMUS $84,454 (was $84,529); Pnut $93,302 (was $100,496, a real
+49-second price crash). Verdict: JOB/ABR/GROKTIMUS/Pnut exact L(T)
+up to valuation uncertainty (~±0.8%); ACT an approximation with
+bounded error (~$3 total). No LP event occurred in (boundary, T]
+for any pool. The free-path report's recorded values are superseded
+by the corrected values; the original report was NOT rewritten.
+Route C accuracy for Signal A is therefore: promising, with the
+accuracy question now answered for the five pools — the remaining
+accuracy work is cohort-scale (multi-hop frequency, RPC reliability).
+One open defect remains: `find_vaults` refuses multi-hop Raydium
+routes (fail-loud, never wrong data).
+
 ## Superseded
 
 - **Broad "cheapest path" assignment (2 Dec 2026 evening):** five
