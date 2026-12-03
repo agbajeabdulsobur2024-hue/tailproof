@@ -1,0 +1,139 @@
+"""Live-Postgres store tests: PostgresStore against a REAL PostgreSQL.
+
+Gated behind ``TAILPROOF_LIVE_POSTGRES=1`` plus ``DATABASE_URL`` so the
+default suite stays fast and needs no database. The test creates a
+throwaway database (``tailproof_live_test_<uuid>``) on the server named
+by DATABASE_URL, runs the round-trips + restart-survival checks
+against it, then drops it. No live external calls; the seeded JOB
+record comes from the repo's own write-once evidence (Track D's
+seed_job.build_job_record, 08:29:11Z check JSON).
+
+Run (local PostgreSQL 16, $0 apt install; user needs CREATEDB):
+    DATABASE_URL=postgresql://tailproof:tailproof-local@127.0.0.1:5432/tailproof \\
+    TAILPROOF_LIVE_POSTGRES=1 .venv/bin/python -m pytest tests/backend/test_store_live.py -q
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import uuid
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path.home() / "workspace" / "tailproof-terminal-plan"))
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("TAILPROOF_LIVE_POSTGRES") != "1"
+    or not os.environ.get("DATABASE_URL"),
+    reason=(
+        "live-Postgres test: set TAILPROOF_LIVE_POSTGRES=1 and "
+        "DATABASE_URL to run"
+    ),
+)
+
+from backend.store import PostgresStore, create_store, new_investigation, new_session  # noqa: E402
+
+
+def _server_url() -> str:
+    # DATABASE_URL names a database on the server; the throwaway DB
+    # is created on the same server via the maintenance database.
+    return os.environ["DATABASE_URL"]
+
+
+def _db_url(dbname: str) -> str:
+    base = _server_url()
+    return base.rsplit("/", 1)[0] + "/" + dbname
+
+
+@pytest.fixture
+def live_db_url():
+    """A throwaway database, created and dropped around the test."""
+    import psycopg
+
+    dbname = f"tailproof_live_test_{uuid.uuid4().hex[:12]}"
+    maint = _db_url("postgres")
+    with psycopg.connect(maint, autocommit=True) as conn:
+        conn.execute(f'CREATE DATABASE "{dbname}"')
+    try:
+        yield _db_url(dbname)
+    finally:
+        with psycopg.connect(maint, autocommit=True) as conn:
+            conn.execute(f'DROP DATABASE "{dbname}"')
+
+
+def test_live_postgres_round_trips_and_restart_survival(live_db_url):
+    from seed_job import build_job_record  # Track D's seed (terminal-plan dir)
+
+    store = PostgresStore(live_db_url)
+    store.verify()
+
+    job = build_job_record()
+    store.save_investigation(job)
+    got = store.get_investigation(job["investigation_id"])
+    assert got is not None and got["status"] == "completed"
+    assert got["report"]["liquidity_observations"][0]["classification"] == "EXACT"
+    assert got["report"]["liquidity_observations"][0][
+        "boundary_liquidity_usd"
+    ].startswith("131859.")
+    assert len(got["evidence_entries"]) == 5
+
+    session = new_session()
+    session["current_mint"] = job["mint"]
+    session["current_investigation_id"] = job["investigation_id"]
+    session["messages"] = [{"role": "user", "content": "Is the volume suspicious?"}]
+    store.save_session(session)
+
+    # Restart survival: a brand-new store instance, new connections.
+    store2 = PostgresStore(live_db_url)
+    got2 = store2.get_investigation(job["investigation_id"])
+    assert got2 is not None and got2["status"] == "completed"
+    assert got2["report"]["mint"] == job["mint"]
+    got_s2 = store2.get_session(session["session_id"])
+    assert got_s2 is not None
+    assert got_s2["current_investigation_id"] == job["investigation_id"]
+    assert len(got_s2["messages"]) == 1
+
+    listed = store2.list_investigations(limit=10)
+    assert listed[0]["investigation_id"] == job["investigation_id"]
+
+
+def test_live_postgres_failure_modes(live_db_url):
+    bad = PostgresStore("postgresql://tailproof:tailproof-local@127.0.0.1:5999/nope")
+    assert bad.ping() is False
+    with pytest.raises(RuntimeError):
+        bad.verify()
+    with pytest.raises(RuntimeError):
+        create_store(
+            "postgresql://tailproof:tailproof-local@127.0.0.1:5999/nope",
+            require_postgres=True,
+        )
+    with pytest.raises(RuntimeError):
+        create_store(None, require_postgres=True)
+
+    # A second, still-running record is reconciled by app startup.
+    from fastapi.testclient import TestClient
+
+    from backend.config import BackendConfig
+    from backend.main import create_app
+
+    store = PostgresStore(live_db_url)
+    orphan = new_investigation("9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump", None)
+    store.save_investigation(orphan)
+    config = BackendConfig(
+        frontend_origin="http://localhost:3000",
+        port=8000,
+        database_url=None,
+        solana_rpc_url="https://api.mainnet-beta.solana.com",
+        accounting_path=None,
+        evidence_dir=Path("/tmp/tp-evidence"),
+        coingecko_key_configured=False,
+        llm_provider_configured=False,
+    )
+    client = TestClient(create_app(config=config, store=PostgresStore(live_db_url)))
+    resp = client.get(f"/api/investigations/{orphan['investigation_id']}")
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "failed"
+    assert "restart" in resp.json()["error"]

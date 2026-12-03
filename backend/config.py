@@ -5,13 +5,22 @@ Env vars (see ``backend/README.md`` for the full list):
 ``TAILPROOF_ACCOUNTING_PATH``, ``TAILPROOF_EVIDENCE_DIR``,
 ``LLM_PROVIDER`` / ``LLM_API_KEY`` (read by Track E's provider code,
 not here), ``COINGECKO_API_KEY`` (read by the engine's config),
-``TAILPROOF_ENV`` (``development`` default, ``production``).
+``TAILPROOF_ENV`` (``development`` default, ``production``),
+``TAILPROOF_HEALTH_LIVE_USAGE`` (``1`` re-enables a live CoinGecko
+``/key`` read from ``/health``; default off — see below).
 
 Production guard (D-30): when ``TAILPROOF_ENV=production``,
 ``DATABASE_URL`` is mandatory and the store is verified against
 live PostgreSQL at startup — the application must fail startup
 rather than silently fall back to MemoryStore. Development and
 tests keep deliberate MemoryStore use.
+
+``/health`` no-live-cost mode (E2, 3 Dec 2026): by default
+``/health`` never triggers a live CoinGecko ``/key`` call — it
+reports usage only from the existing usage cache, or
+``unavailable`` when no fresh cached value exists. Set
+``TAILPROOF_HEALTH_LIVE_USAGE=1`` to re-enable the live read
+when the founder explicitly wants it.
 """
 
 from __future__ import annotations
@@ -45,6 +54,11 @@ class BackendConfig:
     # opt-in via TAILPROOF_ENV so local dev and tests stay on
     # deliberate MemoryStore unless they ask for the guard.
     environment: str = "development"
+    # /health no-live-cost mode (E2): False (default) means /health
+    # never triggers a live CoinGecko /key call — usage comes from
+    # the existing cache or reports unavailable. True re-enables
+    # the live read (TAILPROOF_HEALTH_LIVE_USAGE=1).
+    health_live_usage: bool = False
 
     @property
     def require_postgres(self) -> bool:
@@ -94,4 +108,5 @@ def load_backend_config() -> BackendConfig:
         ),
         llm_provider=os.environ.get("LLM_PROVIDER", "").strip().lower(),
         environment=environment,
+        health_live_usage=os.environ.get("TAILPROOF_HEALTH_LIVE_USAGE") == "1",
     )

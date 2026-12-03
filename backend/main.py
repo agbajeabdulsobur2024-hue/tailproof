@@ -6,12 +6,16 @@ Endpoints (the frontend builds against exactly this surface):
   "coingecko": {"used": N, "limit": 500000},
   "store": "postgres" | "memory",
   "database": {"status": "ok" | "unavailable" | "not_configured"}}``.
-  The CoinGecko monthly total is read live from ``/key`` (60 s cache so a
-  health-check loop does not burn a call per probe). When the
-  lookup fails, ``coingecko`` reports ``{"status": "unavailable",
-  "limit": 500000, "used": null}`` — never a faked number.
-  ``store`` names the active storage backend so a production deploy
-  can be distinguished from a MemoryStore fallback at a glance.
+  The CoinGecko monthly total is NEVER read live by default
+  (no-live-cost mode, E2, 3 Dec 2026): it comes from the existing
+  usage cache when a fresh value is present, and otherwise
+  ``coingecko`` reports ``{"status": "unavailable",
+  "limit": 500000, "used": null}`` — never a faked number and
+  never a live ``/key`` call. The live read is re-enabled only
+  with ``TAILPROOF_HEALTH_LIVE_USAGE=1``
+  (``BackendConfig.health_live_usage``). ``store`` names the
+  active storage backend so a production deploy can be
+  distinguished from a MemoryStore fallback at a glance.
   ``database`` reports Postgres readiness from a cached lightweight
   ``SELECT 1`` (30 s cache, so health stays cheap); it reports,
   it does not fail the check — the fail-loud mechanism is the
@@ -57,7 +61,13 @@ from pydantic import BaseModel, Field
 from backend import __version__
 from backend.assistant import handle_assistant
 from backend.config import BackendConfig, load_backend_config
-from backend.engine import get_coingecko_usage_live, run_investigation
+from backend.engine import (
+    _KEY_CACHE_TTL_S,
+    _key_cache,
+    _key_cache_lock,
+    get_coingecko_usage_live,
+    run_investigation,
+)
 from backend.store import create_store, new_investigation, new_session
 from backend.tools import build_tools
 from tailproof.service import validate_mint_address
@@ -112,6 +122,26 @@ def _database_status(store) -> dict:
     return value
 
 
+def _cached_coingecko_usage() -> dict | None:
+    """Fresh cached CoinGecko usage, or None when none exists.
+
+    Read-only view of the usage cache owned by :mod:`backend.engine`
+    — this never triggers a live ``/key`` call and never changes the
+    cache (``backend/engine.py`` is untouched; the cache is read,
+    not modified). A stale entry (older than the cache TTL) counts
+    as absent: reporting an old monthly total as current would
+    mislead, so /health reports unavailable instead.
+    """
+    now = time.monotonic()
+    with _key_cache_lock:
+        if (
+            _key_cache["value"] is not None
+            and now - _key_cache["at"] < _KEY_CACHE_TTL_S
+        ):
+            return dict(_key_cache["value"])
+    return None
+
+
 # -- request bodies ---------------------------------------------------------
 
 class InvestigateRequest(BaseModel):
@@ -127,6 +157,28 @@ class AssistantRequest(BaseModel):
 
 
 # -- app factory ------------------------------------------------------------
+
+def _store_503(exc: Exception) -> HTTPException:
+    """Map a store failure to a plain-language 503.
+
+    A database that dies after startup must not surface as an
+    unhandled 500: the user gets a retryable, plain-language
+    error, and the server log carries the cause. HTTPExceptions
+    raised by the caller (422/404 validation) are never routed
+    through here.
+    """
+    logger.warning(json.dumps({
+        "event": "store_unavailable",
+        "error": str(exc) or exc.__class__.__name__,
+    }))
+    return HTTPException(
+        status_code=503,
+        detail=(
+            "The investigation store is unavailable right now. "
+            "Please try again shortly."
+        ),
+    )
+
 
 def _plain_investigation_error(exc: BaseException) -> str:
     """Map a runner exception to a plain-language failure kind.
@@ -388,7 +440,18 @@ def create_app(
 
     @app.get("/health")
     def health():
-        usage = get_coingecko_usage_live(config)
+        # No-live-cost mode (E2, 3 Dec 2026): /health never triggers
+        # a live CoinGecko /key call by default — a health-check loop
+        # used to burn one credit per fresh process (the +2 credits
+        # in Track 1's verification). Usage comes from the existing
+        # cache when a fresh value is present; otherwise it reports
+        # unavailable rather than calling live. The live read is
+        # re-enabled only with TAILPROOF_HEALTH_LIVE_USAGE=1
+        # (config.health_live_usage).
+        if config.health_live_usage:
+            usage = get_coingecko_usage_live(config)
+        else:
+            usage = _cached_coingecko_usage()
         if usage is None:
             coingecko = {
                 "status": "unavailable",
@@ -411,7 +474,10 @@ def create_app(
             mint = validate_mint_address(body.mint)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
-        record = start_investigation(mint, body.pool)
+        try:
+            record = start_investigation(mint, body.pool)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
         return {
             "investigation_id": record["investigation_id"],
             "status": "running",
@@ -419,7 +485,10 @@ def create_app(
 
     @app.get("/api/investigations/{investigation_id}")
     def get_investigation(investigation_id: str):
-        record = store.get_investigation(investigation_id)
+        try:
+            record = store.get_investigation(investigation_id)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
         if record is None:
             raise HTTPException(
                 status_code=404,
@@ -430,8 +499,12 @@ def create_app(
     @app.get("/api/investigations")
     def list_investigations(limit: int = 20):
         limit = max(1, min(int(limit), 100))
+        try:
+            records = store.list_investigations(limit=limit)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
         summaries = []
-        for record in store.list_investigations(limit=limit):
+        for record in records:
             summaries.append({
                 "investigation_id": record["investigation_id"],
                 "status": record["status"],
@@ -460,25 +533,33 @@ def create_app(
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc))
         investigation_id = body.investigation_id
-        if investigation_id is not None:
-            if store.get_investigation(investigation_id) is None:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"unknown investigation: {investigation_id}",
-                )
-        if body.session_id:
-            session = store.get_session(body.session_id)
-        else:
-            session = None
+        try:
+            if investigation_id is not None:
+                if store.get_investigation(investigation_id) is None:
+                    raise HTTPException(
+                        status_code=404,
+                        detail=f"unknown investigation: {investigation_id}",
+                    )
+            if body.session_id:
+                session = store.get_session(body.session_id)
+            else:
+                session = None
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
         if session is None:
             # Unknown session id (e.g. after a restart with the memory
             # store): start a fresh session rather than failing the
             # turn. The response carries the new session id.
             session = new_session()
-        return handle_assistant(
-            store, tools, session, body.message.strip(),
-            mint, investigation_id,
-        )
+        try:
+            return handle_assistant(
+                store, tools, session, body.message.strip(),
+                mint, investigation_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
 
     return app
 

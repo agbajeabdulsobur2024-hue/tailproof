@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { InvestigationSummary } from "@/lib/types";
 import { INSUFFICIENT_EVIDENCE } from "@/lib/types";
@@ -12,16 +11,28 @@ function verdictBadge(inv: InvestigationSummary) {
   if (!inv.verdict) return <Badge variant="muted">No verdict</Badge>;
   if (inv.verdict === INSUFFICIENT_EVIDENCE)
     return <Badge variant="warn">Insufficient evidence</Badge>;
-  return <Badge variant="accent">Checks run — no risk conclusion</Badge>;
+  // Full verdict wording on desktop; the short form on phones, where
+  // the row is already 4 lines tall and the full verdict appears in
+  // the reason line below (R-13).
+  return (
+    <Badge variant="accent">
+      <span className="sm:hidden">Checks run</span>
+      <span className="hidden sm:inline">
+        Checks run — no risk conclusion
+      </span>
+    </Badge>
+  );
 }
 
 /**
- * P0 history surface: the recent-investigations list on screen A.
- * A compact, table-like list — mint, verdict, timestamp, duration —
- * with no card per row and no operations metadata (the per-run
- * CoinGecko call count is not shown here or anywhere in the UI).
- * Historical findings are labelled with their timestamp — they are
- * not current market conditions.
+ * P0 history surface: the recent-investigations monitor (MON) on
+ * screen A (terminal.html §3.1, §7). A compact table-like list —
+ * mint, verdict, timestamp, duration — with no card per row and no
+ * operations metadata (the per-run CoinGecko call count is not
+ * shown here or anywhere in the UI). Historical findings are
+ * labelled with their timestamp — they are not current market
+ * conditions. Long mints truncate in the middle; the full mint is
+ * the investigation itself, one tap away.
  */
 export function RecentInvestigations({
   items,
@@ -33,8 +44,8 @@ export function RecentInvestigations({
   return (
     <section id="recent" aria-label="Recent investigations" className="scroll-mt-20">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Recent investigations
+        <h2 className="font-mono text-xs uppercase tracking-[0.14em] text-fg">
+          Recent — Mon
         </h2>
         <span className="text-xs text-fg-faint">
           Historical findings — not current market conditions
@@ -59,10 +70,10 @@ export function RecentInvestigations({
             <li key={inv.investigation_id}>
               <Link
                 href={`/investigations/${inv.investigation_id}`}
-                className="flex flex-col gap-1 py-3 transition-colors hover:bg-surface-2/50 sm:flex-row sm:items-center sm:gap-4 sm:px-2"
+                className="group flex min-w-0 flex-col gap-1 py-3 transition-colors hover:bg-surface-2 sm:flex-row sm:items-center sm:gap-4 sm:px-2"
               >
                 <span className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="font-mono text-sm break-all">
+                  <span className="min-w-0 font-mono text-sm break-all group-hover:underline group-hover:underline-offset-4">
                     {shortAddress(inv.mint, 8, 8)}
                   </span>
                   {verdictBadge(inv)}
@@ -74,9 +85,8 @@ export function RecentInvestigations({
                   {inv.duration_s !== null && inv.duration_s !== undefined && (
                     <span className="tabular-nums">{inv.duration_s}s</span>
                   )}
-                  <span className="inline-flex items-center gap-1 text-fg-muted">
-                    Open
-                    <ArrowRight className="size-3.5" aria-hidden />
+                  <span className="inline-flex items-center gap-1 font-mono text-fg-muted">
+                    Open ›
                   </span>
                 </span>
                 {inv.verdict_reason && (

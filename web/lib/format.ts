@@ -58,6 +58,25 @@ export function formatUtc(iso: string | null | undefined): string {
   return d.toISOString().replace("T", " ").replace("Z", " UTC");
 }
 
+/** Short UTC timestamp for dense cells ("27 Oct 2026, 19:13 UTC") —
+ *  additive helper (R-19). The full value stays in `title`. */
+export function formatUtcShort(iso: string | null | undefined): string {
+  if (!iso) return UNKNOWN;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return (
+    d.toLocaleString("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: "UTC",
+    }) + " UTC"
+  );
+}
+
 /** "Generated 3 Dec 2026, 07:51 UTC" — the freshness label for a report. */
 export function formatGeneratedAt(iso: string | null | undefined): string {
   if (!iso) return UNKNOWN;
@@ -72,6 +91,59 @@ export function formatGeneratedAt(iso: string | null | undefined): string {
     hour12: false,
     timeZone: "UTC",
   }) + " UTC";
+}
+
+/** Middle-truncate a SHA-256 hash for display (settled decision D1):
+ *  the full value stays available via copy / on request, never in the
+ *  visible text. Short values pass through unchanged. */
+export function truncateHash(
+  value: string | null | undefined,
+  head = 12,
+  tail = 8,
+): string {
+  if (!value) return UNKNOWN;
+  if (value.length <= head + tail + 3) return value;
+  return `${value.slice(0, head)}…${value.slice(-tail)}`;
+}
+
+/**
+ * Boundary-liquidity figure qualified by its Route C classification
+ * (display only — the engine's value and classification are
+ * unchanged):
+ * - EXACT (or unclassified): the figure as-is.
+ * - APPROXIMATE: prefixed with ≈ — a defensible estimate, never an
+ *   exact figure; a precise-looking dollar amount on its own would
+ *   read as exact.
+ * - UNAVAILABLE: "Unknown" — required evidence is missing or
+ *   contradictory, so the number the engine computed is not a
+ *   usable measurement and is never shown as one. (service.py sets
+ *   boundary_liquidity_usd regardless of classification, so the
+ *   figure must be withheld here, not merely badged.)
+ */
+export function formatBoundaryLiquidity(
+  value: string | number | null | undefined,
+  classification: string | null | undefined,
+): string {
+  if (classification === "UNAVAILABLE") return UNKNOWN;
+  const formatted = formatUsd(value);
+  if (formatted === UNKNOWN) return UNKNOWN;
+  if (classification === "APPROXIMATE") return `≈${formatted}`;
+  return formatted;
+}
+
+/** One-decimal share of a total, e.g. 9 of 17 → "52.9%". */
+export function formatShare(count: number, total: number): string {
+  if (!total || total <= 0) return UNKNOWN;
+  return `${((count / total) * 100).toFixed(1)}%`;
+}
+
+/** De-snake-case an engine classification-reason code into plain
+ *  language ("missing_boundary_trade" → "Missing boundary trade").
+ *  Mechanical rewording only — the reason itself is the engine's. */
+export function humanizeReasonCode(code: string): string {
+  const words = code.replace(/_/g, " ").trim().toLowerCase();
+  if (!words) return code;
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export function solscanTxUrl(signature: string): string {

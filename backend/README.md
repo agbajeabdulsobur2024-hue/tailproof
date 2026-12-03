@@ -34,6 +34,7 @@ calls.
 | `COINGECKO_API_KEY` | No | Unset → requests go through the registered helper (inside Muse). Set → direct transport. Never commit a key. |
 | `SOLANA_RPC_URL` | No | `https://api.mainnet-beta.solana.com` (public, keyless) |
 | `TAILPROOF_ACCOUNTING_PATH` | No | JSON file persisting CoinGecko request counts across restarts. Unset → in-memory counts only. |
+| `TAILPROOF_HEALTH_LIVE_USAGE` | No | Unset / anything but `1` (default): `/health` never triggers a live CoinGecko `/key` call — usage comes from the existing cache when fresh, else `unavailable`. Set `1` to re-enable the live read (founder opt-in only; a health-check loop otherwise burns one credit per fresh process). |
 | `TAILPROOF_EVIDENCE_DIR` | No | `evidence/checks` under the repo root (write-once evidence store, same as the CLI). |
 | `LLM_PROVIDER` / `LLM_API_KEY` | No | Read by Track E's provider code (`src/tailproof/ai/`). Unset → the assistant degrades to a deterministic reply quoted from the stored report (`fallback: true`). |
 
@@ -44,10 +45,7 @@ No Railway-specific logic lives in this app. Railway provides
 ## API
 
 - `GET /health` → `{"status":"ok","version":"0.1.0","coingecko":{"used":N,"limit":500000},"store":"postgres"|"memory","database":{"status":"ok"|"unavailable"|"not_configured"}}`.
-  The monthly total is read live from CoinGecko `/key` (60 s cache
-  so health probes don't burn a call each). If the lookup fails,
-  `coingecko` is `{"status":"unavailable","used":null,"limit":500000}` —
-  never a faked number. `store` names the active storage backend;
+  The monthly total is NEVER read live by default (no-live-cost mode, E2): it comes from the existing usage cache when a fresh value is present, and otherwise `coingecko` is `{"status":"unavailable","used":null,"limit":500000}` — never a faked number, never a live `/key` call. `TAILPROOF_HEALTH_LIVE_USAGE=1` re-enables the live read. `store` names the active storage backend;
   `database` reports Postgres readiness from a cached lightweight
   `SELECT 1` (30 s cache). In production the startup guard (D-30)
   refuses to start without a reachable, schema-ready PostgreSQL, so
@@ -85,8 +83,28 @@ assistant with a mocked provider (tool call executed, follow-up keeps
 context without repeating the mint), assistant with no provider
 (`fallback: true`, deterministic reply from the stored report),
 MemoryStore round-trips, and PostgresStore against a mocked
-connection (no local Postgres exists — live verification happens at
-Railway deploy). One live-engine test (JOB mint) proves the real
+connection. The gated live-store tests run against a real local
+PostgreSQL 16 (see "Local PostgreSQL" below); production Postgres
+verification still happens at Railway deploy. One live-engine test (JOB mint) proves the real
 engine is wired, not a mock; it is skipped unless
 `TAILPROOF_LIVE_TEST=1` is set, so the default suite stays fast and
 does not consume CoinGecko calls.
+
+## Local PostgreSQL
+
+Local PostgreSQL lives outside the repo (and outside `/home/hatch`):
+a VM replacement wipes it — reinstall with:
+
+```bash
+apt install postgresql-16
+pg_ctlcluster 16 main start
+sudo -u postgres psql -c "CREATE USER tailproof PASSWORD 'tailproof-local' CREATEDB;"
+sudo -u postgres psql -c "CREATE DATABASE tailproof OWNER tailproof;"
+```
+
+Then run the gated live-store tests (throwaway DB per run):
+
+```bash
+DATABASE_URL=postgresql://tailproof:tailproof-local@127.0.0.1:5432/tailproof \
+  TAILPROOF_LIVE_POSTGRES=1 .venv/bin/python -m pytest tests/backend/test_store_live.py -q
+```

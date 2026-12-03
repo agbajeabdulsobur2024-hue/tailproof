@@ -1,35 +1,71 @@
 @import "tailwindcss";
 
 /*
- * Tailproof visual direction (brief §6, governs):
- * deep charcoal / near-black ground, graphite surfaces, restrained
- * electric lime accent, white / soft-grey type, hairline borders,
- * restrained motion. Premium intelligence workspace — NOT a generic
- * crypto dashboard, trading-signals site, or generic AI chatbot.
+ * TAILPROOF — Analytical Terminal (D-33, founder 3 Dec 2026).
+ * Direction source: design/directions-v2/terminal.html §2 (+ §9 as
+ * resolved by D-33). Ground #080B10, terminal panels #000000, chrome
+ * #0B1017 / #101720. Functional amber #FFA028 ONLY in the roles the
+ * direction specifies: command input + caret, <GO>, active function
+ * code, measurable mark, EXACT, text selection. Amber never means
+ * "good". Lime is gone — not retained for consistency.
  *
- * Tailwind v4 theme tokens. Surfaces stay dark in both colour
- * schemes: this app is dark-only by design, so there is no light
- * theme to fall back to.
+ * Zero border-radius, no gradients, no glow, no shadows. Mono-first
+ * tabular figures; system sans for prose. Dark-only by design.
  */
 @theme {
-  --color-ink: #0a0a0b; /* page ground — near-black */
-  --color-surface: #121214; /* graphite card surface */
-  --color-surface-2: #17171a; /* raised surface */
-  --color-surface-3: #1e1e22; /* hover / input surface */
-  --color-line: #26262b; /* hairline borders and dividers */
-  --color-line-strong: #34343b;
-  --color-fg: #f4f4f5; /* primary type — near-white */
-  --color-fg-muted: #a1a1aa; /* soft-grey secondary type */
-  --color-fg-faint: #71717a; /* tertiary type */
-  --color-accent: #a3e635; /* restrained electric lime */
-  --color-accent-dim: #84cc16;
-  --color-accent-ink: #1a2e05; /* dark text on a lime fill */
-  --color-warn: #fbbf24; /* amber — INSUFFICIENT EVIDENCE / PARTIAL */
-  --color-danger: #f87171; /* errors / failed */
-  --color-info: #7dd3fc; /* informational notes */
+  --color-ink: #080b10; /* page ground — approved obsidian */
+  --color-surface: #000000; /* terminal panels — pure black (C4) */
+  --color-surface-2: #0b1017; /* chrome — command bar, status bar */
+  --color-surface-3: #101720; /* chrome — panel headers, raised */
+  --color-line: #202c39; /* hairline borders */
+  --color-line-strong: #293746; /* standard borders */
+  --color-line-hard: #394b5d; /* strong borders */
+  --color-fg: #f3f6fa; /* primary type */
+  --color-fg-muted: #a6b2c2; /* secondary type */
+  --color-fg-faint: #778596; /* muted type */
+  --color-fg-dim: #536170; /* dim type */
+  --color-accent: #ffa028; /* functional amber — see header note */
+  --color-accent-dim: #c77f1a; /* amber border / dim amber */
+  --color-accent-bright: #ffb54d; /* primary hover — brighter, never dimmer (R-40) */
+  --color-accent-ink: #000000; /* text on an amber fill */
+  --color-warn: #f2b85b; /* PARTIAL / cap marker */
+  --color-danger: #f17878; /* failed only */
+  --color-info: #79afff; /* links / info / OBSERVED */
+  --color-ok: #54d69a; /* completed state only, never a judgement */
+  --color-unknown: #8793a3; /* UNKNOWN — grey, never red */
+  --color-violet: #a78bfa; /* data only, sparing */
 
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono",
+    "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /*
+   * Type roles (R-01, R-02) — three voices, no new font:
+   * - display: Geist sans, semibold, tight tracking — token name,
+   *   verdict sentence, section titles, finding titles (used via
+   *   font-sans + font-semibold + tracking-tight at the call site).
+   * - body: sans, text-sm/leading-relaxed — already the default.
+   * - technical: Geist mono, tabular — data only (addresses, hashes,
+   *   figures, codes, timestamps, tags).
+   * One label scale (R-02): text-label (11px tracked-wide labels)
+   * and text-caption (12px captions) replace the scattered
+   * text-[11px]/text-xs + tracking-widest pairs.
+   */
+  --text-label: 0.6875rem;
+  --text-label--line-height: 1.45;
+  --text-label--letter-spacing: 0.14em;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.5;
+
+  /* Zero border-radius everywhere (terminal.html §2). */
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-2xl: 0;
+  --radius-3xl: 0;
+  --radius-full: 0;
 }
 
 :root {
@@ -38,6 +74,10 @@
 
 html {
   background: var(--color-ink);
+  /* mobile-native: no tap flash; pull-to-refresh must not hijack
+     the app's own scroll. */
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
 }
 
 body {
@@ -46,13 +86,21 @@ body {
   font-family: var(--font-sans);
 }
 
-/* Never allow page-level horizontal overflow (brief §7): long
-   addresses and hashes wrap or truncate inside their own components. */
+/* Mono data never reflows: tabular figures everywhere mono is used. */
+code,
+.font-mono {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Never allow page-level horizontal overflow: long addresses and
+   hashes wrap or truncate inside their own components. */
 html,
 body {
   overflow-x: clip;
 }
 
+/* Amber selection: a functional state (what the reader selected),
+   kept per terminal.html §2 — not chrome. */
 ::selection {
   background: var(--color-accent);
   color: var(--color-accent-ink);
@@ -63,3 +111,32 @@ body {
   scrollbar-width: thin;
   scrollbar-color: var(--color-line-strong) transparent;
 }
+
+/* Mobile-native baseline (mobile-native skill):
+   - inputs never zoom the page on coarse pointers: 16px minimum;
+   - taps fire immediately and give press feedback via :active;
+   - controls are not selectable text (content stays selectable). */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+button,
+a,
+[role="button"] {
+  touch-action: manipulation;
+}
+
+button,
+[role="button"] {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Hover is a fine-pointer capability only — touch must never leave
+   a stuck hover state behind (Tailwind v4 hover: already compiles
+   to @media (hover: hover); this guards hand-written :hover). */

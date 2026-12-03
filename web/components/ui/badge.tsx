@@ -2,18 +2,27 @@ import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
+/**
+ * Terminal tags (terminal.html §2 `.tag`): square, hairline, mono,
+ * uppercase. Colour never carries meaning alone — every tag also
+ * carries its word. Variant NAMES are unchanged (default / accent /
+ * warn / danger / info / muted / outline); only the rendering is
+ * Terminal. Amber only for `accent` (EXACT); PARTIAL is `warn`;
+ * UNKNOWN is grey (`muted`) — never red.
+ */
 const badgeVariants = cva(
-  "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap",
+  "inline-flex items-center border px-1.5 py-px font-mono text-[10px] uppercase leading-4 tracking-[0.08em] whitespace-nowrap",
   {
     variants: {
       variant: {
-        default: "border-line bg-surface-3 text-fg",
-        accent: "border-accent/40 bg-accent/10 text-accent",
-        warn: "border-warn/40 bg-warn/10 text-warn",
-        danger: "border-danger/40 bg-danger/10 text-danger",
-        info: "border-info/40 bg-info/10 text-info",
-        muted: "border-line bg-surface text-fg-faint",
+        default: "border-line-hard text-fg-muted",
+        accent: "border-accent-dim text-accent",
+        warn: "border-warn text-warn",
+        danger: "border-danger text-danger",
+        info: "border-info text-info",
+        muted: "border-line text-fg-faint",
         outline: "border-line-strong text-fg-muted",
+        violet: "border-violet text-violet",
       },
     },
     defaultVariants: {

@@ -1,17 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import {
-  Check,
-  Copy,
-  Loader2,
-  MessageSquareText,
-  RotateCcw,
-  Send,
-  Wrench,
-  X,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Check, Copy, Loader2, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Markdown } from "@/lib/markdown";
@@ -43,7 +33,7 @@ const AUTOSENT_KEY = (investigationId: string) =>
 
 /**
  * Plain-language label for a tool the assistant called (audit D8).
- * The badge stays as provenance — what the assistant did — but the
+ * The label stays as provenance — what the assistant did — but the
  * raw function name is internal wiring, not customer-facing text.
  * Unknown tools fall back to a generic label rather than the name.
  */
@@ -137,7 +127,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
       }}
-      className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-fg-faint transition-colors hover:text-fg"
+      className="inline-flex items-center gap-1 px-1 py-1 text-xs text-fg-faint hover:text-fg"
     >
       {copied ? (
         <Check className="size-3.5 text-accent" aria-hidden />
@@ -150,13 +140,16 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 /**
- * Screen C — AI investigation assistant.
+ * Screen C — AI investigation assistant, the ASK function
+ * (terminal.html §6).
  *
- * SINGLE instance: the investigation page mounts this component
- * once, and CSS switches it between a right-hand panel (lg+) and a
- * full-screen sheet (below lg), so the transcript survives a
- * breakpoint change. The transcript is persisted in localStorage
- * per investigation and restored on reopen.
+ * Terminal shape, not a chat product: plain paragraphs with speaker
+ * labels (You / Tailproof), separated by hairlines — no bubbles, no
+ * rounded message cards, no avatar, no greeting. Amber appears only
+ * on the ASK button and the sending state. The panel is one instance
+ * mounted by the investigation page: a docked side panel at lg+ and
+ * the third standalone phone below lg, so the transcript survives
+ * view and breakpoint changes alike.
  *
  * It talks only to the backend assistant endpoint, which owns
  * session context and tool calls; the frontend never invents an
@@ -168,6 +161,10 @@ function CopyButton({ text, label }: { text: string; label: string }) {
  * banner distinguishes the two fallback reasons the backend
  * reports: "not_configured" (no LLM set up) and "provider_failed"
  * (a configured model failed this turn).
+ *
+ * Motion: none. Asking is a keyboard action used repeatedly, so per
+ * the animate skill's gate it must not animate — view switches and
+ * scrolling after a send are instant, never smooth.
  */
 export function AssistantPanel({
   mint,
@@ -175,14 +172,27 @@ export function AssistantPanel({
   ready,
   initialQuestion,
   onClose,
+  contextLabel,
+  externalAsk,
+  askDisabledReason,
 }: {
   mint: string;
   investigationId: string;
   /** True once the investigation completed or failed. */
   ready: boolean;
   initialQuestion?: string | null;
-  /** Sheet close button (below lg only); the lg panel has no close. */
+  /** Panel close control (dismisses at lg+, returns to the report
+   *  below lg). */
   onClose?: () => void;
+  /** Token label for the header context line, e.g. "JOB". */
+  contextLabel?: string | null;
+  /** A question sent from the ASK docked strip: when the nonce
+   *  changes, the panel sends the text (or focuses the input when
+   *  the text is empty). */
+  externalAsk?: { text: string; nonce: number } | null;
+  /** When set, asking is disabled and this plain-language reason is
+   *  shown instead (failed investigation, or still running). */
+  askDisabledReason?: string | null;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
     // Lazy initializer: restore the persisted transcript once.
@@ -217,6 +227,8 @@ export function AssistantPanel({
   });
   const autoSentRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const externalAskRef = useRef<{ text: string; nonce: number } | null>(null);
   const idRef = useRef(0);
   const messagesRef = useRef(messages);
 
@@ -236,13 +248,17 @@ export function AssistantPanel({
     }
   }, [messages, investigationId]);
 
+  // Instant scroll, never smooth: sending is a keyboard action and
+  // the animate skill's gate forbids animating it.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
   }, [messages, sending]);
+
+  const askDisabled = sending || !ready || askDisabledReason != null;
 
   async function send(text: string, opts?: { appendUser?: boolean }) {
     const trimmed = text.trim();
-    if (!trimmed || sending) return;
+    if (!trimmed || sending || askDisabledReason != null) return;
     setError(null);
     setSending(true);
     const appendUser = opts?.appendUser ?? true;
@@ -253,7 +269,6 @@ export function AssistantPanel({
         content: trimmed,
         // send() is an event/effect-driven action, never render; the
         // timestamp is recorded at send time by design.
-        // eslint-disable-next-line react-hooks/purity
         ts: Date.now(),
       };
       setMessages((m) => [...m, userMsg]);
@@ -298,6 +313,26 @@ export function AssistantPanel({
       setSending(false);
     }
   }
+
+  /** A question from the ASK docked strip: send it once per nonce,
+   *  or focus the panel input when the strip sent no text. The send
+   *  is deferred past the commit: the strip's submit is a user
+   *  event, not render work, so sending synchronously inside this
+   *  effect would be a cascading render. */
+  useEffect(() => {
+    if (!externalAsk) return;
+    if (externalAskRef.current?.nonce === externalAsk.nonce) return;
+    externalAskRef.current = externalAsk;
+    if (!externalAsk.text.trim()) {
+      inputRef.current?.focus();
+      return;
+    }
+    const timer = setTimeout(() => void send(externalAsk.text), 0);
+    return () => clearTimeout(timer);
+    // send is intentionally not a dependency: this effect answers
+    // the strip's nonce, not the current send closure.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalAsk]);
 
   /** Re-ask the question behind an assistant reply, replacing it. */
   function retry(messageId: number) {
@@ -351,37 +386,40 @@ export function AssistantPanel({
 
   const lastMessage = messages[messages.length - 1];
   const showFollowUps =
-    !sending && lastMessage?.role === "assistant" && ready;
+    !sending && lastMessage?.role === "assistant" && ready && askDisabledReason == null;
 
   return (
-    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col lg:h-[calc(100vh-5rem)]">
+    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col lg:h-[calc(100dvh-5rem)]">
       <div className="border-b border-line pb-3">
         <div className="flex items-start justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
-            <MessageSquareText className="size-4 text-accent" aria-hidden />
-            Investigation assistant
+          <h2 className="font-mono text-xs font-semibold uppercase tracking-widest">
+            <span className="text-accent">ASK</span>
+            <span className="text-fg"> — Assistant</span>
+            {contextLabel && (
+              <span className="font-normal normal-case tracking-normal text-fg-muted">
+                {" "}· Context: {contextLabel}
+              </span>
+            )}
           </h2>
           {onClose && (
             <button
               type="button"
               onClick={onClose}
               aria-label="Close assistant"
-              className="rounded-md p-1.5 text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              className="p-1.5 text-fg-muted hover:text-fg"
             >
               <X className="size-5" aria-hidden />
             </button>
           )}
         </div>
-        <p className="mt-1 text-xs leading-relaxed text-fg-muted">
-          Ask follow-up questions about this token. The assistant keeps
-          the investigation in context — you don&apos;t need to repeat
-          the mint address.
+        <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+          Ask follow-up questions — the investigation stays in context.
         </p>
         {fallbackReason !== null && (
-          <p className="mt-2 rounded-md border border-warn/40 bg-warn/10 px-2.5 py-2 text-xs leading-relaxed text-warn">
+          <p className="mt-2 border-l-2 border-line-strong pl-3 text-xs leading-relaxed text-fg-muted">
             {fallbackReason === "provider_failed"
-              ? "The configured language model is unavailable right now, so answers are quoted from the stored investigation report — not generated AI. The report itself is still shown in full."
-              : "No language model is configured for this deployment, so answers are quoted from the deterministic investigation report — not generated AI. The report itself is still shown in full."}
+              ? "The language model is unavailable — answers are quoted from the stored report, not generated."
+              : "No language model is configured — answers are quoted from the stored report, not generated."}
           </p>
         )}
       </div>
@@ -393,7 +431,7 @@ export function AssistantPanel({
         {messages.length === 0 && !sending && (
           <div className="space-y-2 text-sm text-fg-muted">
             <p>Try asking:</p>
-            <ul className="space-y-1.5">
+            <ul className="divide-y divide-line border-y border-line">
               {[
                 "What's happening with this token?",
                 "Is the volume suspicious?",
@@ -403,57 +441,50 @@ export function AssistantPanel({
                   <button
                     type="button"
                     onClick={() => void send(q)}
-                    disabled={!ready}
-                    className="rounded-full border border-line bg-surface-2 px-3 py-1.5 text-xs text-fg-muted transition-colors hover:border-line-strong hover:text-fg disabled:opacity-50"
+                    disabled={askDisabled}
+                    className="flex min-h-11 w-full touch-manipulation items-center gap-2 py-2 text-left text-sm text-fg select-none disabled:opacity-50"
                   >
+                    <span aria-hidden className="text-fg-faint">›</span>
                     {q}
                   </button>
                 </li>
               ))}
             </ul>
-            {!ready && (
-              <p className="text-xs text-fg-faint">
-                The investigation is still running — you can ask once
-                the report is ready.
-              </p>
-            )}
           </div>
         )}
         {messages.map((m) => (
           <div
             key={m.id}
-            className={cn(
-              "rounded-lg border p-3",
-              m.role === "user"
-                ? "ml-6 border-line-strong bg-surface-2"
-                : "mr-2 border-line bg-surface",
-            )}
+            className="min-w-0 border-t border-line pt-3 first:border-t-0 first:pt-0"
           >
-            <p className="mb-1 flex flex-wrap items-center gap-x-2 text-xs font-medium text-fg-faint">
-              <span>{m.role === "user" ? "You" : "Tailproof"}</span>
+            <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-fg-faint">
+              <span className="text-sm font-semibold tracking-tight text-fg">
+                {m.role === "user" ? "You" : "Tailproof"}
+              </span>
               {m.fallback && (
-                <Badge variant="warn">deterministic quote</Badge>
+                <span className="font-mono uppercase tracking-widest">
+                  Deterministic quote
+                </span>
               )}
-              <span className="ml-auto font-normal tabular-nums">
+              {m.role === "assistant" && m.provider && (
+                <span className="font-mono">Provider: {m.provider}</span>
+              )}
+              <span className="ml-auto tabular-nums">
                 {formatTime(m.ts)}
               </span>
             </p>
-            {m.role === "assistant" ? (
-              <Markdown text={m.content} />
-            ) : (
-              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-fg">
-                {m.content}
-              </p>
-            )}
+            <div className="mt-1.5 min-w-0 text-sm leading-relaxed break-words text-fg">
+              {m.role === "assistant" ? (
+                <Markdown text={m.content} />
+              ) : (
+                <p className="whitespace-pre-wrap break-words">{m.content}</p>
+              )}
+            </div>
             {m.toolCalls && m.toolCalls.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {m.toolCalls.map((t, i) => (
-                  <Badge key={i} variant="outline">
-                    <Wrench className="mr-1 size-3" aria-hidden />
-                    {toolLabel(t.name)}
-                  </Badge>
-                ))}
-              </div>
+              <p className="mt-2 text-xs leading-relaxed text-fg-muted">
+                Tools —{" "}
+                {m.toolCalls.map((t) => toolLabel(t.name)).join(" · ")}
+              </p>
             )}
             {m.evidenceRefs && m.evidenceRefs.length > 0 && (
               <details className="mt-2">
@@ -469,14 +500,14 @@ export function AssistantPanel({
                 </ul>
               </details>
             )}
-            <div className="mt-2 flex items-center gap-1 border-t border-line pt-2">
+            <div className="mt-2 flex items-center gap-3">
               <CopyButton text={m.content} label="Copy message" />
               {m.role === "assistant" && (
                 <button
                   type="button"
                   onClick={() => retry(m.id)}
-                  disabled={sending || !ready}
-                  className="inline-flex items-center gap-1 rounded px-1.5 py-1 text-xs text-fg-faint transition-colors hover:text-fg disabled:opacity-50"
+                  disabled={sending || !ready || askDisabledReason != null}
+                  className="inline-flex items-center gap-1 px-1 py-1 text-xs text-fg-faint hover:text-fg disabled:opacity-50"
                 >
                   <RotateCcw className="size-3.5" aria-hidden />
                   Retry
@@ -497,25 +528,27 @@ export function AssistantPanel({
         {showFollowUps && (
           <div className="space-y-1.5">
             <p className="text-xs text-fg-faint">Follow up:</p>
-            <div className="flex flex-wrap gap-2">
+            <ul className="divide-y divide-line border-y border-line">
               {FOLLOW_UPS.map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => void send(q)}
-                  className="rounded-full border border-line bg-surface-2 px-3 py-1.5 text-xs text-fg-muted transition-colors hover:border-line-strong hover:text-fg"
-                >
-                  {q}
-                </button>
+                <li key={q}>
+                  <button
+                    type="button"
+                    onClick={() => void send(q)}
+                    className="flex min-h-11 w-full touch-manipulation items-center gap-2 py-2 text-left text-sm text-fg select-none"
+                  >
+                    <span aria-hidden className="text-fg-faint">›</span>
+                    {q}
+                  </button>
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
         )}
         <div ref={bottomRef} />
       </div>
 
       {error && (
-        <p role="alert" className="pb-2 text-sm text-danger">
+        <p role="alert" className="pt-2 text-sm text-danger">
           {error}
         </p>
       )}
@@ -528,6 +561,7 @@ export function AssistantPanel({
         }}
       >
         <Input
+          ref={inputRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder={
@@ -537,20 +571,28 @@ export function AssistantPanel({
           }
           aria-label="Ask the investigation assistant"
           autoComplete="off"
-          disabled={sending || !ready}
+          enterKeyHint="send"
+          disabled={askDisabled}
+          className="text-base"
         />
         <Button
           type="submit"
-          disabled={sending || !ready || !input.trim()}
-          aria-label="Send"
+          disabled={askDisabled || !input.trim()}
+          aria-label="Send question"
+          className={cn("font-mono uppercase")}
         >
           {sending ? (
             <Loader2 className="size-4 animate-spin" aria-hidden />
           ) : (
-            <Send className="size-4" aria-hidden />
+            "ASK"
           )}
         </Button>
       </form>
+      {askDisabledReason != null && (
+        <p className="pt-2 text-xs leading-relaxed text-fg-muted">
+          {askDisabledReason}
+        </p>
+      )}
     </div>
   );
 }

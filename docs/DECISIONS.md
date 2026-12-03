@@ -1124,6 +1124,54 @@ the team) — the fallback is code-complete and mock-tested only.
 Keys stay server-side; no frontend exposure. $0; no billing, paid
 services, or upgrades.
 
+## D-33 — Visual identity: Analytical Terminal selected; amber approved as functional accent (founder, 3 Dec 2026 ~16:58 WAT)
+
+The founder selected the Analytical Terminal direction
+(`design/directions-v2/terminal.html` + `terminal.md`, as corrected
+at `5de36d7`) as Tailproof's visual identity, after the pattern
+audit and the side-by-side comparison
+(`IDENTITY_COMPARISON.md`, outside the repo). In the founder's
+words: the first direction that seriously addresses the problem —
+Tailproof needs its own product identity, not another variation of
+a generic SaaS dashboard. The selection was made by the founder
+after delegating the pick to the assistant, which recommended
+Terminal from the comparison and the emil-design-eng lens; the
+founder confirmed it with "Go."
+
+Three binding conditions:
+
+1. **Amber is approved as the functional accent instead of lime.**
+   This is an intentional visual identity change, not permission to
+   introduce amber everywhere. Keep it restrained — input, caret,
+   `<GO>`, active function code, measurable mark, EXACT, selection
+   only, as the audited direction specifies. Do not retain lime
+   merely for consistency with the old design. This resolves the
+   C1 amber-vs-lime conflict in favour of amber; C2 (teal unused),
+   C3 (gradients declined), C4 (pure-black panels) stand as
+   recorded. This decision explicitly overrides D-31 point 2 on the
+   accent colour only (lime → amber as the functional accent); the
+   rest of D-31 point 2 stands.
+2. **The terminal must remain approachable.** Command-line
+   interaction must enhance investigation, not become a barrier.
+   Users must be able to investigate through ordinary inputs,
+   navigation, and visible controls too. The command line is an
+   accelerator, not the only path.
+3. **The research workspace matters more than the terminal
+   aesthetic.** Real reports, pool data, liquidity findings,
+   evidence, and limitations must be beautifully organised. Do not
+   make everything look like a simulated trading terminal.
+
+The installed emil skills (`emilkowalski/skills` @ `f2a50de`,
+commit `84df822`) govern implementation throughout, not just
+animation: visual hierarchy, typography, spacing, component craft,
+and interaction quality receive equal attention with the motion
+principles.
+
+Implementation: build directly in the real Next.js application
+using actual backend data, on branch `redesign/product-ux` only.
+Preserve all backend functionality and evidence standards. No
+merge, no deployment.
+
 ## Superseded
 
 - **Broad "cheapest path" assignment (2 Dec 2026 evening):** five
