@@ -579,6 +579,115 @@ reconciliation" — substance matches (rules v2026-12-03.2,
 D-20, `intervening_check_partial`, `classification_record_id`);
 only the label differs.
 
+## D-21 — LP deposit detection: demonstrated for both programs; shape-only "zero LP events" is not proof of absence; rules v2026-12-03.3 (track (b), 3 Dec 2026)
+
+**Findings** (full record:
+`research/signal_a/lp_deposit_detection.md`; detector:
+`src/tailproof/liquidity/events.py`; tests:
+`tests/unit/test_lp_deposit_detection.py`, 38 passing):
+
+- Real deposit transactions VERIFIED for both programs. PumpSwap
+  `3Vx2b7bCFLGYfDjoEG4N6UXYd5HHDFH5WzoPDZEqorQ1D1Y7vAGYQ65TbkR3555TcrfugMTDyujdBK6xKQhQQ1Ko`
+  (A1, slot 471377609, 2026-11-19T14:58:12Z; discriminator
+  `f223c68952e1f2b6` = `sha256("global:deposit")[:8]`; vaults
+  [9]/[10]; SOL +0.098232970 / token +1,182.558605; LP minted
+  0.172690638). Raydium AMM V4
+  `4dA2R5u986jKnDHJ8rMKHBS1Vhd7DwvEmyCGmeHsTvm1htGxer5UJYWHpkPqQg3tMLhzUMkDy8yvB5z7ZMo5mNAg`
+  (ACT, slot 476621420, 2026-12-02T15:37:11Z; first data byte 3;
+  vaults [6]/[7]; SOL +0.498786386 / token +5,429.914974; LP minted
+  0.294278068). Withdrawals VERIFIED for both programs (PumpSwap
+  I5 remove `LQ1TSwTf…`; Raydium `mDHQT6Q2…`).
+- **Delta-shape-only classification has a VERIFIED blind spot:**
+  mixed transactions. A1 `28EmYgXM…` (buy + deposit) and
+  `3RPrzZe8…` (withdraw + sell) are net trade-shaped but contain a
+  real LP instruction (0.089486704 LP minted / burned). The
+  historical "zero LP events" claims therefore rest on a method
+  that would have labelled a mixed in-window deposit "trade". The
+  historical L(T) VALUES are unaffected (net deltas reconcile to
+  endpoint balances); only the absence claims are weaker than
+  stated.
+- **LP layouts are NOT the swap layouts** (PumpSwap vaults
+  [9]/[10], not [7]/[8]; Raydium vaults [6]/[7], not [4]/[5] or
+  [5]/[6]). The `route_c.py` comment claiming the vault slots are
+  shared with deposit/withdraw instructions is VERIFIED FALSE for
+  both programs; `route_c.py` was not touched (track (a)'s file) —
+  the coordinator should correct the comment.
+- Deposits via Jupiter do not exist (aggregator routes swaps
+  only); nested-CPI and multi-instruction deposits are covered by
+  construction (VERIFIED pattern on swaps; synthetic test for a
+  nested deposit). Direct SPL transfers to a vault classify
+  `unknown` → UNAVAILABLE, never silently a trade. Failed
+  transactions cannot change vault balances (VERIFIED); a failed
+  deposit attempt (`53i4TU2PT8hd…`) is `failed`, not a deposit.
+- Walk reliability VERIFIED where stated: the Raydium vault walk
+  surfaces the deposit (page 5 of 1,000-signature pages, txIdx
+  313); ordering is (slot, transactionIndex); `until` is
+  exclusive. The PumpSwap vault walk to the deposit was NOT
+  completed in-session (~105,000 signatures ≈ 105 pages for a hot
+  pool); the deposit's vault-list membership is INFERRED from its
+  accountKeys, and the LP-mint list surfaces it in 1 call (8
+  signatures) — for hot pools the LP-mint cross-check is the
+  feasible deposit detector. Public-RPC burst failures
+  (`IncompleteRead`, `RpcTransportError`) are normal; walks need
+  walk-level retries and a recorded completeness outcome.
+- CoinGecko `liquidity_events` undercounts LP events (VERIFIED:
+  4 events listed for A1 vs 8 LP-mint signatures).
+
+**Rule change — v2026-12-03.3** (`classifications.py`): (1) a
+deposit-detection gate — EXACT requires
+`deposit_detection_verified is True` (program-level attestation:
+a real deposit transaction classified `deposit` by the
+discriminator-aware classifier; `events.py`
+`DEPOSIT_DETECTION_ATTESTATIONS`), EXCEPT when the exhaustive
+walk found no in-window vault transaction at all (empty
+`intervening_events` and `intervening_lp_events` 0); otherwise
+APPROXIMATE `deposit_detection_unverified`. (2) A
+walk-completeness gate — `walk_complete is False` /
+`walk_truncated` / `walk_error` / `walk_missing_blocktime` →
+APPROXIMATE `walk_incomplete`; absent `walk_complete` →
+APPROXIMATE `walk_completeness_unverified`; contradictory walk
+evidence (complete claimed while truncated/errored) →
+UNAVAILABLE `walk_evidence_contradictory`. (3) `fee_claim` /
+`collect_fee` / `mixed` / `mixed_lp` intervening kinds count as
+LP events (UNAVAILABLE). Convention: negative flags default to
+pass when absent; positive attestations default to fail when
+absent. All other D-15/D-20 rules unchanged.
+
+**Before/after** (computed programmatically from track (a)'s
+reconciliation constructions, as recorded — no new attestation
+fields; script `/tmp/lp_probe/before_after.py`, scratch):
+D-20 baseline 7 EXACT / 4 APPROXIMATE / 4 UNAVAILABLE →
+**0 EXACT / 11 APPROXIMATE / 4 UNAVAILABLE**. The seven EXACTs
+(JOB, ABR, GROKTIMUS, Pnut, A2, A3, M4) become APPROXIMATE
+(`walk_completeness_unverified`,
+`deposit_detection_unverified`); ACT, A1, M3, I5 stay
+APPROXIMATE (reasons grow); L1, L2, X1, I4 stay UNAVAILABLE.
+**Values are NOT changed — only labels, on the evidence
+standard.** Restoration path: attach `walk_complete=True` (where
+proven in the investigation record) plus either
+`deposit_detection_verified=True` with a discriminator-aware
+re-check of the saved in-window transactions, or the empty-window
+exemption. D-19 already makes all fifteen inadmissible until
+re-measured, so this changes recorded labels, not cohort
+admission. No pool's classification was changed silently.
+
+**Provenance note:** the v2026-12-03.3 code was committed in
+`b4f54a1` together with track (a)'s v2026-12-03.2 + D-20 work (the
+commit message names only track (a)); the working tree is clean
+against it. This track's commit adds the detector, tests,
+evidence, the research document, and this decision.
+
+**Remaining limitations:** PumpSwap standalone fee pull UNKNOWN;
+Raydium `WithdrawPnl` (byte 7) / `SwapBaseOut` (byte 11) INFERRED
+enum positions, no live transaction observed; PumpSwap deposit
+walk membership INFERRED (vault walk not completed); no nested-CPI
+deposit observed in the wild (synthetic test only); PumpSwap inner
+instruction `e445a52e51cb9a1d` name UNKNOWN (never moves a vault);
+no CPMM/CLMM coverage (out of scope, D-19); no production walk
+driver yet (the classifier and walk checks exist; the driver that
+records walk completeness per walk is coordinator
+re-measurement work).
+
 ## Superseded
 
 - **Broad "cheapest path" assignment (2 Dec 2026 evening):** five

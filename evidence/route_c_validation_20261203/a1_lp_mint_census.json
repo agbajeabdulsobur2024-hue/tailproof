@@ -1,0 +1,115 @@
+[
+ {
+  "sig": "53i4TU2PT8hd6KCwpKCgV4iWSH9QNrBLaGBSXt5F1AkuPxfbi467AjG5gBrsQg27xSPvJqmwWsbHVbwrWSweRe6T",
+  "slot": 476795997,
+  "blockTime": 1796263331,
+  "iso": "2026-12-03T02:02:11+00:00",
+  "err": {
+   "InstructionError": [
+    4,
+    {
+     "Custom": 1
+    }
+   ]
+  },
+  "disc": "f223c68952e1f2b6",
+  "n_accts": 15,
+  "logs": [],
+  "d_sol": 0.0,
+  "d_tok": 0.0
+ },
+ {
+  "sig": "3wcPDPkHh9FmWKD27p3SkUP13g5voC4KuS4Hk4C1NdpwUod12Eqt3iMEKyi2Qp5VmLgMMnzi817a2quNDJkvknVo",
+  "slot": 476660742,
+  "blockTime": 1796234275,
+  "iso": "2026-12-02T17:57:55+00:00",
+  "err": null,
+  "disc": null,
+  "n_accts": null,
+  "logs": [],
+  "d_sol": 0.0,
+  "d_tok": 0.0
+ },
+ {
+  "sig": "29UKTEnFk5K2A2EjqRLqNok5X8iDRYmhh8PYnU6au5EuRwjpeFwxh7MDiYN2o1A32tJRQ3CZmUn1DGGnzUySFZej",
+  "slot": 471500276,
+  "blockTime": 1795126726,
+  "iso": "2026-11-19T22:18:46+00:00",
+  "err": null,
+  "disc": "b712469c946da122",
+  "n_accts": 15,
+  "logs": [
+   "Program log: Instruction: Withdraw"
+  ],
+  "d_sol": -0.09460017199990034,
+  "d_tok": -1230.7134740017354
+ },
+ {
+  "sig": "3Vx2b7bCFLGYfDjoEG4N6UXYd5HHDFH5WzoPDZEqorQ1D1Y7vAGYQ65TbkR3555TcrfugMTDyujdBK6xKQhQQ1Ko",
+  "slot": 471377609,
+  "blockTime": 1795100292,
+  "iso": "2026-11-19T14:58:12+00:00",
+  "err": null,
+  "disc": "f223c68952e1f2b6",
+  "n_accts": 15,
+  "logs": [
+   "Program log: Instruction: Deposit"
+  ],
+  "d_sol": 0.0982329700000264,
+  "d_tok": 1182.5586049966514
+ },
+ {
+  "sig": "3RPrzZe8YcM5hoDxNnW1Ld2mGDTMLjiCsapAkgrQQJ9vqkArVRfMW8kKkgywfGdYWJfoEUHpifE3c8sFx6Tzss8D",
+  "slot": 467516589,
+  "blockTime": 1794270038,
+  "iso": "2026-11-10T00:20:38+00:00",
+  "err": null,
+  "disc": "33e685a4017f83ad",
+  "n_accts": 24,
+  "logs": [
+   "Program log: Instruction: Withdraw"
+  ],
+  "d_sol": -0.08656693600005383,
+  "d_tok": 0.6031059995293617
+ },
+ {
+  "sig": "28EmYgXMJDFW5ar5U1UehLJKbCxNUP5jW6aRDBUwsHAer6SSa9MsnNQoLvCSL3ivyBK78sZ4TX1rsd23WXvVMKsi",
+  "slot": 467502462,
+  "blockTime": 1794267010,
+  "iso": "2026-11-09T23:30:10+00:00",
+  "err": null,
+  "disc": "f223c68952e1f2b6",
+  "n_accts": 15,
+  "logs": [
+   "Program log: Instruction: Deposit"
+  ],
+  "d_sol": 0.08907313600002453,
+  "d_tok": -1.8567820005118847
+ },
+ {
+  "sig": "2T4S9R14XQacj9byNsfahKWUMVVr8Z1hHyxqvdmDtDTac5zNCRC4JcnHA7M3hnjwZQASRuW2756SZ5TYPnzdJLW6",
+  "slot": 466903997,
+  "blockTime": 1794138518,
+  "iso": "2026-11-08T11:48:38+00:00",
+  "err": null,
+  "disc": null,
+  "n_accts": null,
+  "logs": [],
+  "d_sol": null,
+  "d_tok": null
+ },
+ {
+  "sig": "2gzXesHDnraUbvf84sYD5AcZSq8kN7oF4d3E2rStEBsSNRLmNzudszaswx7giun7qHxrLWMJG1tn88X5BnR7Jk8X",
+  "slot": 454078888,
+  "blockTime": 1791337470,
+  "iso": "2026-10-07T01:44:30+00:00",
+  "err": null,
+  "disc": null,
+  "n_accts": null,
+  "logs": [
+   "Program log: Instruction: CreatePool"
+  ],
+  "d_sol": 67.405854117,
+  "d_tok": 206900000.0
+ }
+]
