@@ -17,8 +17,8 @@
     --paper:#fbf9f3; --paper-2:#f6f2e7; --paper-3:#fffdf8;
     --ink:#1c1a17; --ink-2:#4c483f; --muted:#8a8474; --faint:#b3ac9a;
     --rule:#ddd5c2; --rule-strong:#1c1a17;
-    --accent:#8f2d23; --accent-soft:#f3e3df;
-    --blue:#2f5d8a; --violet:#6b5ca5; --amber:#8a6d1b; --teal:#0f766e; --grey:#6b675e;
+    --accent:#8f2d23;
+    --amber:#8a6d1b; --grey:#6b675e;
     --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;
     --sans:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;
     --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
@@ -26,8 +26,8 @@
   *{box-sizing:border-box}
   html{-webkit-text-size-adjust:100%}
   body{margin:0;background:#efece3;color:var(--ink);font-family:var(--serif);font-size:17px;line-height:1.65;}
-  a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
-  a:hover{color:#6d1f17}
+  a{color:var(--ink);text-decoration:underline;text-underline-offset:2px}
+  a:hover{color:var(--ink)}
   .page{max-width:1060px;margin:0 auto;background:var(--paper);padding:0 0 80px;border-left:1px solid var(--rule);border-right:1px solid var(--rule)}
   .inner{max-width:720px;margin:0 auto;padding:0 24px}
   .wide{max-width:960px;margin:0 auto;padding:0 24px}
@@ -53,7 +53,7 @@
   .contents li{padding:3px 0;border-bottom:1px dotted var(--rule)}
   .contents li span{float:right;color:var(--muted);font-family:var(--mono);font-size:12px}
   .contents a{color:var(--ink);text-decoration:none}
-  .contents a:hover{color:var(--accent);text-decoration:underline}
+  .contents a:hover{color:var(--ink);text-decoration:underline}
 
   /* ---- sections ---- */
   section{margin-top:56px}
@@ -70,7 +70,7 @@
   .muted{color:var(--muted)}
   .caption{font-family:var(--sans);font-size:12.5px;line-height:1.5;color:var(--muted);margin:8px 0 0}
   .caption b{color:var(--ink-2)}
-  sup.fn{font-family:var(--sans);font-size:11px;color:var(--accent);font-weight:700;line-height:0}
+  sup.fn{font-family:var(--sans);font-size:11px;color:var(--ink);font-weight:700;line-height:0}
   .rule{border:0;border-top:1px solid var(--rule);margin:28px 0}
   .rule-strong{border:0;border-top:2px solid var(--ink);margin:28px 0}
   ul.tight,ol.tight{margin:0 0 14px;padding-left:22px}
@@ -79,8 +79,8 @@
 
   /* ---- classification chips: text + mark, never filled pills ---- */
   .cls{font-family:var(--sans);font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;white-space:nowrap}
-  .cls.verified{color:var(--ink)} .cls.observed{color:var(--blue)} .cls.inferred{color:var(--violet)} .cls.unknown{color:var(--grey)}
-  .cls.exact{color:var(--ink)} .cls.approx{color:var(--violet)} .cls.partial{color:var(--amber)} .cls.current{color:var(--teal)} .cls.unavail{color:var(--grey)}
+  .cls.verified{color:var(--ink)} .cls.observed{color:var(--ink)} .cls.inferred{color:var(--ink)} .cls.unknown{color:var(--grey)}
+  .cls.exact{color:var(--ink)} .cls.approx{color:var(--ink)} .cls.partial{color:var(--amber)} .cls.current{color:var(--ink)} .cls.unavail{color:var(--grey)}
   .cls .mark{font-size:10px}
 
   /* ---- specimen frames ---- */
@@ -94,7 +94,7 @@
   /* ---- report mock (desktop) ---- */
   .report-mast{border-bottom:1px solid var(--ink);padding-bottom:14px;margin-bottom:0}
   .report-mast .rk{font-family:var(--sans);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);font-weight:700}
-  .report-mast h3{font-size:34px;line-height:1.12;margin:8px 0 6px}
+  .report-mast h3{font-size:28px;line-height:1.12;margin:8px 0 6px}
   .report-mast .deck{font-style:italic;font-size:17px;color:var(--ink-2);margin:0}
   .report-mast .meta{font-family:var(--sans);font-size:12px;color:var(--muted);margin-top:12px;line-height:1.7}
   .report-mast .meta b{color:var(--ink-2)}
@@ -105,7 +105,7 @@
   .report-cols .margin-note .q{font-style:italic;font-family:var(--serif);font-size:13.5px;color:var(--ink)}
   .finding{display:grid;grid-template-columns:44px 1fr;gap:14px;padding:16px 0;border-top:1px solid var(--rule)}
   .finding:first-of-type{border-top:0}
-  .finding .num{font-size:30px;line-height:1;color:var(--accent);font-weight:600}
+  .finding .num{font-size:30px;line-height:1;color:var(--ink);font-weight:600}
   .finding h4{font-family:var(--serif);font-size:18px;letter-spacing:0;text-transform:none;color:var(--ink);margin:0 0 4px;font-weight:600}
   .finding p{font-size:15.5px;line-height:1.6;margin:0 0 6px}
   .finding .ev{font-family:var(--sans);font-size:12px;color:var(--muted);line-height:1.6}
@@ -124,7 +124,7 @@
   .ticked{color:var(--ink);font-weight:700}
   .dash{color:var(--muted)}
   details{border-top:1px solid var(--rule)}
-  details summary{cursor:pointer;font-family:var(--sans);font-size:13px;font-weight:700;color:var(--accent);padding:10px 0;list-style:none}
+  details summary{cursor:pointer;font-family:var(--sans);font-size:13px;font-weight:700;color:var(--ink);padding:10px 0;list-style:none}
   details summary::-webkit-details-marker{display:none}
   details summary::before{content:"＋ ";font-weight:400}
   details[open ] summary::before{content:"－ "}
@@ -135,7 +135,7 @@
   .footnotes{border-top:1px solid var(--ink);margin-top:26px;padding-top:12px;font-family:var(--sans);font-size:12.5px;line-height:1.6;color:var(--ink-2)}
   .footnotes ol{margin:0;padding-left:18px}
   .footnotes li{margin-bottom:8px}
-  .footnotes li::marker{color:var(--accent);font-weight:700}
+  .footnotes li::marker{color:var(--ink);font-weight:700}
   .footnotes code{font-family:var(--mono);font-size:11.5px;word-break:break-all}
 
   /* ---- key figures: a ruled table, not metric cards ---- */
@@ -145,7 +145,7 @@
   /* ---- home mock ---- */
   .home-mast{text-align:left;border-bottom:1px solid var(--ink);padding-bottom:16px}
   .home-mast .rk{font-family:var(--sans);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);font-weight:700}
-  .home-mast h3{font-size:36px;line-height:1.1;margin:10px 0 8px}
+  .home-mast h3{font-size:24px;line-height:1.15;margin:10px 0 8px}
   .home-mast p{font-style:italic;color:var(--ink-2);margin:0;font-size:17px}
   .mintline{display:flex;gap:0;margin:20px 0 6px;border:1px solid var(--ink);background:#fff}
   .mintline input{flex:1;border:0;background:transparent;font-family:var(--mono);font-size:13px;padding:14px;color:var(--ink);min-width:0}
@@ -177,7 +177,7 @@
   .phones{display:flex;gap:28px;flex-wrap:wrap;justify-content:center;margin:22px 0 8px}
   .phone-wrap{width:360px;flex:0 0 auto}
   .phone-wrap .plabel{font-family:var(--sans);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-2);font-weight:700;margin:0 0 8px;text-align:center}
-  .phone-wrap .plabel span{color:var(--accent)}
+  .phone-wrap .plabel span{color:var(--ink)}
   .phone{width:360px;border:2px solid var(--ink);background:var(--paper-3);font-family:var(--serif);font-size:15px;line-height:1.6;overflow:hidden}
   .phone .p-top{border-bottom:3px double var(--ink);padding:12px 16px 10px;text-align:center}
   .phone .p-top .k{font-family:var(--sans);font-size:9.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);font-weight:700}
@@ -189,25 +189,24 @@
   .phone .p-meta{font-family:var(--sans);font-size:11px;color:var(--muted);line-height:1.6;margin:0 0 10px}
   .phone .p-rule{border:0;border-top:1px solid var(--rule);margin:12px 0}
   .phone .p-finding{display:grid;grid-template-columns:26px 1fr;gap:10px;padding:10px 0;border-top:1px solid var(--rule)}
-  .phone .p-finding .n{font-size:20px;color:var(--accent);font-weight:600;line-height:1.1}
+  .phone .p-finding .n{font-size:20px;color:var(--ink);font-weight:600;line-height:1.1}
   .phone .p-finding h6{font-size:15px;margin:0 0 2px;font-weight:600}
   .phone .p-finding p{font-size:13.5px;margin:0}
   .phone .p-row{font-family:var(--sans);font-size:13px;padding:10px 0;border-top:1px solid var(--rule)}
   .phone .p-row b{display:block;font-size:13px}
   .phone .p-row .sub{color:var(--muted);font-size:12px}
   .phone .p-row .fig{font-family:var(--serif);font-size:19px;font-weight:600;font-variant-numeric:tabular-nums}
-  .phone .p-ask{border:1px solid var(--ink);background:var(--accent-soft);padding:12px 14px;font-family:var(--sans);font-size:13px;line-height:1.55;margin:12px 0}
-  .phone .p-ask b{display:block;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);margin-bottom:5px}
+  .phone .p-ask{border:1px solid var(--ink);padding:12px 14px;font-family:var(--sans);font-size:13px;line-height:1.55;margin:12px 0}
+  .phone .p-ask b{display:block;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink);margin-bottom:5px}
   .phone .p-nav{display:flex;border-top:2px solid var(--ink);font-family:var(--sans);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
-  .phone .p-nav span{flex:1;text-align:center;padding:11px 0;border-right:1px solid var(--rule)}
+  .phone .p-nav span{flex:1;text-align:center;padding:11px 0;border-right:1px solid var(--rule);color:var(--muted)}
   .phone .p-nav span:last-child{border-right:0}
-  .phone .p-nav .on{color:var(--accent)}
+  .phone .p-nav .on{color:var(--ink)}
   .phone .chat{font-family:var(--sans);font-size:13.5px;line-height:1.6}
   .phone .msg{margin:0 0 12px}
   .phone .msg .who{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:var(--muted);margin-bottom:3px}
-  .phone .msg.user .who{color:var(--accent)}
-  .phone .msg .bubble{border:1px solid var(--rule);background:#fff;padding:10px 12px}
-  .phone .msg.assistant .bubble{border-left:2px solid var(--accent);background:var(--paper-2)}
+  .phone .msg.user .who{color:var(--ink)}
+  .phone .msg .bubble{padding:0}
   .phone .msg .evline{font-size:11.5px;color:var(--muted);margin-top:5px}
   .phone .msg .evline b{color:var(--ink-2)}
   .phone .composer{display:flex;border:1px solid var(--ink);background:#fff;margin-top:4px}
@@ -227,7 +226,7 @@
   .callout{border-left:3px solid var(--ink);padding:4px 0 4px 16px;margin:18px 0;font-style:italic;color:var(--ink-2)}
   .checklist{list-style:none;padding:0;margin:0 0 14px;font-family:var(--sans);font-size:13.5px;line-height:1.6}
   .checklist li{padding:5px 0 5px 26px;position:relative}
-  .checklist li::before{content:"—";position:absolute;left:0;color:var(--accent);font-weight:700}
+  .checklist li::before{content:"—";position:absolute;left:0;color:var(--ink);font-weight:700}
   footer.colophon{border-top:3px double var(--ink);margin-top:64px;padding-top:16px;font-family:var(--sans);font-size:12px;color:var(--muted);line-height:1.7}
   footer.colophon b{color:var(--ink-2)}
   @media (max-width:760px){
@@ -306,7 +305,7 @@
     <ul class="tight">
       <li><b>Serif display + serif body, sans only for apparatus.</b> FT (Financier Display + Financier Text) and the Economist (Econ Serif body) both set the words you read in serif; the sans is reserved for labels, metadata and tables. Tailproof&rsquo;s report should read the same way: the argument in serif, the apparatus in sans.</li>
       <li><b>Rules, not boxes.</b> FT, Economist and BIS all separate content with hairlines and type size. Nothing in this direction is a rounded card. A section is a rule and a heading.</li>
-      <li><b>One accent, used as a scalpel.</b> Economist Red appears only where attention must go; FT claret only punctuates. This direction&rsquo;s single oxide-red accent marks kickers, section numerals and the assistant&rsquo;s marginalia — nowhere else.</li>
+      <li><b>One accent, used as a scalpel.</b> Economist Red appears only where attention must go; FT claret only punctuates. This direction&rsquo;s single oxide-red accent marks kickers and the assistant&rsquo;s marginalia — nowhere else. (Audit revision, 3 Dec 2026: the file as delivered also coloured every link, the finding numerals, footnote markers, checklist markers, details summaries, the mobile nav and the mobile chat bubbles red, and carried five classification colours; all corrected — see §2.)</li>
       <li><b>Structure that earns trust: observation → interpretation → evidence → limitation.</b> Alphaville&rsquo;s Netflix piece states the observation, shows the method in numbered prose, then argues the limit. BIS puts the limit in a defined notation. Messari puts Key Insights first and the method in the open. The Tailproof finding below follows that exact shape.</li>
       <li><b>Evidence as footnotes and endnotes, numbered, checkable.</b> BIS endnotes and references; Messari&rsquo;s source lines under tables. In this direction a claim carries a superscript number; the proof lives at the foot of the section (§4) and the full evidence record at the foot of the report (§5). Evidence is never a separate room you have to visit, and never a collapsed widget you have to hunt for.</li>
       <li><b>Tables set in running text, with the source line attached.</b> BIS tables carry their source beneath them; Messari&rsquo;s Key Metrics table sits inside the argument. Pool and evidence tables in §5 are introduced by a sentence, followed by a source line — never a dashboard grid.</li>
@@ -322,7 +321,7 @@
   <section id="s2">
     <p class="folio">§2 — Tokens (proposed)</p>
     <h2 class="sec">Typography &amp; colour</h2>
-    <p class="sec-sub">Paper, ink, one accent. Type does the hierarchy; colour does almost nothing.</p>
+    <p class="sec-sub">Paper, ink, one accent. Type does the hierarchy; colour does almost nothing — the only classification colours are amber for PARTIAL and grey for UNKNOWN; every other state is ink.</p>
 
     <h3>Colour — light paper tokens</h3>
     <p>These tokens <b>replace</b> the approved dark tokens if — and only if — the founder selects this direction (§9). They are shown here so the conflict is visible, not decided.</p>
@@ -337,21 +336,13 @@
       <div class="sw"><i style="background:#f6f2e7"></i><span><b>Paper deep</b><code>#F6F2E7</code><br>margin notes, tables hover</span></div>
     </div>
     <p><b>Classification colours (light mode, text + mark only — never filled pills, never a coloured background):</b>
-    <span class="cls verified">● Verified</span> ink &nbsp;·&nbsp;
-    <span class="cls observed">● Observed</span> <span style="color:var(--blue)">#2F5D8A</span> &nbsp;·&nbsp;
-    <span class="cls inferred">◐ Inferred</span> <span style="color:var(--violet)">#6B5CA5</span> &nbsp;·&nbsp;
-    <span class="cls unknown">○ Unknown</span> grey. &nbsp;
-    <b>Data states:</b> <span class="cls exact">Exact</span> ink bold &nbsp;·&nbsp;
-    <span class="cls approx">Approximate</span> violet &nbsp;·&nbsp;
-    <span class="cls partial">Partial</span> <span style="color:var(--amber)">#8A6D1B</span> &nbsp;·&nbsp;
-    <span class="cls current">Current</span> <span style="color:var(--teal)">#0F766E</span> &nbsp;·&nbsp;
-    <span class="cls unavail">Unavailable</span> grey. UNKNOWN is grey with an open circle — it must never wear the error colour (cf. UX_GAPS G16: the current UI maps UNKNOWN to red). Colour never carries meaning alone: every state is also a word.</p>
+    <span class="cls verified">● Verified</span>, <span class="cls observed">● Observed</span>, <span class="cls inferred">◐ Inferred</span>, <span class="cls exact">Exact</span>, <span class="cls approx">Approximate</span> and <span class="cls current">Current</span> are all ink — the word and the ●/◐/○ mark carry the state, not a colour. Only two states wear a colour: <span class="cls partial">Partial</span> <span style="color:var(--amber)">#8A6D1B</span> (amber — incomplete, look here) and <span class="cls unknown">○ Unknown</span> / <span class="cls unavail">Unavailable</span> grey (unavailable, never the error colour). UNKNOWN is grey with an open circle — it must never wear the error colour (cf. UX_GAPS G16: the current UI maps UNKNOWN to red). Colour never carries meaning alone: every state is also a word. <b>Audit revision, 3 Dec 2026:</b> OBSERVED was blue, INFERRED/APPROXIMATE violet, CURRENT teal — five classification colours against §2's "colour does almost nothing". Those three tokens are deleted; the marks (● ◐ ○) already differentiate the states.</p>
     <p class="small"><b>No gradients, no glow, no shadows, no rounded corners.</b> The FT and the Economist both prove that authority on paper comes from type and rules, not effects. The banned pattern (dark backgrounds, neon accents, glowing gradients, oversized hero headings, rounded cards, floating chat) is absent by construction: there is nothing here for it to attach to.</p>
 
     <h3>Type scale — the editorial move</h3>
     <p>System font stacks only, so the file renders offline and the production build needs no font download. Free licensed alternatives (Source Serif 4, Newsreader, Spectral) could replace Georgia later; the stacks below are the fallback either way.</p>
     <div class="typespec">
-      <div class="row"><div class="lbl">Masthead / report title<code>Serif 34–44px · 600 · −0.01em</code></div><div style="font-size:34px;line-height:1.15;font-weight:600">JOB — Investigation Report</div></div>
+      <div class="row"><div class="lbl">Report title<code>Serif 28px · 600 · −0.01em</code></div><div style="font-size:28px;line-height:1.15;font-weight:600">JOB — Investigation Report</div></div>
       <div class="row"><div class="lbl">Section heading<code>Serif 29px · 600</code></div><div style="font-size:29px;font-weight:600;line-height:1.2">Findings, in the order they were established</div></div>
       <div class="row"><div class="lbl">Standfirst / deck<code>Serif italic 17–18px</code></div><div style="font-style:italic;font-size:17px;color:var(--ink-2)">Seventeen pools were found. One could be measured. The boundary liquidity is exact; the trading volume is not complete.</div></div>
       <div class="row"><div class="lbl">Body / argument<code>Serif 17px · 1.65 · max ~68ch</code></div><div>Boundary liquidity was measured at T, the point 24 hours after the pool was created. The measurement is classified EXACT under rules v2026-12-03.3, which means the walk over the vaults completed and no deposit was detected after the boundary.</div></div>
@@ -512,7 +503,7 @@
         </div>
         <p class="caption"><b>Finding wording in production</b> comes from the engine&rsquo;s structured findings (backend need N1, UX_GAPS §5) — the statements above use only documented JOB facts and follow the observation → interpretation → evidence → limitation shape. The frontend must stop synthesising findings (cf. G10). A finding with no evidence says so in place: &ldquo;No on-chain evidence retrieved for this finding.&rdquo;</p>
       </div>
-      <p class="note"><b>Report, as a document:</b> masthead → deck → key figures as a ruled table (not metric cards) → numbered findings with evidence refs as superscript numbers and a footnote block at the foot of the section → sections 02–07 in the same shape. The window-coverage bar and pool-composition strip survive as <i>figures inside the text</i> (a ruled bar with its cap marked and its caption beneath — see §5), not as dashboard widgets. Nothing is a card; nothing glows; the largest type on the page is the report title, and it is 34px, not a hero.</p>
+      <p class="note"><b>Report, as a document:</b> masthead → deck → key figures as a ruled table (not metric cards) → numbered findings with evidence refs as superscript numbers and a footnote block at the foot of the section → sections 02–07 in the same shape. The window-coverage bar and pool-composition strip survive as <i>figures inside the text</i> (a ruled bar with its cap marked and its caption beneath — see §5), not as dashboard widgets. Nothing is a card; nothing glows; the largest type in the product specimens is the report title at 28px and the home headline at 24px, both set in the same serif as the body — neither is a hero. (The 44px title at the top of this file is the direction document's own masthead, not a product screen.)</p>
     </div>
   </section>
   </div>
@@ -675,7 +666,7 @@
           <div class="p-body">
             <div class="chat">
               <div class="msg user"><div class="who">You · about Finding 3</div><div class="bubble">Why is the boundary liquidity EXACT?</div></div>
-              <div class="msg assistant"><div class="who">Assistant · <span style="color:var(--teal)">Gemini</span> · provider tag as designed</div><div class="bubble">Because the Route C measurement completed under rules v2026-12-03.3: the vault walk completed, and no deposit was detected after the boundary. The figure is $131,859.82 at T (creation + 24h). EXACT describes this measurement — not the pool today.</div><div class="evline"><b>Checked:</b> liquidity observation · <b>Evidence:</b> Ref 4 — boundary transaction, walk record</div></div>
+              <div class="msg assistant"><div class="who">Assistant · <span style="color:var(--ink)">Gemini</span> · provider tag as designed</div><div class="bubble">Because the Route C measurement completed under rules v2026-12-03.3: the vault walk completed, and no deposit was detected after the boundary. The figure is $131,859.82 at T (creation + 24h). EXACT describes this measurement — not the pool today.</div><div class="evline"><b>Checked:</b> liquidity observation · <b>Evidence:</b> Ref 4 — boundary transaction, walk record</div></div>
               <div class="chips"><span>What would make it APPROXIMATE?</span><span>What is T, exactly?</span></div>
               <div class="composer"><input type="text" value="" placeholder="Ask about this report…" aria-label="Ask about this report"><button type="button">Ask</button></div>
               <p class="p-meta" style="margin-top:10px">A standalone view, not a sheet over the report. Transcript restores on reload; follow-ups come from this section and the last answer. Live Gemini verification (D-32) is still open — the provider tag above is the design, not a verified live call.</p>

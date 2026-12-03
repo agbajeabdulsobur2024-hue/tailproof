@@ -63,10 +63,18 @@ No commits; no files outside `design/directions-v2/` touched.
    grammar; suggestions split FUNCTIONS / INVESTIGATIONS.
 2. Function–security pairs — every panel header shows its code
    (`JOB · LIQ`); one token, many functions; codes learned by use.
-3. Four tiled panels — 2×2 grid (DES+findings / MKT / POOL+LIQ / EVID),
-   independent scroll, own function code each.
+3. Four panels, broken symmetry — DES full-width lead (Identity+Findings),
+   MKT and LIQ side by side, EVID full-width appendix; independent scroll,
+   own function code each. (Audit revision, 3 Dec 2026: was a 2×2 grid of
+   equals; the grid read as a dashboard. The lead/appendix shape restores
+   the report's reading order.)
 4. Amber = editable/active — amber only for input/caret/`<GO>`/active
-   code/measurable-pool mark/EXACT. Amber never means "good".
+   code/measurable-pool mark/EXACT. Amber never means "good". (Audit
+   revision, 3 Dec 2026: the file as delivered violated this rule in its
+   own chrome — amber h2/kickers/list markers/note boxes/view labels, an
+   amber coverage-bar fill, and a five-cell quote strip. All corrected to
+   neutral; the rule now holds. The text-selection highlight stays amber:
+   it marks what the reader selected, a functional state.)
 5. Monitor as a table (LSEG MON) — pools/evidence are sortable monitors
    with column menus and shared row selection across panels.
 6. Short codes for everything (LSEG) — `DES MKT POOL LIQ EVID ASK MON HELP`;
@@ -82,10 +90,10 @@ No commits; no files outside `design/directions-v2/` touched.
 A professional research workstation: strict grid, tables as the primary
 surface, monospace tabular figures, command-line navigation, functional
 amber accent, zero border-radius, no gradients, no glow, no hero, no
-metric-card dashboard. Quote strip (5 cells) replaces KPI cards; verdict
+metric-card dashboard. Overview line (one ruled sentence) replaces KPI cards; verdict
 is a status line, not a banner; findings are a numbered table with inline
 evidence; the assistant is the `ASK` function — a docked strip + panel,
-never a floating bubble. Desktop 2×2 tiles; mobile is three 360px
+never a floating bubble. Desktop DES lead + MKT/LIQ + EVID appendix; mobile is three 360px
 standalone phones (report / pools+evidence / assistant), per the settled
 decision. Fixed section order on every viewport; tables become stacked
 rows on mobile with identical field order.
@@ -93,7 +101,11 @@ rows on mobile with identical field order.
 ## 4. Token / D-31 conflicts (founder decides; nothing silent)
 - **C1 CONFLICT — accent:** lime `#B8F36A` → functional amber `#FFA028`
   (third-party Bloomberg amber; labelled as proposed, not Bloomberg's).
-  Lime appears nowhere in this direction.
+  Lime appears nowhere in this direction. **Audit revision, 3 Dec 2026:**
+  amber's *application* narrowed to the roles §2 states (input/caret/`<GO>`/
+  active code/measurable mark/EXACT + text selection); the value `#FFA028`
+  is unchanged. An accent-application change is a token change and is
+  flagged here, not made silently.
 - **C2 CONFLICT — teal:** teal `#63D7C4` not used; assistant identified by
   code `ASK` + provider tag, not colour.
 - **C3 CONFLICT — gradients:** all brief §2.3 gradients declined (brand,
@@ -118,7 +130,7 @@ rows on mobile with identical field order.
   by the EVID tile + linked selection; amber instead of lime/teal;
   no gradients at all.
 - **Vs a restrained-software direction (Linear/GitHub-style):** denser and
-  more tabular (11–13px mono, 5-cell quote strip, monitor tables with
+  more tabular (11–13px mono, overview line, monitor tables with
   column menus); keyboard-addressed (function codes + F-keys) rather than
   mouse-navigated; provenance in the row rather than in a tooltip or
   secondary page; status bar carries operations metadata instead of a
@@ -143,3 +155,62 @@ no boundary-transaction signature, no evidence-file hashes/filenames,
 no second investigation, no OHLCV values. Where the product would show
 such a value, the file shows "from engine record" or Unknown and says why.
 No live CoinGecko or Gemini requests. No Framer. No commits.
+
+## 8. Pattern audit + corrections (3 Dec 2026, founder instruction ~16:01 WAT)
+
+The founder will not approve any of the three v2 directions unchanged: the
+suspect was AI-generated-interface conventions (sidebar + top bar + content
+cards; large rounded containers; repeated metric tiles; green highlights on
+everything; generic section headings and badges; a predictable dashboard
+layout). Verified against this file and its renders:
+
+- **Confirmed — amber on everything (same failure mode as "lime highlights
+  on everything", different hue).** Amber was on h2 section headers,
+  kickers, list markers, `.note` borders/backgrounds, `.viewlabel` borders,
+  the coverage-bar fill, the five-cell quote strip's qualifier words, and
+  the FUNCTIONS / INVESTIGATIONS / RECENT group labels — against the file's
+  own §2 rule (amber only for input/caret/`<GO>`/active code/measurable
+  mark/EXACT). **Corrected:** all chrome uses are now neutral
+  (text/muted/dim); coverage fill is muted grey with the warning cap marker
+  kept; amber remains only in the §2 roles, plus the text-selection
+  highlight (functional — it marks what the reader selected).
+- **Confirmed — provider-health status survived.** A green "● ENGINE READY"
+  dot stood in the command-bar clock (§3.1 and §7 home specimens), and the
+  §3.3 status-bar prose prescribed "CoinGecko usage state, store state" —
+  both against the founder's customer-facing information principle (backend
+  health is internal; the CoinGecko call budget must not be displayed). The
+  §4 caption claiming "No provider-health status is shown" was therefore
+  false. **Corrected:** both dots removed (clock carries time only); §3.3
+  now prescribes rules version + duration + investigation id only, and
+  states explicitly that no provider-health or usage state is shown. The
+  rendered status bars already carried only rules/duration/investigation id.
+  (Note: UX_GAPS.md §5 N8 still recommends wiring `fetchHealth` into a
+  visible status surface — that recommendation is superseded by the
+  founder's principle and was not followed.)
+- **Confirmed — the quote strip was a repeated-metric-tile row.** Five
+  headline figures in five cells (Identity / Boundary liquidity / 24h
+  volume / Trades / Pools) — de-carded into hairline cells, but the
+  five-figure lead survived, duplicating the tiles below. **Corrected:**
+  replaced by a single ruled overview line (one sentence, qualifiers in
+  plain text). Overview-first (D-31 point 4) is preserved; the tile shape
+  is gone.
+- **Confirmed — 2×2 equal tiles read as a dashboard grid.** Four equal
+  tiles with fixed reading order inside them. **Corrected:** broken
+  symmetry — DES full-width lead, MKT + LIQ side by side, EVID full-width
+  appendix (the `.wide` class already existed in the CSS; it was unused).
+  Panel-header metas updated (LEAD / 1/2 / 2/2 / APPENDIX).
+- **Confirmed — a literal card on mobile.** `.pcard` (bordered box) wrapped
+  the measurable-pool block in phone 2. **Corrected:** replaced with the
+  same stacked label/value rows phone 1 uses; the pool address truncates
+  (`HAUVBm…x4C8`) with copy, per the file's own mobile convention. The
+  `.pcard` CSS is deleted. Dead rules also removed: `.fnkey`,
+  `.screen .pbody .v.amber` (both unused), `.screen .statusbar .ok/.warn`
+  (unused), and the `--amber-bg` token (unused after the `.note` fix).
+- **Not present (suspect list checked, not found):** no sidebar; no content
+  cards on desktop; zero border-radius in CSS; no gradients, no glow, no
+  hero. The verdict remains verbatim ("Checks run as described below; no
+  risk conclusion is drawn."); D2 caption verbatim; all six settled
+  decisions honoured; no JOB fact changed.
+- **Token/D-31 flags updated:** C1 records the narrowed amber application
+  (value unchanged). No new conflict is introduced by these corrections;
+  the C1–C3 conflicts stand as before for the founder's selection.

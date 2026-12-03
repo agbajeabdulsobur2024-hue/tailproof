@@ -65,13 +65,16 @@ resolves every conflict. No commits made; the coordinator commits.
 - **Keyboard-first model (Linear):** `J`/`K` move, `Enter` expand, `X` select,
   `Space` peek, `/` filter, `G I` / `G H` go-to chords, `?` sheet, `Esc` close.
 - **One restrained accent (Linear + Primer):** lime `#B8F36A` for the primary
-  action, the selected marker, and the EXACT qualifier only. Colour otherwise
+  action, the selected marker, and the measurable mark/segment only.
+  EXACT and the other classification qualifiers are ink text with a dot.
+  Links are ink + underline, not lime. Colour otherwise
   appears as small text labels/dots.
 - **Status as small text labels, not badges (both):** "Measurable" / "Not
   measured" / EXACT / PARTIAL / UNKNOWN as text with a dot; UNKNOWN never wears
   the error colour (G16 fix).
 - **Hairlines instead of cards (Primer):** 1px borders do the structural work;
-  6px radius; no shadows, no glow, no gradients.
+  4px radius on controls, 0 on rows; no shadows, no glow, no gradients.
+  Selection is a 2px lime marker with ink text, never a fill.
 - **Functional colour tokens (Primer):** semantic values kept from the brief,
   applied by information state only — never token safety, never a verdict.
 - **Docked assistant (Linear detail rail / GitHub right sidebar):** assistant as
@@ -96,9 +99,14 @@ record" — never invented, never zero-filled. Six settled decisions all applied
 
 ## Token / D-31 conflicts (founder to resolve; see §9 of the HTML for the table)
 
-- **COMPLIES:** lime accent `#B8F36A` kept as the single accent; semantic colour
-  values kept exactly; $0 / no engine change / mock-only; D-31 points 1, 3–7, 9,
-  10; all six settled decisions; pending segment-colour mapping NOT applied.
+- **COMPLIES:** lime accent `#B8F36A` kept as the single accent (value
+  unchanged); semantic colour values kept exactly; $0 / no engine change /
+  mock-only; D-31 points 1, 3–7, 9, 10; all six settled decisions; pending
+  segment-colour mapping NOT applied. **Audit revision, 3 Dec 2026:**
+  lime's *application* narrowed (primary action + selected marker +
+  measurable mark only; EXACT/VERIFIED tags now ink, links now ink +
+  underline) — an accent-application change, flagged here and in §9 of
+  the HTML, not made silently. No new conflict is introduced.
 - **CONFLICTS:** neutrals depart from obsidian blue-grey to neutral grey
   (`#0E0F11` family); text values dimmed/neutral; **teal removed entirely**;
   blue/violet data accents removed (blue survives only as the info semantic
@@ -132,4 +140,64 @@ Worked only in `~/workspace/tailproof-product-ux` (branch `redesign/product-ux`,
 HEAD `e6a2478`). No changes to `web/`, `backend/`, `src/`, `docs/`,
 `design/refined/`, or any earlier direction file. Nothing cherry-picked or
 reused from the reverted `18d424f` work or `redesign/frontend-v2`. No live
-CoinGecko or Gemini requests. No Framer. No commits.
+CoinGecko or Gemini requests. No Framer. No commits. Audit corrections
+(3 Dec 2026, see below) were made in `~/workspace/tailproof-v2-audit`, a
+fresh worktree from the same branch HEAD (`7ee5ec6`).
+
+## Pattern audit + corrections (3 Dec 2026, founder instruction ~16:01 WAT)
+
+The founder will not approve any of the three v2 directions unchanged: the
+suspect was AI-generated-interface conventions (sidebar + top bar + content
+cards; large rounded containers; repeated metric tiles; green highlights on
+everything; generic section headings and badges; a predictable dashboard
+layout). Verified against this file and its renders:
+
+- **Confirmed — the suspect layout, literally.** The shell is a 232px left
+  rail + top bar + content + docked assistant — the founder's first suspect
+  item, present as drawn. It is a legitimate Linear/GitHub structure, and
+  the direction's navigation (rail + ⌘K + section jump list) is genuinely
+  good — but it is also the single most recognisable AI-dashboard shape.
+  **Not removed:** the founder's instruction was to correct the patterns,
+  not to generate a fourth direction, and the rail is this direction's
+  identity (removing it would make it a different direction). **Corrected
+  instead:** the layout's two most dashboard-like behaviours — the top bar
+  no longer duplicates the rail's actions, and selection no longer fills
+  rows. The founder judges whether the rail itself survives selection.
+- **Confirmed — lime on everything.** `a{color:var(--ws-accent)}` made
+  every link lime, against §2's claim that lime is used "for the primary
+  action, the selected marker, and the EXACT qualifier only". Lime was also
+  on the wordmark dot, the document title's dash, the EXACT/VERIFIED tags,
+  the "Proposal status" label (warning, in the same splash family), and the
+  selected row's fill. **Corrected:** all links are ink + underline;
+  EXACT/VERIFIED tags are ink text with a dot; wordmark dot and title dash
+  are faint; status label is ink. Lime now marks exactly three things:
+  the primary action, the selected marker, and the measurable mark/segment.
+  The word carries the classification, not the colour.
+- **Confirmed — selected rows were filled cards-in-miniature.** The rail's
+  selected row, the palette's selected row, and the open pool row all
+  carried a background fill + 6px radius + (for the rail) a lime bar —
+  radius + tint + border reading as a card. **Corrected:** no fill and no
+  radius on any selected row; the marker alone (2px lime bar in the rail,
+  inset 2px bar in the palette) plus ink text. Hover fill is kept: it is
+  transient, and both references use it.
+- **Confirmed — radius + tint on the search box and the palette.** The rail
+  search box (border + 6px radius) and the 600px palette overlay (10px
+  radius) read as rounded containers. **Corrected:** search field radius 0;
+  palette overlay 10→4px; buttons/inputs/chips 6→4px; rows 0. The 26px
+  phone frame radius is the device mockup, not a UI container — kept.
+- **Confirmed — the top bar duplicated the rail.** "Ask assistant" (ghost)
+  + "New investigation" (primary) sat in the top bar while the rail already
+  carried "＋ New investigation" — two action rows, one of them redundant.
+  **Corrected:** both buttons removed from the top bar (in both the §3
+  shell mock and the §4 workspace); the bar is now breadcrumb + the
+  investigation state in plain text, and the state no longer duplicates in
+  the investigation header.
+- **Not present (suspect list checked, not found):** no content cards
+  (hairlines separate sections); no repeated metric tiles (key figures are
+  a definition-list table); no gradients, no glow, no hero. The assistant
+  is a docked panel with citations and a quiet tool line — plain paragraphs,
+  not chat bubbles — on desktop and as a standalone mobile screen.
+- **Token/D-31 flags updated:** §9's accent row records the narrowed lime
+  application (value unchanged). No new conflict is introduced; the
+  neutrals/teal/gradient conflicts stand as before for the founder's
+  selection. The pending segment-colour mapping is still not applied.

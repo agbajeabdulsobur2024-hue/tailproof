@@ -27,8 +27,11 @@ opened.
 - **Rules, not boxes.** FT, Economist, BIS all separate content with
   hairlines and type size. No rounded cards anywhere in the direction.
 - **One accent, used as a scalpel** (Economist Red model). Oxide red
-  `#8F2D23` marks kickers, section numerals and the assistant's
-  marginalia only. (Distinct from FT claret `#990f3d` and Economist Red
+  `#8F2D23` marks kickers and the assistant's marginalia only. (Audit
+  revision, 3 Dec 2026: the file as delivered also coloured every link,
+  the finding numerals, footnote markers, checklist markers, details
+  summaries, the mobile nav and the mobile chat bubbles red, and carried
+  five classification colours — all corrected; see §7.) (Distinct from FT claret `#990f3d` and Economist Red
   `#E3120B` — referenced, not copied.)
 - **Structured explanations: observation → interpretation → evidence →
   limitation** (Alphaville's Netflix piece: observation, numbered
@@ -92,6 +95,12 @@ opened.
   ink (`#1C1A17`) + one oxide-red accent (`#8F2D23`), no gradients.
   It conflicts in every role: ground, surfaces, text, brand accent,
   secondary accent, gradients.
+- **Audit revision, 3 Dec 2026:** the corrections narrow colour use
+  (red to kickers + marginalia; classification colours to ink/amber/grey;
+  home headline 36→24px; report title 34→28px; mobile assistant bubbles
+  removed). They remove colour uses and add no token, so they introduce
+  no new token conflict — the direct conflict above stands unchanged for
+  the founder's selection. See §7.
 - **If the founder selects it:** tokens need re-approval — a new light
   token table replacing §2.1–§2.3, semantic colours re-specified for
   light ground, gradients removed from the identity; D-31 point 2
@@ -150,3 +159,61 @@ opened.
   browser in this subagent); it is static HTML/CSS with no JS, so
   rendering risk is limited to CSS interpretation. Spot-check the
   360px phone frames at 360px width when reviewing.
+
+## 7. Pattern audit + corrections (3 Dec 2026, founder instruction ~16:01 WAT)
+
+The founder will not approve any of the three v2 directions unchanged: the
+suspect was AI-generated-interface conventions (sidebar + top bar + content
+cards; large rounded containers; repeated metric tiles; green highlights on
+everything; generic section headings and badges; a predictable dashboard
+layout). Verified against this file and its renders:
+
+- **Confirmed — the home headline is a hero.** `.home-mast h3` was 36px
+  ("Investigate a token. See the evidence, not just a verdict."), larger
+  than the report title (34px) — against the §4 note's claim that "the
+  largest type on the page is the report title, and it is 34px, not a
+  hero". The specimen render shows a two-line display headline dominating
+  the front page. **Corrected:** home headline 36→24px, report title
+  34→28px, both in the same serif as the body; the §4 note and the §2 type
+  scale now state the true sizes. (The 44px title at the top of the file
+  is the direction document's own masthead, not a product screen.)
+- **Confirmed — red links everywhere.** `a{color:var(--accent)}` made
+  every link oxide red, against the .md's claim that red "marks kickers,
+  section numerals and the assistant's marginalia — nowhere else".
+  **Corrected:** all links are ink + underline. Red now marks kickers /
+  folios and the assistant's marginalia only (plus the document-only
+  conflict box and the cap hatch / "▲ cap" marker, which marks
+  incompleteness — a functional use).
+- **Confirmed — red on every other chrome element.** Finding numerals
+  (30px red), footnote markers, margin-note-adjacent `details summary`,
+  footnote markers, checklist "—" markers, the mobile nav's active item,
+  the mobile user speaker label, and the phone-frame labels were all red.
+  **Corrected:** all ink. Finding numerals keep their 30px size (folio
+  numerals in ink are editorially sound); the mobile nav now distinguishes
+  the active item by ink vs muted, and the user speaker label by ink vs
+  the assistant's muted label.
+- **Confirmed — five classification colours.** OBSERVED blue `#2F5D8A`,
+  INFERRED/APPROXIMATE violet `#6B5CA5`, PARTIAL amber `#8A6D1B`, CURRENT
+  teal `#0F766E`, UNKNOWN grey — plus red — against §2's "colour does
+  almost nothing". **Corrected:** OBSERVED / INFERRED / APPROXIMATE /
+  CURRENT are now ink; only PARTIAL (amber — incomplete, look here) and
+  UNKNOWN / UNAVAILABLE (grey) wear a colour. The ●/◐/○ marks already
+  differentiate the states. The blue/violet/teal tokens are deleted from
+  `:root`. The provider tag ("Gemini") is ink in both specimens.
+- **Confirmed — chatbot bubbles on mobile.** Phone 3 used `.phone.msg.bubble`
+  — white bordered bubbles, the assistant bubble with a red left border and
+  a tinted background — the chatbot pattern the founder explicitly rejected
+  ("assistant inside the workflow, not a chatbot bolted on"). The desktop
+  marginalia was good; the mobile rendering was not. **Corrected:** bubbles
+  removed (plain paragraphs with speaker labels, as the marginalia); the
+  pink-tinted `.p-ask` box (desktop + mobile) lost its tint and its red
+  label. The `.bubble` markup stays as an unstyled wrapper; the
+  `.accent-soft` token is deleted.
+- **Not present (suspect list checked, not found):** no sidebar, no cards,
+  zero border-radius, no gradients, no glow. The key figures are a real
+  ruled table; the verdict slot is honestly left unfilled (not invented).
+  Known limitation carried, not fixed here: mobile phone 1 omits finding 2
+  (numbering jumps 1→3) — a content gap, not a pattern.
+- **Token/D-31 flags updated:** no new conflict. The corrections remove
+  colour uses; they do not add tokens, so §4's direct conflict stands
+  unchanged for the founder's selection.

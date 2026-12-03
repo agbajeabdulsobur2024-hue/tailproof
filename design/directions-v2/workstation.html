@@ -25,7 +25,7 @@
   html{color-scheme:dark}
   body{margin:0;background:#0A0B0C;color:#E8E9EA;font:14px/1.55 var(--sans);
     -webkit-font-smoothing:antialiased}
-  a{color:var(--ws-accent)}
+  a{color:var(--ws-ink);text-decoration:underline;text-underline-offset:2px}
   code,kbd,.mono{font-family:var(--mono);font-size:12.5px}
   kbd{border:1px solid var(--ws-line2);border-bottom-width:2px;border-radius:4px;
     padding:0 5px;background:var(--ws-panel2);color:var(--ws-ink);font-size:11px}
@@ -33,10 +33,10 @@
   .doc-head{border-bottom:1px solid var(--ws-line2);padding-bottom:20px;margin-bottom:8px}
   .eyebrow{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--ws-faint);margin:0 0 8px}
   h1{font-size:26px;line-height:1.2;letter-spacing:-.02em;margin:0 0 8px;font-weight:650}
-  h1 .accent{color:var(--ws-accent)}
+  h1 .accent{color:var(--ws-faint)}
   .lede{color:var(--ws-muted);max-width:76ch;margin:0 0 12px;font-size:15px}
   .statusline{font-size:12.5px;color:var(--ws-faint)}
-  .statusline b{color:var(--ws-warning);font-weight:600}
+  .statusline b{color:var(--ws-ink);font-weight:600}
   .toc{margin:20px 0 8px;padding:12px 0;border-bottom:1px solid var(--ws-line);
     font-size:13px;color:var(--ws-muted)}
   .toc a{color:var(--ws-muted);text-decoration:none;margin-right:14px}
@@ -58,10 +58,10 @@
   td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   .fig{font-variant-numeric:tabular-nums;font-weight:600;color:var(--ws-ink)}
   .tag{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
-  .tag.exact{color:var(--ws-accent)} .tag.partial{color:var(--ws-warning)}
+  .tag.exact{color:var(--ws-ink)} .tag.partial{color:var(--ws-warning)}
   .tag.unknown{color:var(--ws-unknown)} .tag.medium{color:var(--ws-info)}
   .tag.current{color:var(--ws-success)} .tag.obs{color:var(--ws-info)}
-  .tag.verified{color:var(--ws-accent)}
+  .tag.verified{color:var(--ws-ink)}
   .dot{font-size:10px;margin-right:5px}
   .swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:1px;
     background:var(--ws-line);border:1px solid var(--ws-line);margin:12px 0}
@@ -81,15 +81,15 @@
     display:flex;flex-direction:column;gap:2px;font-size:13px}
   .rail .wordmark{font-weight:650;font-size:14px;letter-spacing:-.01em;color:var(--ws-ink);
     padding:4px 8px 12px}
-  .rail .wordmark span{color:var(--ws-accent)}
+  .rail .wordmark span{color:var(--ws-faint)}
   .rail .search{margin:0 4px 10px;padding:6px 8px;border:1px solid var(--ws-line);
-    border-radius:6px;color:var(--ws-faint);display:flex;justify-content:space-between;align-items:center}
+    border-radius:0;color:var(--ws-faint);display:flex;justify-content:space-between;align-items:center}
   .rail h4{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--ws-faint);
     margin:12px 8px 4px;font-weight:600}
-  .rail a{display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:6px;
+  .rail a{display:flex;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:0;
     color:var(--ws-muted);text-decoration:none}
   .rail a:hover{background:var(--ws-panel2);color:var(--ws-ink)}
-  .rail a.sel{background:var(--ws-panel2);color:var(--ws-ink)}
+  .rail a.sel{color:var(--ws-ink)}
   .rail a.sel::before{content:"";border-left:2px solid var(--ws-accent);margin-left:-8px;padding-left:6px}
   .rail a .ct{color:var(--ws-faint);font-size:12px;font-variant-numeric:tabular-nums}
   .rail .foot{margin-top:auto;padding:10px 8px 2px;border-top:1px solid var(--ws-line);
@@ -100,7 +100,7 @@
   .crumbs{color:var(--ws-faint)} .crumbs b{color:var(--ws-ink);font-weight:600}
   .topbar .sp{flex:1}
   .btn{display:inline-block;border:1px solid var(--ws-line2);background:var(--ws-panel2);
-    color:var(--ws-ink);border-radius:6px;padding:6px 12px;font-size:13px;font-weight:550;
+    color:var(--ws-ink);border-radius:4px;padding:6px 12px;font-size:13px;font-weight:550;
     text-decoration:none;cursor:default}
   .btn.primary{background:var(--ws-accent);border-color:var(--ws-accent);color:var(--ws-accent-ink);font-weight:650}
   .btn.ghost{background:transparent}
@@ -134,7 +134,6 @@
   .legend b{color:var(--ws-muted);font-weight:550}
   details.prow summary{list-style:none;cursor:pointer}
   details.prow summary::-webkit-details-marker{display:none}
-  details.prow[open ] .rowline{background:var(--ws-panel2)}
   .rowline{display:flex;gap:10px;align-items:baseline;padding:9px 10px;border-bottom:1px solid var(--ws-line);font-size:13px}
   .rowline:hover{background:var(--ws-panel2)}
   .rowline .st{flex:none;width:64px}
@@ -160,22 +159,22 @@
   .tools{font-size:12px;color:var(--ws-faint);border-top:1px solid var(--ws-line);
     padding-top:6px;margin-top:8px}
   .chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
-  .chip{border:1px solid var(--ws-line2);border-radius:6px;padding:5px 9px;font-size:12.5px;color:var(--ws-muted)}
+  .chip{border:1px solid var(--ws-line2);border-radius:4px;padding:5px 9px;font-size:12.5px;color:var(--ws-muted)}
   .dock-in{border-top:1px solid var(--ws-line);padding:10px 14px;display:flex;gap:8px}
-  .dock-in input{flex:1;background:var(--ws-bg);border:1px solid var(--ws-line2);border-radius:6px;
+  .dock-in input{flex:1;background:var(--ws-bg);border:1px solid var(--ws-line2);border-radius:4px;
     color:var(--ws-ink);padding:7px 10px;font:13px var(--sans);min-width:0}
   .dock-in input::placeholder{color:var(--ws-faint)}
   /* command palette */
-  .palette{max-width:600px;margin:16px auto;border:1px solid var(--ws-line2);border-radius:10px;
+  .palette{max-width:600px;margin:16px auto;border:1px solid var(--ws-line2);border-radius:4px;
     background:var(--ws-overlay);overflow:hidden}
   .palette .p-in{padding:12px 14px;border-bottom:1px solid var(--ws-line);font-size:14px;color:var(--ws-faint)}
   .palette .p-in b{color:var(--ws-ink);font-weight:550}
   .palette .p-sec{padding:8px 8px 4px}
   .palette .p-sec h5{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--ws-faint);
     margin:4px 6px;font-weight:600}
-  .palette .p-row{display:flex;justify-content:space-between;gap:10px;padding:7px 8px;border-radius:6px;
+  .palette .p-row{display:flex;justify-content:space-between;gap:10px;padding:7px 8px;border-radius:0;
     font-size:13px;color:#C6C9CC}
-  .palette .p-row.sel{background:var(--ws-panel2);color:var(--ws-ink)}
+  .palette .p-row.sel{color:var(--ws-ink);box-shadow:inset 2px 0 0 var(--ws-accent)}
   .palette .p-row .k{color:var(--ws-faint);font-size:12px;white-space:nowrap}
   .palette .p-foot{border-top:1px solid var(--ws-line);padding:8px 14px;font-size:12px;color:var(--ws-faint)}
   /* phones */
@@ -352,14 +351,15 @@
   <h2><span class="no">02</span>Typography &amp; colour</h2>
   <p><b>The rule, borrowed from both references:</b> hierarchy comes from weight, size and position —
   never from colour alone (Primer) and never from decoration (Linear). One accent, used sparingly.
-  Colour appears only as small status text/dots and on the single primary action per screen.</p>
+  Colour appears only as small status text/dots, on the single primary action per screen, on the
+  selected marker, and on the measurable mark.</p>
 
   <h3>Colour — proposed workstation tokens</h3>
   <div class="swatches">
     <div class="sw"><i style="background:#0E0F11"></i><b>Canvas</b><span>#0E0F11 · app bg</span></div>
     <div class="sw"><i style="background:#0B0C0D"></i><b>Rail</b><span>#0B0C0D · left rail</span></div>
     <div class="sw"><i style="background:#141518"></i><b>Panel</b><span>#141518 · content / dock</span></div>
-    <div class="sw"><i style="background:#1A1B1E"></i><b>Hover / selected</b><span>#1A1B1E · row hover</span></div>
+    <div class="sw"><i style="background:#1A1B1E"></i><b>Hover</b><span>#1A1B1E · row hover</span></div>
     <div class="sw"><i style="background:#1C1D20"></i><b>Overlay</b><span>#1C1D20 · palette</span></div>
     <div class="sw"><i style="background:#232427"></i><b>Hairline</b><span>#232427 · borders</span></div>
     <div class="sw"><i style="background:#E8E9EA"></i><b>Ink</b><span>#E8E9EA · primary text</span></div>
@@ -375,18 +375,28 @@
   <p><b>Accent discipline (the whole point of this direction).</b> Lime <span class="mono">#B8F36A</span>
   is used for exactly three things: the single primary action per screen (“New investigation” /
   “Investigate”), the selected-row/nav marker (a 2px left bar, Linear-style — never a filled
-  background), and the EXACT qualifier. Everything else is grey text on grey surfaces separated by
+  background), and the measurable mark/segment (the measured pool in the composition strip, its
+  legend entry, and its ★ mark). EXACT and the other classification qualifiers are ink text with
+  a dot — the word carries the meaning, not the colour. Links are ink with an underline, not
+  lime: lime no longer marks navigability. Everything else is grey text on grey surfaces separated by
   1px hairlines. There is no second accent: teal, blue and violet do not appear as UI chrome in this
   direction (see §9 — this is a conflict with the approved brief). Semantic colours
   (success / warning / error / info / unknown) keep the brief’s exact values and describe
   <i>information states only</i> — never token safety, never a verdict. They appear as small text
   labels and dots, never as filled badges or coloured cards. <b>No gradients, no glow, no shadows
   beyond a 1px border</b> — the palette overlay is a flat surface with a hairline border, not a
-  frosted-glass effect.</p>
+  frosted-glass effect. <b>Audit revision, 3 Dec 2026:</b> the file as delivered used lime for
+  every link, for the EXACT/VERIFIED tags, and for the wordmark dot and the document title’s dash —
+  lime on everything, against this paragraph. Those uses are now ink/faint; lime marks only the
+  three things listed here.</p>
   <p><b>Surfaces.</b> Three greys only: rail darker than canvas, canvas, panel. No cards: sections are
   separated by hairlines with 20px of space, not by bordered boxes. Rows are separated by hairlines,
   never zebra-striped (GitHub/FinTrader discipline, via the earlier research); hover is the only row
-  emphasis. Radius is 6px everywhere (Primer) — buttons, inputs, palette, chips.</p>
+  emphasis — selection is a 2px lime marker with ink text, never a fill. Radius is 4px on controls
+  (buttons, inputs, chips, palette overlay) and 0 on rows: the search field, rail rows, palette rows
+  and selected states carry no radius and no fill. (Audit revision, 3 Dec 2026: radius was 6px
+  everywhere with filled selected rows, and the palette overlay was 10px — a large rounded
+  container.)</p>
 
   <h3>Typography — system stack, tabular numerals</h3>
   <p>Fonts: <span class="mono">Geist Sans, Inter, -apple-system, "Segoe UI", Roboto, sans-serif</span>
@@ -423,18 +433,18 @@
   <div class="mock"><div class="mock-cap"><span><b>SHELL — annotated</b> · 232px rail + work area + docked assistant (≥1280px)</span><span>Desktop</span></div>
   <div style="display:grid;grid-template-columns:232px 1fr 300px;min-height:300px;font-size:13px">
     <div style="background:var(--ws-rail);border-right:1px solid var(--ws-line);padding:14px 12px">
-      <div style="font-weight:650;padding-bottom:10px">TAILPROOF<span style="color:var(--ws-accent)">.</span></div>
-      <div style="border:1px solid var(--ws-line);border-radius:6px;padding:6px 8px;color:var(--ws-faint);margin-bottom:8px">Search&nbsp;&nbsp;<span style="float:right"><kbd>⌘K</kbd></span></div>
+      <div style="font-weight:650;padding-bottom:10px">TAILPROOF<span style="color:var(--ws-faint)">.</span></div>
+      <div style="border:1px solid var(--ws-line);border-radius:0;padding:6px 8px;color:var(--ws-faint);margin-bottom:8px">Search&nbsp;&nbsp;<span style="float:right"><kbd>⌘K</kbd></span></div>
       <div style="font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--ws-faint);margin:10px 6px 4px">Investigate</div>
       <div style="padding:5px 8px;color:var(--ws-muted)">＋ New investigation</div>
-      <div style="padding:5px 8px;background:var(--ws-panel2);border-radius:6px;color:var(--ws-ink);border-left:2px solid var(--ws-accent)">JOB <span style="color:var(--ws-faint);font-size:12px">· current</span></div>
+      <div style="padding:5px 8px 5px 6px;margin-left:-2px;color:var(--ws-ink);border-left:2px solid var(--ws-accent)">JOB <span style="color:var(--ws-faint);font-size:12px">· current</span></div>
       <div style="font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--ws-faint);margin:12px 6px 4px">History</div>
       <div style="padding:5px 8px;color:var(--ws-muted)">History <span style="float:right;color:var(--ws-faint)">1</span></div>
       <div style="padding:5px 8px;color:var(--ws-muted)">Compare — Soon <span style="color:var(--ws-faint)">(P1, not built)</span></div>
       <div style="margin-top:26px;border-top:1px solid var(--ws-line);padding-top:10px;color:var(--ws-faint);font-size:12px;line-height:1.9">⌘K Command palette<br>? Shortcuts</div>
     </div>
     <div style="padding:14px 16px">
-      <div style="color:var(--ws-faint);padding-bottom:10px;border-bottom:1px solid var(--ws-line)">Investigations&nbsp;/&nbsp;<b style="color:var(--ws-ink)">JOB</b><span style="float:right"><span class="btn ghost">Ask assistant</span> <span class="btn primary">New investigation</span></span></div>
+      <div style="color:var(--ws-faint);padding-bottom:10px;border-bottom:1px solid var(--ws-line)">Investigations&nbsp;/&nbsp;<b style="color:var(--ws-ink)">JOB</b><span style="float:right;font-size:12px">Completed · Discovery complete</span></div>
       <div style="padding:14px 0;border-bottom:1px solid var(--ws-line)"><b style="font-size:17px">JOB</b><br><span class="mono" style="color:var(--ws-muted);font-size:12px">9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump</span></div>
       <div style="padding:12px 0;border-bottom:1px solid var(--ws-line);color:var(--ws-muted)">Key figures as rows, not cards — boundary liquidity, volume, trades, pools, identity, R. <span style="color:var(--ws-faint)">Full report in §4.</span></div>
       <div style="padding:12px 0;color:var(--ws-muted)">Findings · Identity · Market · Pools · Liquidity · Evidence — one scroll, hairlines between sections. Section jump list lives in the rail on wide screens and in ⌘K everywhere.</div>
@@ -446,8 +456,8 @@
   </div></div>
 
   <p><b>Rail rules (Linear).</b> 232px, slightly darker than canvas, hairline right border, no
-  shadow. Group labels 11px uppercase muted. Rows 30px, 13px/500, 6px radius, hover fill only;
-  the selected row is marked by a 2px lime bar and ink text — never a filled accent background.
+  shadow. Group labels 11px uppercase muted. Rows 30px, 13px/500, no radius; hover fill only;
+  the selected row is marked by a 2px lime bar and ink text — no fill, no radius, never a filled accent background.
   The rail carries one thing the current product lacks: a <b>section jump list</b> for the investigation in view
   (Findings · Identity · Market · Pools · Liquidity · Evidence), fixing G23 without adding a
   second navigation system. No provider-health status is shown in the interface — backend health is
@@ -455,9 +465,11 @@
   principle); G20 is therefore deliberately not implemented. “Compare — Soon” stays disabled-but-visible, as today; it is never
   shown as working (brief §4D).</p>
   <p><b>Top bar rules (GitHub page header).</b> Breadcrumb left
-  (<span class="mono">Investigations / JOB</span>), actions right. One primary action per screen
-  (“New investigation”, lime). The bar also carries the investigation state in plain text
-  (“Completed · Discovery complete”) — no status badge, no coloured pill.</p>
+  (<span class="mono">Investigations / JOB</span>), investigation state in plain text right
+  (“Completed · Discovery complete”) — no status badge, no coloured pill. No action buttons
+  in the top bar: the primary action (“New investigation”, lime) lives in the rail and in the
+  ⌘K palette; the bar is navigation and context, not a second action row. (Audit revision,
+  3 Dec 2026: the bar duplicated the rail’s “Ask assistant” + “New investigation” actions.)</p>
   <p><b>Responsive behaviour (proposed).</b> ≥1280px: full shell as above. 1024–1279px: rail
   narrows to a 64px icon rail and the assistant stops being a permanent column — it becomes a
   docked panel toggled from the top bar (this directly answers G7: the report column is never
@@ -545,12 +557,12 @@
     </div>
 
     <div class="main">
-      <div class="topbar"><span class="crumbs">Investigations&nbsp;/&nbsp;<b>JOB</b></span><span class="sp"></span><span class="btn ghost">Ask assistant</span>&nbsp;<span class="btn primary">New investigation</span></div>
+      <div class="topbar"><span class="crumbs">Investigations&nbsp;/&nbsp;<b>JOB</b></span><span class="sp"></span><span style="color:var(--ws-faint);font-size:12.5px">Completed · Discovery complete</span></div>
       <div class="body">
         <div class="inv-head">
           <h3>JOB</h3>
           <div class="mint">9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump&nbsp;&nbsp;⧉ copy</div>
-          <div class="meta">Investigation <span class="mono">aa440eb7…17af3f9</span> · Completed · Discovery complete</div>
+          <div class="meta">Investigation <span class="mono">aa440eb7…17af3f9</span></div>
         </div>
 
         <div class="verdict"><b>Outcome — Checks run. No risk conclusion.</b>
@@ -596,7 +608,7 @@
         <p class="note" style="margin-top:6px">The bar is drawn to the retrieved portion with a cap marker and the verbatim D2 caption — the G12 fix. A ~full bar never implies completeness. Price history / OHLCV: the engine carries OHLCV fields for Raydium pools; this file does not restate them (G13 — the product must render them instead of the hardcoded “not available” line).</p>
 
         <div class="sec-h"><span>04 — Pools</span><span>see §5 for the full table</span></div>
-        <p style="font-size:13px">17 pools in 6 programs. The measurable pool is the earliest-created measurable candidate under the measurement scope. <a href="#pools" style="color:var(--ws-muted)">Open the pool table ↓</a></p>
+        <p style="font-size:13px">17 pools in 6 programs. The measurable pool is the earliest-created measurable candidate under the measurement scope. <a href="#pools">Open the pool table ↓</a></p>
 
         <div class="sec-h"><span>05 — Liquidity</span><span>Route C measurement</span></div>
         <table class="kv">
@@ -827,7 +839,7 @@
       <div class="p-status"><span>09:41</span><span>TAILPROOF · MOBILE 2 OF 3</span></div>
       <div class="p-top"><span>History</span><span class="ic">⌘K</span></div>
       <div class="p-body">
-        <div style="border:1px solid var(--ws-line2);border-radius:6px;padding:8px 10px;color:var(--ws-faint);margin-bottom:6px">Search history…&nbsp;&nbsp;<span style="float:right">/</span></div>
+        <div style="border:1px solid var(--ws-line2);border-radius:0;padding:8px 10px;color:var(--ws-faint);margin-bottom:6px">Search history…&nbsp;&nbsp;<span style="float:right">/</span></div>
         <div style="font-size:12px;color:var(--ws-faint);margin:10px 0 4px">1 investigation · newest first</div>
         <div style="padding:12px 0;border-top:1px solid var(--ws-line);border-bottom:1px solid var(--ws-line)">
           <div style="display:flex;justify-content:space-between"><b>JOB</b><span style="color:var(--ws-faint);font-size:12px">Completed</span></div>
@@ -863,7 +875,7 @@
           <div class="tools">Checked market overview · 1 evidence entry</div>
         </div>
         <div class="chips"><span class="chip">What remains unverified?</span><span class="chip">What would change this picture?</span></div>
-        <div style="display:flex;gap:8px;margin-top:12px"><input type="text" placeholder="Ask about this investigation…" aria-label="Ask about this investigation" style="flex:1;background:var(--ws-bg);border:1px solid var(--ws-line2);border-radius:6px;color:var(--ws-ink);padding:10px;font:13px var(--sans);min-width:0;min-height:44px"><span class="btn primary" style="padding:10px 14px">Ask</span></div>
+        <div style="display:flex;gap:8px;margin-top:12px"><input type="text" placeholder="Ask about this investigation…" aria-label="Ask about this investigation" style="flex:1;background:var(--ws-bg);border:1px solid var(--ws-line2);border-radius:4px;color:var(--ws-ink);padding:10px;font:13px var(--sans);min-width:0;min-height:44px"><span class="btn primary" style="padding:10px 14px">Ask</span></div>
         <p class="note" style="margin-top:10px">Standalone screen, not a sheet and not a floating bubble. Closing returns to the JOB report with the transcript intact. Same instance as the desktop docked panel.</p>
       </div>
       <div class="p-nav"><span>Investigate</span><span>History</span><span class="on">Ask</span></div>
@@ -907,7 +919,7 @@
       what is interface.</li>
     <li><b>It is built from proven tool patterns, not invented ones.</b> Every interaction in this
       file — rail + palette (Linear), list rows with expansion and linked selection (Linear/GitHub),
-      functional colour tokens and 6px geometry (Primer), docked detail rail (both) — is a pattern
+      functional colour tokens and 4px/0 geometry (Primer, adapted), docked detail rail (both) — is a pattern
       that already survives eight-hour daily use in the products it comes from.</li>
     <li><b>It is fast to use and cheap to build.</b> No new dependencies, no chart library, no paid
       fonts, no template. System font stack, one accent, hairline borders, <span class="mono">&lt;details&gt;</span>
@@ -946,7 +958,7 @@
   palette/tokens”. Where this direction departs, it is listed here — nothing is changed silently.</p>
   <table class="conflict">
     <tr><th>Area</th><th>Approved (brief / D-31)</th><th>This direction proposes</th><th>Status</th></tr>
-    <tr><td>Accent colour</td><td>Electric lime <span class="mono">#B8F36A</span> (+ hover <span class="mono">#C9FF80</span>, muted <span class="mono">#91C84D</span>, surface <span class="mono">#182511</span>)</td><td>Lime <span class="mono">#B8F36A</span> kept as the <b>single</b> accent, same value; hover/muted/surface variants not used (flat fills only)</td><td><span class="pill ok">COMPLIES</span></td></tr>
+    <tr><td>Accent colour</td><td>Electric lime <span class="mono">#B8F36A</span> (+ hover <span class="mono">#C9FF80</span>, muted <span class="mono">#91C84D</span>, surface <span class="mono">#182511</span>)</td><td>Lime <span class="mono">#B8F36A</span> kept as the <b>single</b> accent, same value; hover/muted/surface variants not used (flat fills only). <b>Audit revision, 3 Dec 2026 — application narrowed (a token change, flagged here):</b> lime now marks the primary action, the selected marker, and the measurable mark/segment only. EXACT/VERIFIED tags are ink text, all links are ink + underline, the wordmark dot and the document title’s dash are faint. Value unchanged.</td><td><span class="pill ok">COMPLIES (value; application narrowed — see note)</span></td></tr>
     <tr><td>Neutrals / surfaces</td><td>Obsidian blue-grey: ground <span class="mono">#080B10</span>, surfaces <span class="mono">#0B1017 / #101720 / #151F2B / #1B2735</span>, borders <span class="mono">#202C39 / #293746 / #394B5D</span></td><td>Neutral grey (Linear-like): canvas <span class="mono">#0E0F11</span>, rail <span class="mono">#0B0C0D</span>, panel <span class="mono">#141518</span>, hover <span class="mono">#1A1B1E</span>, hairline <span class="mono">#232427</span>. The blue tint is removed; surfaces are flatter and closer together.</td><td><span class="pill c">CONFLICT</span></td></tr>
     <tr><td>Text colours</td><td><span class="mono">#F3F6FA / #A6B2C2 / #778596 / #536170</span></td><td><span class="mono">#E8E9EA / #9BA0A3 / #6B7073</span> — slightly dimmer, neutral (no blue). Same roles, different values.</td><td><span class="pill c">CONFLICT</span></td></tr>
     <tr><td>Secondary accent (teal)</td><td>Electric teal <span class="mono">#63D7C4</span> as secondary accent (brief §2.1)</td><td><b>Removed.</b> One accent only (Linear/Primer discipline). Teal appears nowhere in this direction — not even for the assistant.</td><td><span class="pill c">CONFLICT</span></td></tr>
