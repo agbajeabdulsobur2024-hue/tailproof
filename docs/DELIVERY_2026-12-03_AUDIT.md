@@ -425,9 +425,9 @@ via `git ls-remote` and the GitHub API `list_commits`, which shows
 `5b42e11` as the latest commit). Push went from `67fa2a3` to
 `5b42e11` on `main`, fast-forward, no force. Tree clean after the
 push except for this §7 fill-in, committed as the follow-up commit
-below. Total commits on `main`: 18 (13 before this milestone + 5
-new: `00d32cf`, `b4f54a1`, `ee590ab`, `9265147`, `5b42e11` + this
-§7 verification commit). Push used the dedicated GitHub-only key
+below. Total commits on `main`: 19 (13 before this milestone + 6
+new: `00d32cf`, `b4f54a1`, `ee590ab`, `9265147`, `5b42e11`, and this
+§7 verification commit `1e8cab9`). Push used the dedicated GitHub-only key
 via env var; the VPS key was never used for GitHub.
 
 ## 8. Remaining blockers and recommendation
