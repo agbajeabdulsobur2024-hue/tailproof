@@ -935,6 +935,24 @@ been reconciled to say this; the rewrites-vs-Route-Handler conflict is
 resolved in favour of rewrites. (c) Deterministic reply no longer
 double-punctuates the verdict.
 
+## D-28 — Deployment decisions (founder, 3 Dec 2026)
+
+Database: Railway-managed PostgreSQL. Services: `web`, `api`,
+`Postgres` (exact names). Hosting: Railway for the entire
+application, no Vercel. Evidence persistence: Railway volume
+mounted at `/app/evidence` on `api`. `DATABASE_URL` must reference
+Railway PostgreSQL — production must never silently fall back to
+MemoryStore (review finding, 3 Dec 2026: the code as landed does
+NOT enforce this — `backend/store.py` falls back silently — so it
+is a human check until the startup guard is built; see
+`docs/DEPLOYMENT_HANDOFF.md` §6, Defect 1). Evidence directory
+`/app/evidence/checks` (`TAILPROOF_EVIDENCE_DIR`); accounting ledger
+`/app/evidence/accounting.json` (`TAILPROOF_ACCOUNTING_PATH`). AI:
+Gemini primary, Groq fallback, live integration deferred — P0
+deploys with the deterministic assistant fallback. Budget $0.
+Founder handles account access and all dashboard actions. Full
+runbook: `docs/DEPLOYMENT_HANDOFF.md`.
+
 ## Superseded
 
 - **Broad "cheapest path" assignment (2 Dec 2026 evening):** five

@@ -1,0 +1,358 @@
+# Tailproof — Founder Deployment Handoff (Railway)
+
+*3 Dec 2026. P0 implementation is complete and pushed (`f616afb`).
+This is the runbook for deploying it. Nothing here is deployed yet —
+deployment is the founder's step: the Railway account is yours, and
+no one on this side can access it.*
+
+*Locked decisions: D-28 below. Budget $0 — no paid upgrades,
+subscriptions, billing activation, or additional accounts without
+the founder's explicit approval. Railway hosts the entire
+application. Vercel is completely out. AI stays deferred: P0 deploys
+with the deterministic assistant fallback (`fallback: true`); the
+Gemini integration is the Step 4 milestone, not this one.*
+
+*Companion doc: `docs/RAILWAY_SETUP_CHECKLIST.md` (the full
+reference — §3 env vars, §4 settings, §6 persistence, §10
+verification, §12 open questions). This handoff is the ordered
+runbook distilled from it, with the founder's locked decisions
+applied. Where the two disagree, this handoff governs and the
+checklist is corrected in §7 below.*
+
+## D-28 — Deployment decisions (founder, 3 Dec 2026)
+
+1. Database: Railway-managed PostgreSQL.
+2. Services: `web`, `api`, `Postgres` (exact names — the reference
+   variables in §2 use them verbatim).
+3. Hosting: Railway for the entire application. No Vercel.
+4. Evidence persistence: Railway persistent volume mounted at
+   `/app/evidence` on the `api` service.
+5. Database connection: `DATABASE_URL` must reference Railway
+   PostgreSQL. **Production must never silently fall back to
+   MemoryStore** — see Defect 1 in §6: the code as landed does not
+   enforce this yet; it is a human check until the guard is built.
+6. Evidence directory: `/app/evidence/checks`
+   (`TAILPROOF_EVIDENCE_DIR`).
+7. Accounting ledger: `/app/evidence/accounting.json`
+   (`TAILPROOF_ACCOUNTING_PATH`).
+8. AI: Gemini primary, Groq fallback, live integration deferred.
+   P0 deploys with the deterministic assistant fallback.
+9. Budget: $0.
+10. The founder handles account access and all dashboard actions.
+
+## §1 — What you need before starting
+
+- Your existing Railway account (do not create a new one).
+- The CoinGecko Analyst API key (the 500,000 calls/mo plan). Paste
+  it into Railway variables only — never into chat, email, or any
+  file. If you do not have it to hand, the deploy can still proceed
+  to the build/health steps, but investigations will fail until it
+  is set (`/health` will report CoinGecko `unavailable`).
+- Answers to §5 (project name, region, Postgres plan/size, custom
+  domain, trial-credit budget, LLM key now vs Step 4, GitHub
+  authorisation). Only the project name and region block step 1;
+  the rest can be decided as you reach them.
+
+## §2 — Ordered dashboard steps
+
+### Step 1 — Project + repo
+
+1. Open your existing Railway account. Create a new project.
+   Name: your choice (see §5, Q1). Environment: `production`.
+2. Connect the GitHub repo `agbajeabdulsobur2024-hue/tailproof`
+   (private, branch `main`). Confirm the Railway account may be
+   connected to this private repo (see §5, Q7).
+
+### Step 2 — Postgres service (first, so the reference exists)
+
+1. Add a service from Railway's Postgres database template.
+   Name it exactly `Postgres`.
+2. Plan/size: your choice (see §5, Q3). P0 load is tiny —
+   investigations, sessions, conversation context only.
+3. No manual variables. Railway provides `DATABASE_URL` (and
+   `PGUSER` / `PGPASSWORD` / `PGDATABASE` / `PGPORT` / `PGHOST`)
+   automatically. Do not copy the connection string anywhere by
+   hand — the `api` service references it in Step 3.
+
+### Step 3 — `api` service (backend)
+
+1. Create an **empty** service first (so variables and settings go
+   in before the first deploy). Name it exactly `api`.
+2. Connect the repo `agbajeabdulsobur2024-hue/tailproof`, branch
+   `main`.
+3. Settings:
+   - **Root Directory:** empty (repo root). Do NOT set it to
+     `/backend` — the backend shares `src/` with the rest of the
+     repo, so a subdirectory-only context could not build it.
+   - **Dockerfile Path:** `backend/Dockerfile`
+   - **Watch Paths:** `/backend/**`, `/src/**`, `/pyproject.toml`
+   - **Healthcheck Path:** `/health`
+   - **Healthcheck Timeout:** 300 s (first start is slow: engine
+     import + first CoinGecko call). *Confirm this value is
+     available in your dashboard — see §6, Not yet verified.*
+   - **Restart Policy:** `ON_FAILURE`, max retries 3. *Confirm the
+     exact options in your dashboard.*
+   - **Public domain:** NONE. This service is internal-only. Do not
+     generate one.
+   - **Volume:** attach a Railway volume, **Mount Path
+     `/app/evidence`**. (Dashboard setting — do not set a `VOLUME`
+     in a Dockerfile; Railway does not support it.)
+4. Environment variables (exact values):
+
+   | Variable | Value |
+   |---|---|
+   | `COINGECKO_API_KEY` | Secret — paste the existing Analyst key. **Required for production.** Without it, CoinGecko calls fail and investigations fail. |
+   | `DATABASE_URL` | Reference: `${{Postgres.DATABASE_URL}}` — use the exact Postgres service name from Step 2. **Required for production.** Without it the backend silently runs on MemoryStore and all investigations/sessions are lost on restart (Defect 1, §6). |
+   | `TAILPROOF_EVIDENCE_DIR` | `/app/evidence/checks` (on the §3 volume). **Required for production** (was "Recommended" in the checklist — corrected here per D-28.6). |
+   | `TAILPROOF_ACCOUNTING_PATH` | `/app/evidence/accounting.json` (on the §3 volume). **Required for production** (was "Recommended" — corrected per D-28.7). Without it, CoinGecko counts are in-memory only. |
+   | `FRONTEND_ORIGIN` | Set in Step 5, after the `web` public URL exists: `https://<web-domain>`. Do not guess it now. |
+   | `SOLANA_RPC_URL` | Optional. Leave unset — default is the public keyless endpoint `https://api.mainnet-beta.solana.com`. |
+   | `LLM_PROVIDER` / `LLM_API_KEY` | Do NOT set in P0. The assistant runs on the deterministic fallback. Set at the Step 4 AI milestone, once the founder provides a key. |
+
+   Do NOT set `PORT` manually — Railway injects it; uvicorn binds
+   to it.
+5. Deploy `api`. Wait for it to report healthy.
+
+### Step 4 — `web` service (frontend)
+
+1. Create an **empty** service. Name it exactly `web`.
+2. Connect the same repo + branch.
+3. Settings:
+   - **Root Directory:** empty (repo root).
+   - **Dockerfile Path:** `web/Dockerfile`
+   - **Watch Paths:** `/web/**`
+   - **Healthcheck Path:** `/`
+   - **Healthcheck Timeout:** 120 s. *Confirm the exact options in
+     your dashboard.*
+   - **Restart Policy:** `ON_FAILURE`, max retries 3.
+   - **Public domain:** **Generate one.** This is the app's URL —
+     the only public service.
+   - **Volume:** none.
+4. Environment variables (exact values):
+
+   | Variable | Value |
+   |---|---|
+   | `API_INTERNAL_URL` | Reference: `http://${{api.RAILWAY_PRIVATE_DOMAIN}}:${{api.PORT}}` — use the exact `api` service name. Plain `http` (private network, no TLS on `.railway.internal`), with the api service's `$PORT`. **Required.** This is a runtime value: `next start` reads it when loading `web/next.config.ts`. `api` must exist first (Step 3). |
+   | `NODE_ENV` | `production` |
+
+   Do NOT set `PORT` manually. Do NOT set `NEXT_PUBLIC_API_URL` —
+   there are no browser-to-backend calls by design; the browser
+   calls same-origin `/api/*` and the web server proxies them.
+   A `NEXT_PUBLIC_*` value would be inlined into client code at
+   build time and would imply a direct browser call that must not
+   exist.
+5. Deploy `web`. Wait for it to report healthy.
+
+### Step 5 — CORS origin (defence-in-depth)
+
+1. Copy the `web` service's public URL from Step 4.
+2. On `api`, set `FRONTEND_ORIGIN` to that URL
+   (e.g. `https://<web-domain>`).
+3. Redeploy `api`. (The browser never calls `api` directly, so this
+   is defence-in-depth, not the main wiring — set it correctly
+   anyway.)
+
+### Step 6 — Health checks (dashboard + browser)
+
+1. Dashboard: both services report healthy; no restart loop.
+2. Open `<web-public-url>/` → 200, app renders.
+3. Open `<web-public-url>/api/health` → 200 with the backend's
+   `/health` payload (`status: ok`, live CoinGecko `used` count).
+   This proves web → api private networking, not just web alone.
+   Note the CoinGecko `used` number now — it is the "before" figure
+   for §3, step 4.
+
+### Step 7 — End-to-end verification (do not skip)
+
+Run the checks in `§3` below. All must pass before the deploy
+counts as done.
+
+### Step 8 — Report back
+
+Send back: the web public URL; the api private domain (hostname
+only, e.g. `api.railway.internal` — never a secret); the Postgres
+service name; the outputs of §3; any error output in full (deploy
+logs, health-check failures, 4xx/5xx) plus which step it happened
+at; trial-credit remaining, if the dashboard shows it.
+
+## §3 — Post-deployment verification checklist
+
+(Owner: the assistant, once the founder sends the deployment
+details. The founder runs the user-facing steps; the assistant
+verifies the rest.)
+
+1. Both application services build and become healthy; no restart
+   loop.
+2. PostgreSQL connects and creates the required tables:
+   `tailproof_investigations`, `tailproof_sessions` (created lazily
+   on first use — confirm they exist after the first investigation).
+3. Investigations survive backend restarts: run a JOB investigation,
+   restart `api`, fetch the same investigation id — it must return
+   the completed record, not 404.
+4. Assistant sessions and follow-up context survive restarts: ask a
+   follow-up without repeating the mint, restart `api`, ask another
+   follow-up in the same session — context must persist.
+5. Evidence files and accounting records survive redeployments:
+   redeploy `api`, confirm the evidence files and
+   `/app/evidence/accounting.json` are still present (compare the
+   CoinGecko `used` count before/after — it must not reset).
+6. The web-to-API private network works: `/api/health` on the web
+   URL returns the backend's live `/health` payload.
+7. A real JOB investigation completes successfully from the web app:
+   mint `9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump`, from a
+   mobile viewport and a desktop viewport. Report renders; evidence
+   explorer shows transaction/pool references; no field is displayed
+   as if its data existed when it does not.
+8. Evidence links resolve correctly (Solscan links open the right
+   transactions/pools).
+9. Mobile and desktop layouts work in actual viewports (not just
+   CSS breakpoints).
+10. CoinGecko usage is accounted for correctly: compare `/health`
+    `used` before/after the JOB investigation — it should move by
+    ≈ 17 calls; the accounting ledger's per-run count should agree.
+11. **Store check (guards Defect 1):** confirm the running `api`
+    is actually using Postgres — the restart-survival checks (3, 4)
+    are the proof. A deploy that passes health checks but loses
+    data on restart is NOT a working production deploy.
+
+## §4 — Service summary
+
+| Service | Repo / branch | Root dir | Dockerfile | Public domain | Volume |
+|---|---|---|---|---|---|
+| `web` | `agbajeabdulsobur2024-hue/tailproof` / `main` | (empty — repo root) | `web/Dockerfile` | **Yes — generate one** | None |
+| `api` | same | (empty — repo root) | `backend/Dockerfile` | **No — internal-only** | `/app/evidence` |
+| `Postgres` | Railway Postgres template (no code) | — | — | No | Managed by Railway |
+
+No `railway.json` — deliberate. Railway's Config as Code stopped
+being read on 2026-12-01 (Railway's own support channel); a
+`railway.json` in the repo would be silently ignored. All settings
+above are entered in the dashboard.
+
+## §5 — Questions for the founder (do not guess)
+
+1. **Project name** — what should the Railway project be called?
+2. **Region** — which Railway region should the services run in?
+3. **Postgres plan/size** — which Railway Postgres plan/size? (P0
+   load is tiny, but the choice is yours.)
+4. **Custom domain** — yes/no, and if yes, which domain? (Option
+   only — nothing is configured until you confirm. If confirmed
+   later: add it in web Settings → Networking → Custom Domain,
+   update DNS as Railway instructs, then set `FRONTEND_ORIGIN` on
+   `api` to the custom-domain URL and redeploy `api`.)
+5. **Trial-credit budget/alerts** — is there a spend/usage level at
+   which we should stop and ask before continuing? Any alert you
+   want set?
+6. **LLM key (separate decision, not blocking P0)** — is a Gemini
+   key approved/provided now, or does the P0 deploy go out with the
+   deterministic fallback and the key added at the Step 4 AI
+   milestone?
+7. **GitHub authorisation** — confirm the Railway account may be
+   connected to the private repo `agbajeabdulsobur2024-hue/tailproof`
+   (and which GitHub account authorises it, if that matters).
+
+Service names are already locked by D-28 (no longer a question):
+`web`, `api`, `Postgres`.
+
+## §6 — Deployment-readiness review (3 Dec 2026, against `main` @ `f616afb`)
+
+### Verified (read the code / ran the checks)
+
+- Both Dockerfiles build from the repo root; every `COPY` source
+  exists; the repo-root `.dockerignore` is the operative one and
+  excludes none of the `COPY` sources (`evidence/`, `.env`,
+  `.venv`, `node_modules`, `.next` excluded — none of them are
+  copied). Pinned deps: fastapi 0.165.0, uvicorn 0.55.0, httpx
+  0.29.0, psycopg[binary] 3.3.9.
+- `backend/Dockerfile` CMD `uvicorn backend.main:app --host 0.0.0.0
+  --port ${PORT:-8000}` matches `backend/main.py` (exposes `app`);
+  single worker; HEALTHCHECK hits `/health`.
+- `web/Dockerfile` CMD `next start -H 0.0.0.0 -p ${PORT:-3000}`;
+  `npm ci` from the committed lockfile; `next.config.ts` copied
+  into the runner stage so runtime rewrites are honoured.
+- Evidence path wiring: `TAILPROOF_EVIDENCE_DIR` →
+  `backend/config.py` → `EvidenceStore(config.evidence_dir)`
+  (`backend/engine.py:89`). Default (unset) is
+  `<repo root>/evidence/checks` = `/app/evidence/checks` in the
+  image — the default lands on the volume even if the variable is
+  forgotten.
+- Accounting path wiring: `TAILPROOF_ACCOUNTING_PATH` →
+  `build_client(accounting_path=...)` (`backend/engine.py:57,87`).
+  Unset → in-memory counts only, so the variable must be set for
+  the ledger to survive restarts.
+- Postgres wiring: `DATABASE_URL` → `create_store` →
+  `PostgresStore` (`backend/store.py:264-267`); schema
+  `CREATE TABLE IF NOT EXISTS` for `tailproof_investigations` and
+  `tailproof_sessions`, created lazily on first use. Sessions and
+  investigations both persist through the store.
+- `/health` returns `{"status": "ok", "version": "0.1.0",
+  "coingecko": {...}}` with a live CoinGecko `/key` read (60 s
+  cache) — verified locally in P0.
+- Private networking: `web/next.config.ts` rewrites `/api/*` to
+  `API_INTERNAL_URL` at `next start` runtime; the browser never
+  calls the backend directly. No Railway-specific logic in the app.
+  No Vercel anywhere.
+- CoinGecko usage at last check: 4,873 / 500,000 (0.97%).
+
+### Defects requiring code changes (do not deploy past these blind)
+
+- **Defect 1 — Production can silently fall back to MemoryStore.**
+  `create_store` (`backend/store.py:264-267`) returns MemoryStore
+  whenever `DATABASE_URL` is unset: no startup failure, no
+  `/health` signal, no startup log of which store is active. If the
+  `DATABASE_URL` reference is mistyped or forgotten, `api` starts,
+  passes health checks, serves investigations — and loses
+  everything on restart, silently. The checklist only warns about
+  this in prose. This directly contradicts D-28.5. Proposed fix
+  (small, needs tests): a startup guard — e.g.
+  `TAILPROOF_REQUIRE_POSTGRES=1` (set on `api` in production) makes
+  a missing `DATABASE_URL` fail startup loudly — plus a `"store":
+  "postgres" | "memory"` field in `/health` so the running store is
+  visible. **Not yet implemented — founder decision needed.**
+- **Defect 2 — `/health` does not prove persistence works.**
+  `/health` checks only the process and the CoinGecko `/key` read.
+  It never touches Postgres or the volume, and the Postgres schema
+  is created lazily, so a broken `DATABASE_URL` (wrong credentials,
+  Postgres down) surfaces only at the first investigation/session
+  write. "Both services healthy" in the dashboard is therefore NOT
+  proof of a working production deploy; the JOB investigation and
+  the restart-survival checks in §3 are the real proof. The
+  `/health` store field in Defect 1's fix addresses the visibility
+  half; the §3 checks address the rest.
+
+### Inconsistencies found (docs, corrected in this handoff)
+
+- Checklist §3 lists `TAILPROOF_EVIDENCE_DIR` and
+  `TAILPROOF_ACCOUNTING_PATH` as "Recommended" — D-28.6/7 make
+  them required production paths. Corrected to Required above.
+- Checklist §7 usage figure (4,796) is stale — now 4,873.
+- Checklist §10 has no restart-survival checks — added in §3
+  above (items 3, 4, 5, 11).
+
+### Not yet verified (cannot be verified from here)
+
+- The Railway cloud build of either Dockerfile (no Docker binary,
+  no Railway access from this VM — by design).
+- The reference-variable syntax resolving live
+  (`${{api.RAILWAY_PRIVATE_DOMAIN}}`,
+  `${{api.PORT}}`, `${{Postgres.DATABASE_URL}}`) — follows
+  Railway's documented reference-variable form; unproven in this
+  account until Step 6.
+- Postgres live behaviour (schema creation, persistence across
+  restarts) — mock-tested only; §3 items 2–5 verify it after
+  deploy.
+- Real viewport/device testing — structural checks only in P0
+  (0 tables, `overflow-x: clip`, 44 px touch targets, mobile nav +
+  desktop sidebar in served HTML).
+- Whether the dashboard offers Healthcheck Timeout 300 s (api) /
+  120 s (web) and Restart Policy `ON_FAILURE` max retries 3 as
+  configured — confirm the exact options in your account; if a
+  value is unavailable, use the closest available and report it.
+
+### Blocked by founder action
+
+- Railway account access and every dashboard step in §2.
+- `COINGECKO_API_KEY` value into Railway variables.
+- Answers to §5.
+- Defect 1 fix decision (implement the guard before deploy, or
+  deploy with the manual `DATABASE_URL` check in §3 item 11 as the
+  only protection).
