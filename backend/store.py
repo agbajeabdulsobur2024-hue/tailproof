@@ -1,0 +1,267 @@
+"""Storage for investigations, sessions and conversation context.
+
+Two implementations behind one interface:
+
+- :class:`MemoryStore` (default): in-process dicts. Used when
+  ``DATABASE_URL`` is unset, i.e. local dev. Data is lost on restart.
+- :class:`PostgresStore`: used only when ``DATABASE_URL`` is set
+  (Railway managed Postgres in production). One connection per
+  operation; no connection pooling (P0 scale). Schema is created
+  lazily on first use.
+
+Record shapes (plain JSON-serialisable dicts, shared by both stores):
+
+- Investigation: ``investigation_id``, ``status``
+  (``running`` | ``completed`` | ``failed``), ``mint``, ``pool``,
+  ``verdict``, ``verdict_reason``, ``report_markdown``, ``report``
+  (the engine's JSON report dict), ``evidence_entries``,
+  ``coingecko_calls_this_run``, ``duration_s``, ``error``,
+  ``created_at``, ``updated_at``.
+- Session: ``session_id``, ``current_mint``,
+  ``current_investigation_id``, ``messages`` (bounded list of
+  ``{"role", "content"}``), ``created_at``, ``updated_at``.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import uuid
+from datetime import datetime, timezone
+from typing import Protocol
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def new_investigation(mint: str, pool: str | None) -> dict:
+    """A fresh investigation record in ``running`` state."""
+    now = _now_iso()
+    return {
+        "investigation_id": uuid.uuid4().hex,
+        "status": "running",
+        "mint": mint,
+        "pool": pool,
+        "verdict": None,
+        "verdict_reason": None,
+        "report_markdown": None,
+        "report": None,
+        "evidence_entries": [],
+        "coingecko_calls_this_run": None,
+        "duration_s": None,
+        "error": None,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+def new_session() -> dict:
+    """A fresh assistant session with no token context yet."""
+    now = _now_iso()
+    return {
+        "session_id": uuid.uuid4().hex,
+        "current_mint": None,
+        "current_investigation_id": None,
+        "messages": [],
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+class Store(Protocol):
+    """The storage interface both implementations satisfy."""
+
+    def save_investigation(self, record: dict) -> dict: ...
+    def get_investigation(self, investigation_id: str) -> dict | None: ...
+    def list_investigations(self, limit: int = 20) -> list[dict]: ...
+    def save_session(self, record: dict) -> dict: ...
+    def get_session(self, session_id: str) -> dict | None: ...
+
+
+class MemoryStore:
+    """In-process store. Default when DATABASE_URL is unset."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._investigations: dict[str, dict] = {}
+        self._sessions: dict[str, dict] = {}
+
+    def save_investigation(self, record: dict) -> dict:
+        record = dict(record)
+        record["updated_at"] = _now_iso()
+        with self._lock:
+            self._investigations[record["investigation_id"]] = record
+            return dict(record)
+
+    def get_investigation(self, investigation_id: str) -> dict | None:
+        with self._lock:
+            record = self._investigations.get(investigation_id)
+            return dict(record) if record is not None else None
+
+    def list_investigations(self, limit: int = 20) -> list[dict]:
+        with self._lock:
+            ordered = sorted(
+                self._investigations.values(),
+                key=lambda r: r["created_at"],
+                reverse=True,
+            )
+            return [dict(r) for r in ordered[:limit]]
+
+    def save_session(self, record: dict) -> dict:
+        record = dict(record)
+        record["updated_at"] = _now_iso()
+        with self._lock:
+            self._sessions[record["session_id"]] = record
+            return dict(record)
+
+    def get_session(self, session_id: str) -> dict | None:
+        with self._lock:
+            record = self._sessions.get(session_id)
+            return dict(record) if record is not None else None
+
+
+# -- Postgres ---------------------------------------------------------------
+#
+# SQL uses ``%s::jsonb`` with a pre-serialised JSON string so the same
+# statements work through a mocked connection in tests (no psycopg
+# type adaptation needed at the call site). Reads accept either a
+# dict (psycopg returns jsonb as dict) or a JSON string.
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS tailproof_investigations (
+    id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tailproof_sessions (
+    id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+"""
+
+
+class PostgresStore:
+    """Postgres-backed store. Used only when DATABASE_URL is set.
+
+    ``connection_factory`` is injectable for tests: it must be a
+    zero-argument callable returning a connection with the psycopg
+    ``cursor()`` / ``commit()`` / ``close()`` interface. The default
+    factory is ``psycopg.connect(DATABASE_URL)``. The ``psycopg``
+    import is deferred so importing this module never requires the
+    driver (local dev without Postgres).
+    """
+
+    def __init__(self, database_url: str, *, connection_factory=None) -> None:
+        self._database_url = database_url
+        self._connection_factory = connection_factory
+        self._schema_ready = False
+        self._lock = threading.Lock()
+
+    def _connect(self):
+        if self._connection_factory is not None:
+            return self._connection_factory()
+        import psycopg  # deferred: only needed when DATABASE_URL is set
+
+        return psycopg.connect(self._database_url)
+
+    def _ensure_schema(self, conn) -> None:
+        if self._schema_ready:
+            return
+        with self._lock:
+            if self._schema_ready:
+                return
+            with conn.cursor() as cur:
+                cur.execute(_SCHEMA)
+            conn.commit()
+            self._schema_ready = True
+
+    @staticmethod
+    def _decode(raw) -> dict:
+        if isinstance(raw, dict):
+            return raw
+        return json.loads(raw)
+
+    def _upsert(self, table: str, record_id: str, record: dict) -> dict:
+        record = dict(record)
+        record["updated_at"] = _now_iso()
+        payload = json.dumps(record)
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"INSERT INTO {table} (id, data, created_at, updated_at)"
+                    " VALUES (%s, %s::jsonb, %s, %s)"
+                    " ON CONFLICT (id) DO UPDATE SET"
+                    " data = EXCLUDED.data, updated_at = EXCLUDED.updated_at",
+                    (record_id, payload, record["created_at"],
+                     record["updated_at"]),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+        return record
+
+    def save_investigation(self, record: dict) -> dict:
+        return self._upsert(
+            "tailproof_investigations", record["investigation_id"], record
+        )
+
+    def get_investigation(self, investigation_id: str) -> dict | None:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_investigations WHERE id = %s",
+                    (investigation_id,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._decode(row[0]) if row else None
+
+    def list_investigations(self, limit: int = 20) -> list[dict]:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_investigations"
+                    " ORDER BY created_at DESC LIMIT %s",
+                    (limit,),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [self._decode(row[0]) for row in rows]
+
+    def save_session(self, record: dict) -> dict:
+        return self._upsert(
+            "tailproof_sessions", record["session_id"], record
+        )
+
+    def get_session(self, session_id: str) -> dict | None:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_sessions WHERE id = %s",
+                    (session_id,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._decode(row[0]) if row else None
+
+
+def create_store(database_url: str | None) -> Store:
+    """Select the store: Postgres when DATABASE_URL is set, else memory."""
+    if database_url:
+        return PostgresStore(database_url)
+    return MemoryStore()

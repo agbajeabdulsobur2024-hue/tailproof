@@ -376,8 +376,10 @@ identification by instruction layout is BUILT (`identify_vaults`,
 Product surface is NO LONGER out of scope: the Stage 1 engine is built
 (`service.check_mint` as the shared engine + thin CLI
 `scripts/tailproof_check.py` + static Markdown/JSON reports), and the P0
-web application (Next.js + FastAPI + Railway) is in progress per the
-founder's blueprint and deployment brief. New in this milestone: walk
+web application (Next.js + FastAPI + Railway config) is built and
+verified locally — see `docs/DELIVERY_2026-12-03_P0_WEB.md`. Deployment
+is NOT done: blocked on the founder's Railway account access
+(founder-handled, D-26 step 5). New in this milestone: walk
 driver (`liquidity/walk.py`), market summary (`market.py`), report
 builder (`report.py`), CoinGecko `get_token` / `get_token_pools`.
 Research track unchanged: Signal A still INCONCLUSIVE, experiment not

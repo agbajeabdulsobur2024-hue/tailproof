@@ -18,12 +18,15 @@ evidence), **INFERRED** (follows from verified facts), **UNKNOWN**
 | 4. $0 free-path assignment | 2 Dec, 18:52–19:15 WAT | Free path EXISTS (Route C); replay route FAILED |
 | 5. Trade-count survey | 2 Dec, 19:16–20:31 UTC | YES — a 3,000-pool cohort fits the CoinGecko cap |
 | Route C milestone: measurement classifications (track (c)) + multi-hop vault fix (track (a)) + expanded validation (track (b)) | 3 Dec | Classifications built (80 new tests); multi-hop fix VERIFIED landed, full suite 310 passed, 0 failed; 15-pool sample 8 EXACT / 3 APPROXIMATE / 4 UNAVAILABLE at the time — **CORRECTED by the audit milestone (3 Dec, D-22) to 0 EXACT / 11 APPROXIMATE / 4 UNAVAILABLE**; verdict CONDITIONAL NO for unrestricted cohort scale, CONDITIONAL GO for a scoped pilot (D-16) |
+| P0 web application (FastAPI backend + Next.js frontend + LLM abstraction + Docker/Railway config) | 3 Dec | Built and verified locally end to end (JOB: EXACT, $131,859.82, 15 calls, 20.9 s, via the web proxy); full suite 691 passed, 1 skipped; **NOT deployed** — blocked on the founder's Railway account access (founder-handled, D-26 step 5); no live LLM yet (step 4, founder key) |
 
 **Standing position:** Signal A is UNVALIDATED. No predictive signal
 is validated. No historical population exists. The Stage 1 product engine
-is built (see the product milestone row below); the next research
-milestone remains one validated risk claim (Gate 1), and the product
-track proceeds in parallel under D-23.
+is built and the P0 web application is built and verified locally (see
+`docs/DELIVERY_2026-12-03_P0_WEB.md`; not deployed — founder's Railway
+account access pending); the next research milestone remains one
+validated risk claim (Gate 1), and the product track proceeds in parallel
+under D-23.
 
 ## Phase 1 — Feasibility: can free GeckoTerminal supply historical OHLCV for inactive/migrated Solana pools?
 

@@ -1,0 +1,18 @@
+# Tailproof web — .dockerignore for a web/ build context.
+#
+# NOTE: this file is NOT the operative one today. Both Dockerfiles
+# build from the REPO ROOT, and Docker reads the .dockerignore at
+# the root of the build context — i.e. the repo-root .dockerignore.
+# This file applies only if web/ is ever used as a build context on
+# its own. Kept so the intent is explicit and the directory is
+# self-describing.
+
+node_modules
+.next
+/out
+/build
+.env
+.env.*
+*.log
+.DS_Store
+.vercel

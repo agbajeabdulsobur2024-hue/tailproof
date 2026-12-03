@@ -1,0 +1,345 @@
+"""Tests for the HTTP LLM providers — mocked HTTP only.
+
+No live LLM call is made anywhere in this file. ``urlopen`` is
+monkeypatched to return canned provider responses (and to record
+the request, so tests can assert the key is sent only in a header
+and never appears in error messages).
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import urllib.error
+
+import pytest
+
+from tailproof.ai import (
+    GeminiProvider,
+    GroqProvider,
+    NotConfigured,
+    OpenRouterProvider,
+)
+from tailproof.ai.tools import complete_with_tools
+
+FAKE_KEY = "sk-test-fake-key-do-not-use"
+
+
+class _FakeResponse:
+    def __init__(self, payload: dict, status: int = 200):
+        self._body = json.dumps(payload).encode("utf-8")
+        self.status = status
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class _Recorder:
+    """Fake urlopen: records the request, returns the canned payload."""
+
+    def __init__(self, payload: dict):
+        self.payload = payload
+        self.requests: list = []
+
+    def __call__(self, request, timeout=None):
+        self.requests.append(request)
+        return _FakeResponse(self.payload)
+
+
+@pytest.fixture
+def no_keys(monkeypatch):
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+
+
+def _install(monkeypatch, payload):
+    recorder = _Recorder(payload)
+    monkeypatch.setattr("urllib.request.urlopen", recorder)
+    return recorder
+
+
+GROQ_REPLY = {
+    "choices": [
+        {
+            "message": {
+                "content": "The volume looks high.",
+                "tool_calls": [
+                    {
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {
+                            "name": "get_liquidity_observations",
+                            "arguments": json.dumps({"pool": "POOLADDR"}),
+                        },
+                    }
+                ],
+            }
+        }
+    ],
+    "usage": {"prompt_tokens": 120, "completion_tokens": 9},
+}
+
+GEMINI_REPLY = {
+    "candidates": [
+        {
+            "content": {
+                "parts": [
+                    {"text": "Here is what the evidence shows. "},
+                    {
+                        "functionCall": {
+                            "name": "resolve_token_identity",
+                            "args": {"mint": "MINTADDR"},
+                        }
+                    },
+                ]
+            }
+        }
+    ],
+    "usageMetadata": {"promptTokenCount": 120},
+}
+
+
+def test_providers_raise_not_configured_without_keys(no_keys):
+    for cls in (GeminiProvider, GroqProvider, OpenRouterProvider):
+        with pytest.raises(NotConfigured) as excinfo:
+            cls()
+        assert "LLM_API_KEY" in str(excinfo.value)
+        assert FAKE_KEY not in str(excinfo.value)
+
+
+def test_providers_read_key_from_env(monkeypatch, no_keys):
+    monkeypatch.setenv("LLM_API_KEY", FAKE_KEY)
+    assert GroqProvider().model == "openai/gpt-oss-20b"
+    assert GeminiProvider().model == "gemini-3.8-flash"
+    assert OpenRouterProvider().model == "openrouter/free"
+
+
+def test_groq_parses_text_and_tool_calls(monkeypatch, no_keys):
+    recorder = _install(monkeypatch, GROQ_REPLY)
+    reply = GroqProvider(api_key=FAKE_KEY, model="openai/gpt-oss-20b").complete(
+        [{"role": "user", "content": "Is the volume unusual?"}],
+        tools=[
+            {
+                "type": "function",
+                "function": {
+                    "name": "get_liquidity_observations",
+                    "description": "Get liquidity observations.",
+                    "parameters": {"type": "object", "properties": {}},
+                },
+            }
+        ],
+    )
+    assert reply.provider == "groq"
+    assert reply.text == "The volume looks high."
+    assert len(reply.tool_calls) == 1
+    assert reply.tool_calls[0].name == "get_liquidity_observations"
+    assert reply.tool_calls[0].arguments == {"pool": "POOLADDR"}
+    assert reply.usage["prompt_tokens"] == 120
+    request = recorder.requests[0]
+    assert request.full_url == "https://api.groq.com/openai/v1/chat/completions"
+    assert request.get_header("Authorization") == f"Bearer {FAKE_KEY}"
+    assert FAKE_KEY not in request.full_url
+    body = json.loads(request.data.decode("utf-8"))
+    assert body["model"] == "openai/gpt-oss-20b"
+    assert body["tools"][0]["function"]["name"] == "get_liquidity_observations"
+
+
+def test_openrouter_parses_reply_and_identifies_app(monkeypatch, no_keys):
+    recorder = _install(monkeypatch, GROQ_REPLY)
+    reply = OpenRouterProvider(api_key=FAKE_KEY).complete(
+        [{"role": "user", "content": "Hello"}]
+    )
+    assert reply.provider == "openrouter"
+    assert reply.tool_calls[0].name == "get_liquidity_observations"
+    request = recorder.requests[0]
+    assert request.full_url == "https://openrouter.ai/api/v1/chat/completions"
+    # urllib capitalises header names ("X-Title" is stored as "X-title").
+    assert request.get_header("X-title") == "Tailproof"
+    assert request.get_header("Authorization") == f"Bearer {FAKE_KEY}"
+
+
+def test_gemini_parses_text_and_function_call(monkeypatch, no_keys):
+    recorder = _install(monkeypatch, GEMINI_REPLY)
+    reply = GeminiProvider(api_key=FAKE_KEY).complete(
+        [
+            {"role": "system", "content": "You explain Tailproof reports."},
+            {"role": "user", "content": "Investigate this mint."},
+        ],
+        tools=[
+            {
+                "type": "function",
+                "function": {
+                    "name": "resolve_token_identity",
+                    "description": "Resolve a mint.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"mint": {"type": "string"}},
+                    },
+                },
+            }
+        ],
+    )
+    assert reply.provider == "gemini"
+    assert reply.text == "Here is what the evidence shows. "
+    assert len(reply.tool_calls) == 1
+    assert reply.tool_calls[0].name == "resolve_token_identity"
+    assert reply.tool_calls[0].arguments == {"mint": "MINTADDR"}
+    request = recorder.requests[0]
+    assert request.full_url == (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-3.8-flash:generateContent"
+    )
+    assert request.get_header("X-goog-api-key") == FAKE_KEY
+    assert FAKE_KEY not in request.full_url
+    body = json.loads(request.data.decode("utf-8"))
+    assert body["systemInstruction"]["parts"] == [
+        {"text": "You explain Tailproof reports."}
+    ]
+    assert body["contents"][0]["role"] == "user"
+    assert body["tools"][0]["functionDeclarations"][0]["name"] == (
+        "resolve_token_identity"
+    )
+
+
+def test_malformed_tool_arguments_become_empty_dict(monkeypatch, no_keys):
+    payload = {
+        "choices": [
+            {
+                "message": {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "type": "function",
+                            "function": {
+                                "name": "some_tool",
+                                "arguments": "{not valid json",
+                            },
+                        }
+                    ],
+                }
+            }
+        ]
+    }
+    _install(monkeypatch, payload)
+    reply = GroqProvider(api_key=FAKE_KEY).complete(
+        [{"role": "user", "content": "hi"}], tools=[]
+    )
+    assert reply.tool_calls[0].name == "some_tool"
+    assert reply.tool_calls[0].arguments == {}
+
+
+def test_http_error_never_leaks_the_key(monkeypatch, no_keys):
+    def _raise(request, timeout=None):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            401,
+            "Unauthorized",
+            {},
+            io.BytesIO(b'{"error": "invalid api key"}'),
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", _raise)
+    with pytest.raises(Exception) as excinfo:
+        GroqProvider(api_key=FAKE_KEY).complete(
+            [{"role": "user", "content": "hi"}]
+        )
+    assert "401" in str(excinfo.value)
+    assert FAKE_KEY not in str(excinfo.value)
+
+
+def test_non_json_response_is_an_llm_error(monkeypatch, no_keys):
+    class _BadResponse(_FakeResponse):
+        def __init__(self):
+            self._body = b"not json at all"
+
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda req, timeout=None: _BadResponse()
+    )
+    with pytest.raises(Exception) as excinfo:
+        GroqProvider(api_key=FAKE_KEY).complete(
+            [{"role": "user", "content": "hi"}]
+        )
+    assert "non-JSON" in str(excinfo.value)
+    assert FAKE_KEY not in str(excinfo.value)
+
+
+class _ScriptedProvider:
+    """Fake provider: returns tool calls once, then a final answer."""
+
+    name = "scripted"
+
+    def __init__(self):
+        self.calls = 0
+
+    def complete(self, messages, tools=None):
+        from tailproof.ai import AssistantReply, ToolCall
+
+        self.calls += 1
+        if self.calls == 1:
+            return AssistantReply(
+                text="Checking the evidence.",
+                tool_calls=[ToolCall("get_market_overview", {"pool": "P"})],
+                provider=self.name,
+            )
+        return AssistantReply(text="Done: see the tool result.", provider=self.name)
+
+
+def test_complete_with_tools_runs_one_round_then_final_answer():
+    provider = _ScriptedProvider()
+    executed: list = []
+
+    def execute(call):
+        executed.append(call)
+        return {"pool": "P", "volume_usd": "100"}
+
+    reply = complete_with_tools(
+        provider,
+        [{"role": "user", "content": "What is the volume?"}],
+        tools=[
+            {
+                "type": "function",
+                "function": {"name": "get_market_overview", "parameters": {}},
+            }
+        ],
+        execute_tool=execute,
+    )
+    assert reply.text == "Done: see the tool result."
+    assert executed[0].name == "get_market_overview"
+    assert provider.calls == 2  # one tool round + one final answer
+
+
+def test_complete_with_tools_stops_after_max_rounds():
+    from tailproof.ai import AssistantReply, ToolCall
+
+    class _AlwaysTools:
+        name = "always-tools"
+
+        def __init__(self):
+            self.calls = 0
+
+        def complete(self, messages, tools=None):
+            self.calls += 1
+            return AssistantReply(
+                text="more tools",
+                tool_calls=[ToolCall("t", {})],
+                provider=self.name,
+            )
+
+    provider = _AlwaysTools()
+    reply = complete_with_tools(
+        provider,
+        [{"role": "user", "content": "hi"}],
+        tools=[],
+        execute_tool=lambda call: {},
+        max_rounds=2,
+    )
+    # 2 tool rounds + 1 final complete = 3 calls, then it stops.
+    assert provider.calls == 3
+    assert reply.tool_calls  # last reply still wants tools; loop ended anyway

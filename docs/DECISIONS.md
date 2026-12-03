@@ -889,6 +889,52 @@ the measurement alone, not a checked EXACT measurement. Fixed in
 empty-window exemption) + test
 `test_verified_walk_supersedes_unchecked_limitation`.
 
+## D-25 — LLM provider decision (founder, 3 Dec 2026)
+
+**Decision.** Primary provider: **Gemini**. Preferred model: an
+available Gemini Flash model supporting reliable function calling.
+Reason: best overall fit for conversational investigation; function
+calling matters because the AI must invoke our actual investigation
+services, not simply generate answers. Fallback provider: **Groq**,
+subject to separate testing. Reason: speed and OpenAI-compatible API.
+**OpenRouter is NOT a primary dependency** — free-tier restrictions (50
+requests/day without a $10 purchase) and rotating model availability
+rule it out.
+
+**Rules.** Keep the LLM provider replaceable through an abstraction;
+never expose API keys in frontend code; no paid fallback or automatic
+billing; do not send private credentials or sensitive information to
+either provider; no account or key creation without the founder (he will
+supply what's needed when integration time comes). The deterministic
+engine works without any LLM throughout. Track E's work in this
+milestone is evaluation + provider abstraction only — no live AI
+integration into the investigation flow yet (see D-26).
+
+## D-26 — Delivery sequence (founder, 3 Dec 2026)
+
+**Sequence (governs the P0 tracks).** (1) Complete the investigation
+engine. (Done — committed 9e4f442.) (2) Build the FastAPI backend.
+(3) Build the responsive Next.js web application. (4) Integrate the AI
+layer in its scheduled milestone — AFTER the web app. (5) Deploy to
+Railway and verify the complete experience (Track F prepares the
+configuration + checklist; deployment itself is step 5, founder-handled
+account access). The provider abstraction must be ready so step 4 is a
+wiring step, not a rebuild.
+
+## D-27 — Synthesis fixes (coordinator, 3 Dec 2026)
+
+(a) The canonical `get_provider` path is
+`tailproof.ai.providers.get_provider` (as the backend brief specified);
+`tailproof.ai.get_provider` re-exports the same function — the
+dual-path import workaround in `backend/assistant.py` is now
+unnecessary (the backend's fallback import still works). (b) Next.js
+rewrites are the API proxy: verified at `next start` runtime
+(`/api/health` proxies to the live backend; the config is re-read at
+runtime, not baked at build time). The Dockerfile comment had already
+been reconciled to say this; the rewrites-vs-Route-Handler conflict is
+resolved in favour of rewrites. (c) Deterministic reply no longer
+double-punctuates the verdict.
+
 ## Superseded
 
 - **Broad "cheapest path" assignment (2 Dec 2026 evening):** five

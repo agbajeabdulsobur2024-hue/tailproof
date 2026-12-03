@@ -1,0 +1,21 @@
+# Tailproof backend — .dockerignore for a backend/ build context.
+#
+# NOTE: this file is NOT the operative one today. Both Dockerfiles
+# build from the REPO ROOT (the backend shares src/ with the rest of
+# the repo, so a backend/-only context could not COPY src/), and
+# Docker reads the .dockerignore at the root of the build context —
+# i.e. the repo-root .dockerignore. This file applies only if
+# backend/ is ever used as a build context on its own, in which case
+# the Dockerfile's COPY of src/ would need revisiting too.
+# Kept so the intent is explicit and the directory is self-describing.
+
+__pycache__
+*.py[cod]
+.venv
+venv
+*.egg-info
+.pytest_cache
+.env
+.env.*
+*.log
+.DS_Store

@@ -1,0 +1,256 @@
+"""Tool registry for the AI assistant.
+
+Plain Python callables with JSON schemas, executed server-side only.
+Tool results are structured engine outputs — the LLM never receives
+raw provider envelopes and never invents facts. A tool that cannot
+establish something says so (``{"error": ...}``); missing data is
+never presented as zero and no tool fabricates a finding.
+
+Tools (names adapted from blueprint §6 to the repository):
+
+- ``investigate_token(mint)`` — start an engine investigation for a
+  mint. Investigations take ~24 s+ live, so this starts the run in
+  the background and returns the investigation id + status
+  immediately; it never blocks and never returns fake instant
+  results. Callers poll the investigation record for the report.
+- ``get_market_overview(investigation_id)`` — market + identity
+  sections of a stored report.
+- ``get_liquidity_observations(investigation_id)`` — the stored
+  liquidity observations (Route C measurements + classifications).
+- ``get_evidence(investigation_id, ref)`` — evidence entries and
+  observation evidence refs matching ``ref`` (substring, case
+  insensitive); ``{"found": false}`` when nothing matches.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Tool:
+    """One registered tool: JSON schema + server-side callable."""
+
+    name: str
+    description: str
+    parameters: dict
+    function: object = field(repr=False)
+
+    def schema(self) -> dict:
+        """LLM tool schema (OpenAI-style function definition)."""
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": self.parameters,
+            },
+        }
+
+    def __call__(self, arguments: dict) -> dict:
+        return self.function(**arguments)
+
+
+def _require_report(store, investigation_id: str) -> tuple[dict | None, dict | None]:
+    """Fetch a stored investigation and its report JSON, or an error."""
+    record = store.get_investigation(investigation_id)
+    if record is None:
+        return None, {"error": f"unknown investigation: {investigation_id}"}
+    if record.get("status") == "running":
+        return None, {
+            "error": (
+                f"investigation {investigation_id} is still running; "
+                "its report is not available yet"
+            ),
+            "status": "running",
+        }
+    if record.get("status") == "failed":
+        return None, {
+            "error": (
+                f"investigation {investigation_id} failed: "
+                f"{record.get('error') or 'unknown error'}"
+            ),
+            "status": "failed",
+        }
+    report = record.get("report")
+    if not isinstance(report, dict):
+        return None, {
+            "error": (
+                f"investigation {investigation_id} has no stored report"
+            ),
+        }
+    return report, None
+
+
+def build_tools(store, start_investigation) -> dict[str, Tool]:
+    """Build the registry bound to a store and an investigation starter.
+
+    ``start_investigation(mint, pool=None)`` starts a background
+    engine run and returns its investigation record (status
+    ``running``). It is injected so tests can substitute a fast
+    fake runner; production passes the app's real starter.
+    """
+
+    def investigate_token(mint: str) -> dict:
+        from tailproof.service import validate_mint_address
+
+        try:
+            mint = validate_mint_address(mint)
+        except ValueError as exc:
+            return {"error": f"invalid mint address: {exc}"}
+        record = start_investigation(mint, None)
+        return {
+            "investigation_id": record["investigation_id"],
+            "status": record["status"],
+            "mint": record["mint"],
+            "note": (
+                "Investigation started in the background; the report "
+                "is not available yet. Poll the investigation record "
+                "for the completed report."
+            ),
+        }
+
+    def get_market_overview(investigation_id: str) -> dict:
+        report, error = _require_report(store, investigation_id)
+        if error is not None:
+            return error
+        identity = report.get("identity") or {}
+        return {
+            "mint": report.get("mint"),
+            "verdict": report.get("verdict"),
+            "verdict_reason": report.get("verdict_reason"),
+            "identity": {
+                "name": identity.get("name"),
+                "symbol": identity.get("symbol"),
+                "decimals": identity.get("decimals"),
+                "confidence": identity.get("confidence"),
+                "pools_discovered": len(identity.get("pools") or []),
+                "pools": identity.get("pools") or [],
+            },
+            "market": report.get("market") or [],
+        }
+
+    def get_liquidity_observations(investigation_id: str) -> dict:
+        report, error = _require_report(store, investigation_id)
+        if error is not None:
+            return error
+        observations = report.get("liquidity_observations") or []
+        return {
+            "mint": report.get("mint"),
+            "verdict": report.get("verdict"),
+            "liquidity_observations": observations,
+        }
+
+    def get_evidence(investigation_id: str, ref: str) -> dict:
+        record = store.get_investigation(investigation_id)
+        if record is None:
+            return {"error": f"unknown investigation: {investigation_id}"}
+        needle = (ref or "").lower()
+        matches = []
+        for entry in record.get("evidence_entries") or []:
+            blob = json.dumps(entry, sort_keys=True).lower()
+            if needle in blob:
+                matches.append(entry)
+        report = record.get("report") or {}
+        for obs in report.get("liquidity_observations") or []:
+            for ref_text in obs.get("evidence_refs") or []:
+                if needle in ref_text.lower() and ref_text not in [
+                    m for m in matches if isinstance(m, str)
+                ]:
+                    matches.append(ref_text)
+        if not matches:
+            return {
+                "found": False,
+                "investigation_id": investigation_id,
+                "ref": ref,
+                "note": (
+                    "No stored evidence matches this reference. That "
+                    "means the evidence is not in this investigation's "
+                    "record — not that the referenced thing does not exist."
+                ),
+            }
+        return {
+            "found": True,
+            "investigation_id": investigation_id,
+            "ref": ref,
+            "matches": matches,
+        }
+
+    tools = [
+        Tool(
+            name="investigate_token",
+            description=(
+                "Start an evidence-backed investigation of a Solana "
+                "token mint. Returns the investigation id; the report "
+                "is produced in the background."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "mint": {
+                        "type": "string",
+                        "description": "Solana token mint address (base58, 32-44 chars)",
+                    },
+                },
+                "required": ["mint"],
+                "additionalProperties": False,
+            },
+            function=investigate_token,
+        ),
+        Tool(
+            name="get_market_overview",
+            description=(
+                "Market activity and token identity from a completed "
+                "investigation's stored report."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "investigation_id": {"type": "string"},
+                },
+                "required": ["investigation_id"],
+                "additionalProperties": False,
+            },
+            function=get_market_overview,
+        ),
+        Tool(
+            name="get_liquidity_observations",
+            description=(
+                "Liquidity observations (Route C measurements and "
+                "classifications) from a completed investigation's "
+                "stored report."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "investigation_id": {"type": "string"},
+                },
+                "required": ["investigation_id"],
+                "additionalProperties": False,
+            },
+            function=get_liquidity_observations,
+        ),
+        Tool(
+            name="get_evidence",
+            description=(
+                "Find stored evidence entries in an investigation "
+                "matching a reference (transaction signature, pool "
+                "address, or evidence filename fragment)."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "investigation_id": {"type": "string"},
+                    "ref": {
+                        "type": "string",
+                        "description": "Reference fragment to search for",
+                    },
+                },
+                "required": ["investigation_id", "ref"],
+                "additionalProperties": False,
+            },
+            function=get_evidence,
+        ),
+    ]
+    return {tool.name: tool for tool in tools}

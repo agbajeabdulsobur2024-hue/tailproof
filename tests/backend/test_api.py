@@ -1,0 +1,267 @@
+"""Backend API endpoint tests (mocked engine for speed).
+
+Covers: health (live usage + unavailable), investigate 202 + poll
+to completed, invalid mint 422, unknown investigation 404, list
+ordering. The one live-engine test lives in test_live_engine.py
+and is gated behind TAILPROOF_LIVE_TEST=1.
+"""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.config import BackendConfig
+from backend.main import create_app
+from backend.store import MemoryStore
+
+JOB_MINT = "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump"
+JOB_POOL = "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8"
+
+
+def _fake_report(mint: str) -> dict:
+    return {
+        "mint": mint,
+        "generated_at_utc": "2026-12-03T09:00:00Z",
+        "verdict": "Checks run as described below; no risk conclusion is drawn.",
+        "verdict_reason": (
+            "Every liquidity measurement in this check classified EXACT "
+            "under the current rules, and the identity is resolved."
+        ),
+        "identity": {
+            "mint": mint,
+            "name": "JOB",
+            "symbol": "JOB",
+            "decimals": 6,
+            "confidence": "MEDIUM",
+            "pools": [
+                {
+                    "address": JOB_POOL,
+                    "name": "JOB / SOL",
+                    "dex": "pumpswap",
+                    "program": "pumpswap",
+                    "pool_created_at": "2026-10-27T19:13:28Z",
+                    "measurable_candidate": True,
+                    "not_measured_reason": None,
+                }
+            ],
+            "pools_complete": True,
+        },
+        "market": [
+            {
+                "pool": JOB_POOL,
+                "trade_count": 999,
+                "volume_usd": "53796.66",
+                "volume_complete": False,
+                "volume_data_quality": "PARTIAL",
+            }
+        ],
+        "liquidity_observations": [
+            {
+                "pool": JOB_POOL,
+                "token_mint": mint,
+                "boundary_tx_hash": "52uZBtUyRxXGtestboundarytxhash",
+                "boundary_liquidity_usd": "131859.82",
+                "side_gap_pct": "1.45",
+                "classification": "EXACT",
+                "classification_version": "2026-12-03.3",
+                "classification_reasons": [],
+                "walk_complete": True,
+                "deposit_detection_verified": True,
+                "lp_event_count": 0,
+                "unknown_event_count": 0,
+                "error": None,
+                "evidence_refs": [
+                    "boundary tx 52uZBtUyRxXGtestboundarytxhash",
+                    f"pool {JOB_POOL}",
+                ],
+            }
+        ],
+        "errors": [],
+        "evidence_entries": [
+            {
+                "filename": "20261203T090000Z_check-9Pq7aLAb.md",
+                "sha256": "a" * 64,
+                "label": "check-9Pq7aLAb",
+            }
+        ],
+    }
+
+
+def _fake_runner(mint: str, pool: str | None) -> dict:
+    """Fast stand-in for the engine: instant completed investigation."""
+    time.sleep(0.05)
+    report = _fake_report(mint)
+    return {
+        "status": "completed",
+        "pool": pool or JOB_POOL,
+        "verdict": report["verdict"],
+        "verdict_reason": report["verdict_reason"],
+        "report_markdown": "# Tailproof check — fake\n\nVerdict: checks run.",
+        "report": report,
+        "evidence_entries": report["evidence_entries"],
+        "coingecko_calls_this_run": 17,
+        "error": None,
+    }
+
+
+def _test_config(tmp_path) -> BackendConfig:
+    return BackendConfig(
+        frontend_origin="http://localhost:3000",
+        port=8000,
+        database_url=None,
+        solana_rpc_url="https://api.mainnet-beta.solana.com",
+        accounting_path=None,
+        evidence_dir=tmp_path / "evidence",
+        coingecko_key_configured=False,
+        llm_provider_configured=False,
+    )
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "backend.main.get_coingecko_usage_live",
+        lambda config: {"used": 4723, "limit": 500000},
+    )
+    store = MemoryStore()
+    app = create_app(
+        config=_test_config(tmp_path),
+        store=store,
+        engine_runner=_fake_runner,
+    )
+    test_client = TestClient(app)
+    test_client.store = store
+    return test_client
+
+
+def _poll_completed(client, investigation_id, timeout_s=10.0):
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        resp = client.get(f"/api/investigations/{investigation_id}")
+        assert resp.status_code == 200
+        record = resp.json()
+        if record["status"] != "running":
+            return record
+        time.sleep(0.1)
+    raise AssertionError(f"investigation {investigation_id} never completed")
+
+
+def test_health_reports_live_coingecko_usage(client):
+    resp = client.get("/health")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["version"] == "0.1.0"
+    assert body["coingecko"] == {"used": 4723, "limit": 500000}
+
+
+def test_health_reports_coingecko_unavailable_not_faked(client, monkeypatch):
+    monkeypatch.setattr(
+        "backend.main.get_coingecko_usage_live", lambda config: None
+    )
+    resp = client.get("/health")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["coingecko"]["status"] == "unavailable"
+    assert body["coingecko"]["used"] is None
+    assert body["coingecko"]["limit"] == 500000
+
+
+def test_investigate_returns_202_immediately_then_completes(client):
+    resp = client.post("/api/investigate", json={"mint": JOB_MINT})
+    assert resp.status_code == 202
+    body = resp.json()
+    assert body["status"] == "running"
+    investigation_id = body["investigation_id"]
+    record = _poll_completed(client, investigation_id)
+    assert record["status"] == "completed"
+    assert record["mint"] == JOB_MINT
+    assert record["pool"] == JOB_POOL
+    assert record["verdict"].startswith("Checks run as described")
+    assert record["verdict_reason"]
+    assert record["report_markdown"].startswith("# Tailproof check")
+    assert record["report"]["mint"] == JOB_MINT
+    assert record["report"]["liquidity_observations"][0]["classification"] == "EXACT"
+    assert record["evidence_entries"]
+    assert record["coingecko_calls_this_run"] == 17
+    assert record["duration_s"] is not None
+    assert record["duration_s"] >= 0
+    assert record["error"] is None
+
+
+def test_investigate_with_explicit_pool(client):
+    resp = client.post(
+        "/api/investigate", json={"mint": JOB_MINT, "pool": JOB_POOL}
+    )
+    assert resp.status_code == 202
+    record = _poll_completed(client, resp.json()["investigation_id"])
+    assert record["status"] == "completed"
+    assert record["pool"] == JOB_POOL
+
+
+def test_investigate_invalid_mint_422(client):
+    for bad in ("not-a-mint", "", "0" * 31, "l" * 40, "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump!"):
+        resp = client.post("/api/investigate", json={"mint": bad})
+        assert resp.status_code == 422, bad
+        assert resp.json()["detail"]
+    # No investigation was created for the bad mints.
+    assert client.get("/api/investigations").json() == []
+
+
+def test_get_unknown_investigation_404(client):
+    resp = client.get("/api/investigations/does-not-exist")
+    assert resp.status_code == 404
+
+
+def test_list_investigations_newest_first(client):
+    store = client.store
+    from backend.store import new_investigation
+
+    older = new_investigation(JOB_MINT, None)
+    older["created_at"] = "2026-12-03T09:00:00Z"
+    older["status"] = "completed"
+    newer = new_investigation(JOB_MINT, None)
+    newer["created_at"] = "2026-12-03T10:00:00Z"
+    newer["status"] = "completed"
+    store.save_investigation(older)
+    store.save_investigation(newer)
+    resp = client.get("/api/investigations")
+    assert resp.status_code == 200
+    items = resp.json()
+    assert [i["investigation_id"] for i in items] == [
+        newer["investigation_id"],
+        older["investigation_id"],
+    ]
+    assert all("verdict" in i for i in items)
+
+
+def test_investigate_engine_failure_marks_failed(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "backend.main.get_coingecko_usage_live",
+        lambda config: {"used": 4723, "limit": 500000},
+    )
+
+    def _failing_runner(mint, pool):
+        raise ValueError(
+            f"pool {pool} is not a discovered base-side pool for mint {mint}"
+        )
+
+    app = create_app(
+        config=_test_config(tmp_path),
+        store=MemoryStore(),
+        engine_runner=_failing_runner,
+    )
+    failing = TestClient(app)
+    resp = failing.post(
+        "/api/investigate", json={"mint": JOB_MINT, "pool": "BadPool11111111111111111111111111111"}
+    )
+    assert resp.status_code == 202
+    record = _poll_completed(failing, resp.json()["investigation_id"])
+    assert record["status"] == "failed"
+    assert "not a discovered base-side pool" in record["error"]
+    assert record["report"] is None
+    assert record["verdict"] is None

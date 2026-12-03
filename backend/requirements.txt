@@ -1,0 +1,8 @@
+# Tailproof backend (FastAPI) dependencies.
+# Pinned to the versions installed and tested 3 Dec 2026.
+# These live here ONLY — do not add them to the repo pyproject.toml;
+# the engine (src/tailproof/) stays stdlib-only.
+fastapi==0.165.0
+uvicorn==0.55.0
+httpx==0.29.0
+psycopg[binary]==3.3.9

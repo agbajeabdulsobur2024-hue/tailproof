@@ -1,0 +1,36 @@
+# Tailproof — repo-root Docker build context exclusions.
+#
+# Applies to both Dockerfiles (backend/Dockerfile, web/Dockerfile):
+# Railway builds each service from the REPO ROOT, so this is the
+# operative .dockerignore. The per-service files (backend/.dockerignore,
+# web/.dockerignore) apply only if that directory is ever used as a
+# build context instead — they are belt-and-braces, not the live file.
+#
+# Excluded: VCS, local venvs, caches, secrets, build outputs, and the
+# write-once evidence store (19 MB and growing; evidence is written at
+# runtime on the Railway volume, never shipped in the image).
+# The Dockerfiles COPY only the paths they need (backend/, web/,
+# src/, pyproject.toml), so these exclusions are mostly about keeping
+# the build context small and keeping secrets out of it.
+
+.git
+.github
+.venv
+venv
+__pycache__
+*.py[cod]
+*.egg-info
+.pytest_cache
+node_modules
+.next
+/out
+/build
+.env
+.env.*
+*.log
+*.parquet
+**/*_page*.json
+evidence/
+.DS_Store
+.railway
+.vercel

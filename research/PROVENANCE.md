@@ -261,3 +261,66 @@ CoinGecko usage at synthesis: **4,683 / 500,000** (0.94%). Sequence:
 4,480 (audit synthesis) → 4,542 (Track A start) → 4,599 (Track A finish)
 → 4,659 (Track B close) → 4,683 (coordinator JOB demo + suite live
 runs). $0 total.
+
+## 9. Created in this repo during the P0 web application milestone (tracks C/D/E/F + coordinator synthesis, 3 Dec 2026)
+
+P0: FastAPI backend + responsive Next.js web app + LLM provider
+abstraction + Docker/Railway configuration, on the Stage 1 engine.
+Full report: `docs/DELIVERY_2026-12-03_P0_WEB.md`. Blueprint mapping
+in its Appendix A. Decisions D-25 (LLM: Gemini primary, Groq fallback,
+OpenRouter out), D-26 (delivery sequence), D-27 (canonical
+`get_provider` path + rewrites proxy) in `docs/DECISIONS.md`.
+
+New backend (sha256 at synthesis commit):
+
+- `backend/main.py` — 46191155b406e716e9f39f37cc17ab17eb4f61b342a6417253d364e741b3d3a9
+- `backend/engine.py` — f9e2a7efd2a58216a9ce88d15c4cd64320fbf89a368d732b09ec11d66b9e1aea
+- `backend/store.py` — c53d934d40a7a26749419a5f2b52a9c2f84527ca89fd55920f7428c02614b49c
+- `backend/tools.py` — e7f8ad5fed8a7dbfd3188d6aec11e49405180af67dd0dc72972c592506b043a2
+- `backend/assistant.py` — cdea33dd0e41bdf5508876c94052aa12dcb6634ce37afb83fd1cf920b6a290c6
+- `backend/config.py` — 893fcf0607c29b58dd5c6fcf701a1bb158ae9d8d6ba723eadea95de52fc010bd
+- `backend/requirements.txt` — 01fcf17eaf4a2a72c38ee5014b667586d3f458e9e61e4c589b020e155b82ef96
+- `backend/Dockerfile` — ba23c9331339cfd91af9bb1e9807b1d62c2c48562c3046372e2c6c3f365a8e33
+
+New LLM abstraction, stdlib-only (sha256 at synthesis commit):
+
+- `src/tailproof/ai/__init__.py` — 60b4a508ba887d26801e196116c52a6c93c8cdc1d89038998c33ae6384eed489
+- `src/tailproof/ai/protocol.py` — 1cff7aeb5beb60d3695bb3d7a68bb4355233f3fa095e09b0670e35d370718224
+- `src/tailproof/ai/fallback.py` — 1ab5ed058e0680d9ebaca913597ea3187d72ca46c86784f86ccaef85e9befdfe
+- `src/tailproof/ai/providers.py` — b8a992515fae7918c323ff1aea63b0afc0f3d8f76540c24072974a1d6f50d84c
+- `src/tailproof/ai/tools.py` — a9f96d9c81936cbfad3c00c72343b3b7b245639d417ce4d82a680f67a0691628
+
+New frontend (sha256 at synthesis commit; full tree in `web/`):
+
+- `web/next.config.ts` — 9e9f9e443a60034bf9d7fdbb7211f9f439d252633af8cc06d3eff832abbbf088
+- `web/package.json` — 6fbdd97656967406762991f86d92fa94cf9ea253decf4af43be68c870a769e9f
+- `web/Dockerfile` — 8b1351039f162255d63ab2ad0110c6799f288f9af52f81dc71d88898faed24dc
+
+Docs (sha256 at synthesis commit):
+
+- `docs/LLM_PROVIDER_EVALUATION.md` — 2d5d2afab72bd677f4e420b85b8f074215c8c07a520446bbd7fb7b9042157c30
+- `docs/RAILWAY_SETUP_CHECKLIST.md` — 475ebfcd9413c847cfc0993b9cf5846d695595e08798c7d162e5bbcf03387da7
+- `docs/DELIVERY_2026-12-03_P0_WEB.md` — c9b38959ed0fad90640792e5e6bd5a352b488907de5ba331c0a0836802128956
+- `docs/IMPLEMENTATION_ASSESSMENT.md` — 6a45be028d0f026a3480917a78db1c809f59d449c1c7e7da249846c5ac44377d
+
+No `railway.json` — deliberate: Railway's Config as Code stopped being
+read on 2026-12-01 (verified from Railway's own support channel);
+settings are manual dashboard steps in the checklist. No Railway
+account was accessed. No LLM account or key was created; no live LLM
+call was made.
+
+Tests: 51 new (28 AI + 22 backend incl. live + 1 synthesis canonical
+path); 50 pass + 1 skipped (live, gated). Full suite at synthesis:
+**691 passed, 1 skipped** (coordinator's independent run). Baseline at
+P0 start: 641 passed.
+
+Demonstration (JOB, live, via the web proxy at synthesis): boundary
+liquidity $131,859.82, classification EXACT, 15 CoinGecko calls,
+20.9 s; assistant on deterministic fallback, 12 evidence refs.
+Write-once evidence in `evidence/checks/` (per-run boundary trades,
+walk pages, reports; manifest `evidence/checks/evidence_manifest.jsonl`).
+
+CoinGecko usage at synthesis: **4,873 / 500,000** (0.97%). Tally
+unchanged: 1 EXACT / 11 APPROXIMATE / 4 UNAVAILABLE. Deployment
+NOT done — blocked on the founder's Railway account access
+(founder-handled, step 5 of D-26).

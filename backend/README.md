@@ -1,0 +1,86 @@
+# Tailproof backend (FastAPI) — Track C
+
+Wraps the shared intelligence engine (`tailproof.service.check_mint`).
+It never reimplements the investigation pipeline. The engine stays
+stdlib-only; this app has its own `requirements.txt` — do not add
+these dependencies to the repo `pyproject.toml`.
+
+## Run locally
+
+```bash
+cd ~/workspace/tailproof
+.venv/bin/pip install -r backend/requirements.txt
+.venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000
+# or: PORT=8000 .venv/bin/uvicorn backend.main:app
+```
+
+Health: `GET http://127.0.0.1:8000/health`
+Docs: `GET http://127.0.0.1:8000/docs` (FastAPI Swagger UI)
+
+Investigations run in a background thread; `POST /api/investigate`
+returns 202 immediately and the client polls
+`GET /api/investigations/{id}` until `status` is `completed` or
+`failed`. A live JOB investigation takes ~24 s and ~17 CoinGecko
+calls.
+
+## Environment variables
+
+| Variable | Required | Default / notes |
+|---|---|---|
+| `PORT` | No | `8000` |
+| `FRONTEND_ORIGIN` | No | `http://localhost:3000` (CORS allow-list, single origin) |
+| `DATABASE_URL` | No | Unset → in-memory store (local dev, data lost on restart). Set → Postgres store (Railway managed Postgres in production). |
+| `COINGECKO_API_KEY` | No | Unset → requests go through the registered helper (inside Muse). Set → direct transport. Never commit a key. |
+| `SOLANA_RPC_URL` | No | `https://api.mainnet-beta.solana.com` (public, keyless) |
+| `TAILPROOF_ACCOUNTING_PATH` | No | JSON file persisting CoinGecko request counts across restarts. Unset → in-memory counts only. |
+| `TAILPROOF_EVIDENCE_DIR` | No | `evidence/checks` under the repo root (write-once evidence store, same as the CLI). |
+| `LLM_PROVIDER` / `LLM_API_KEY` | No | Read by Track E's provider code (`src/tailproof/ai/`). Unset → the assistant degrades to a deterministic reply quoted from the stored report (`fallback: true`). |
+
+No Railway-specific logic lives in this app. Railway provides
+`PORT` and `DATABASE_URL`; the start command is
+`uvicorn backend.main:app --host 0.0.0.0 --port $PORT`.
+
+## API
+
+- `GET /health` → `{"status":"ok","version":"0.1.0","coingecko":{"used":N,"limit":500000}}`.
+  The monthly total is read live from CoinGecko `/key` (60 s cache
+  so health probes don't burn a call each). If the lookup fails,
+  `coingecko` is `{"status":"unavailable","used":null,"limit":500000}` —
+  never a faked number.
+- `POST /api/investigate` `{"mint","pool"?}` → 202 `{"investigation_id","status":"running"}`.
+  Invalid mint → 422 with a clear error, never a crash, never a report.
+- `GET /api/investigations/{id}` → full record (`running`/`completed`/`failed`).
+  Report fields present only when completed; `error` only when failed. 404 when unknown.
+- `GET /api/investigations?limit=20` → recent investigations, newest first (summaries).
+- `POST /api/assistant` `{"session_id"?,"message","mint"?,"investigation_id"?}` →
+  `{"session_id","reply","tool_calls":[{"name","arguments"}],"evidence_refs","provider","fallback"}`.
+  Session context (current mint/investigation) persists, so follow-ups
+  need not repeat the mint. An unknown `session_id` starts a fresh
+  session (the response carries the new id) rather than failing the turn.
+
+## Tools (server-side only)
+
+`investigate_token(mint)`, `get_market_overview(investigation_id)`,
+`get_liquidity_observations(investigation_id)`,
+`get_evidence(investigation_id, ref)` — see `backend/tools.py`.
+Tool results are structured engine outputs; the LLM never receives
+raw provider envelopes and never invents facts.
+
+## Tests
+
+```bash
+cd ~/workspace/tailproof
+.venv/bin/python -m pytest tests/backend/ -q
+```
+
+`tests/backend/` covers: health, investigate 202 + poll to completed
+(mocked engine), invalid mint 422, unknown investigation 404,
+assistant with a mocked provider (tool call executed, follow-up keeps
+context without repeating the mint), assistant with no provider
+(`fallback: true`, deterministic reply from the stored report),
+MemoryStore round-trips, and PostgresStore against a mocked
+connection (no local Postgres exists — live verification happens at
+Railway deploy). One live-engine test (JOB mint) proves the real
+engine is wired, not a mock; it is skipped unless
+`TAILPROOF_LIVE_TEST=1` is set, so the default suite stays fast and
+does not consume CoinGecko calls.
