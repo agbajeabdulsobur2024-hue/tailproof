@@ -1,0 +1,1309 @@
+{
+ "summary": {
+  "date": "2026-10-01",
+  "method": "public-RPC getBlock stratified sample (decoder validation + completeness probe; NOT Old Faithful)",
+  "rpc_url": "https://api.mainnet-beta.solana.com",
+  "seed": 20261202,
+  "slots_requested": 27,
+  "slots_ok": 27,
+  "slots_null": 0,
+  "slots_error": 0,
+  "errors": [],
+  "txs_in_fetched_blocks": 33645,
+  "raw_bytes_total": 148321986,
+  "elapsed_s": 77.9,
+  "decoded_create_pool_success": 12,
+  "decoded_create_pool_failed": 4,
+  "matched_expected": 12,
+  "missing_from_rpc_decoder": [],
+  "extra_vs_expected": [],
+  "decoded_failed_records": [
+   {
+    "slot": 452138753,
+    "block_time": 1790817955,
+    "signature": "4HMxVE3pMDChbufpRjJokAKF41PKi4XRtVeRGiuWUnHZXVgDMgTCXb8ixTKxvTH3tfd9cGydPibKahJU7y5jv3Fn",
+    "tx_index": 684,
+    "success": false,
+    "path": "1.23",
+    "pool": "758kCkKRqsy8gk2y3ujKfcKBgYzRvi1NDqVPqmWYkpAP",
+    "base_mint": "4sjS4ZW7eGT5Rjx2n6UyevZTy7yXbQBapKo5WpF7pump",
+    "quote_mint": "So11111111111111111111111111111111111111112",
+    "creator": "67bXMi9K7MPXZaf9P6JnDB16RA1UEEhAeMUSRXxDr7Bh",
+    "pool_index": 0,
+    "base_amount_in": 206900000000000,
+    "quote_amount_in": 84990359063,
+    "coin_creator": "451ppgiEQpdGmRg8zHBdeHCxb19qiuhqZXh94qnZBaBH",
+    "data_len": 70
+   },
+   {
+    "slot": 452138753,
+    "block_time": 1790817955,
+    "signature": "48Z2hAnoTbjAg2vpY1KD3Bb6BgyHnwrbPHWhCk9PYyxkqVHdjiNuwGYpybDKPyRNpanreWBQJG35Q4t5RgeLMAML",
+    "tx_index": 709,
+    "success": false,
+    "path": "4.22",
+    "pool": "758kCkKRqsy8gk2y3ujKfcKBgYzRvi1NDqVPqmWYkpAP",
+    "base_mint": "4sjS4ZW7eGT5Rjx2n6UyevZTy7yXbQBapKo5WpF7pump",
+    "quote_mint": "So11111111111111111111111111111111111111112",
+    "creator": "67bXMi9K7MPXZaf9P6JnDB16RA1UEEhAeMUSRXxDr7Bh",
+    "pool_index": 0,
+    "base_amount_in": 206900000000000,
+    "quote_amount_in": 84990359063,
+    "coin_creator": "451ppgiEQpdGmRg8zHBdeHCxb19qiuhqZXh94qnZBaBH",
+    "data_len": 70
+   },
+   {
+    "slot": 452138753,
+    "block_time": 1790817955,
+    "signature": "3AXfsctzdyYgHVMzyCJU2jd8Nog538bGy8zHU6hL62ZZyH3x8Y1DBcD7XwzwTgTVo1G8xnJZyrcmQXxG81WLM25G",
+    "tx_index": 731,
+    "success": false,
+    "path": "4.22",
+    "pool": "758kCkKRqsy8gk2y3ujKfcKBgYzRvi1NDqVPqmWYkpAP",
+    "base_mint": "4sjS4ZW7eGT5Rjx2n6UyevZTy7yXbQBapKo5WpF7pump",
+    "quote_mint": "So11111111111111111111111111111111111111112",
+    "creator": "67bXMi9K7MPXZaf9P6JnDB16RA1UEEhAeMUSRXxDr7Bh",
+    "pool_index": 0,
+    "base_amount_in": 206900000000000,
+    "quote_amount_in": 84990359063,
+    "coin_creator": "451ppgiEQpdGmRg8zHBdeHCxb19qiuhqZXh94qnZBaBH",
+    "data_len": 70
+   },
+   {
+    "slot": 452138753,
+    "block_time": 1790817955,
+    "signature": "4nmQMiFqdim2ypudk577hgxeNVT5tUL1YNjgH9GqiSoMiT7cguGDdHmWL3ZwXXMfQCwNYCzzrBkLUU25amyDZpvb",
+    "tx_index": 747,
+    "success": false,
+    "path": "1.23",
+    "pool": "758kCkKRqsy8gk2y3ujKfcKBgYzRvi1NDqVPqmWYkpAP",
+    "base_mint": "4sjS4ZW7eGT5Rjx2n6UyevZTy7yXbQBapKo5WpF7pump",
+    "quote_mint": "So11111111111111111111111111111111111111112",
+    "creator": "67bXMi9K7MPXZaf9P6JnDB16RA1UEEhAeMUSRXxDr7Bh",
+    "pool_index": 0,
+    "base_amount_in": 206900000000000,
+    "quote_amount_in": 84990359063,
+    "coin_creator": "451ppgiEQpdGmRg8zHBdeHCxb19qiuhqZXh94qnZBaBH",
+    "data_len": 70
+   }
+  ],
+  "by_hour": {
+   "00": {
+    "slots_fetched": 10,
+    "decoded_success": 8,
+    "decoded_failed": 0
+   },
+   "01": {
+    "slots_fetched": 7,
+    "decoded_success": 4,
+    "decoded_failed": 4
+   },
+   "02": {
+    "slots_fetched": 2,
+    "decoded_success": 0,
+    "decoded_failed": 0
+   },
+   "03": {
+    "slots_fetched": 2,
+    "decoded_success": 0,
+    "decoded_failed": 0
+   },
+   "04": {
+    "slots_fetched": 3,
+    "decoded_success": 0,
+    "decoded_failed": 0
+   },
+   "05": {
+    "slots_fetched": 1,
+    "decoded_success": 0,
+    "decoded_failed": 0
+   },
+   "06": {
+    "slots_fetched": 2,
+    "decoded_success": 0,
+    "decoded_failed": 0
+   }
+  }
+ },
+ "results": [
+  {
+   "slot": 452120035,
+   "stratum": "control",
+   "status": "ok",
+   "block_time": 1790812946,
+   "hour": 0,
+   "tx_count": 1330,
+   "sha256": "0e30e3a4a00753b685c3ee199a8118f16f137911a6aa458d6d3e93d1f57df560",
+   "raw_bytes": 7701512,
+   "fetch_s": 5.61,
+   "records": [
+    {
+     "slot": 452120035,
+     "block_time": 1790812946,
+     "signature": "4es9Lg8Bst828gHdrvdwVEGPWdsGYfRmuDvs7sE4X3MYDBCigQDnqjhjt5ARnLLnUMwqUMGBGpMSkotX6CobAMaz",
+     "tx_index": 614,
+     "success": true,
+     "path": "8",
+     "pool": "2EAaGPioFDfqd7X443XvXoqWNbuAedwfpbMrBMUGgiT6",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "Gt954GwfT6a5j63ma9J2opAyo6w8DCGCN3LTwUw7o5Cb",
+     "creator": "uShW3whdjLxt35Mpc5X75CiGCGYKUR79XgTC51s5rUL",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 216221183000913,
+     "coin_creator": "uShW3whdjLxt35Mpc5X75CiGCGYKUR79XgTC51s5rUL",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452120085,
+   "stratum": "control",
+   "status": "ok",
+   "block_time": 1790812960,
+   "hour": 0,
+   "tx_count": 1280,
+   "sha256": "fa586adf3b6afea3ebd2f6b27aca23c79c062e3e972d68252a5c468ab42496bf",
+   "raw_bytes": 7778575,
+   "fetch_s": 5.41,
+   "records": [
+    {
+     "slot": 452120085,
+     "block_time": 1790812960,
+     "signature": "eqx4CQbphXGFHctRjm1GezHnUtuxzzNFpzFcf628QWV6wYr3wVLkqCPbSaMGUMCSPdspHSmrSo182m26cvv65EJ",
+     "tx_index": 907,
+     "success": true,
+     "path": "2.22",
+     "pool": "9iZzoWCqFy8iz99ZomcLwmsiAzc7uugQZ7VsL42SuTxG",
+     "base_mint": "GSo9Q3E3KChNFE9eeg1pqce5yPKb1oGt71UEodV7pump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "creator": "G2yEnKzbQWJn82sdjiXXpVFPcAFSi6b4gGKhnbFNHHsJ",
+     "pool_index": 0,
+     "base_amount_in": 206900000000000,
+     "quote_amount_in": 536873431,
+     "coin_creator": "FrW85H7TM9Mndx6XAw4XZ3JznvJWSgyZPnhWryPxxBn2",
+     "data_len": 70
+    }
+   ]
+  },
+  {
+   "slot": 452122249,
+   "stratum": "random-h00",
+   "status": "ok",
+   "block_time": 1790813542,
+   "hour": 0,
+   "tx_count": 1284,
+   "sha256": "898f4e3eda1bccb44a3d268c4aa03cd16f09e43f82f5bacaee850774c29d4489",
+   "raw_bytes": 5956150,
+   "fetch_s": 4.97,
+   "records": []
+  },
+  {
+   "slot": 452124059,
+   "stratum": "control",
+   "status": "ok",
+   "block_time": 1790814024,
+   "hour": 0,
+   "tx_count": 1638,
+   "sha256": "59a1a83c1a5e3b55fd491fa24b8f41157be6faa89d7c9b23eeab554112d57c41",
+   "raw_bytes": 9707113,
+   "fetch_s": 15.6,
+   "records": [
+    {
+     "slot": 452124059,
+     "block_time": 1790814024,
+     "signature": "2GJbA9Q4QAkVw6rpMcs1wrmBy6ifa7c63bEHeoF2DmE3wqRMat3VxhSNwtovY1U92fTmuT51LCSA8gTctWy4Vhqz",
+     "tx_index": 1308,
+     "success": true,
+     "path": "2",
+     "pool": "ByS8PPZgJfjHQ39ye7aWwb59TKKeByLUqMcUTKdYgGMg",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "EBEeUhydtCyqQEGTxzu4XVAGYFcvqipAg2ftZUTfKn6R",
+     "creator": "9q2JTkrW43Ze3kbc6AWDfaVjy85NksVZ68AzahUq8VUk",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 227699967338423,
+     "coin_creator": "9q2JTkrW43Ze3kbc6AWDfaVjy85NksVZ68AzahUq8VUk",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452125156,
+   "stratum": "control",
+   "status": "ok",
+   "block_time": 1790814322,
+   "hour": 0,
+   "tx_count": 2011,
+   "sha256": "8347896030afd238531a19585aca8579771611eb75a5eb81693c79b02d737d23",
+   "raw_bytes": 12402644,
+   "fetch_s": 16.51,
+   "records": [
+    {
+     "slot": 452125156,
+     "block_time": 1790814322,
+     "signature": "4iyndXetdSqDKkscL845whuPZRMkTu6GVdYMpfMT5fpZG89BuVkAhNABfoYXiv5xT3KNsEUt2BEcZmyq3q9Cd4dX",
+     "tx_index": 758,
+     "success": true,
+     "path": "2",
+     "pool": "9zqbU5FzLRJqWXRonxdmKjQ7BZB88YgcYdd2d4bhvEHA",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "HCL1UKRi7ucAXbRy3hVfRQxRZdYMbX46SW9ZvB32pump",
+     "creator": "JBKtHwc35qPtMHpECULAUBqJSZxx65vQe3z31aUQJmbt",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 217799968320904,
+     "coin_creator": "JBKtHwc35qPtMHpECULAUBqJSZxx65vQe3z31aUQJmbt",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452128191,
+   "stratum": "control",
+   "status": "ok",
+   "block_time": 1790815138,
+   "hour": 0,
+   "tx_count": 1735,
+   "sha256": "daa31f23f4e7fe6ad8beee6735547d596dbe9ac129f81bdb009d47002d7112f9",
+   "raw_bytes": 10274354,
+   "fetch_s": 15.73,
+   "records": [
+    {
+     "slot": 452128191,
+     "block_time": 1790815138,
+     "signature": "6g9V8pPKFhQCRZbFULfDCPQMzzGQHDqtJpon9cryZ3hzGpwQ3tLby7igDynDGmDQhEtowG1Jc8J7WBEchkpuuFQ",
+     "tx_index": 880,
+     "success": true,
+     "path": "2",
+     "pool": "E5973LDyduenGmNphbq99yepwVseYC9zj6jx2HDbpk4N",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "2pbD3UBpc2Z4jyZNK4t862tZGdvo7zMKfsL5RaBrpump",
+     "creator": "DVszdLAHGwixPvHYgWiPNG8ZdAWjop8MjLJdp2mrC24q",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 217799968320904,
+     "coin_creator": "DVszdLAHGwixPvHYgWiPNG8ZdAWjop8MjLJdp2mrC24q",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452128292,
+   "stratum": "control",
+   "status": "ok",
+   "block_time": 1790815165,
+   "hour": 0,
+   "tx_count": 1550,
+   "sha256": "75e93467419336c82266b76efc493e57a18ba06cbb68a31ac6c149c6d53e1d42",
+   "raw_bytes": 6057778,
+   "fetch_s": 11.47,
+   "records": [
+    {
+     "slot": 452128292,
+     "block_time": 1790815165,
+     "signature": "2xw4yneszJnBsrhbQLcNJ5jTmpssiJiN8amWPkTYzMPx5RmhHnKmg8etoabBVK2mDbANEc1JAthJELhbDyn5Wx2d",
+     "tx_index": 745,
+     "success": true,
+     "path": "2.22",
+     "pool": "EuUsaqUcMX4zYyMQUrrnNPDL9dqM1FL93pydGGLPDLVg",
+     "base_mint": "3RYiyKGFjQ7trmPfsTgFjDsinScuP4Jf9QXYLqb1s9qA",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "creator": "E3Zi1XcqqCidmNVkcwEi5zJJiZUbwoWEh2cLZ9qY5npK",
+     "pool_index": 0,
+     "base_amount_in": 206900000000000,
+     "quote_amount_in": 84990359056,
+     "coin_creator": "yHCxHBEaJW5tbndqC8JciSThr7U1cqLpdcsvHcx6PRe",
+     "data_len": 70
+    }
+   ]
+  },
+  {
+   "slot": 452129498,
+   "stratum": "random-h00",
+   "status": "ok",
+   "block_time": 1790815488,
+   "hour": 0,
+   "tx_count": 1287,
+   "sha256": "9398b2d3faf750c15c4cb556b3877a203b52fbfe84afdfe5e5f55eccfa03f931",
+   "raw_bytes": 6740356,
+   "fetch_s": 11.19,
+   "records": []
+  },
+  {
+   "slot": 452130699,
+   "stratum": "control",
+   "status": "ok",
+   "block_time": 1790815804,
+   "hour": 0,
+   "tx_count": 1308,
+   "sha256": "f6c8a11cee8b6ce1160935564a0bf927306448bbf09b8446f62f20cda52fb992",
+   "raw_bytes": 6023119,
+   "fetch_s": 10.44,
+   "records": [
+    {
+     "slot": 452130699,
+     "block_time": 1790815804,
+     "signature": "4oEwjbeEZKoxpF2xKax161yh8zCknPNDAYdQ6zR3gtUUzzr5QcJ2L1NrRYaJ2k1ZoM5Cg7xj8vAd2S5i78wQtYyG",
+     "tx_index": 64,
+     "success": true,
+     "path": "2",
+     "pool": "GusrBQvchaXzry28EjctJBUMZYJ3BHvG3hKjJRwvCmpt",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "EEroyry8Mzc11eaUo88CBuNzRfy6zNhqRPN1Wun9pump",
+     "creator": "7juygvGDvxyf6W2yo8D5Y7EfQoVrebUWoD5AJXQykpew",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 217799968320904,
+     "coin_creator": "7juygvGDvxyf6W2yo8D5Y7EfQoVrebUWoD5AJXQykpew",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452131221,
+   "stratum": "control",
+   "status": "ok",
+   "block_time": 1790815945,
+   "hour": 0,
+   "tx_count": 1341,
+   "sha256": "08b8a2b8389d21205d5ae9cf44dcb384e21b42ad7794d9dbef7cdc27af61ae95",
+   "raw_bytes": 6135467,
+   "fetch_s": 9.8,
+   "records": [
+    {
+     "slot": 452131221,
+     "block_time": 1790815945,
+     "signature": "32eobLmQKJYMZshdFE4pj76AFh8qMyeTG5gdiqXnt71mtmqPLWQ6sMDfrDWWbH7yS5uyfUmh6XZGRUoSECJyM1RR",
+     "tx_index": 269,
+     "success": true,
+     "path": "2",
+     "pool": "4xeP25RCMurtLV25fEbBS1DQZuptp2fM2MpKUoWDzRYQ",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "3cGUzTQ5oz7aVq1oG8TbkZBHJvkJxgcg9gGLcwRLpump",
+     "creator": "CCYdqXi6CPEiCJ6nVRxK94dz1srkb8xmpEDc5N35X1wu",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 217799968320904,
+     "coin_creator": "CCYdqXi6CPEiCJ6nVRxK94dz1srkb8xmpEDc5N35X1wu",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452133114,
+   "stratum": "random-h01",
+   "status": "ok",
+   "block_time": 1790816448,
+   "hour": 1,
+   "tx_count": 1266,
+   "sha256": "84b74ccbc723d50f8baef8b22b12e1b4318f113dea912aad84c211c484b195fb",
+   "raw_bytes": 5336438,
+   "fetch_s": 9.42,
+   "records": []
+  },
+  {
+   "slot": 452138012,
+   "stratum": "random-h01",
+   "status": "ok",
+   "block_time": 1790817756,
+   "hour": 1,
+   "tx_count": 1111,
+   "sha256": "f74d00c925a2fcf4da57ac3b536b9035c046e0e2573317574e004db02069c9fd",
+   "raw_bytes": 4866958,
+   "fetch_s": 8.85,
+   "records": []
+  },
+  {
+   "slot": 452138599,
+   "stratum": "control",
+   "status": "ok",
+   "block_time": 1790817914,
+   "hour": 1,
+   "tx_count": 1147,
+   "sha256": "001c1f678fdef81c79b8716d1308ce03970c777bb917df7e762ef6340281cf17",
+   "raw_bytes": 4631647,
+   "fetch_s": 9.89,
+   "records": [
+    {
+     "slot": 452138599,
+     "block_time": 1790817914,
+     "signature": "47sFMXoquEQJNQJKudFQy8amvrVTx3BEzKZhfbgWZzgTAeeF2tjbF4YZoa3pYW47UcnqLFA3bTT7f6goE2DY2agu",
+     "tx_index": 880,
+     "success": true,
+     "path": "6",
+     "pool": "EcgpKSadrGC6x5RmnSn1MX5LYmNYjvSLPFKe4aYk8zVj",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "9NcqAZNkFgpoee5mqD7Nizxg1XXjueG3SEBA4rsspCbx",
+     "creator": "9G2DtitqVDZnmYwwzqF9a71FkcB8sAavtX41TDGUCs5u",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 1000000000000000,
+     "coin_creator": "9G2DtitqVDZnmYwwzqF9a71FkcB8sAavtX41TDGUCs5u",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452138753,
+   "stratum": "control",
+   "status": "ok",
+   "block_time": 1790817955,
+   "hour": 1,
+   "tx_count": 1107,
+   "sha256": "461eb305f53624216dc7bc7afcddeee2b889210f9514e27837c96a71d922a00b",
+   "raw_bytes": 4037994,
+   "fetch_s": 9.52,
+   "records": [
+    {
+     "slot": 452138753,
+     "block_time": 1790817955,
+     "signature": "4HMxVE3pMDChbufpRjJokAKF41PKi4XRtVeRGiuWUnHZXVgDMgTCXb8ixTKxvTH3tfd9cGydPibKahJU7y5jv3Fn",
+     "tx_index": 684,
+     "success": false,
+     "path": "1.23",
+     "pool": "758kCkKRqsy8gk2y3ujKfcKBgYzRvi1NDqVPqmWYkpAP",
+     "base_mint": "4sjS4ZW7eGT5Rjx2n6UyevZTy7yXbQBapKo5WpF7pump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "creator": "67bXMi9K7MPXZaf9P6JnDB16RA1UEEhAeMUSRXxDr7Bh",
+     "pool_index": 0,
+     "base_amount_in": 206900000000000,
+     "quote_amount_in": 84990359063,
+     "coin_creator": "451ppgiEQpdGmRg8zHBdeHCxb19qiuhqZXh94qnZBaBH",
+     "data_len": 70
+    },
+    {
+     "slot": 452138753,
+     "block_time": 1790817955,
+     "signature": "48Z2hAnoTbjAg2vpY1KD3Bb6BgyHnwrbPHWhCk9PYyxkqVHdjiNuwGYpybDKPyRNpanreWBQJG35Q4t5RgeLMAML",
+     "tx_index": 709,
+     "success": false,
+     "path": "4.22",
+     "pool": "758kCkKRqsy8gk2y3ujKfcKBgYzRvi1NDqVPqmWYkpAP",
+     "base_mint": "4sjS4ZW7eGT5Rjx2n6UyevZTy7yXbQBapKo5WpF7pump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "creator": "67bXMi9K7MPXZaf9P6JnDB16RA1UEEhAeMUSRXxDr7Bh",
+     "pool_index": 0,
+     "base_amount_in": 206900000000000,
+     "quote_amount_in": 84990359063,
+     "coin_creator": "451ppgiEQpdGmRg8zHBdeHCxb19qiuhqZXh94qnZBaBH",
+     "data_len": 70
+    },
+    {
+     "slot": 452138753,
+     "block_time": 1790817955,
+     "signature": "3AXfsctzdyYgHVMzyCJU2jd8Nog538bGy8zHU6hL62ZZyH3x8Y1DBcD7XwzwTgTVo1G8xnJZyrcmQXxG81WLM25G",
+     "tx_index": 731,
+     "success": false,
+     "path": "4.22",
+     "pool": "758kCkKRqsy8gk2y3ujKfcKBgYzRvi1NDqVPqmWYkpAP",
+     "base_mint": "4sjS4ZW7eGT5Rjx2n6UyevZTy7yXbQBapKo5WpF7pump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "creator": "67bXMi9K7MPXZaf9P6JnDB16RA1UEEhAeMUSRXxDr7Bh",
+     "pool_index": 0,
+     "base_amount_in": 206900000000000,
+     "quote_amount_in": 84990359063,
+     "coin_creator": "451ppgiEQpdGmRg8zHBdeHCxb19qiuhqZXh94qnZBaBH",
+     "data_len": 70
+    },
+    {
+     "slot": 452138753,
+     "block_time": 1790817955,
+     "signature": "4nmQMiFqdim2ypudk577hgxeNVT5tUL1YNjgH9GqiSoMiT7cguGDdHmWL3ZwXXMfQCwNYCzzrBkLUU25amyDZpvb",
+     "tx_index": 747,
+     "success": false,
+     "path": "1.23",
+     "pool": "758kCkKRqsy8gk2y3ujKfcKBgYzRvi1NDqVPqmWYkpAP",
+     "base_mint": "4sjS4ZW7eGT5Rjx2n6UyevZTy7yXbQBapKo5WpF7pump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "creator": "67bXMi9K7MPXZaf9P6JnDB16RA1UEEhAeMUSRXxDr7Bh",
+     "pool_index": 0,
+     "base_amount_in": 206900000000000,
+     "quote_amount_in": 84990359063,
+     "coin_creator": "451ppgiEQpdGmRg8zHBdeHCxb19qiuhqZXh94qnZBaBH",
+     "data_len": 70
+    }
+   ]
+  },
+  {
+   "slot": 452140023,
+   "stratum": "control",
+   "status": "ok",
+   "block_time": 1790818296,
+   "hour": 1,
+   "tx_count": 1032,
+   "sha256": "4236991eaccaea720d41100329ce07c01c4176ad5cfbf15ba98a6c423dd8fc65",
+   "raw_bytes": 3489827,
+   "fetch_s": 9.0,
+   "records": [
+    {
+     "slot": 452140023,
+     "block_time": 1790818296,
+     "signature": "GuQyHA5eN1DeVYBb9cZyT5aT6MGbSqXMe5vvjQn8WxyYC6kE6fGiYTYqduD3FXGFZSQF1yTs49cmmiqoT6FDGRS",
+     "tx_index": 854,
+     "success": true,
+     "path": "2.22",
+     "pool": "57VzFpFEVkCDCfhj8ebNw2xXZ1CRmbQzjYF3eWySpyW4",
+     "base_mint": "5Xxd4jTPp1jwmYBEFvQ6xNsHxsSMT73KDWDwHxDFpump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "creator": "AtSisJAMokKyNuL2BpbpQ4zFMompPrSHPhaFERFfwTfc",
+     "pool_index": 0,
+     "base_amount_in": 206900000000000,
+     "quote_amount_in": 84990359095,
+     "coin_creator": "4DUhRY7seH4ufxntobtepyfTLR8Z5uLn6pWHdcVqtNyp",
+     "data_len": 70
+    }
+   ]
+  },
+  {
+   "slot": 452141640,
+   "stratum": "control",
+   "status": "ok",
+   "block_time": 1790818728,
+   "hour": 1,
+   "tx_count": 1048,
+   "sha256": "84f9ce38dfb1d487c9c59551e6ea8ec029954cc54fd1a294ed3a4752a0e8830b",
+   "raw_bytes": 3138047,
+   "fetch_s": 5.72,
+   "records": [
+    {
+     "slot": 452141640,
+     "block_time": 1790818728,
+     "signature": "GSUy6TqKo3TuHB4N9cVZnpYfBGrmuRtsvqUD2HHcxzg8p6cRXhwYjzFctgGZTriEucjd4J4YbyvpyH8LWrDPoJd",
+     "tx_index": 984,
+     "success": true,
+     "path": "6",
+     "pool": "3F5XkMGbbtbGGPD3KWsDCbkWeqSbzXUQszLPcfRYgLXJ",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "AtdZBr5hXw6JcymuYSg9L4tmnRmU5zamBnNRKuYKQN9B",
+     "creator": "AaZYRKLy4khJNxt36o9S8YwbsDR8e4Kr7PV2Greb9UYh",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 1000000000000000,
+     "coin_creator": "AaZYRKLy4khJNxt36o9S8YwbsDR8e4Kr7PV2Greb9UYh",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452146085,
+   "stratum": "control",
+   "status": "ok",
+   "block_time": 1790819921,
+   "hour": 1,
+   "tx_count": 1106,
+   "sha256": "d8b96c4653b89cb8b62c25dcd2cca0d2bb965f945160fad6234ec3c10a7ac8ad",
+   "raw_bytes": 3355750,
+   "fetch_s": 6.43,
+   "records": [
+    {
+     "slot": 452146085,
+     "block_time": 1790819921,
+     "signature": "4UksaKzwzA8QfVGxiYqWsW3jYJ3dRqZ1quvRJ1kGLodHHp9fPFZrVhYBRhUdAvWfKpBjjSjdYftUHeiWD3cPtf9c",
+     "tx_index": 284,
+     "success": true,
+     "path": "2",
+     "pool": "9yYuMzKgUejTbjggm3WuQ1d2JdUmP84qs3HST4rjVsr5",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "9QFhdEHcre79tpimXF1Nc2bGEfzHurhyBFhKiUKLjups",
+     "creator": "96dJ69aYfH6ZtoNN3riWF2ZbYYoiNbANJecStx8Dqnsf",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 217799968320904,
+     "coin_creator": "96dJ69aYfH6ZtoNN3riWF2ZbYYoiNbANJecStx8Dqnsf",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452148545,
+   "stratum": "random-h02",
+   "status": "ok",
+   "block_time": 1790820580,
+   "hour": 2,
+   "tx_count": 1265,
+   "sha256": "9c36082c92e490e6c6f4d9c8e271973bc7ccf95265b45e56257cdccad3e870fc",
+   "raw_bytes": 5788041,
+   "fetch_s": 8.44,
+   "records": []
+  },
+  {
+   "slot": 452158335,
+   "stratum": "random-h02",
+   "status": "ok",
+   "block_time": 1790823203,
+   "hour": 2,
+   "tx_count": 1273,
+   "sha256": "f82b25b3fc0a4f5857f7893ebc696330e7c923b286795d05d5eac9c859904d5a",
+   "raw_bytes": 6051566,
+   "fetch_s": 6.26,
+   "records": []
+  },
+  {
+   "slot": 452162808,
+   "stratum": "random-h03",
+   "status": "ok",
+   "block_time": 1790824397,
+   "hour": 3,
+   "tx_count": 1131,
+   "sha256": "d7e049676cd371046635c8068ba1ebe3fe73e3918af00301c28cf24be00788d8",
+   "raw_bytes": 3531584,
+   "fetch_s": 4.9,
+   "records": []
+  },
+  {
+   "slot": 452167226,
+   "stratum": "random-h03",
+   "status": "ok",
+   "block_time": 1790825574,
+   "hour": 3,
+   "tx_count": 1066,
+   "sha256": "ab55e84b7ced74c87f9ce90ce928a2d868b8c2280a2d7f68666f4abfdb253769",
+   "raw_bytes": 3474938,
+   "fetch_s": 6.21,
+   "records": []
+  },
+  {
+   "slot": 452176972,
+   "stratum": "random-h04",
+   "status": "ok",
+   "block_time": 1790828169,
+   "hour": 4,
+   "tx_count": 1061,
+   "sha256": "225bedbcbb62bce15d1020396a8f596f24c7153ccc14ea314c5db36df2364ee2",
+   "raw_bytes": 4056398,
+   "fetch_s": 5.41,
+   "records": []
+  },
+  {
+   "slot": 452182056,
+   "stratum": "random-h04",
+   "status": "ok",
+   "block_time": 1790829527,
+   "hour": 4,
+   "tx_count": 1149,
+   "sha256": "55891cb5999f7f3c6c1474ef7af4153d75e81ccb46ce2d88eb18ffce35f0073f",
+   "raw_bytes": 4003548,
+   "fetch_s": 5.01,
+   "records": []
+  },
+  {
+   "slot": 452186753,
+   "stratum": "random-h05",
+   "status": "ok",
+   "block_time": 1790830778,
+   "hour": 4,
+   "tx_count": 1158,
+   "sha256": "d382398b23a29f3f937509e3c6a4fb7e9d48ef50116181eeafb0cb7b658f01e0",
+   "raw_bytes": 4117270,
+   "fetch_s": 5.13,
+   "records": []
+  },
+  {
+   "slot": 452191554,
+   "stratum": "random-h05",
+   "status": "ok",
+   "block_time": 1790832062,
+   "hour": 5,
+   "tx_count": 1015,
+   "sha256": "c4f4f970c99ae6176c2b25f73656dd03bb3e2678e78c21168913b4d255cf985b",
+   "raw_bytes": 3046016,
+   "fetch_s": 5.89,
+   "records": []
+  },
+  {
+   "slot": 452207429,
+   "stratum": "random-h06",
+   "status": "ok",
+   "block_time": 1790836290,
+   "hour": 6,
+   "tx_count": 909,
+   "sha256": "88d3389a53beae5a0abeb5a4bc62d679fba1ff8b6e3f6e4cfab5a9d9895f1f63",
+   "raw_bytes": 2738758,
+   "fetch_s": 6.52,
+   "records": []
+  },
+  {
+   "slot": 452208798,
+   "stratum": "random-h06",
+   "status": "ok",
+   "block_time": 1790836654,
+   "hour": 6,
+   "tx_count": 1037,
+   "sha256": "625f5fc148754f743ab77c1b571a5bd496d27c70d2093a76b7edbd0aa5ae7052",
+   "raw_bytes": 3880138,
+   "fetch_s": 5.47,
+   "records": []
+  }
+ ],
+ "control_results": [
+  {
+   "slot": 452120035,
+   "status": "ok",
+   "expected": [
+    {
+     "slot": 452120035,
+     "block_time": "2026-10-01 00:02:26",
+     "pool": "2EAaGPioFDfqd7X443XvXoqWNbuAedwfpbMrBMUGgiT6",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "Gt954GwfT6a5j63ma9J2opAyo6w8DCGCN3LTwUw7o5Cb",
+     "signature": "4es9Lg8Bst828gHdrvdwVEGPWdsGYfRmuDvs7sE4X3MYDBCigQDnqjhjt5ARnLLnUMwqUMGBGpMSkotX6CobAMaz",
+     "success": true,
+     "tx_index": 614,
+     "instruction_index": 24,
+     "call_path": "[]"
+    }
+   ],
+   "decoded": [
+    {
+     "slot": 452120035,
+     "block_time": 1790812946,
+     "signature": "4es9Lg8Bst828gHdrvdwVEGPWdsGYfRmuDvs7sE4X3MYDBCigQDnqjhjt5ARnLLnUMwqUMGBGpMSkotX6CobAMaz",
+     "tx_index": 614,
+     "success": true,
+     "path": "8",
+     "pool": "2EAaGPioFDfqd7X443XvXoqWNbuAedwfpbMrBMUGgiT6",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "Gt954GwfT6a5j63ma9J2opAyo6w8DCGCN3LTwUw7o5Cb",
+     "creator": "uShW3whdjLxt35Mpc5X75CiGCGYKUR79XgTC51s5rUL",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 216221183000913,
+     "coin_creator": "uShW3whdjLxt35Mpc5X75CiGCGYKUR79XgTC51s5rUL",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452120085,
+   "status": "ok",
+   "expected": [
+    {
+     "slot": 452120085,
+     "block_time": "2026-10-01 00:02:40",
+     "pool": "9iZzoWCqFy8iz99ZomcLwmsiAzc7uugQZ7VsL42SuTxG",
+     "base_mint": "GSo9Q3E3KChNFE9eeg1pqce5yPKb1oGt71UEodV7pump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "signature": "eqx4CQbphXGFHctRjm1GezHnUtuxzzNFpzFcf628QWV6wYr3wVLkqCPbSaMGUMCSPdspHSmrSo182m26cvv65EJ",
+     "success": true,
+     "tx_index": 907,
+     "instruction_index": 25,
+     "call_path": "[2]"
+    }
+   ],
+   "decoded": [
+    {
+     "slot": 452120085,
+     "block_time": 1790812960,
+     "signature": "eqx4CQbphXGFHctRjm1GezHnUtuxzzNFpzFcf628QWV6wYr3wVLkqCPbSaMGUMCSPdspHSmrSo182m26cvv65EJ",
+     "tx_index": 907,
+     "success": true,
+     "path": "2.22",
+     "pool": "9iZzoWCqFy8iz99ZomcLwmsiAzc7uugQZ7VsL42SuTxG",
+     "base_mint": "GSo9Q3E3KChNFE9eeg1pqce5yPKb1oGt71UEodV7pump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "creator": "G2yEnKzbQWJn82sdjiXXpVFPcAFSi6b4gGKhnbFNHHsJ",
+     "pool_index": 0,
+     "base_amount_in": 206900000000000,
+     "quote_amount_in": 536873431,
+     "coin_creator": "FrW85H7TM9Mndx6XAw4XZ3JznvJWSgyZPnhWryPxxBn2",
+     "data_len": 70
+    }
+   ]
+  },
+  {
+   "slot": 452124059,
+   "status": "ok",
+   "expected": [
+    {
+     "slot": 452124059,
+     "block_time": "2026-10-01 00:20:24",
+     "pool": "ByS8PPZgJfjHQ39ye7aWwb59TKKeByLUqMcUTKdYgGMg",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "EBEeUhydtCyqQEGTxzu4XVAGYFcvqipAg2ftZUTfKn6R",
+     "signature": "2GJbA9Q4QAkVw6rpMcs1wrmBy6ifa7c63bEHeoF2DmE3wqRMat3VxhSNwtovY1U92fTmuT51LCSA8gTctWy4Vhqz",
+     "success": true,
+     "tx_index": 1308,
+     "instruction_index": 2,
+     "call_path": "[]"
+    }
+   ],
+   "decoded": [
+    {
+     "slot": 452124059,
+     "block_time": 1790814024,
+     "signature": "2GJbA9Q4QAkVw6rpMcs1wrmBy6ifa7c63bEHeoF2DmE3wqRMat3VxhSNwtovY1U92fTmuT51LCSA8gTctWy4Vhqz",
+     "tx_index": 1308,
+     "success": true,
+     "path": "2",
+     "pool": "ByS8PPZgJfjHQ39ye7aWwb59TKKeByLUqMcUTKdYgGMg",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "EBEeUhydtCyqQEGTxzu4XVAGYFcvqipAg2ftZUTfKn6R",
+     "creator": "9q2JTkrW43Ze3kbc6AWDfaVjy85NksVZ68AzahUq8VUk",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 227699967338423,
+     "coin_creator": "9q2JTkrW43Ze3kbc6AWDfaVjy85NksVZ68AzahUq8VUk",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452125156,
+   "status": "ok",
+   "expected": [
+    {
+     "slot": 452125156,
+     "block_time": "2026-10-01 00:25:22",
+     "pool": "9zqbU5FzLRJqWXRonxdmKjQ7BZB88YgcYdd2d4bhvEHA",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "HCL1UKRi7ucAXbRy3hVfRQxRZdYMbX46SW9ZvB32pump",
+     "signature": "4iyndXetdSqDKkscL845whuPZRMkTu6GVdYMpfMT5fpZG89BuVkAhNABfoYXiv5xT3KNsEUt2BEcZmyq3q9Cd4dX",
+     "success": true,
+     "tx_index": 758,
+     "instruction_index": 2,
+     "call_path": "[]"
+    }
+   ],
+   "decoded": [
+    {
+     "slot": 452125156,
+     "block_time": 1790814322,
+     "signature": "4iyndXetdSqDKkscL845whuPZRMkTu6GVdYMpfMT5fpZG89BuVkAhNABfoYXiv5xT3KNsEUt2BEcZmyq3q9Cd4dX",
+     "tx_index": 758,
+     "success": true,
+     "path": "2",
+     "pool": "9zqbU5FzLRJqWXRonxdmKjQ7BZB88YgcYdd2d4bhvEHA",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "HCL1UKRi7ucAXbRy3hVfRQxRZdYMbX46SW9ZvB32pump",
+     "creator": "JBKtHwc35qPtMHpECULAUBqJSZxx65vQe3z31aUQJmbt",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 217799968320904,
+     "coin_creator": "JBKtHwc35qPtMHpECULAUBqJSZxx65vQe3z31aUQJmbt",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452128191,
+   "status": "ok",
+   "expected": [
+    {
+     "slot": 452128191,
+     "block_time": "2026-10-01 00:38:58",
+     "pool": "E5973LDyduenGmNphbq99yepwVseYC9zj6jx2HDbpk4N",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "2pbD3UBpc2Z4jyZNK4t862tZGdvo7zMKfsL5RaBrpump",
+     "signature": "6g9V8pPKFhQCRZbFULfDCPQMzzGQHDqtJpon9cryZ3hzGpwQ3tLby7igDynDGmDQhEtowG1Jc8J7WBEchkpuuFQ",
+     "success": true,
+     "tx_index": 880,
+     "instruction_index": 2,
+     "call_path": "[]"
+    }
+   ],
+   "decoded": [
+    {
+     "slot": 452128191,
+     "block_time": 1790815138,
+     "signature": "6g9V8pPKFhQCRZbFULfDCPQMzzGQHDqtJpon9cryZ3hzGpwQ3tLby7igDynDGmDQhEtowG1Jc8J7WBEchkpuuFQ",
+     "tx_index": 880,
+     "success": true,
+     "path": "2",
+     "pool": "E5973LDyduenGmNphbq99yepwVseYC9zj6jx2HDbpk4N",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "2pbD3UBpc2Z4jyZNK4t862tZGdvo7zMKfsL5RaBrpump",
+     "creator": "DVszdLAHGwixPvHYgWiPNG8ZdAWjop8MjLJdp2mrC24q",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 217799968320904,
+     "coin_creator": "DVszdLAHGwixPvHYgWiPNG8ZdAWjop8MjLJdp2mrC24q",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452128292,
+   "status": "ok",
+   "expected": [
+    {
+     "slot": 452128292,
+     "block_time": "2026-10-01 00:39:25",
+     "pool": "EuUsaqUcMX4zYyMQUrrnNPDL9dqM1FL93pydGGLPDLVg",
+     "base_mint": "3RYiyKGFjQ7trmPfsTgFjDsinScuP4Jf9QXYLqb1s9qA",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "signature": "2xw4yneszJnBsrhbQLcNJ5jTmpssiJiN8amWPkTYzMPx5RmhHnKmg8etoabBVK2mDbANEc1JAthJELhbDyn5Wx2d",
+     "success": true,
+     "tx_index": 745,
+     "instruction_index": 25,
+     "call_path": "[2]"
+    }
+   ],
+   "decoded": [
+    {
+     "slot": 452128292,
+     "block_time": 1790815165,
+     "signature": "2xw4yneszJnBsrhbQLcNJ5jTmpssiJiN8amWPkTYzMPx5RmhHnKmg8etoabBVK2mDbANEc1JAthJELhbDyn5Wx2d",
+     "tx_index": 745,
+     "success": true,
+     "path": "2.22",
+     "pool": "EuUsaqUcMX4zYyMQUrrnNPDL9dqM1FL93pydGGLPDLVg",
+     "base_mint": "3RYiyKGFjQ7trmPfsTgFjDsinScuP4Jf9QXYLqb1s9qA",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "creator": "E3Zi1XcqqCidmNVkcwEi5zJJiZUbwoWEh2cLZ9qY5npK",
+     "pool_index": 0,
+     "base_amount_in": 206900000000000,
+     "quote_amount_in": 84990359056,
+     "coin_creator": "yHCxHBEaJW5tbndqC8JciSThr7U1cqLpdcsvHcx6PRe",
+     "data_len": 70
+    }
+   ]
+  },
+  {
+   "slot": 452130699,
+   "status": "ok",
+   "expected": [
+    {
+     "slot": 452130699,
+     "block_time": "2026-10-01 00:50:04",
+     "pool": "GusrBQvchaXzry28EjctJBUMZYJ3BHvG3hKjJRwvCmpt",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "EEroyry8Mzc11eaUo88CBuNzRfy6zNhqRPN1Wun9pump",
+     "signature": "4oEwjbeEZKoxpF2xKax161yh8zCknPNDAYdQ6zR3gtUUzzr5QcJ2L1NrRYaJ2k1ZoM5Cg7xj8vAd2S5i78wQtYyG",
+     "success": true,
+     "tx_index": 64,
+     "instruction_index": 2,
+     "call_path": "[]"
+    }
+   ],
+   "decoded": [
+    {
+     "slot": 452130699,
+     "block_time": 1790815804,
+     "signature": "4oEwjbeEZKoxpF2xKax161yh8zCknPNDAYdQ6zR3gtUUzzr5QcJ2L1NrRYaJ2k1ZoM5Cg7xj8vAd2S5i78wQtYyG",
+     "tx_index": 64,
+     "success": true,
+     "path": "2",
+     "pool": "GusrBQvchaXzry28EjctJBUMZYJ3BHvG3hKjJRwvCmpt",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "EEroyry8Mzc11eaUo88CBuNzRfy6zNhqRPN1Wun9pump",
+     "creator": "7juygvGDvxyf6W2yo8D5Y7EfQoVrebUWoD5AJXQykpew",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 217799968320904,
+     "coin_creator": "7juygvGDvxyf6W2yo8D5Y7EfQoVrebUWoD5AJXQykpew",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452131221,
+   "status": "ok",
+   "expected": [
+    {
+     "slot": 452131221,
+     "block_time": "2026-10-01 00:52:25",
+     "pool": "4xeP25RCMurtLV25fEbBS1DQZuptp2fM2MpKUoWDzRYQ",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "3cGUzTQ5oz7aVq1oG8TbkZBHJvkJxgcg9gGLcwRLpump",
+     "signature": "32eobLmQKJYMZshdFE4pj76AFh8qMyeTG5gdiqXnt71mtmqPLWQ6sMDfrDWWbH7yS5uyfUmh6XZGRUoSECJyM1RR",
+     "success": true,
+     "tx_index": 269,
+     "instruction_index": 2,
+     "call_path": "[]"
+    }
+   ],
+   "decoded": [
+    {
+     "slot": 452131221,
+     "block_time": 1790815945,
+     "signature": "32eobLmQKJYMZshdFE4pj76AFh8qMyeTG5gdiqXnt71mtmqPLWQ6sMDfrDWWbH7yS5uyfUmh6XZGRUoSECJyM1RR",
+     "tx_index": 269,
+     "success": true,
+     "path": "2",
+     "pool": "4xeP25RCMurtLV25fEbBS1DQZuptp2fM2MpKUoWDzRYQ",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "3cGUzTQ5oz7aVq1oG8TbkZBHJvkJxgcg9gGLcwRLpump",
+     "creator": "CCYdqXi6CPEiCJ6nVRxK94dz1srkb8xmpEDc5N35X1wu",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 217799968320904,
+     "coin_creator": "CCYdqXi6CPEiCJ6nVRxK94dz1srkb8xmpEDc5N35X1wu",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452138599,
+   "status": "ok",
+   "expected": [
+    {
+     "slot": 452138599,
+     "block_time": "2026-10-01 01:25:14",
+     "pool": "EcgpKSadrGC6x5RmnSn1MX5LYmNYjvSLPFKe4aYk8zVj",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "9NcqAZNkFgpoee5mqD7Nizxg1XXjueG3SEBA4rsspCbx",
+     "signature": "47sFMXoquEQJNQJKudFQy8amvrVTx3BEzKZhfbgWZzgTAeeF2tjbF4YZoa3pYW47UcnqLFA3bTT7f6goE2DY2agu",
+     "success": true,
+     "tx_index": 880,
+     "instruction_index": 18,
+     "call_path": "[]"
+    }
+   ],
+   "decoded": [
+    {
+     "slot": 452138599,
+     "block_time": 1790817914,
+     "signature": "47sFMXoquEQJNQJKudFQy8amvrVTx3BEzKZhfbgWZzgTAeeF2tjbF4YZoa3pYW47UcnqLFA3bTT7f6goE2DY2agu",
+     "tx_index": 880,
+     "success": true,
+     "path": "6",
+     "pool": "EcgpKSadrGC6x5RmnSn1MX5LYmNYjvSLPFKe4aYk8zVj",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "9NcqAZNkFgpoee5mqD7Nizxg1XXjueG3SEBA4rsspCbx",
+     "creator": "9G2DtitqVDZnmYwwzqF9a71FkcB8sAavtX41TDGUCs5u",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 1000000000000000,
+     "coin_creator": "9G2DtitqVDZnmYwwzqF9a71FkcB8sAavtX41TDGUCs5u",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452138753,
+   "status": "ok",
+   "expected": [
+    {
+     "slot": 452138753,
+     "block_time": "2026-10-01 01:25:55",
+     "pool": "758kCkKRqsy8gk2y3ujKfcKBgYzRvi1NDqVPqmWYkpAP",
+     "base_mint": "4sjS4ZW7eGT5Rjx2n6UyevZTy7yXbQBapKo5WpF7pump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "signature": "4HMxVE3pMDChbufpRjJokAKF41PKi4XRtVeRGiuWUnHZXVgDMgTCXb8ixTKxvTH3tfd9cGydPibKahJU7y5jv3Fn",
+     "success": false,
+     "tx_index": 684,
+     "instruction_index": 25,
+     "call_path": "[1, 2]"
+    },
+    {
+     "slot": 452138753,
+     "block_time": "2026-10-01 01:25:55",
+     "pool": "758kCkKRqsy8gk2y3ujKfcKBgYzRvi1NDqVPqmWYkpAP",
+     "base_mint": "4sjS4ZW7eGT5Rjx2n6UyevZTy7yXbQBapKo5WpF7pump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "signature": "48Z2hAnoTbjAg2vpY1KD3Bb6BgyHnwrbPHWhCk9PYyxkqVHdjiNuwGYpybDKPyRNpanreWBQJG35Q4t5RgeLMAML",
+     "success": false,
+     "tx_index": 709,
+     "instruction_index": 27,
+     "call_path": "[4]"
+    },
+    {
+     "slot": 452138753,
+     "block_time": "2026-10-01 01:25:55",
+     "pool": "758kCkKRqsy8gk2y3ujKfcKBgYzRvi1NDqVPqmWYkpAP",
+     "base_mint": "4sjS4ZW7eGT5Rjx2n6UyevZTy7yXbQBapKo5WpF7pump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "signature": "3AXfsctzdyYgHVMzyCJU2jd8Nog538bGy8zHU6hL62ZZyH3x8Y1DBcD7XwzwTgTVo1G8xnJZyrcmQXxG81WLM25G",
+     "success": false,
+     "tx_index": 731,
+     "instruction_index": 27,
+     "call_path": "[4]"
+    },
+    {
+     "slot": 452138753,
+     "block_time": "2026-10-01 01:25:55",
+     "pool": "758kCkKRqsy8gk2y3ujKfcKBgYzRvi1NDqVPqmWYkpAP",
+     "base_mint": "4sjS4ZW7eGT5Rjx2n6UyevZTy7yXbQBapKo5WpF7pump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "signature": "4nmQMiFqdim2ypudk577hgxeNVT5tUL1YNjgH9GqiSoMiT7cguGDdHmWL3ZwXXMfQCwNYCzzrBkLUU25amyDZpvb",
+     "success": false,
+     "tx_index": 747,
+     "instruction_index": 25,
+     "call_path": "[1, 2]"
+    }
+   ],
+   "decoded": [
+    {
+     "slot": 452138753,
+     "block_time": 1790817955,
+     "signature": "4HMxVE3pMDChbufpRjJokAKF41PKi4XRtVeRGiuWUnHZXVgDMgTCXb8ixTKxvTH3tfd9cGydPibKahJU7y5jv3Fn",
+     "tx_index": 684,
+     "success": false,
+     "path": "1.23",
+     "pool": "758kCkKRqsy8gk2y3ujKfcKBgYzRvi1NDqVPqmWYkpAP",
+     "base_mint": "4sjS4ZW7eGT5Rjx2n6UyevZTy7yXbQBapKo5WpF7pump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "creator": "67bXMi9K7MPXZaf9P6JnDB16RA1UEEhAeMUSRXxDr7Bh",
+     "pool_index": 0,
+     "base_amount_in": 206900000000000,
+     "quote_amount_in": 84990359063,
+     "coin_creator": "451ppgiEQpdGmRg8zHBdeHCxb19qiuhqZXh94qnZBaBH",
+     "data_len": 70
+    },
+    {
+     "slot": 452138753,
+     "block_time": 1790817955,
+     "signature": "48Z2hAnoTbjAg2vpY1KD3Bb6BgyHnwrbPHWhCk9PYyxkqVHdjiNuwGYpybDKPyRNpanreWBQJG35Q4t5RgeLMAML",
+     "tx_index": 709,
+     "success": false,
+     "path": "4.22",
+     "pool": "758kCkKRqsy8gk2y3ujKfcKBgYzRvi1NDqVPqmWYkpAP",
+     "base_mint": "4sjS4ZW7eGT5Rjx2n6UyevZTy7yXbQBapKo5WpF7pump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "creator": "67bXMi9K7MPXZaf9P6JnDB16RA1UEEhAeMUSRXxDr7Bh",
+     "pool_index": 0,
+     "base_amount_in": 206900000000000,
+     "quote_amount_in": 84990359063,
+     "coin_creator": "451ppgiEQpdGmRg8zHBdeHCxb19qiuhqZXh94qnZBaBH",
+     "data_len": 70
+    },
+    {
+     "slot": 452138753,
+     "block_time": 1790817955,
+     "signature": "3AXfsctzdyYgHVMzyCJU2jd8Nog538bGy8zHU6hL62ZZyH3x8Y1DBcD7XwzwTgTVo1G8xnJZyrcmQXxG81WLM25G",
+     "tx_index": 731,
+     "success": false,
+     "path": "4.22",
+     "pool": "758kCkKRqsy8gk2y3ujKfcKBgYzRvi1NDqVPqmWYkpAP",
+     "base_mint": "4sjS4ZW7eGT5Rjx2n6UyevZTy7yXbQBapKo5WpF7pump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "creator": "67bXMi9K7MPXZaf9P6JnDB16RA1UEEhAeMUSRXxDr7Bh",
+     "pool_index": 0,
+     "base_amount_in": 206900000000000,
+     "quote_amount_in": 84990359063,
+     "coin_creator": "451ppgiEQpdGmRg8zHBdeHCxb19qiuhqZXh94qnZBaBH",
+     "data_len": 70
+    },
+    {
+     "slot": 452138753,
+     "block_time": 1790817955,
+     "signature": "4nmQMiFqdim2ypudk577hgxeNVT5tUL1YNjgH9GqiSoMiT7cguGDdHmWL3ZwXXMfQCwNYCzzrBkLUU25amyDZpvb",
+     "tx_index": 747,
+     "success": false,
+     "path": "1.23",
+     "pool": "758kCkKRqsy8gk2y3ujKfcKBgYzRvi1NDqVPqmWYkpAP",
+     "base_mint": "4sjS4ZW7eGT5Rjx2n6UyevZTy7yXbQBapKo5WpF7pump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "creator": "67bXMi9K7MPXZaf9P6JnDB16RA1UEEhAeMUSRXxDr7Bh",
+     "pool_index": 0,
+     "base_amount_in": 206900000000000,
+     "quote_amount_in": 84990359063,
+     "coin_creator": "451ppgiEQpdGmRg8zHBdeHCxb19qiuhqZXh94qnZBaBH",
+     "data_len": 70
+    }
+   ]
+  },
+  {
+   "slot": 452140023,
+   "status": "ok",
+   "expected": [
+    {
+     "slot": 452140023,
+     "block_time": "2026-10-01 01:31:36",
+     "pool": "57VzFpFEVkCDCfhj8ebNw2xXZ1CRmbQzjYF3eWySpyW4",
+     "base_mint": "5Xxd4jTPp1jwmYBEFvQ6xNsHxsSMT73KDWDwHxDFpump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "signature": "GuQyHA5eN1DeVYBb9cZyT5aT6MGbSqXMe5vvjQn8WxyYC6kE6fGiYTYqduD3FXGFZSQF1yTs49cmmiqoT6FDGRS",
+     "success": true,
+     "tx_index": 854,
+     "instruction_index": 25,
+     "call_path": "[2]"
+    }
+   ],
+   "decoded": [
+    {
+     "slot": 452140023,
+     "block_time": 1790818296,
+     "signature": "GuQyHA5eN1DeVYBb9cZyT5aT6MGbSqXMe5vvjQn8WxyYC6kE6fGiYTYqduD3FXGFZSQF1yTs49cmmiqoT6FDGRS",
+     "tx_index": 854,
+     "success": true,
+     "path": "2.22",
+     "pool": "57VzFpFEVkCDCfhj8ebNw2xXZ1CRmbQzjYF3eWySpyW4",
+     "base_mint": "5Xxd4jTPp1jwmYBEFvQ6xNsHxsSMT73KDWDwHxDFpump",
+     "quote_mint": "So11111111111111111111111111111111111111112",
+     "creator": "AtSisJAMokKyNuL2BpbpQ4zFMompPrSHPhaFERFfwTfc",
+     "pool_index": 0,
+     "base_amount_in": 206900000000000,
+     "quote_amount_in": 84990359095,
+     "coin_creator": "4DUhRY7seH4ufxntobtepyfTLR8Z5uLn6pWHdcVqtNyp",
+     "data_len": 70
+    }
+   ]
+  },
+  {
+   "slot": 452141640,
+   "status": "ok",
+   "expected": [
+    {
+     "slot": 452141640,
+     "block_time": "2026-10-01 01:38:48",
+     "pool": "3F5XkMGbbtbGGPD3KWsDCbkWeqSbzXUQszLPcfRYgLXJ",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "AtdZBr5hXw6JcymuYSg9L4tmnRmU5zamBnNRKuYKQN9B",
+     "signature": "GSUy6TqKo3TuHB4N9cVZnpYfBGrmuRtsvqUD2HHcxzg8p6cRXhwYjzFctgGZTriEucjd4J4YbyvpyH8LWrDPoJd",
+     "success": true,
+     "tx_index": 984,
+     "instruction_index": 18,
+     "call_path": "[]"
+    }
+   ],
+   "decoded": [
+    {
+     "slot": 452141640,
+     "block_time": 1790818728,
+     "signature": "GSUy6TqKo3TuHB4N9cVZnpYfBGrmuRtsvqUD2HHcxzg8p6cRXhwYjzFctgGZTriEucjd4J4YbyvpyH8LWrDPoJd",
+     "tx_index": 984,
+     "success": true,
+     "path": "6",
+     "pool": "3F5XkMGbbtbGGPD3KWsDCbkWeqSbzXUQszLPcfRYgLXJ",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "AtdZBr5hXw6JcymuYSg9L4tmnRmU5zamBnNRKuYKQN9B",
+     "creator": "AaZYRKLy4khJNxt36o9S8YwbsDR8e4Kr7PV2Greb9UYh",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 1000000000000000,
+     "coin_creator": "AaZYRKLy4khJNxt36o9S8YwbsDR8e4Kr7PV2Greb9UYh",
+     "data_len": 60
+    }
+   ]
+  },
+  {
+   "slot": 452146085,
+   "status": "ok",
+   "expected": [
+    {
+     "slot": 452146085,
+     "block_time": "2026-10-01 01:58:41",
+     "pool": "9yYuMzKgUejTbjggm3WuQ1d2JdUmP84qs3HST4rjVsr5",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "9QFhdEHcre79tpimXF1Nc2bGEfzHurhyBFhKiUKLjups",
+     "signature": "4UksaKzwzA8QfVGxiYqWsW3jYJ3dRqZ1quvRJ1kGLodHHp9fPFZrVhYBRhUdAvWfKpBjjSjdYftUHeiWD3cPtf9c",
+     "success": true,
+     "tx_index": 284,
+     "instruction_index": 2,
+     "call_path": "[]"
+    }
+   ],
+   "decoded": [
+    {
+     "slot": 452146085,
+     "block_time": 1790819921,
+     "signature": "4UksaKzwzA8QfVGxiYqWsW3jYJ3dRqZ1quvRJ1kGLodHHp9fPFZrVhYBRhUdAvWfKpBjjSjdYftUHeiWD3cPtf9c",
+     "tx_index": 284,
+     "success": true,
+     "path": "2",
+     "pool": "9yYuMzKgUejTbjggm3WuQ1d2JdUmP84qs3HST4rjVsr5",
+     "base_mint": "So11111111111111111111111111111111111111112",
+     "quote_mint": "9QFhdEHcre79tpimXF1Nc2bGEfzHurhyBFhKiUKLjups",
+     "creator": "96dJ69aYfH6ZtoNN3riWF2ZbYYoiNbANJecStx8Dqnsf",
+     "pool_index": 0,
+     "base_amount_in": 84990000000,
+     "quote_amount_in": 217799968320904,
+     "coin_creator": "96dJ69aYfH6ZtoNN3riWF2ZbYYoiNbANJecStx8Dqnsf",
+     "data_len": 60
+    }
+   ]
+  }
+ ]
+}
