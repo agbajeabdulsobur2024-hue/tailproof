@@ -1,14 +1,15 @@
 # Master Capability Framework — Founder Brief
 
-*Founder-authored, saved verbatim 3 Dec 2026. The instruction is to
-reconcile `docs/PRODUCT_VISION.md` against this complete capability
-framework — for every capability, identify what already exists,
-what genuinely works, what is partially implemented, what is
-missing, what data sources and integrations are required, what
-belongs in the hackathon milestone, and what remains in the
-longer-term roadmap. The complete Tailproof product is established
-now, then built in phases. Nothing should disappear from the
-product definition.*
+*Founder-authored, saved verbatim 3 Dec 2026. SUPERSEDED IN
+APPROACH by `docs/CAPABILITY_BASELINE_INSTRUCTION.md` (founder,
+3 Dec 2026): do not invent a new framework from general knowledge.
+Return to the original specifications — prebuild tasks, capability
+definitions, technical investigations and Signals audits — which
+remain the source of truth. The deliverable is
+`docs/PRODUCT_CAPABILITY_BASELINE.md`, reconciling
+`docs/PRODUCT_VISION.md` against the original prebuild work and
+approved specifications. This brief is preserved verbatim below as
+the record of the request that prompted the correction.*
 
 You're right to bring this up. We've been talking heavily about the
 frontend and AI assistant, but Tailproof is supposed to be much
