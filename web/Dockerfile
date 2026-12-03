@@ -56,6 +56,13 @@ WORKDIR /app
 
 ENV NEXT_TELEMETRY_DISABLED=1
 
+# Railway Dockerfile builds do not expose service variables to build stages
+# unless they are declared as ARG. next.config.ts generates the /api/* rewrite
+# destinations during next build, so the backend URL must be available here.
+# This is a non-secret private service URL, not a credential.
+ARG API_INTERNAL_URL
+ENV API_INTERNAL_URL=${API_INTERNAL_URL}
+
 COPY --from=deps /app/node_modules ./node_modules
 COPY web/ ./
 RUN npm run build
@@ -67,6 +74,11 @@ WORKDIR /app
 
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1
+
+# Keep the same backend target when next start loads next.config.ts.
+# Declaring ARG in this stage is required because Docker ARG scope is per-stage.
+ARG API_INTERNAL_URL
+ENV API_INTERNAL_URL=${API_INTERNAL_URL}
 
 # next.config.ts is copied so runtime config (headers, rewrites if the
 # web track adds any) is honoured by `next start`.
