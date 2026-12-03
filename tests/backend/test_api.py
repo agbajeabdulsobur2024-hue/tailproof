@@ -1,9 +1,11 @@
 """Backend API endpoint tests (mocked engine for speed).
 
-Covers: health (live usage + unavailable), investigate 202 + poll
-to completed, invalid mint 422, unknown investigation 404, list
-ordering. The one live-engine test lives in test_live_engine.py
-and is gated behind TAILPROOF_LIVE_TEST=1.
+Covers: health (opt-in live usage + unavailable, never live by
+default), investigate 202 + poll to completed, invalid mint 422,
+unknown investigation 404, list ordering. The one live-engine test
+lives in test_live_engine.py and is gated behind
+TAILPROOF_LIVE_TEST=1. The no-live-cost /health behaviour is
+covered in detail in test_health_usage.py.
 """
 
 from __future__ import annotations
@@ -108,7 +110,7 @@ def _fake_runner(mint: str, pool: str | None) -> dict:
     }
 
 
-def _test_config(tmp_path) -> BackendConfig:
+def _test_config(tmp_path, health_live_usage: bool = False) -> BackendConfig:
     return BackendConfig(
         frontend_origin="http://localhost:3000",
         port=8000,
@@ -118,6 +120,7 @@ def _test_config(tmp_path) -> BackendConfig:
         evidence_dir=tmp_path / "evidence",
         coingecko_key_configured=False,
         llm_provider_configured=False,
+        health_live_usage=health_live_usage,
     )
 
 
@@ -150,18 +153,46 @@ def _poll_completed(client, investigation_id, timeout_s=10.0):
     raise AssertionError(f"investigation {investigation_id} never completed")
 
 
-def test_health_reports_live_coingecko_usage(client):
-    resp = client.get("/health")
+def test_health_reports_live_coingecko_usage_only_when_opted_in(
+    tmp_path, monkeypatch
+):
+    """Opt-in path: TAILPROOF_HEALTH_LIVE_USAGE=1 re-enables the live read.
+
+    The default path never calls the live function (see
+    test_health_usage.py); this test proves the opt-in still works
+    with a mocked live call.
+    """
+    monkeypatch.setattr(
+        "backend.main.get_coingecko_usage_live",
+        lambda config: {"used": 4723, "limit": 500000},
+    )
+    config = _test_config(tmp_path, health_live_usage=True)
+    app = create_app(
+        config=config, store=MemoryStore(), engine_runner=_fake_runner
+    )
+    resp = TestClient(app).get("/health")
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "ok"
     assert body["version"] == "0.1.0"
     assert body["coingecko"] == {"used": 4723, "limit": 500000}
+    # D-30 reporting intact on the opt-in path too.
+    assert body["store"] == "memory"
+    assert body["database"] == {"status": "not_configured"}
 
 
 def test_health_reports_coingecko_unavailable_not_faked(client, monkeypatch):
+    """Default path: no cached value → unavailable, live never called.
+
+    The stub raises if invoked, so a live /key call would fail this
+    test outright — the default /health must not make one.
+    """
+
+    def _raise_if_called(config):
+        raise AssertionError("live CoinGecko /key call from /health")
+
     monkeypatch.setattr(
-        "backend.main.get_coingecko_usage_live", lambda config: None
+        "backend.main.get_coingecko_usage_live", _raise_if_called
     )
     resp = client.get("/health")
     assert resp.status_code == 200
@@ -170,6 +201,9 @@ def test_health_reports_coingecko_unavailable_not_faked(client, monkeypatch):
     assert body["coingecko"]["status"] == "unavailable"
     assert body["coingecko"]["used"] is None
     assert body["coingecko"]["limit"] == 500000
+    # D-30 reporting intact: store + database still reported.
+    assert body["store"] == "memory"
+    assert body["database"] == {"status": "not_configured"}
 
 
 def test_investigate_returns_202_immediately_then_completes(client):
