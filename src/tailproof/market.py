@@ -38,10 +38,11 @@ Sources, and their limits (all VERIFIED in docs/DATA_SOURCES.md):
   the CoinGecko usage reconciliation (founder stop order, 3 Dec
   2026) — a response whose shape differs is recorded as an OHLCV
   error, never misread as data.
-- Checkpoint resume (Phase C, C1): the client supports
-  ``checkpoint_path`` resume but a bare ``summarize_pool_market``
-  call never passes one, so every check re-fetches the first
-  ``max_pages`` pages and stops at the cap. With
+- Checkpoint resume (Phase C, C1): `summarize_pool_market` accepts
+  `checkpoint_dir`; with it set, the summary persists checkpoint +
+  aggregate files and the window completes across checks (see below).
+  With `checkpoint_dir` unset, behaviour is exactly as before: a bare
+  call re-fetches the first `max_pages` pages and stops at the cap. With
   ``checkpoint_dir`` set, the summary persists two files per
   (pool, window) under that directory — the client's pagination
   checkpoint (cursor + seen hashes + raw counts) and a market
@@ -56,7 +57,11 @@ Sources, and their limits (all VERIFIED in docs/DATA_SOURCES.md):
   files disagree (a run failed or was killed after the client
   saved a page but before the aggregate was updated), both are
   discarded and the window is re-fetched from scratch — a
-  "complete" volume is never reported from a gap.
+  "complete" volume is never reported from a gap. If the aggregate
+  is missing but the checkpoint holds fetched pages, the checkpoint
+  is discarded and the window is re-fetched cleanly — the aggregate
+  is never seeded from the checkpoint's raw total (which covers the
+  ceiling-minute tail).
 - Missing data is never zero: a failed lookup leaves the fields
   ``None`` with ``error`` naming the failure.
 """
