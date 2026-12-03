@@ -64,6 +64,7 @@ Sources, and their limits (all VERIFIED in docs/DATA_SOURCES.md):
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -75,6 +76,16 @@ from .providers.coingecko.client import CoinGeckoClient
 from .providers.coingecko.errors import CoinGeckoError
 
 __all__ = ["MarketSummary", "RESERVE_WARNING", "summarize_pool_market"]
+
+logger = logging.getLogger("tailproof.engine")
+
+# Plain-language failure kinds (audit §3). ``summary.error`` carries
+# one of these — never a raw provider exception: the string reaches
+# the UI through the market section, the verdict reason, and the
+# Unknowns list. The full exception goes to the server log at the
+# site where it is caught, so diagnostics are not lost.
+MARKET_DATA_UNAVAILABLE = "Market data for this pool couldn't be retrieved"
+POOL_STATE_UNAVAILABLE = "Current pool state couldn't be retrieved"
 
 
 def _parse_iso_ts(value: str) -> datetime | None:
@@ -421,7 +432,11 @@ def _summarize_without_resume(
             network=network, max_pages=max_pages, truncate_ok=True,
         )
     except (CoinGeckoError, ValueError) as exc:
-        summary.error = f"windowed volume lookup failed: {exc}"
+        logger.warning(
+            "windowed volume lookup failed for pool %s: %s",
+            pool_address, exc,
+        )
+        summary.error = MARKET_DATA_UNAVAILABLE
         return summary
     # The API call widened `to` to the ceiling minute: filter
     # client-side to block_timestamp <= to_iso so the reported
@@ -649,9 +664,13 @@ def _attach_current_state(
     try:
         attrs = client.get_pool(network, pool_address)
     except (CoinGeckoError, ValueError) as exc:
+        logger.warning(
+            "current pool state lookup failed for pool %s: %s",
+            pool_address, exc,
+        )
         summary.error = (
             (summary.error + "; " if summary.error else "")
-            + f"current pool state lookup failed: {exc}"
+            + POOL_STATE_UNAVAILABLE
         )
         return summary
     price = attrs.get("base_token_price_usd")

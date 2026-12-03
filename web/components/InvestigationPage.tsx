@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Loader2, MessageSquareText } from "lucide-react";
 import Link from "next/link";
 import { AssistantPanel } from "@/components/AssistantPanel";
 import { ReportHeader, ReportView } from "@/components/ReportView";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { fetchInvestigation } from "@/lib/api";
+import { fetchInvestigation, startInvestigation } from "@/lib/api";
 import type { Investigation } from "@/lib/types";
 import { formatUtc, shortAddress } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 const POLL_MS = 2500;
 
 const RUNNING_NOTE =
-  "A live investigation takes about 25 seconds. The engine works through identity, market, liquidity, and classification — the backend does not stream live stage events in P0, so no stage is claimed here; this page updates automatically when the report lands.";
+  "A live investigation takes about 25 seconds. The engine works through identity, market, liquidity, and classification; this page updates automatically when the report lands.";
 
 /**
  * Screen B — token investigation report — with Screen C (assistant)
@@ -28,11 +28,20 @@ const RUNNING_NOTE =
  * so the transcript and session survive a breakpoint change.
  */
 export default function InvestigationPage({ id }: { id: string }) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const initialQuestion = searchParams.get("q");
   const [inv, setInv] = useState<Investigation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  // Dismissed at lg+: the close control in the panel header hides
+  // the panel at desktop widths too. Distinct from assistantOpen
+  // (the mobile sheet): the resting state is panel VISIBLE at lg
+  // (CSS) and sheet closed below lg, so a single boolean cannot
+  // express "closed the panel at lg" without also changing the
+  // resting state. Reopening clears both flags.
+  const [panelDismissed, setPanelDismissed] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const load = useCallback(async (investigationId: string) => {
@@ -41,9 +50,12 @@ export default function InvestigationPage({ id }: { id: string }) {
       setInv(record);
       setError(null);
       return record.status;
-    } catch (err) {
+    } catch {
+      // Plain language only (audit A7): no backend detail or HTTP
+      // status reaches the user; the load error is one fixed
+      // sentence.
       setError(
-        err instanceof Error ? err.message : "Could not load this investigation.",
+        "That investigation couldn't be loaded. The link may be wrong, or the investigation may no longer be available. Try again, or start a new investigation.",
       );
       return "error";
     }
@@ -73,6 +85,30 @@ export default function InvestigationPage({ id }: { id: string }) {
   const tokenName = identity?.name ?? "Unknown token";
   const tokenSymbol = identity?.symbol;
 
+  /** Retry a failed investigation as a NEW record for the same mint.
+
+    Recovery (P0, 3 Dec 2026): a failed or timed-out run ends in a
+    truthful terminal state, and the user can retry without
+    creating an inconsistent record — the retry starts a fresh
+    investigation and navigates to it; the failed record stays in
+    Recent with its own status and error, never mutated. */
+  async function retryInvestigation() {
+    if (!inv || retrying) return;
+    setRetrying(true);
+    setError(null);
+    try {
+      const res = await startInvestigation(inv.mint, inv.pool ?? null);
+      router.push(`/investigations/${res.investigation_id}`);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not retry this investigation.",
+      );
+      setRetrying(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
       <Link
@@ -89,11 +125,6 @@ export default function InvestigationPage({ id }: { id: string }) {
             Could not load this investigation
           </p>
           <p className="mt-1 text-sm text-fg-muted">{error}</p>
-          <p className="mt-2 text-xs text-fg-faint">
-            The id may be unknown (investigations are lost when the
-            backend restarts in local development), or the backend may
-            be unreachable.
-          </p>
         </div>
       ) : !inv ? (
         <div className="space-y-3" aria-label="Loading investigation">
@@ -143,13 +174,22 @@ export default function InvestigationPage({ id }: { id: string }) {
               <p className="text-sm font-medium text-danger">
                 Investigation failed
               </p>
-              <p className="mt-1 text-sm text-fg-muted break-all">
-                {inv.error ?? "Unknown error."}
+              <p className="mt-1 text-sm text-fg-muted">
+                This investigation failed, so no report was produced.
+                The failure is recorded, not hidden. Try again, or
+                investigate a different mint.
               </p>
-              <p className="mt-2 text-xs text-fg-faint">
-                No report was produced. The failure is recorded, not
-                hidden — try again, or investigate a different mint.
-              </p>
+              <Button
+                type="button"
+                onClick={() => void retryInvestigation()}
+                disabled={retrying}
+                className="mt-3"
+              >
+                {retrying ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                ) : null}
+                Retry investigation
+              </Button>
             </div>
           )}
 
@@ -163,21 +203,33 @@ export default function InvestigationPage({ id }: { id: string }) {
           {/* One assistant instance in all states, in the same tree
               position, so its state survives the running → completed
               transition and breakpoint changes alike. */}
-          <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8">
+          <div
+            className={
+              panelDismissed
+                ? undefined
+                : "lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8"
+            }
+          >
             <div className="min-w-0">
               {inv.status === "completed" && (
                 <ReportView investigation={inv} />
               )}
             </div>
 
-            {/* Sheet below lg, side panel at lg+ — layout by CSS. */}
+            {/* Sheet below lg, side panel at lg+ — layout by CSS.
+                Resting state: visible at lg (lg:flex), sheet
+                closed below lg. The header close control sets
+                panelDismissed, which hides it at lg too (lg:hidden);
+                the floating button below reopens it. */}
             <div
               className={cn(
                 "min-w-0",
                 assistantOpen
                   ? "fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-line bg-surface p-4 sm:max-w-md md:max-w-lg"
                   : "hidden",
-                "lg:static lg:z-auto lg:flex lg:w-auto lg:max-w-none lg:self-start lg:border-0 lg:bg-transparent lg:p-0 lg:sticky lg:top-8",
+                panelDismissed
+                  ? "lg:hidden"
+                  : "lg:static lg:z-auto lg:flex lg:w-auto lg:max-w-none lg:self-start lg:border-0 lg:bg-transparent lg:p-0 lg:sticky lg:top-8",
               )}
             >
               <AssistantPanel
@@ -185,19 +237,32 @@ export default function InvestigationPage({ id }: { id: string }) {
                 investigationId={inv.investigation_id}
                 ready={ready}
                 initialQuestion={initialQuestion}
-                onClose={() => setAssistantOpen(false)}
+                onClose={() => {
+                  setAssistantOpen(false);
+                  setPanelDismissed(true);
+                }}
               />
             </div>
           </div>
         </div>
       )}
 
-      {/* Floating assistant button — below lg only; the lg panel is always visible. */}
-      {inv && (
+      {/* Floating assistant button — the reopen affordance. It shows
+          whenever the panel is not visible: sheet closed below lg,
+          or dismissed at lg (where it is NOT lg:hidden). Hidden
+          while the panel is visible at lg, so it never sits beside
+          the open panel. */}
+      {inv && (!assistantOpen || panelDismissed) && (
         <Button
           type="button"
-          onClick={() => setAssistantOpen(true)}
-          className="fixed bottom-20 right-4 z-40 shadow-lg lg:hidden"
+          onClick={() => {
+            setPanelDismissed(false);
+            setAssistantOpen(true);
+          }}
+          className={cn(
+            "fixed bottom-20 right-4 z-40 shadow-lg",
+            !panelDismissed && "lg:hidden",
+          )}
           aria-label="Open the investigation assistant"
         >
           <MessageSquareText className="size-4" aria-hidden />

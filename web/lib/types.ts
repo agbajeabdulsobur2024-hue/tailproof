@@ -147,6 +147,10 @@ export interface AssistantResponse {
   evidence_refs: string[];
   provider: string;
   fallback: boolean;
+  /** Why the reply fell back, when it did: "not_configured" (no LLM
+   *  set up for this deployment) or "provider_failed" (a configured
+   *  model failed this turn). Null when no fallback happened. */
+  fallback_reason?: "not_configured" | "provider_failed" | null;
 }
 
 export const INSUFFICIENT_EVIDENCE = "INSUFFICIENT EVIDENCE";

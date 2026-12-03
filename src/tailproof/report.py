@@ -119,9 +119,12 @@ def _verdict(
             "insufficient evidence."
         )
     if resolution.pools_error is not None:
+        # pools_error is a plain-language kind (audit §3), so the
+        # reason states it once — the old ": {pools_error}" suffix
+        # would duplicate it and used to carry a raw exception.
         return INSUFFICIENT_EVIDENCE, (
             "Pool discovery failed, so the pool set for this mint "
-            "was not established: " + resolution.pools_error
+            "was not established."
         )
     if errors:
         return INSUFFICIENT_EVIDENCE, (

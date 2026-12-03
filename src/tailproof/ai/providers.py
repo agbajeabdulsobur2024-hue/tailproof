@@ -321,6 +321,92 @@ def _gemini_contents(messages: list[dict]) -> tuple[dict | None, list[dict]]:
     return system, contents
 
 
+# Gemini's FunctionDeclaration parameters use the API's Schema
+# resource, a select subset of OpenAPI 3.0 (ai.google.dev
+# /api/generate-content, Resource: Schema, read 3 Dec 2026). Only
+# these fields exist on that Schema. Anything else — notably
+# ``additionalProperties``, which OpenAI-style tool schemas carry —
+# is rejected with HTTP 400 INVALID_ARGUMENT ("Unknown name
+# additionalProperties ...", observed live 3 Dec 2026 on every
+# assistant turn). The sanitizer below is an allowlist applied at
+# the Gemini boundary only; backend/tools.py stays the source of
+# truth and Groq/OpenRouter keep the full schemas untouched.
+_GEMINI_SCHEMA_FIELDS = frozenset(
+    {
+        "type",
+        "format",
+        "title",
+        "description",
+        "nullable",
+        "enum",
+        "items",
+        "maxItems",
+        "minItems",
+        "properties",
+        "required",
+        "minProperties",
+        "maxProperties",
+        "minimum",
+        "maximum",
+        "minLength",
+        "maxLength",
+        "pattern",
+        "example",
+        "anyOf",
+        "propertyOrdering",
+        "default",
+    }
+)
+
+# Schema.type is an enum (STRING, NUMBER, INTEGER, BOOLEAN, ARRAY,
+# OBJECT, NULL). OpenAI-style schemas use lowercase names; normalise
+# them at the boundary so a lowercase type cannot 400 after the
+# field stripping. Unknown values pass through unchanged.
+_GEMINI_TYPE_NAMES = {
+    "string": "STRING",
+    "number": "NUMBER",
+    "integer": "INTEGER",
+    "boolean": "BOOLEAN",
+    "array": "ARRAY",
+    "object": "OBJECT",
+    "null": "NULL",
+}
+
+
+def _sanitize_gemini_schema(schema):
+    """Return a copy of ``schema`` valid for Gemini declarations.
+
+    Recursively drops every field the Gemini Schema resource does
+    not define (``additionalProperties``, ``$ref``, ``oneOf``,
+    ``allOf``, ``const``, ...) and upper-cases ``type`` values to
+    the documented enum. The input dict is never mutated, so the
+    shared tool definitions stay intact for other providers.
+    Non-dict values pass through unchanged.
+    """
+    if not isinstance(schema, dict):
+        return schema
+    cleaned: dict = {}
+    for key, value in schema.items():
+        if key not in _GEMINI_SCHEMA_FIELDS:
+            continue
+        if key == "type" and isinstance(value, str):
+            cleaned[key] = _GEMINI_TYPE_NAMES.get(value, value)
+        elif key == "properties" and isinstance(value, dict):
+            cleaned[key] = {
+                name: _sanitize_gemini_schema(sub)
+                for name, sub in value.items()
+            }
+        elif key == "items" and isinstance(value, dict):
+            cleaned[key] = _sanitize_gemini_schema(value)
+        elif key == "anyOf" and isinstance(value, list):
+            cleaned[key] = [
+                _sanitize_gemini_schema(sub) for sub in value
+            ]
+        else:
+            cleaned[key] = value
+    return cleaned
+
+
 def _gemini_tools(tools: list[dict] | None) -> list[dict] | None:
     if not tools:
         return None
@@ -333,7 +419,9 @@ def _gemini_tools(tools: list[dict] | None) -> list[dict] | None:
         if function.get("description"):
             declaration["description"] = function["description"]
         if function.get("parameters"):
-            declaration["parameters"] = function["parameters"]
+            declaration["parameters"] = _sanitize_gemini_schema(
+                function["parameters"]
+            )
         declarations.append(declaration)
     if not declarations:
         return None

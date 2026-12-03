@@ -1,7 +1,5 @@
-import { Suspense } from "react";
 import Link from "next/link";
 import { Activity, ArrowLeftRight, Clock, Home, Search } from "lucide-react";
-import { HealthCard, HealthDot } from "@/components/HealthStatus";
 
 const NAV = [
   { href: "/", label: "Investigate", icon: Search },
@@ -91,15 +89,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <CompareEntry />
         </nav>
         <div className="mt-auto space-y-3 px-5 pb-6 pt-4">
-          <div className="rounded-md border border-line bg-surface-2 p-3">
-            <Suspense
-              fallback={
-                <p className="text-xs text-fg-faint">Checking backend…</p>
-              }
-            >
-              <HealthCard />
-            </Suspense>
-          </div>
           <p className="text-xs leading-relaxed text-fg-faint">
             <Link href="/#about" className="underline-offset-4 hover:text-fg hover:underline">
               How to read a Tailproof report →
@@ -121,16 +110,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             Tailproof
           </span>
         </Link>
-        <Suspense
-          fallback={
-            <span className="flex items-center gap-1.5 text-xs text-fg-faint">
-              <span className="size-2 rounded-full bg-line-strong" aria-hidden />
-              Checking backend…
-            </span>
-          }
-        >
-          <HealthDot />
-        </Suspense>
       </header>
 
       {/* Content */}

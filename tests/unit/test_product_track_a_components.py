@@ -402,7 +402,7 @@ def test_resolve_token_truncated_pool_list_is_incomplete_and_unresolved():
     resolution = resolve_token(JOB_MINT, client)
     assert resolution.pools_complete is False
     assert resolution.pools_error is not None
-    assert "pool discovery failed" in resolution.pools_error
+    assert "Pool discovery failed" in resolution.pools_error
     assert resolution.confidence is Confidence.UNRESOLVED
 
 
@@ -512,7 +512,7 @@ def test_market_summary_failed_volume_lookup_is_missing_never_zero():
         from_iso="2026-10-27T19:13", to_iso="2026-10-28T19:13")
     assert summary.volume_usd is None
     assert summary.trade_count is None
-    assert summary.error is not None and "volume lookup failed" in summary.error
+    assert summary.error is not None and "Market data for this pool couldn't be retrieved" in summary.error
     # The function returns early on a volume failure, so the
     # current-state lookup does not run either: both are honestly
     # missing (None), never zero. (Whether the current-state lookup
@@ -531,7 +531,7 @@ def test_market_summary_failed_pool_lookup_keeps_volume_and_records_error():
     assert summary.volume_usd == Decimal("1234.50")
     assert summary.current_price_usd is None
     assert summary.current_as_of is None
-    assert "current pool state lookup failed" in (summary.error or "")
+    assert "Current pool state couldn't be retrieved" in (summary.error or "")
 
 
 def test_market_summary_unix_timestamps_recorded_as_error():

@@ -36,6 +36,8 @@ from decimal import Decimal
 import pytest
 
 from tailproof.market import (
+    MARKET_DATA_UNAVAILABLE,
+    OHLCV_NOT_AVAILABLE,
     OHLCV_NOT_AVAILABLE_DEX,
     OHLCV_NOT_AVAILABLE_EMPTY,
     summarize_pool_market,
@@ -281,13 +283,17 @@ def test_window_filter_and_missing_hours_never_forward_filled():
 class _StubMarketClient:
     """Duck-typed market client: scripted trades + pool state + OHLCV."""
 
-    def __init__(self, *, trades, ohlcv_result=None, ohlcv_error=None):
+    def __init__(self, *, trades, ohlcv_result=None, ohlcv_error=None,
+                 trades_error=None):
         self._trades = trades
         self._ohlcv_result = ohlcv_result
         self._ohlcv_error = ohlcv_error
+        self._trades_error = trades_error
         self.ohlcv_calls: list = []
 
     def trades_range(self, pool, from_iso, to_iso, **kw):
+        if self._trades_error is not None:
+            raise self._trades_error
         from tailproof.providers.coingecko.client import TradesResult
         return TradesResult(
             pool=pool, from_iso=from_iso, to_iso=to_iso,
@@ -443,3 +449,74 @@ def test_summary_to_dict_round_trips_ohlcv_fields_decimal_safe():
     assert payload["ohlcv_candles"][0]["open"] == "100"
     assert payload["ohlcv_error"] is None
     assert "available" in payload["ohlcv_status"]
+
+
+# -- 12. Market error path with OHLCV wired (rebase hardening) ---------------
+
+def test_volume_lookup_failure_keeps_plain_error_and_skips_ohlcv():
+    """Rebase hardening (Gemini branch × OHLCV): when the volume lookup
+    fails for a Raydium pool, the summary carries the branch's
+    plain-language error kind — not the raw provider exception — and
+    the OHLCV attempt is never made, so every OHLCV field stays
+    ``None``. The error path returns before ``_attach_ohlcv`` runs."""
+    client = _StubMarketClient(
+        trades=[_trade()], trades_error=CoinGeckoError("boom"))
+    summary = summarize_pool_market(
+        client, pool_address=RAYDIUM_POOL, token_mint=MINT,
+        from_iso=FROM_ISO, to_iso=TO_ISO, dex="raydium")
+    assert summary.error == MARKET_DATA_UNAVAILABLE
+    assert client.ohlcv_calls == []  # OHLCV never attempted
+    assert summary.ohlcv_candles is None
+    assert summary.ohlcv_hours_expected is None
+    assert summary.ohlcv_candles_received is None
+    assert summary.ohlcv_candle_volume_usd is None
+    assert summary.ohlcv_error is None
+    assert summary.ohlcv_status == OHLCV_NOT_AVAILABLE
+    # Missing data is never zero.
+    assert summary.volume_usd is None
+    assert summary.trade_count is None
+
+
+# -- 13. to_dict round-trip: OHLCV fields + a set error kind ------------------
+
+def test_to_dict_round_trips_ohlcv_fields_with_error_kind_set():
+    """Rebase hardening (Gemini branch × OHLCV): ``MarketSummary.to_dict()``
+    round-trips the OHLCV fields and a set plain-language ``error`` kind
+    together, JSON-safe.
+
+    The live flow never produces both at once — the error path returns
+    before ``_attach_ohlcv`` runs (see the test above) — so the error
+    kind is set on the in-memory summary to exercise the key set
+    itself: the OHLCV branch's ``to_dict()`` keys against the Gemini
+    branch's error-field usage."""
+    buckets = _buckets()
+    candles = [_candle(ts, i) for i, ts in enumerate(buckets)]
+    client = _StubMarketClient(
+        trades=[_trade()], ohlcv_result=_ohlcv_result(candles))
+    summary = summarize_pool_market(
+        client, pool_address=RAYDIUM_POOL, token_mint=MINT,
+        from_iso=FROM_ISO, to_iso=TO_ISO, dex="raydium")
+    summary.error = MARKET_DATA_UNAVAILABLE
+    payload = json.loads(json.dumps(summary.to_dict()))
+    assert payload["error"] == MARKET_DATA_UNAVAILABLE
+    assert payload["ohlcv_candles_received"] == 24
+    assert payload["ohlcv_hours_expected"] == 24
+    assert payload["ohlcv_candle_volume_usd"] == "3000"
+    assert len(payload["ohlcv_candles"]) == 24
+    assert payload["ohlcv_candles"][0]["open"] == "100"
+    assert payload["ohlcv_error"] is None
+    assert "available" in payload["ohlcv_status"]
+    # And the failure-path summary round-trips the same keys with
+    # the OHLCV fields None.
+    failing = _StubMarketClient(
+        trades=[_trade()], trades_error=CoinGeckoError("boom"))
+    failed = summarize_pool_market(
+        failing, pool_address=RAYDIUM_POOL, token_mint=MINT,
+        from_iso=FROM_ISO, to_iso=TO_ISO, dex="raydium")
+    failed_payload = json.loads(json.dumps(failed.to_dict()))
+    assert failed_payload["error"] == MARKET_DATA_UNAVAILABLE
+    assert failed_payload["ohlcv_candles"] is None
+    assert failed_payload["ohlcv_hours_expected"] is None
+    assert failed_payload["ohlcv_candles_received"] is None
+    assert failed_payload["ohlcv_candle_volume_usd"] is None
+    assert failed_payload["ohlcv_error"] is None

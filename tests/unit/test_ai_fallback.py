@@ -3,8 +3,9 @@
 The fallback summarises a sample report JSON (shaped like
 ``tailproof.report.build_report`` ``.data``). These tests prove
 it preserves the verdict, invents no facts, keeps UNKNOWN
-unknown, states plainly that no LLM is configured, and never
-returns tool calls. They are not validation of any market claim.
+unknown, labels the result as a quote of the stored report
+rather than generated AI, and never returns tool calls. They
+are not validation of any market claim.
 """
 
 from __future__ import annotations
@@ -86,11 +87,11 @@ def test_fallback_preserves_verdict_and_figures():
     assert SIG in reply.text
 
 
-def test_fallback_states_no_llm_configured():
+def test_fallback_states_quote_provenance():
     reply = DeterministicFallback().complete(_messages())
-    assert "No LLM is configured" in reply.text
-    assert "deterministically" in reply.text
-    assert "not by an AI model" in reply.text
+    assert "quotes the investigation report directly" in reply.text
+    assert "It states only what the report establishes" in reply.text
+    assert "No LLM is configured" not in reply.text
 
 
 def test_fallback_never_invents_missing_figures():
@@ -130,7 +131,8 @@ def test_fallback_without_a_report_cannot_answer():
     )
     assert reply.provider == "deterministic-fallback"
     assert reply.tool_calls == []
-    assert "No LLM is configured" in reply.text
+    assert "No investigation summary was supplied" in reply.text
+    assert "No LLM is configured" not in reply.text
     assert "cannot answer from evidence" in reply.text
     # It must not offer any market conclusion at all.
     assert "safe" not in reply.text.lower()
@@ -159,3 +161,31 @@ def test_fallback_satisfies_the_provider_protocol():
     assert isinstance(reply.text, str) and reply.text
     assert isinstance(reply.tool_calls, list)
     assert isinstance(reply.usage, dict)
+
+def test_fallback_renders_onchain_references_when_present():
+    """Evidence-only answers carry the on-chain refs in the body.
+
+    The backend attaches ``evidence_refs`` (mint, boundary tx,
+    pool) when the question is evidence-only; the renderer lists
+    them under "On-chain references:". Reports without the key
+    render exactly as before.
+    """
+    report = dict(SAMPLE_REPORT)
+    report["evidence_refs"] = [
+        f"mint {MINT}",
+        f"boundary tx {SIG}",
+        f"pool {POOL}",
+    ]
+    reply = DeterministicFallback().complete(
+        [{"role": "system", "content": json.dumps(report)}]
+    )
+    assert "On-chain references:" in reply.text
+    assert SIG in reply.text
+    assert MINT in reply.text
+
+
+def test_fallback_without_evidence_refs_renders_no_onchain_section():
+    reply = DeterministicFallback().complete(
+        [{"role": "system", "content": json.dumps(SAMPLE_REPORT)}]
+    )
+    assert "On-chain references:" not in reply.text

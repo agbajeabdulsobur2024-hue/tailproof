@@ -204,8 +204,8 @@ function LiquidityObservationView({ obs }: { obs: LiquidityObservation }) {
       </p>
       {obs.error ? (
         <p className="text-sm text-danger">
-          Measurement failed: {obs.error}. No liquidity figure is
-          reported for this pool.
+          We couldn&apos;t measure liquidity for this pool, so no
+          figure is reported for it.
         </p>
       ) : (
         <>
@@ -307,8 +307,8 @@ function WindowCoverage({ m }: { m: MarketSummary }) {
   if (m.trade_count === null || m.pages_fetched === null) {
     return (
       <p className="text-sm text-fg-muted">
-        Retrieval coverage is unknown for this window — the engine did
-        not return a trade count or page count.
+        Retrieval coverage is unknown for this window — no trade or
+        page count was recorded for it.
       </p>
     );
   }
@@ -431,7 +431,7 @@ function PoolCompositionStrip({ pools }: { pools: DiscoveredPool[] }) {
         <p className="mt-1.5 text-xs leading-relaxed text-fg-faint">
           {pools.length} pools by program. Only{" "}
           {pools.filter((p) => p.measurable_candidate).length} is
-          measurable under D-19 scope — marked in lime. The rest were
+          measurable under the current scope — marked in lime. The rest were
           identified, not measured.
         </p>
       </figcaption>
@@ -570,7 +570,7 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
         <Kpi
           label="Pools"
           value={formatInt(pools.length)}
-          sub={`${measurable.length} measurable under D-19 scope.`}
+          sub={`${measurable.length} measurable under the current scope.`}
         />
         <Kpi
           label="Current FDV"
@@ -644,7 +644,7 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
             <FindingRow
               level="OBSERVED"
               title="Pool set"
-              body={`${pools.length} pool(s) discovered, of which ${measurable.length} are D-19 measurable candidates. The search is provider-bounded; an incomplete search is not proof no other pools exist.`}
+              body={`${pools.length} pool(s) discovered, of which ${measurable.length} are measurable candidates. The search covers the sources Tailproof can reach; an incomplete search is not proof no other pools exist.`}
               evidence={
                 <a href="#pools" className="text-accent underline-offset-4 hover:underline">
                   Pool list ↓
@@ -658,7 +658,7 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
                 key={obs.pool}
                 level="UNKNOWN"
                 title={`Liquidity — ${shortAddress(obs.pool, 8, 6)}`}
-                body={`The measurement failed (${obs.error}). No liquidity figure is reported for this pool.`}
+                body={`We couldn't measure liquidity for this pool, so no figure is reported for it.`}
                 evidence={
                   <a href="#liquidity" className="text-accent underline-offset-4 hover:underline">
                     Liquidity details ↓
@@ -804,7 +804,10 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
                 </p>
                 <WindowCoverage m={m} />
                 {m.error ? (
-                  <p className="text-sm text-danger">Error: {m.error}</p>
+                  <p className="text-sm text-danger">
+                    Market data for this pool couldn&apos;t be retrieved,
+                    so no volume or trade count is shown for it.
+                  </p>
                 ) : (
                   <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
                     <div>
@@ -876,7 +879,7 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
                     {m.current_reserve_in_usd !== null && (
                       <div className="col-span-2">
                         <dt className="text-xs text-fg-faint">
-                          Current reserve_in_usd
+                          Current reserve (USD)
                         </dt>
                         <dd className="font-medium tabular-nums">
                           {formatUsd(m.current_reserve_in_usd)}
@@ -889,9 +892,13 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
                     )}
                   </dl>
                 )}
+                {/* Price history is always the not-available
+                    constant today (market.py OHLCV_NOT_AVAILABLE);
+                    the sentence must be revisited if an OHLCV path
+                    is ever verified for a pool. */}
                 {m.ohlcv_status && (
                   <p className="text-xs leading-relaxed text-fg-muted">
-                    OHLCV: {m.ohlcv_status}
+                    Price history: not available in this check.
                   </p>
                 )}
               </div>
@@ -925,7 +932,7 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
                       <span className="text-sm font-medium">
                         {p.name ?? "Unnamed pool"}
                       </span>
-                      <Badge variant="accent">Measurable (D-19)</Badge>
+                      <Badge variant="accent">Measurable</Badge>
                     </p>
                     <p className="flex flex-wrap items-center gap-1 font-mono text-xs break-all">
                       <a
@@ -1025,16 +1032,17 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
               : ". No destination pool is asserted or ruled out."}
           </li>
           <li>
-            The pool list is provider-bounded: an incomplete search is
-            not proof no other pools exist, and pools outside the D-19
-            scope were identified but not measured.
+            The pool list covers the sources Tailproof can reach:
+            an incomplete search is not proof no other pools exist,
+            and pools outside the measured scope were identified but
+            not measured.
           </li>
           <li>
-            Current reserve_in_usd is unreliable on long-tail pools and
+            Current reserve (USD) is unreliable on long-tail pools and
             is never used as historical liquidity; historical liquidity
             must not be inferred from trading volume.
           </li>
-          <li>OHLCV was not available in this check (see Market).</li>
+          <li>Price history was not available in this check (see Market).</li>
           <li>{report.verdict_rule}</li>
           <li>
             No signal is validated. This report contains no numeric
@@ -1042,44 +1050,33 @@ export function ReportView({ investigation }: { investigation: Investigation }) 
           </li>
           {report.errors.map((e, i) => (
             <li key={i} className="text-danger">
-              Retrieval failure: {e}
+              {/* Error entries are plain-language kinds from the
+                  engine (audit §3); the pool-discovery kind gets
+                  its fuller sentence, the rest render as-is. */}
+              {e === "Pool discovery failed"
+                ? "Pool discovery failed for this check: the pool list may be incomplete, and no pool was measured from it."
+                : e}
             </li>
           ))}
         </ul>
       </Section>
 
-      {/* Evidence — the final section, including the engine output. */}
+      {/* Evidence — the final section. */}
       <Section id="evidence" label="Evidence">
         <EvidenceExplorer
           observations={report.liquidity_observations}
           entries={report.evidence_entries}
           mint={report.mint}
         />
-        {investigation.report_markdown && (
-          <details className="border-t border-line pt-4">
-            <summary className="cursor-pointer text-sm font-medium">
-              Engine output
-            </summary>
-            <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-fg-muted">
-              {investigation.report_markdown}
-            </pre>
-          </details>
-        )}
       </Section>
 
-      {/* Quiet operations footnote: duration and API calls live here,
-          not in the overview. */}
+      {/* Quiet footnote: duration and generation time live here. */}
       <p className="border-t border-line pt-4 text-xs leading-relaxed text-fg-faint">
         Investigation took{" "}
         {investigation.duration_s !== null &&
         investigation.duration_s !== undefined
           ? `${investigation.duration_s}s`
           : "an unknown time"}
-        {" · "}
-        {investigation.coingecko_calls_this_run !== null &&
-        investigation.coingecko_calls_this_run !== undefined
-          ? `${formatInt(investigation.coingecko_calls_this_run)} CoinGecko calls`
-          : "CoinGecko calls unknown"}
         {" · "}generated {formatGeneratedAt(generatedAt)}.
       </p>
     </div>

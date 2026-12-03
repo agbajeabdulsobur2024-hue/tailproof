@@ -19,6 +19,8 @@ the caller reports CoinGecko as unavailable — never a faked number.
 
 from __future__ import annotations
 
+import json
+import logging
 import threading
 import time
 
@@ -31,6 +33,8 @@ from tailproof.service import check_mint
 from .config import BackendConfig
 
 __all__ = ["get_coingecko_usage_live", "run_investigation"]
+
+logger = logging.getLogger("tailproof.backend")
 
 _COINGECKO_LIMIT = 500_000
 _KEY_CACHE_TTL_S = 60.0
@@ -88,6 +92,19 @@ def run_investigation(
     rpc = SolanaRpcClient(cfg.solana_rpc_url)
     store = EvidenceStore(config.evidence_dir)
     before = cg.usage_summary()["total_calls"]
+    def _progress(message: str) -> None:
+        # Stage lines for the server log. The engine emits no stage
+        # logging of its own, and the backend previously passed no
+        # progress callback, so a stalled run was undiagnosable from
+        # logs alone (P0, 3 Dec 2026: the hung investigation's last
+        # reached stage is unknowable). Each line carries the mint
+        # so a future stall can be traced to its last stage.
+        logger.info(json.dumps({
+            "event": "investigation_progress",
+            "mint": mint,
+            "stage": message,
+        }))
+
     # Market checkpoint resume (Phase C, C1): checkpoints live in a
     # `checkpoints/` sibling of the evidence store, on the same
     # Railway volume, so windowed market fetches survive restarts
@@ -97,6 +114,7 @@ def run_investigation(
     outcome = check_mint(
         mint, coingecko=cg, rpc=rpc, store=store, pool=pool,
         market_checkpoint_dir=config.evidence_dir.parent / "checkpoints",
+        progress=_progress,
     )
     calls_this_run = cg.usage_summary()["total_calls"] - before
     report = outcome.report

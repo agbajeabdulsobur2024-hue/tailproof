@@ -29,6 +29,7 @@ inadmissible measurements, no Feb–Sep indexer.
 from __future__ import annotations
 
 import json
+import logging
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -56,6 +57,17 @@ __all__ = [
     "store_report",
     "validate_mint_address",
 ]
+
+logger = logging.getLogger("tailproof.engine")
+
+# Plain-language failure kind (audit §3). The observation error
+# and the errors entry carry this — never a raw provider/RPC
+# exception: both reach the UI (liquidity section, Findings list,
+# Unknowns list, verdict reason). The full exception goes to the
+# server log where it is caught.
+LIQUIDITY_MEASUREMENT_FAILED = (
+    "Liquidity measurement failed for this pool"
+)
 
 _B58 = set("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
 _PROGRAM_NAMES = {
@@ -331,12 +343,16 @@ def check_mint(
             rpc=rpc,
         )
     except Exception as exc:  # MissingDataError / VaultIdentificationError / RPC
-        _say(f"MEASUREMENT FAILED: {exc}")
+        _say("MEASUREMENT FAILED")
+        logger.warning(
+            "Route C measurement failed for pool %s: %s",
+            selected.address, exc,
+        )
         observations.append(LiquidityObservation(
             pool=selected.address, token_mint=mint, horizon_iso=to_iso,
-            error=f"Route C measurement failed: {exc}",
+            error=LIQUIDITY_MEASUREMENT_FAILED,
         ))
-        errors.append(f"Route C measurement failed: {exc}")
+        errors.append(LIQUIDITY_MEASUREMENT_FAILED)
     else:
         _say(f"boundary tx {result.boundary_tx_hash}; "
              f"boundary liquidity ${result.boundary_liquidity_usd}; "

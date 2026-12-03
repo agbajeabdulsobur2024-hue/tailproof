@@ -339,6 +339,27 @@ def test_rate_limit_429_honours_retry_after_header(monkeypatch):
     assert 2.0 in sleeps
 
 
+def test_rate_limit_retry_after_header_is_capped(monkeypatch):
+    """A server Retry-After of 3600s must not stall one request for an hour.
+
+    Live defect class (3 Dec 2026): ``_retry_after`` returned the
+    server value unbounded, so one 429 could park an investigation
+    thread for up to an hour per attempt. Capped at 60s.
+    """
+    sleeps: list[float] = []
+    monkeypatch.setattr("time.sleep", lambda s: sleeps.append(s))
+    client = _client(FakeTransport([
+        (429, {"Retry-After": "3600"}, {"error": "rate limited"}),
+        (200, {}, _page([_trade(1)])),
+    ]), sleep=True)
+    client.trades_range(JOB_POOL, "2026-10-27T19:13", "2026-10-28T19:13")
+    # The 429 sleep is capped at 60s (the client also takes a small
+    # sub-second pacing sleep between requests; that is expected).
+    assert 60.0 in sleeps
+    assert 3600.0 not in sleeps
+    assert max(sleeps) == 60.0
+
+
 def test_rate_limit_429_exhausted_is_rate_limit_error():
     responses = [(429, {}, {"error": "rate limited"})] * 6
     client = _client(FakeTransport(responses), max_retries=5)

@@ -48,11 +48,11 @@ export function MintForm() {
       router.push(
         `/investigations/${investigation_id}${q ? `?q=${encodeURIComponent(q)}` : ""}`,
       );
-    } catch (err) {
+    } catch {
+      // Plain language only (audit B11): the failure text is fixed
+      // here, never the API error or an HTTP status.
       setError(
-        err instanceof Error
-          ? err.message
-          : "Could not start the investigation. Is the backend running?",
+        "That investigation couldn't be started. Check the mint address and try again; if it keeps failing, try again in a moment.",
       );
       setStarting(false);
     }
@@ -143,7 +143,7 @@ export function MintForm() {
         className="inline-flex items-center gap-1.5 text-xs text-fg-muted underline-offset-4 hover:text-fg hover:underline"
       >
         <FlaskConical className="size-3.5" aria-hidden />
-        Try the JOB demo token — investigated end to end in the product milestone
+        Try the JOB demo token — a completed example investigation
       </button>
     </form>
   );

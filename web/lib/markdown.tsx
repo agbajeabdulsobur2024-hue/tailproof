@@ -137,7 +137,13 @@ function parseBlocks(text: string): Block[] {
 export function Markdown({ text }: { text: string }) {
   const blocks = parseBlocks(text);
   return (
-    <div className="space-y-2.5 text-sm leading-relaxed text-fg">
+    // break-words: assistant replies carry long unbroken tokens
+    // (transaction signatures, sha256 hashes). Without it the
+    // longest token sets the panel's min-content width and the
+    // panel overflows the viewport (live defect, 3 Dec 2026:
+    // 1919px, panel 2435px wide). min-w-0 lets the renderer
+    // shrink inside the flex column.
+    <div className="min-w-0 space-y-2.5 break-words text-sm leading-relaxed text-fg">
       {blocks.map((b, bi) => {
         if (b.type === "code") {
           return (

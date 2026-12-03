@@ -8,6 +8,7 @@ and is gated behind TAILPROOF_LIVE_TEST=1.
 
 from __future__ import annotations
 
+import logging
 import time
 
 import pytest
@@ -15,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from backend.config import BackendConfig
 from backend.main import create_app
-from backend.store import MemoryStore
+from backend.store import MemoryStore, new_investigation
 
 JOB_MINT = "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump"
 JOB_POOL = "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8"
@@ -262,6 +263,155 @@ def test_investigate_engine_failure_marks_failed(client, tmp_path, monkeypatch):
     assert resp.status_code == 202
     record = _poll_completed(failing, resp.json()["investigation_id"])
     assert record["status"] == "failed"
-    assert "not a discovered base-side pool" in record["error"]
+    # The stored error is the plain-language kind (audit §3) — the
+    # engine's raw ValueError message must not leak into the record.
+    assert (
+        "That pool wasn't found among this token's discovered pools"
+        in record["error"]
+    )
+    assert "not a discovered base-side pool" not in record["error"]
     assert record["report"] is None
     assert record["verdict"] is None
+
+class _FlakySaveStore(MemoryStore):
+    """Fails the 2nd and 3rd saves: the terminal save and its retry.
+
+    The initial "running" save (call 1) succeeds; the terminal save
+    after the runner completes (call 2) and the retry (call 3)
+    raise. Later saves succeed, so a restart reconciliation can
+    still persist the failed status.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.save_calls = 0
+
+    def save_investigation(self, record):
+        self.save_calls += 1
+        if self.save_calls in (2, 3):
+            raise RuntimeError("simulated store failure")
+        return super().save_investigation(record)
+
+
+def test_investigation_terminal_save_failure_is_logged_and_reconciled(
+    tmp_path, monkeypatch, caplog
+):
+    """Regression: a failed terminal save left the record "running" forever.
+
+    Live defect (3 Dec 2026): if the final save raised, the
+    exception escaped the daemon thread uncaught — status stuck at
+    "running", nothing logged. Now the save is retried once and the
+    failure is logged loudly, and a restart reconciliation marks
+    the orphaned record "failed" with a retry instruction.
+    """
+    monkeypatch.setattr(
+        "backend.main.get_coingecko_usage_live",
+        lambda config: {"used": 4723, "limit": 500000},
+    )
+    # The reconciliation log is INFO; capture it.
+    caplog.set_level(logging.INFO, logger="tailproof.backend")
+    store = _FlakySaveStore()
+    app = create_app(
+        config=_test_config(tmp_path),
+        store=store,
+        engine_runner=_fake_runner,
+    )
+    client = TestClient(app)
+    resp = client.post("/api/investigate", json={"mint": JOB_MINT})
+    assert resp.status_code == 202
+    investigation_id = resp.json()["investigation_id"]
+    # The runner finishes in ~0.05s; wait for the thread to attempt
+    # the terminal save (call 2) and the retry (call 3).
+    deadline = time.monotonic() + 5
+    while store.save_calls < 3 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert store.save_calls == 3
+    assert "investigation_save_failed" in caplog.text
+    # The stored record is still "running": both terminal saves
+    # failed, and nothing else could have persisted the outcome.
+    record = store.get_investigation(investigation_id)
+    assert record["status"] == "running"
+
+    # Simulate a restart: a fresh app over the same store reconciles
+    # the orphaned record instead of leaving it "running" forever.
+    create_app(
+        config=_test_config(tmp_path),
+        store=store,
+        engine_runner=_fake_runner,
+    )
+    record = store.get_investigation(investigation_id)
+    assert record["status"] == "failed"
+    assert "restart" in record["error"]
+    assert "please retry" in record["error"]
+    assert "investigation_reconciled" in caplog.text
+
+
+def test_startup_reconciliation_leaves_completed_records_alone(
+    tmp_path, monkeypatch
+):
+    """Reconciliation marks only "running" records; completed stay completed."""
+    monkeypatch.setattr(
+        "backend.main.get_coingecko_usage_live",
+        lambda config: {"used": 4723, "limit": 500000},
+    )
+    store = MemoryStore()
+    orphan = new_investigation(JOB_MINT, None)
+    store.save_investigation(orphan)
+    done = new_investigation(JOB_MINT, None)
+    done["status"] = "completed"
+    store.save_investigation(done)
+    create_app(
+        config=_test_config(tmp_path),
+        store=store,
+        engine_runner=_fake_runner,
+    )
+    assert (
+        store.get_investigation(orphan["investigation_id"])["status"]
+        == "failed"
+    )
+    assert (
+        store.get_investigation(done["investigation_id"])["status"]
+        == "completed"
+    )
+
+def test_investigation_timeout_reaches_terminal_failed_state(
+    tmp_path, monkeypatch
+):
+    """P0: a runner that never returns must not leave "running" forever.
+
+    The background run is bounded by INVESTIGATION_TIMEOUT_S; on
+    timeout the record is "failed" with a timeout error and the
+    user can retry. The test patches the timeout short so the
+    suite does not wait 600s.
+    """
+    monkeypatch.setattr(
+        "backend.main.get_coingecko_usage_live",
+        lambda config: {"used": 4723, "limit": 500000},
+    )
+    monkeypatch.setattr("backend.main.INVESTIGATION_TIMEOUT_S", 0.5)
+
+    def _never_returns(mint, pool):
+        time.sleep(10)
+        return {"status": "completed"}
+
+    store = MemoryStore()
+    app = create_app(
+        config=_test_config(tmp_path),
+        store=store,
+        engine_runner=_never_returns,
+    )
+    client = TestClient(app)
+    resp = client.post("/api/investigate", json={"mint": JOB_MINT})
+    assert resp.status_code == 202
+    investigation_id = resp.json()["investigation_id"]
+    record = _poll_completed(client, investigation_id, timeout_s=5.0)
+    assert record["status"] == "failed"
+    assert "timed out" in record["error"]
+    assert "please retry" in record["error"]
+    # The orphaned worker thread cannot resurrect the record: it
+    # finished (or is still sleeping) with nobody reading its
+    # result, and the stored record stays failed.
+    time.sleep(0.2)
+    assert (
+        store.get_investigation(investigation_id)["status"] == "failed"
+    )

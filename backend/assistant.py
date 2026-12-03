@@ -94,8 +94,11 @@ Provider protocol (Track E, verbatim)::
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass, field
+
+logger = logging.getLogger("tailproof.backend")
 
 MAX_TOOL_ROUNDS = 2
 MAX_HISTORY_MESSAGES = 20
@@ -702,30 +705,85 @@ def _filtered_report(
         )
     if "evidence" in sections or "general" in sections:
         filtered["evidence_entries"] = record.get("evidence_entries") or []
+    if "evidence" in sections and "liquidity" not in sections:
+        # Evidence-only answers otherwise omit the on-chain refs:
+        # the fallback renders evidence_entries (the files) but the
+        # boundary transaction, pool and mint live in the
+        # observations, which this section does not include. Carry
+        # just those refs so the body can cite them; the general
+        # path already renders the observations themselves.
+        on_chain = [
+            r
+            for r in _deduped_evidence_refs(record, report)
+            if " sha256 " not in r
+        ]
+        if on_chain:
+            filtered["evidence_refs"] = on_chain
     return filtered
+
+
+def _deduped_evidence_refs(record: dict, report: dict) -> list[str]:
+    """All evidence refs for an investigation, deduplicated.
+
+    Built from the record's own fields — never from the
+    observation ``evidence_refs`` strings, which repeat the file
+    entries with an ``"evidence "`` prefix (service.py builds them
+    that way for the report). Order: mint, then per observation the
+    boundary transaction and pool, then the stored evidence files.
+    """
+    refs: list[str] = []
+    mint = report.get("mint") or record.get("mint")
+    if mint:
+        refs.append(f"mint {mint}")
+    for obs in report.get("liquidity_observations") or []:
+        if not isinstance(obs, dict):
+            continue
+        tx_hash = obs.get("boundary_tx_hash")
+        if tx_hash:
+            refs.append(f"boundary tx {tx_hash}")
+        pool = obs.get("pool")
+        if pool:
+            refs.append(f"pool {pool}")
+    for entry in record.get("evidence_entries") or []:
+        refs.append(
+            f"{entry.get('filename', '?')} sha256 {entry.get('sha256', '?')}"
+        )
+    seen: set[str] = set()
+    deduped: list[str] = []
+    for ref in refs:
+        if ref not in seen:
+            seen.add(ref)
+            deduped.append(ref)
+    return deduped
 
 
 def _section_evidence_refs(
     record: dict, report: dict, primary: str
 ) -> list:
-    """Evidence refs for the asked-about section(s), not the full dump."""
-    entries = [
-        f"{entry.get('filename', '?')} sha256 {entry.get('sha256', '?')}"
-        for entry in record.get("evidence_entries") or []
-    ]
-    obs_refs: list[str] = []
-    for obs in report.get("liquidity_observations") or []:
-        obs_refs.extend(obs.get("evidence_refs") or [])
+    """Evidence refs for the asked-about section(s), not the full dump.
+
+    Liquidity questions get the on-chain refs only (boundary tx +
+    pool — never the file list, which the liquidity section does
+    not cite); volume/identity/coordination questions get the
+    stored files only; evidence/general questions get the full
+    deduplicated set, mint first. Comparison gets none (no
+    comparison is ever invented).
+    """
+    refs = _deduped_evidence_refs(record, report)
+    files = [r for r in refs if " sha256 " in r]
+    on_chain = [r for r in refs if " sha256 " not in r]
     if primary == "liquidity":
-        return obs_refs
+        return on_chain
     if primary in ("volume-market", "identity", "coordination"):
-        return entries
+        return files
     if primary == "comparison":
         return []
-    return entries + obs_refs
+    return refs
 
 
-def _deterministic_reply(store, session: dict, message: str) -> tuple[str, list]:
+def _deterministic_reply(
+    store, session: dict, message: str,
+) -> tuple[str, list]:
     """Build a question-aware reply from the stored report JSON only.
 
     Returns ``(text, evidence_refs)``. The question is classified,
@@ -736,6 +794,14 @@ def _deterministic_reply(store, session: dict, message: str) -> tuple[str, list]
     record; when there is no usable report the reply says so and
     asks for a mint. Honesty-boundary notes are appended for
     questions the engine cannot fully answer.
+
+    The label is one fixed sentence (audit B7): it states the
+    provenance — a quote of the stored report, not generated AI —
+    and never states whether a model is configured or failed.
+    That distinction is internal wiring; the frontend banner is
+    the one place that distinguishes the two fallback reasons,
+    and only so the user knows whether to expect generated
+    answers at all.
     """
     investigation_id = session.get("current_investigation_id")
     record = (
@@ -745,10 +811,10 @@ def _deterministic_reply(store, session: dict, message: str) -> tuple[str, list]
     )
     if record is None:
         return (
-            "No investigation is in context for this conversation yet, "
-            "and no LLM is configured, so I can only quote a stored "
-            "investigation report. Send a token mint address to start "
-            "an investigation, then ask about it.",
+            "No investigation is in context for this conversation "
+            "yet, so I can only quote a stored investigation "
+            "report. Send a token mint address to start an "
+            "investigation, then ask about it.",
             [],
         )
     if record.get("status") == "running":
@@ -760,10 +826,9 @@ def _deterministic_reply(store, session: dict, message: str) -> tuple[str, list]
         )
     if record.get("status") == "failed":
         return (
-            f"Investigation {record['investigation_id']} for mint "
-            f"{record['mint']} failed: "
-            f"{record.get('error') or 'unknown error'}. No report "
-            "was produced, so there is nothing to quote.",
+            "That investigation failed, so no report was produced "
+            "and there is nothing to quote. Try the investigation "
+            "again, or investigate a different mint.",
             [],
         )
     report = record.get("report") or {}
@@ -774,10 +839,12 @@ def _deterministic_reply(store, session: dict, message: str) -> tuple[str, list]
             [],
         )
     primary, tied = classify_question(message, has_investigation=True)
+    # One fixed provenance label (audit B7): a quote of the stored
+    # report, not generated AI. No configuration fact, no provider
+    # name, no mint — the mint is in the report header already.
     label = (
-        "Deterministic reply (no LLM configured) — quoted from the "
-        f"stored investigation report for mint {report.get('mint')}, "
-        "not generated AI."
+        "Quoted from the investigation report — not generated by "
+        "an AI model."
     )
     if primary == "comparison":
         # Comparison is P1, not built: never invent one from a
@@ -859,12 +926,16 @@ def handle_assistant(store, tools, session, message, mint, investigation_id):
     provider = _load_provider()
     tool_calls_executed: list[dict] = []
     evidence_refs: list[str] = []
+    fallback_reason: str | None = None
 
     if provider is None:
-        text, evidence_refs = _deterministic_reply(store, session, message)
+        text, evidence_refs = _deterministic_reply(
+            store, session, message
+        )
         reply_text = text
         provider_name = "deterministic-fallback"
         fallback = True
+        fallback_reason = "not_configured"
     else:
         primary, tied = classify_question(
             message,
@@ -994,13 +1065,26 @@ def handle_assistant(store, tools, session, message, mint, investigation_id):
             text, evidence_refs = _deterministic_reply(
                 store, session, message
             )
+            # The raw provider errors are logged server-side only.
+            # The user-facing note is one fixed sentence (audit
+            # B6): the assistant couldn't answer, so this reply
+            # quotes the report. No provider name, no error payload
+            # — the old preamble dumped truncated error JSON.
+            logger.warning(json.dumps({
+                "event": "assistant_provider_failed",
+                "providers": failed_providers,
+                "investigation_id": session.get(
+                    "current_investigation_id"),
+            }))
             reply_text = (
-                "All configured LLM providers failed "
-                f"({'; '.join(failed_providers)}); falling back to "
-                f"the stored report. \n\n{text}"
+                "The AI assistant couldn't answer right now, so "
+                "this reply quotes the investigation report "
+                "directly."
+                f"\n\n{text}"
             )
             provider_name = "deterministic-fallback"
             fallback = True
+            fallback_reason = "provider_failed"
 
     session["messages"].append({"role": "assistant", "content": reply_text})
     session["messages"] = session["messages"][-MAX_HISTORY_MESSAGES:]
@@ -1012,4 +1096,5 @@ def handle_assistant(store, tools, session, message, mint, investigation_id):
         "evidence_refs": evidence_refs,
         "provider": provider_name,
         "fallback": fallback,
+        "fallback_reason": fallback_reason,
     }
