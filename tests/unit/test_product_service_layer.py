@@ -67,6 +67,8 @@ class StubCoinGecko:
         self._pools = pools
         self._trades = trades
         self.trades_range_calls: list = []
+        self.ohlcv_calls: list = []
+        self.ohlcv_result = None
 
     def get_token(self, network, mint):
         return self._token_attrs
@@ -74,6 +76,13 @@ class StubCoinGecko:
     def get_token_pools(self, mint, **kw):
         return TokenPoolsResult(mint=mint, pools=self._pools,
                                 pages_fetched=1, complete=True)
+
+    def ohlcv_hourly(self, pool, from_iso, to_iso, **kw):
+        self.ohlcv_calls.append((pool, from_iso, to_iso, dict(kw)))
+        if self.ohlcv_result is None:
+            raise AssertionError(
+                "ohlcv_hourly called without a scripted result")
+        return self.ohlcv_result
 
     def get_pool(self, network, pool):
         return {"base_token_price_usd": "0.001", "fdv_usd": "100000",
@@ -259,6 +268,65 @@ def test_check_mint_passes_market_checkpoint_dir_to_summary(tmp_path):
         "checkpoint_path" not in call[3]
         for call in cg2.trades_range_calls
     )
+
+
+def test_check_mint_attempts_ohlcv_for_raydium_pool(tmp_path):
+    """Plan §5 test 11 (Raydium half): a Raydium pool's check attempts
+    hourly OHLCV once for the measurement window; the new fields
+    round-trip through ``to_dict()`` as JSON-safe values."""
+    from tailproof.experiments.evidence import EvidenceStore
+    from tailproof.providers.coingecko.client import (
+        OhlcvCandle,
+        OhlcvResult,
+    )
+    from tailproof.service import check_mint
+
+    cg, rpc = _stub_clients(
+        pools=[_token_pool(JOB_POOL, dex="raydium", base=JOB_MINT,
+                           quote=WSOL)])
+    # One synthetic candle (2026-10-27T20:00Z, the first window
+    # bucket); test data only, never a measurement.
+    cg.ohlcv_result = OhlcvResult(
+        pool=JOB_POOL, from_iso="2026-10-27T19:13",
+        to_iso="2026-10-28T19:13:00Z",
+        candles=[OhlcvCandle(timestamp_unix=1793131200,
+                             open=Decimal("100"), high=Decimal("105"),
+                             low=Decimal("95"), close=Decimal("102"),
+                             volume_usd=Decimal("10"))],
+        status="AVAILABLE", hours_expected=24, candles_received=1,
+        missing_hours=23, bad_ohlc=0, pages_fetched=1, calls_made=1)
+    store = EvidenceStore(tmp_path / "evidence")
+    outcome = check_mint(JOB_MINT, coingecko=cg, rpc=rpc, store=store)
+    assert outcome.status == "completed"
+    assert len(cg.ohlcv_calls) == 1
+    pool, from_iso, to_iso, _kw = cg.ohlcv_calls[0]
+    assert pool == JOB_POOL
+    assert from_iso == "2026-10-27T19:13"
+    assert to_iso == "2026-10-28T19:13:00Z"
+    market = outcome.market_summaries[0]
+    assert "available" in market.ohlcv_status
+    assert market.ohlcv_candles_received == 1
+    assert market.ohlcv_candle_volume_usd == Decimal("10")
+    payload = json.loads(json.dumps(market.to_dict()))
+    assert payload["ohlcv_candles_received"] == 1
+    assert payload["ohlcv_candles"][0]["open"] == "100"
+    assert payload["ohlcv_candle_volume_usd"] == "10"
+
+
+def test_check_mint_skips_ohlcv_for_pumpswap_pool(tmp_path):
+    """Plan §5 test 11 (PumpSwap half): a PumpSwap pool's check makes
+    zero OHLCV calls and records the honest-unavailable status."""
+    from tailproof.experiments.evidence import EvidenceStore
+    from tailproof.service import check_mint
+
+    cg, rpc = _stub_clients()
+    store = EvidenceStore(tmp_path / "evidence")
+    outcome = check_mint(JOB_MINT, coingecko=cg, rpc=rpc, store=store)
+    assert outcome.status == "completed"
+    assert cg.ohlcv_calls == []
+    market = outcome.market_summaries[0]
+    assert "pumpswap" in market.ohlcv_status
+    assert market.ohlcv_candles is None
 
 
 def test_verified_walk_supersedes_unchecked_limitation(tmp_path):
@@ -466,6 +534,9 @@ def test_market_summary_is_normalised_not_a_provider_response():
         "volume_usd", "volume_complete", "volume_data_quality",
         "pages_fetched", "current_price_usd", "current_fdv_usd",
         "current_reserve_in_usd", "current_as_of", "ohlcv_status",
+        "ohlcv_candles", "ohlcv_hours_expected",
+        "ohlcv_candles_received", "ohlcv_candle_volume_usd",
+        "ohlcv_error",
         "reserve_warning", "error", "skipped_missing_volume"}
     assert "attributes" not in data and "relationships" not in data
 
