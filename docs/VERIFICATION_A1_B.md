@@ -595,3 +595,94 @@ major). Items 13–15 remain untested pending the second browser
 pass. Phase A1 + B cannot be called accepted until Defects 1–2
 are fixed and re-verified live and the second browser pass
 completes.
+
+## G. Addendum — second browser pass results (3 Dec 2026, 11:19–11:26 UTC)
+
+Added by the main agent from two live browser windows (Environment 2
+then Environment 1). The pass was specified in §E above.
+
+### Results
+
+- **Item 13 — Persistence: PASSED.** `GET /api/investigations` at
+  11:19 UTC returned exactly 4 investigations, all for the JOB mint.
+  `f72811d3…` and `d7a890d5…` are present, completed, with their
+  stated created times — both survived the redeploy. The home page
+  Recent list matches the API exactly. The hung `dc65ba55…` is still
+  "running" (~21 min after creation, no pool, no duration, no
+  error) — the hang is unresolved, not cleared; that is Defect 2's
+  evidence, not a persistence failure.
+- **Item 13 — Transcript restore: PASSED within one browser.**
+  On aa440eb7… the assistant panel showed all five exchanges before
+  reload and the same five after reload and fresh navigation.
+  QUALIFICATION (new finding): in a fresh browser profile the panel
+  opens EMPTY — none of the five exchanges. The transcript is stored
+  locally in the browser (localStorage), not restored from the
+  server, so conversations do not follow the user across browsers or
+  devices. The backend session record exists in Postgres, but the
+  frontend does not fetch it. Recorded as a limitation (see Defect 7
+  below); the within-browser reload criterion passes.
+- **Item 14 — Restart / redeploy survival: PASSED for redeploy.**
+  The redeploy restarted both services and the pre-existing
+  investigations, evidence and sessions survived it. A standalone
+  API restart (without redeploy) has not been directly tested.
+- **Item 15 — Viewports: NOT YET TESTED (blocked in both
+  environments).** The 360/768/1024/1280/1440 sweep could not run:
+  both cloud browser windows are fixed at 1919×998 and give no way
+  to resize (DevTools shortcuts, zoom, menus, window dragging all
+  without effect; no resize control exists on the agent side).
+  Remaining routes: a person resizing the browser window (takeover)
+  or real-device testing. What WAS verified at 1919px: home page
+  clean (no overflow, centred ~920px column); KPI strip in one row,
+  no wrap/clipping; verdict banner fully visible; Identity, Findings,
+  Liquidity and Evidence sections readable; pool composition strip
+  NOW VISUALLY VERIFIED (segmented bar, lime segment for the 1
+  measurable pool, full legend, D-19 caption — all visible); window
+  coverage bar NOW VISUALLY VERIFIED (full-width lime bar, "999
+  trades retrieved of a 1,000-trade fetch cap", window shown —
+  renders correctly, no clipping); market metrics table in three
+  readable columns.
+- **Health (11:20 UTC, verbatim):**
+  `{"status":"ok","version":"0.1.0","coingecko":{"used":5112,"limit":500000},"store":"postgres","database":{"status":"ok"}}`.
+  CoinGecko counter rose 5,112 → 5,113 → 5,123 during the pass.
+  The 5,113 → 5,123 rise (+10) occurred with no investigation
+  submitted in that window — unexplained; open question, not
+  attributed to any cause.
+- **Transient outage:** the first reload during the transcript check
+  returned a Railway 502 Bad Gateway ("Application failed to
+  respond", Request ID VK-gC1CZSqybhChUO8poTA), persisted through a
+  30-second wait, then recovered on the next reload (~1 min total).
+  Cause unknown.
+
+### New defects
+
+- **DEFECT 6 — MAJOR. Assistant panel clipped at desktop width.**
+  At 1919px the assistant panel runs off the right edge of the
+  viewport: heading, intro, notice and message text cut mid-word;
+  the page does not scroll horizontally and shows no horizontal
+  scrollbar, so the right-hand part of every assistant message is
+  unreachable. The sticky amber notice overlaps messages scrolling
+  beneath it (the coordinated-trading reply bubble half-hidden).
+  Reproduced in two separate browser windows at 1919px. Whether it
+  occurs at other widths is untested. Passed to the fix workstream.
+- **DEFECT 7 — LIMITATION (not yet classified as a defect).
+  Transcript is browser-local.** Conversations persist across
+  reloads within one browser but do not follow the user across
+  browsers or devices. Passed to the fix workstream to evaluate:
+  wiring restore from the server-side session vs accepting
+  browser-local behaviour.
+
+### Updated per-item summary (changes only)
+
+| Item | Verdict | Classification |
+|---|---|---|
+| 13 Persistence | PASSED (investigations survive redeploy; transcript restores within one browser) | IMPLEMENTED AND VERIFIED, with the Defect 7 limitation |
+| 14 Restart / redeploy survival | PASSED for redeploy; standalone API restart not directly tested | IMPLEMENTED AND VERIFIED for redeploy |
+| 15 Viewports | NOT YET TESTED at 360/768/1024/1280/1440; 1919px partially verified (pool strip + coverage bar verified; Defect 6 found) | NOT YET TESTED |
+
+**Updated headline:** the deployed product works as an investigation
+engine and its persistence survives a redeploy. It still does NOT
+work as an AI product (Defect 1, blocking), one investigation in
+four hung with no error and the hung record is still unresolved
+(Defect 2, major), and the assistant panel is unreadable at desktop
+width (Defect 6, major). Viewports below 1919px remain untested.
+Phase A1 + B still cannot be called accepted.
