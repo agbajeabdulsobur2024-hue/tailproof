@@ -275,7 +275,15 @@ experiment is still NOT authorised to consume measurements.
 
 $0 spent. No new external accounts created. No paid services, no
 subscriptions, no billing activated. No Scout changes. No credentials in
-the repo.
+the repo. **$0 spent on UI assets:** the five Framer marketplace
+templates shortlisted 3 Dec 2026 (Sable Data $59, Finboard $49, Clario
+free, Sightline $129, Revenue free) were used as design reference only —
+layout, information hierarchy, component patterns, visual direction.
+No template was purchased; paid templates are inspiration only (study
+structure/direction, do not buy, do not copy assets or code wholesale);
+free templates referenced the same way. If any template element would
+require payment or a licence to use, it is skipped and designed
+ourselves.
 
 ## 12. Git commit hash and repository status
 

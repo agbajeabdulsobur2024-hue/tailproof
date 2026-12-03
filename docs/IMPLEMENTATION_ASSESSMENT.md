@@ -96,18 +96,32 @@ existing codebase: the engine is stdlib Python, FastAPI wraps it without
 modification, and the frontend is a new, separate Next.js app that talks
 to the backend over HTTP.
 
-## 5. Deployment plan (Railway, primary)
+## 5. Deployment plan (Railway-only — founder-locked, 3 Dec 2026)
 
-- **Services (3, no more):** (1) `web` — Next.js frontend (Dockerfile,
-  `next start`, `PORT` from Railway); (2) `api` — FastAPI backend
-  (Dockerfile, `uvicorn`, `PORT` from Railway); (3) `db` — Railway
-  managed PostgreSQL. No Telegram worker in P0 (P1).
+Railway hosts the ENTIRE Tailproof web application. Vercel is completely
+out of the initial architecture; introduce it later only if there is a
+concrete reason to do so. No Vercel account, no separate Vercel
+deployment, no splitting frontend and backend across hosting providers.
+
+- **One Railway project, separate services, internal networking:**
+  (1) `web` — Next.js frontend (Dockerfile, `next start`, `PORT` from
+  Railway); (2) `api` — FastAPI backend incl. the intelligence engine
+  (Dockerfile, `uvicorn`, `PORT` from Railway; the engine lives in the
+  same backend service — no separate engine service unless the
+  assessment justifies it; do not create unnecessary services merely
+  for appearance); (3) `db` — Railway managed PostgreSQL; (4) Telegram
+  worker later (P1), also Railway. Frontend↔backend communicate over
+  Railway internal networking (private domain); the browser never calls
+  the backend directly — the web service proxies `/api/*` to the
+  backend's private URL server-side.
 - **Config:** env-based only (`COINGECKO_API_KEY`, `DATABASE_URL`,
   `SOLANA_RPC_URL`, `LLM_PROVIDER`, `LLM_API_KEY` when approved,
-  `TAILPROOF_ACCOUNTING_PATH`, `NEXT_PUBLIC_API_URL`). Secrets in
-  Railway variables only; no hardcoded credentials; no keys in the repo.
-- **Wiring:** frontend calls the backend's public URL; backend serves
-  the engine; CORS restricted to the frontend origin. Health checks:
+  `TAILPROOF_ACCOUNTING_PATH`, `NEXT_PUBLIC_API_URL`, `API_INTERNAL_URL`).
+  Secrets in Railway variables only; no hardcoded credentials; no keys
+  in the repo. A custom domain may be used if available — an option in
+  the plan, not configured without the founder confirming the domain.
+- **Wiring:** frontend calls the backend's private URL server-side;
+  CORS restricted to the frontend origin. Health checks:
   `GET /health` (backend, incl. CoinGecko accounting read) and the
   frontend's own route. Request timeouts: investigation calls are slow
   (JOB took ~24 s live) — backend timeout ≥ 120 s, frontend shows
@@ -124,6 +138,13 @@ to the backend over HTTP.
   investigation from mobile + desktop viewports; ask a natural-language
   follow-up; inspect evidence links; confirm CoinGecko usage moved by
   the expected ~17 calls per investigation.
+- **Founder-handled (3 Dec 2026):** opening/accessing the Railway
+  account. Do NOT attempt to access, log into, or create any Railway
+  account from here. The setup checklist
+  (`docs/RAILWAY_SETUP_CHECKLIST.md`) has the services, env var/secret
+  names, Dockerfiles and order of operations ready so the founder's
+  step is fast; open questions (project name, region, service names,
+  Postgres plan, custom domain) are listed there, not guessed.
 
 ## 6. Build order (P0 first, P1 after, P2 deferred)
 
