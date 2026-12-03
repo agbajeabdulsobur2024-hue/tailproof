@@ -1,65 +1,38 @@
 @import "tailwindcss";
 
-/*
- * Tailproof visual direction (brief §6, governs):
- * deep charcoal / near-black ground, graphite surfaces, restrained
- * electric lime accent, white / soft-grey type, hairline borders,
- * restrained motion. Premium intelligence workspace — NOT a generic
- * crypto dashboard, trading-signals site, or generic AI chatbot.
- *
- * Tailwind v4 theme tokens. Surfaces stay dark in both colour
- * schemes: this app is dark-only by design, so there is no light
- * theme to fall back to.
- */
 @theme {
-  --color-ink: #0a0a0b; /* page ground — near-black */
-  --color-surface: #121214; /* graphite card surface */
-  --color-surface-2: #17171a; /* raised surface */
-  --color-surface-3: #1e1e22; /* hover / input surface */
-  --color-line: #26262b; /* hairline borders and dividers */
-  --color-line-strong: #34343b;
-  --color-fg: #f4f4f5; /* primary type — near-white */
-  --color-fg-muted: #a1a1aa; /* soft-grey secondary type */
-  --color-fg-faint: #71717a; /* tertiary type */
-  --color-accent: #a3e635; /* restrained electric lime */
-  --color-accent-dim: #84cc16;
-  --color-accent-ink: #1a2e05; /* dark text on a lime fill */
-  --color-warn: #fbbf24; /* amber — INSUFFICIENT EVIDENCE / PARTIAL */
-  --color-danger: #f87171; /* errors / failed */
-  --color-info: #7dd3fc; /* informational notes */
-
+  --color-ink: #0c0d0c;
+  --color-surface: #131512;
+  --color-surface-2: #191c18;
+  --color-surface-3: #20241e;
+  --color-line: #292e27;
+  --color-line-strong: #3b4337;
+  --color-fg: #f0f2ec;
+  --color-fg-muted: #a5aca0;
+  --color-fg-faint: #737c70;
+  --color-accent: #c5ef78;
+  --color-accent-dim: #a8d85a;
+  --color-accent-ink: #18210d;
+  --color-warn: #e9bd68;
+  --color-danger: #ee8580;
+  --color-info: #8bc5dc;
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
-:root {
-  color-scheme: dark;
-}
-
-html {
-  background: var(--color-ink);
-}
-
+:root { color-scheme: dark; }
+html { background: var(--color-ink); scroll-behavior: smooth; }
 body {
-  background: var(--color-ink);
+  background:
+    radial-gradient(ellipse at 15% 0%, rgba(130,155,89,.075), transparent 34rem),
+    var(--color-ink);
   color: var(--color-fg);
   font-family: var(--font-sans);
+  font-feature-settings: "ss01" on;
 }
-
-/* Never allow page-level horizontal overflow (brief §7): long
-   addresses and hashes wrap or truncate inside their own components. */
-html,
-body {
-  overflow-x: clip;
-}
-
-::selection {
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
-}
-
-/* Thin, quiet scrollbars for evidence panels and the assistant. */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-line-strong) transparent;
-}
+html, body { overflow-x: clip; }
+::selection { background: var(--color-accent); color: var(--color-accent-ink); }
+* { scrollbar-width: thin; scrollbar-color: var(--color-line-strong) transparent; }
+a, button, input { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+::placeholder { color: var(--color-fg-faint); opacity: 1; }
