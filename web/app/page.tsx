@@ -5,8 +5,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { fetchRecentServer } from "@/lib/api";
 
 async function RecentSection() {
-  const recent = await fetchRecentServer(10);
-  return <RecentInvestigations items={recent} unavailable={recent === null} />;
+  const { items: recent, unavailableDetail } = await fetchRecentServer(10);
+  return (
+    <RecentInvestigations
+      items={recent}
+      unavailable={recent === null}
+      unavailableDetail={unavailableDetail}
+    />
+  );
 }
 
 /**

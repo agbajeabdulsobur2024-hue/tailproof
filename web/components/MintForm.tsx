@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { startInvestigation } from "@/lib/api";
+import { isStoreUnavailableError, startInvestigation } from "@/lib/api";
 import { validateMint } from "@/lib/format";
 
 /** Demo token from the product milestone (JOB, PumpSwap). */
@@ -50,11 +50,15 @@ export function MintForm() {
       router.push(
         `/investigations/${investigation_id}${q ? `?q=${encodeURIComponent(q)}` : ""}`,
       );
-    } catch {
+    } catch (err) {
       // Plain language only (audit B11): the failure text is fixed
-      // here, never the API error or an HTTP status.
+      // here, never the API error or an HTTP status — except a
+      // 503, whose backend detail is itself the plain-language
+      // outage message (see lib/api.ts).
       setError(
-        "That investigation couldn't be started. Check the mint address and try again; if it keeps failing, try again in a moment.",
+        isStoreUnavailableError(err)
+          ? err.message
+          : "That investigation couldn't be started. Check the mint address and try again; if it keeps failing, try again in a moment.",
       );
       setStarting(false);
     }

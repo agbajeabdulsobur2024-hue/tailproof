@@ -4,7 +4,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { DEMO_MINT } from "@/components/MintForm";
-import { startInvestigation } from "@/lib/api";
+import { isStoreUnavailableError, startInvestigation } from "@/lib/api";
 import { validateMint } from "@/lib/format";
 
 /**
@@ -245,8 +245,12 @@ function CommandBar() {
       router.push(
         `/investigations/${investigation_id}${action.anchor ? `#${action.anchor}` : ""}`,
       );
-    } catch {
-      setHintText(START_FAILED);
+    } catch (err) {
+      // A 503's backend detail is itself the plain-language outage
+      // message (see lib/api.ts); anything else keeps the fixed hint.
+      setHintText(
+        isStoreUnavailableError(err) ? err.message : START_FAILED,
+      );
       setStarting(false);
     }
   }

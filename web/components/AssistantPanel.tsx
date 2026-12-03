@@ -5,7 +5,7 @@ import { Check, Copy, Loader2, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Markdown } from "@/lib/markdown";
-import { sendAssistantMessage } from "@/lib/api";
+import { isStoreUnavailableError, sendAssistantMessage } from "@/lib/api";
 import type { AssistantToolCall } from "@/lib/types";
 import { shortAddress, solscanTxUrl } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -305,10 +305,16 @@ export function AssistantPanel({
           fallbackReason: res.fallback_reason ?? null,
         },
       ]);
-    } catch {
+    } catch (err) {
       // Plain language only (audit B10): the failure text is
-      // fixed here, never the API error or an HTTP status.
-      setError("The assistant didn't answer. Try again.");
+      // fixed here, never the API error or an HTTP status —
+      // except a 503, whose backend detail is itself the
+      // plain-language outage message (see lib/api.ts).
+      setError(
+        isStoreUnavailableError(err)
+          ? err.message
+          : "The assistant didn't answer. Try again.",
+      );
     } finally {
       setSending(false);
     }
