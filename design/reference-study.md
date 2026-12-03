@@ -52,6 +52,38 @@ by opening the apps in a live browser.
 
 ---
 
+## Live-reference verification — follow-up (3 Dec 2026)
+
+A follow-up pass attempted to verify the INFERRED/UNKNOWN colour, type and
+motion values above from live sources, using `browser.open` on the live
+apps and their stylesheets. Method note: `browser.open` returns crawled
+*text* — it strips HTML, `<link>` tags and CSS, so the live apps'
+stylesheets cannot be read through it at all. Stylesheet URLs are hashed
+(Next.js `_next/static/css/…`) and are not exposed by the text fetch;
+the Wayback CDX route to discover them returned 403; the raw Meteora
+brand-kit SVG fetch timed out. No CSS was read from any of the four live
+apps in this pass. What follows is therefore what *could* be established
+from the products' own published brand materials and official docs pages,
+read directly — brand tokens, not measured app CSS. Nothing below is a
+claim about a rendered app surface unless it says so.
+
+| Product | Outcome of the follow-up |
+|---|---|
+| Jupiter | Colours stay **INFERRED**. The official brand-kit page (`docs.jup.ag/user-docs/more/brand-kit`, fetched 3 Dec 2026) publishes no hex values — a download link and labelling rules only. The two independent secondary extractions now agree closely: webdesignhot (`bg #090d10`, lime `#c7f284`, surface `#19242e`/`#212a36`, text `#cad5e2`/`#90a1b9`, Inter) and the independent redesign tokens (`bg #0A0D12`, surface `#121823`, accent `#C8F56A`). Close agreement is corroboration, not verification. Confirming step: read the live CSS or a live render. Type (Inter vs Geist) stays **UNKNOWN**. Warning: brand searches for "Jupiter" also return a different company, jupiter.co (food/CPG, primary `#C28336`) — only jup.ag sources apply. |
+| Meteora | Brand gradient and brand colour stay **INFERRED**, now corroborated. The react-web3-icons Meteora record (fetched 3 Dec 2026) states the gradient `#F5BD00 / #F54B00 / #6E45FF` is drawn from the official brand-kit symbol SVG, and lists brand colour `#f5bd00` and mono symbol `#12121C`. The official kit repo (`github.com/MeteoraAg/brand-kit`, public, fetched 3 Dec 2026) was confirmed to contain `meteora-v2/symbol/symbol.svg`, and the official docs (`docs.meteora.ag/resources/miscellaneous/brand-kit`, fetched 3 Dec 2026) link to the same kit — but both publish logos only, no hex values, and the raw SVG fetch timed out, so the gradient stops were not read from the official file itself. Confirming step: read the stops from the raw SVG or a live render. App surfaces, app typography and motion stay **UNKNOWN** — the brand kit is logos only. |
+| Birdeye | Colours stay **UNKNOWN**. The official brand-assets page (`birdeyeterminal.com/docs/brand-assets`, fetched 3 Dec 2026) publishes logo variants only — no palette. The two hex values on that page (`#f8f5bb`, `#38b6ff`) are *example placement backgrounds* for the logo, not brand tokens, and must not be cited as Birdeye colours. Warning: Brandfetch's "Birdeye" (`#1976D2`) is a different company (Birdeye.com, multi-location marketing platform) — not the crypto Birdeye. Type, surfaces and motion stay **UNKNOWN**. |
+| Nansen | Brand tokens **VERIFIED** from Nansen's own published brand page (`nansen.ai/brand`, fetched 3 Dec 2026): Green Primary, Teal 500 `#00FFA7`; Green Focused, Teal 600 `#09C385`; Dark Primary, Teal 900 `#122927`; type: (K) Uniforma (Semi-Bold) as primary headline font (18 styles), Inter (Medium) as secondary header font. Corroborated by the react-web3-icons Nansen record (brand colour `#00ffa7`, sourced from nansen.ai/brand). Caveat: these are *brand* tokens published by Nansen, not values measured from the app's CSS. App surfaces, body type scale, spacing and motion stay **UNKNOWN**. |
+
+**What the follow-up could not establish:** the rendered app CSS of any of
+the four products (palette tokens as used in the live app, surface/background
+values, type scales, radii, shadows, states, motion). That still needs a live
+browser render or a readable stylesheet source. Until then, no direction may
+cite a reference product's exact token values as verified — except Nansen's
+three brand greens and two brand fonts above, which are verified *as brand
+tokens*, not as app values.
+
+---
+
 ## 1. Jupiter — jup.ag
 
 ### What it is
@@ -122,6 +154,11 @@ jitter; touch targets ≥44px; "Motion only where it explains state or
 prevents a mistake." **UNKNOWN:** whether the live app today uses Inter or
 Geist (the redesign uses Geist; the extraction says Inter) and whether the
 hex values match the live CSS — neither was measured from the live app.
+*Follow-up (3 Dec 2026):* the two secondary extractions now agree closely
+(webdesignhot `#090d10`/`#c7f284` vs redesign `#0A0D12`/`#C8F56A`), and
+Jupiter's official brand-kit docs page publishes no hex values — so the
+values stay **INFERRED**, corroborated but not verified. See the
+live-reference verification table above.
 *For Tailproof:* the discipline matters more than the hue — one accent with
 one meaning. Tailproof's Electric Lime must be rationed the same way, and
 must never compete with the semantic colours (up/down/warn) or with Teal.
@@ -192,7 +229,7 @@ list as a pre-ship test for the Tailproof directions.
 |---|---|
 | Brand identity, navigation, page composition | VERIFIED via review captures + fetched hero; INFERRED for colour/type |
 | Typography & hierarchy | INFERRED (redesign tokens + extraction; Inter vs Geist unresolved) |
-| Colour system & gradients | INFERRED only (hex from secondary extractions, not measured live) |
+| Colour system & gradients | INFERRED only (hex from secondary extractions, not measured live; two extractions agree closely — see follow-up table; official brand-kit docs publish no hex) |
 | Surface treatments & backgrounds | UNKNOWN (no rendered CSS inspected) |
 | Data presentation / tables / charts / density | INFERRED (perps screen: market list + chart + long/short panel; Lend: Earn tab + vaults, APYs 3.8–5.9% at capture) |
 | Buttons / inputs / interactive states | INFERRED (Connect side panel, Ultra toggle, quote flow; hover/focus states UNKNOWN) |
@@ -295,10 +332,16 @@ use it" and a stated default — not a wall of toggles.
 `github.com/MeteoraAg/brand-kit`): symbol gradient `#F5BD00 / #F54B00 /
 #6E45FF` (amber → orange → violet), brand colour listed as `#f5bd00`.
 The gradient is the identity; the app itself is a dark, dense working
-surface. *For Tailproof:* the lesson is that a distinctive gradient can
-carry brand while the workspace stays dark and quiet — but Tailproof's
-gradient must be its own (Obsidian → Lime → Teal), not Meteora's amber/
-violet.
+surface. *Follow-up (3 Dec 2026):* the gradient stays **INFERRED**, now
+corroborated — the react-web3-icons record (fetched directly) states it is
+drawn from the official brand-kit symbol SVG, the official kit repo was
+confirmed to contain that SVG, and the official docs link to the same kit;
+the gradient stops were not read from the official file itself (raw fetch
+timed out). App surfaces and typography stay **UNKNOWN**. See the
+live-reference verification table above. *For Tailproof:* the lesson is
+that a distinctive gradient can carry brand while the workspace stays dark
+and quiet — but Tailproof's gradient must be its own (Obsidian → Lime →
+Teal), not Meteora's amber/violet.
 
 ### Do NOT borrow from Meteora
 
@@ -337,7 +380,7 @@ violet.
 |---|---|
 | Brand identity, navigation, composition | VERIFIED (fetched table + docs layout; brand gradient INFERRED from brand-kit record) |
 | Typography & hierarchy | UNKNOWN (no type scale inspected; table hierarchy is evident from structure only) |
-| Colour system & gradients | INFERRED (brand-kit gradient; bin colours purple/cyan/grey VERIFIED from docs text) |
+| Colour system & gradients | INFERRED (brand-kit gradient, corroborated — see follow-up table; bin colours purple/cyan/grey VERIFIED from docs text; app surfaces UNKNOWN) |
 | Surface treatments & backgrounds | UNKNOWN |
 | Data presentation / tables / density | VERIFIED — the strongest evidence in this study (full live table + terminal spec) |
 | Buttons / inputs / interactive states | VERIFIED for labels/behaviour (Ape In, Create Position, Auto-Fill, Max/%, Show cost details); hover/focus states UNKNOWN |
@@ -464,7 +507,13 @@ use" for DexScreener.
   and type were **UNKNOWN** in this study — the fetched page was a
   marketing page with image assets only — so no colour/type borrowing is
   even possible to assess; that absence is itself a finding about what
-  text fetch cannot establish.)
+  text fetch cannot establish. *Follow-up (3 Dec 2026):* Birdeye's
+  official brand-assets page (`birdeyeterminal.com/docs/brand-assets`,
+  fetched directly) publishes logo variants only, no palette; the
+  `#f8f5bb`/`#38b6ff` values on that page are example placement
+  backgrounds, not brand tokens. Brandfetch's "Birdeye" (`#1976D2`) is a
+  different company — Birdeye.com, multi-location marketing — and must
+  never be cited for the crypto Birdeye.)
 - **Do not borrow the live-transaction firehose as the default view.**
   A real-time swap feed is compelling and is the wrong centre for an
   investigation: Tailproof's centre is the report, with transactions as
@@ -505,6 +554,21 @@ questions over on-chain data. Pricing reported as Free / Pro ($49/month);
 a dedicated mobile app (Nansen AI, iOS/Android) is the current focus.
 **UNKNOWN:** the current web app's layout — the fetched page is a Framer
 marketing site, and no app screens were directly inspected.
+
+### Brand tokens — VERIFIED (follow-up, 3 Dec 2026)
+
+Nansen's own published brand page (`nansen.ai/brand`, fetched directly)
+states the brand palette and type: Green Primary, Teal 500 `#00FFA7`;
+Green Focused, Teal 600 `#09C385`; Dark Primary, Teal 900 `#122927`;
+primary headline font (K) Uniforma (Semi-Bold, 18 styles); secondary
+header font Inter (Medium). Corroborated by the react-web3-icons Nansen
+record (brand colour `#00ffa7`, sourced from nansen.ai/brand). These are
+*brand* tokens, not values measured from the app's CSS — the app's
+surfaces, body type scale, spacing and motion remain **UNKNOWN**. This is
+the only reference product in this study with any colour or type value
+verified from its own published materials; it does not change the
+do-not-borrow rules (no "Trade to Win" voice, no Smart Money centre,
+no oracle AI), and Tailproof must not borrow Nansen's green either.
 
 ### Design principles worth learning
 
@@ -599,8 +663,8 @@ should not invent its own layout.
 | Dimension | Status |
 |---|---|
 | Brand identity, navigation, composition | VERIFIED for marketing framing; INFERRED for app IA (left rail, top bar with chain filter, dashboard grammar) |
-| Typography & hierarchy | UNKNOWN |
-| Colour system & gradients | UNKNOWN |
+| Typography & hierarchy | Brand fonts VERIFIED ((K) Uniforma headline + Inter secondary, nansen.ai/brand); app type scale UNKNOWN |
+| Colour system & gradients | Brand tokens VERIFIED (#00FFA7 / #09C385 / #122927, nansen.ai/brand); app surfaces UNKNOWN |
 | Surface treatments & backgrounds | UNKNOWN |
 | Data presentation / tables / density | INFERRED (dashboard grammar, Token God Mode, Wallet Profiler; dense portfolio screen VERIFIED as a described weakness) |
 | Buttons / inputs / interactive states | INFERRED (pre-made prompts + free-form input; bottom sheets; hide-balance toggle) |
@@ -717,13 +781,24 @@ input for experts.
   second-hand hex), typefaces, spacing, radii, shadows, hover/focus
   states, or motion were measured from a live render. Any direction that
   cites a reference product's exact token values is over-claiming from
-  this study and needs a live-browser check.
+  this study and needs a live-browser check — with one exception added
+  by the follow-up: Nansen's brand tokens (`#00FFA7` / `#09C385` /
+  `#122927`, Uniforma + Inter) are verified *as brand tokens* from
+  nansen.ai/brand, not as app values.
 - **Jupiter typography:** Inter (extraction) vs Geist (redesign) is
-  unresolved; the live app's type scale is UNKNOWN.
-- **Birdeye and Nansen visual systems:** colour, type, surfaces and
-  motion are entirely UNKNOWN from the sources available here; their
-  lessons in this file are structural (IA, tabs, AI transparency), not
-  visual.
+  unresolved; the live app's type scale is UNKNOWN. The follow-up
+  confirmed Jupiter's official brand-kit docs publish no hex values.
+- **Birdeye visual system:** colour, type, surfaces and motion are
+  entirely UNKNOWN from the sources available here; the follow-up
+  confirmed the official brand-assets page publishes logos only. Its
+  lessons in this file are structural (IA, tabs), not visual.
+- **Nansen visual system (app):** app surfaces, body type scale,
+  spacing and motion are still UNKNOWN; only the *brand* tokens and
+  brand fonts were verified in the follow-up. Its lessons remain
+  structural (AI transparency, dashboard grammar), not visual.
+- **Meteora app surfaces and typography:** still UNKNOWN; the brand
+  kit is logos only. Only the brand gradient/colour are corroborated
+  (INFERRED, not verified from the official file).
 - **Mobile behaviour:** verified only for Jupiter (review captures) and
   partially for Meteora (tablet column-dropping, sentence truncated in
   source); Birdeye and Nansen mobile behaviour is INFERRED from app
@@ -752,3 +827,17 @@ input for experts.
 - https://screensdesign.com/showcase/nansen-ai (7-screen breakdown)
 - https://nftevening.com/nansen-review/ (review, 2026)
 - https://www.nansenyn.top/ (tutorial)
+
+## Live-reference verification — follow-up sources (3 Dec 2026)
+
+- https://nansen.ai/brand (Nansen's own brand page — palette + type, VERIFIED as brand tokens)
+- https://react-web3-icons.vercel.app/icons/dex/meteora/ (Meteora icon record — gradient + brand colour, sourced from the official brand-kit SVG)
+- https://react-web3-icons.vercel.app/icons/tracker/nansen/ (Nansen icon record — brand colour #00ffa7, sourced from nansen.ai/brand)
+- https://github.com/MeteoraAg/brand-kit (public; contains meteora-v2/symbol/symbol.svg — file presence confirmed, gradient stops not read; raw SVG fetch timed out)
+- https://docs.meteora.ag/resources/miscellaneous/brand-kit (official docs — download-only, no hex)
+- https://docs.jup.ag/user-docs/more/brand-kit (official docs — download + labelling only, no hex)
+- https://birdeyeterminal.com/docs/brand-assets (official brand assets — logo variants only, no palette)
+- https://birdeyeterminal.com/ (Birdeye Terminal app — full token table as text, no CSS)
+- https://app.nansen.ai/ (Nansen app — no usable content via text fetch)
+- https://www.webdesignhot.com/design.md/jupiter/ (secondary extraction — full Jupiter token list; corroborated by the independent redesign tokens, still INFERRED)
+- https://jup-redesign.vercel.app/process (independent redesign audit — token list corroborating the extraction)
