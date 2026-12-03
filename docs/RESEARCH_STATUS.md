@@ -17,7 +17,7 @@ evidence), **INFERRED** (follows from verified facts), **UNKNOWN**
 | 3. Signal A experiment | 2 Dec | INCONCLUSIVE |
 | 4. $0 free-path assignment | 2 Dec, 18:52–19:15 WAT | Free path EXISTS (Route C); replay route FAILED |
 | 5. Trade-count survey | 2 Dec, 19:16–20:31 UTC | YES — a 3,000-pool cohort fits the CoinGecko cap |
-| Route C milestone: measurement classifications (track (c)) + multi-hop vault fix (track (a)) | 3 Dec | Classifications built (80 new tests); multi-hop fix in progress, NOT yet verified — 6 live tests failing on ACT/Pnut |
+| Route C milestone: measurement classifications (track (c)) + multi-hop vault fix (track (a)) + expanded validation (track (b)) | 3 Dec | Classifications built (80 new tests); multi-hop fix VERIFIED landed, full suite 310 passed, 0 failed; 15-pool sample 8 EXACT / 3 APPROXIMATE / 4 UNAVAILABLE; verdict CONDITIONAL NO for unrestricted cohort scale, CONDITIONAL GO for a scoped pilot (D-16) |
 
 **Standing position:** Signal A is UNVALIDATED. No predictive signal
 is validated. No historical population exists. No product is built.
@@ -322,43 +322,35 @@ track (a) (multi-hop vault discovery) in parallel. $0 spent.
   (pre-fix) measurements classify **APPROXIMATE**: at record time
   the intervening-activity check had not been run, so none may
   present itself as exact L(T).
-- **Tests:** 80 new tests (track (c)) — synthetic unit tests plus
-  offline historical-evidence integration tests (real multi-hop tx,
-  five-pool verdicts, recorded measurements). Full suite at
-  milestone time: baseline 204 passed, 0 failed (3 Dec, before
-  this milestone) → final run 307 collected, 301 passed, 6 failed.
-  The 6 failures are baseline live tests (ACT/Pnut in
-  `test_route_c_live.py` and `test_route_c_accuracy_live.py`)
-  failing on track (a)'s uncommitted `route_c.py` (see next
-  bullet) — NOT regressions from track (c): track (c)'s 80/80 pass
-  in isolation and in the full run, track (a)'s new
-  `test_vault_discovery.py` passes 23/23, and no file outside
-  track (c)'s own imports its module.
-- **Multi-hop vault fix — IN PROGRESS, NOT VERIFIED** (track (a)):
-  diagnosis committed (`research/signal_a/multihop_diagnosis.md`,
-  commit `f4a3d6a`): `find_vaults` identified vaults by owner+mint
-  only and refuses any Jupiter route through two Raydium pools
-  (two authority-owned WSOL balances). The fix design is layered —
-  Layer 1 binds vaults by address through the pool's own swap
-  instruction (Raydium AMM V4 / PumpSwap layouts, top-level and
-  inner instructions), Layer 2 falls back to owner+mint only when
-  it yields exactly one vault per side, Layer 3 fails loud — with
-  `identify_vaults` returning a `VaultIdentification` (method,
-  candidate lists, checks) attached to the result as
-  `vault_evidence`, and account indices resolved through the full
-  table (static keys + `loadedAddresses`). The implementation is
-  uncommitted and, as of this writing, **fails 6 live tests on the
-  ACT/Pnut boundary transactions**
-  (`VaultIdentificationError`: a swap instruction names vault
-  `8tWSYcoMmRjYUGcUoXEesV6kU6U1ikYcjEuaWMjC9pg3`, which has no
-  `postTokenBalances` entry). Multi-hop coverage must NOT be claimed
-  until track (a) lands a fix and the suite is green. CPMM/CLMM
-  vaults are not handled (UNKNOWN); ALT ordering is unverified live
-  (no saved transaction uses loaded addresses).
-- **Cohort-readiness verdict: PENDING** (D-16, for the coordinator's
-  synthesis — not decided by any track). The experiment-runner
-  wiring that stamps classifications onto measurements before the
-  Signal A experiment consumes them does not exist yet.
+- **Tests:** 80 new tests (track (c)) + 26 vault-discovery tests
+  (track (a)). Full suite at milestone end (coordinator's
+  independent run, 3 Dec 2026): **310 passed, 0 failed (67.37 s).**
+  The 6 live ACT/Pnut failures seen mid-milestone were the
+  18-account direct-swap shape (vaults at [5]/[6], `ammTargetOrders`
+  at [4]); fixed by the length-keyed layout in commit `3e7ab60`.
+- **Multi-hop vault fix — VERIFIED LANDED** (track (a), commit
+  `3e7ab60`): Layer 1 binds vaults by address through the pool's
+  swap instruction (Raydium AMM V4 length-keyed 17/18-account
+  layouts, PumpSwap), verified against `postTokenBalances`; Layer 2
+  owner+mint fallback only when unambiguous; Layer 3 fails loud.
+  All five saved boundary txs reproduce vault addresses/balances
+  exactly. Coverage: Raydium AMM V4 + PumpSwap only — LaunchLab
+  shapes unhandled, CPMM/CLMM unhandled (UNKNOWN), ALT ordering
+  unverified live (no saved transaction uses loaded addresses).
+- **Expanded validation — 15 pools** (track (b), commit `2922a11`):
+  8 EXACT, 3 APPROXIMATE, 4 UNAVAILABLE (see
+  `research/signal_a/expanded_validation.md`). Two corrections: M3
+  Chadmas $32,289.84 → $32,070.13 (−0.68%, boundary not
+  on-chain-last); I5 ABR-duplicate $115,741.13 → $0.00028 (−100%,
+  LP remove 2 s after a 24 h-stale boundary emptied the pool).
+  Queued L1/L2/I4 re-measurement (coordinator): all three still
+  REFUSED under the fixed code — LaunchLab/bonding curves remain
+  UNAVAILABLE (D-17).
+- **Cohort-readiness verdict: CONDITIONAL NO for unrestricted
+  cohort scale; CONDITIONAL GO for a scoped pilot** (D-16,
+  coordinator's synthesis). The experiment-runner wiring that stamps
+  classifications onto measurements before the Signal A experiment
+  consumes them does not exist yet.
 
 ## Open questions (carried forward)
 
@@ -369,11 +361,11 @@ track (a) (multi-hop vault discovery) in parallel. $0 spent.
    undecided — founder decision; see `docs/DECISIONS.md` D-11.)
 3. What is Route C's ground-truth accuracy for L(T) at cohort
    scale? (Five-pool accuracy answered — JOB/ABR/GROKTIMUS/Pnut
-   EXACT, ACT APPROXIMATE with a ~$3 bound; remaining: multi-hop
-   boundary frequency — the fix is in progress and unverified, 6
-   live tests failing on ACT/Pnut at 3 Dec 2026 — public-RPC
-   reliability at 3,000-pool scale, independent reserve
-   cross-check.)
+   EXACT, ACT APPROXIMATE with a ~$3 bound; 15-pool sample answered
+   8 EXACT / 3 APPROXIMATE / 4 UNAVAILABLE; remaining: multi-hop
+   boundary frequency — fix landed and verified, frequency at cohort
+   scale UNKNOWN — public-RPC reliability at 3,000-pool scale,
+   independent reserve cross-check.)
 4. Which CoinGecko tier unlocks the gated endpoints, and what is the
    exact daily-OHLCV depth rule? (UNKNOWN.)
 5. Can the secondary flag (unique traders < 100) be measured at $0,

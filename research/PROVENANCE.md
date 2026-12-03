@@ -129,3 +129,38 @@ failing on track (a)'s uncommitted `route_c.py` (see
 `docs/RESEARCH_STATUS.md` and D-14); track (c) 80/80 pass,
 track (a)'s `test_vault_discovery.py` 23/23 pass. No CoinGecko spend
 beyond the live-test calls inside the suite runs; $0 total.
+
+## 6. Created in this repo during the Route C milestone, continued (track (b) + coordinator synthesis, 3 Dec 2026)
+
+Correction to §5's test-suite record: the "301 passed, 6 failed"
+figure was track (c)'s run against track (a)'s then-uncommitted
+code. The final state, verified by track (a) and independently by
+the coordinator: **310 passed, 0 failed** (coordinator's run:
+67.37 s, 3 Dec 2026). The 6 failures were the 18-account
+direct-swap shape, fixed by the length-keyed layout in `3e7ab60`.
+
+| Repo path | Author track / commit | Date | sha256 | Status |
+|---|---|---|---|---|
+| `research/signal_a/multihop_diagnosis.md` | Track (a) / `f4a3d6a` (+ §11 addendum in `3e7ab60`) | 3 Dec 2026 | `26e65ef4943848ee341b3125f13727e7483d71805d2f3843d039d4ef1b13f019` | Initial diagnosis (committed before any code change); §11 corrects §6.2 (17- vs 18-account swap shapes) |
+| `src/tailproof/liquidity/route_c.py` | Track (a) / `3e7ab60` | 3 Dec 2026 | `39a46e20dc3b4d47…` (first 16 hex; full hash in git) | `identify_vaults()` Layer 1 instruction-layout (Raydium AMM V4 length-keyed, PumpSwap) + Layer 2 owner-unique + Layer 3 fail-loud; `VaultIdentification` return contract |
+| `src/tailproof/providers/solana_rpc/client.py` | Track (a) / `3e7ab60` | 3 Dec 2026 | `5951a225ed32b758…` | `resolve_account_keys()` (static + loaded-writable + loaded-readonly) |
+| `tests/unit/test_vault_discovery.py` | Track (a) / `3e7ab60` | 3 Dec 2026 | `9543bcb69d491a5d…` | 26 tests (real multi-hop + direct boundary txs; pre-fix vs post-fix via `git stash`) |
+| `evidence/route_c_accuracy_20261202/ACT_true_boundary_tx_3kBXwsNv.json` | Track (a) / `3e7ab60` | 3 Dec 2026 | `ba3717e4…` (per track (a) report) | Corrected ACT boundary tx (public RPC, $0) |
+| `evidence/route_c_accuracy_20261202/Pnut_true_boundary_tx_3e6oshYGGBtg.json` | Track (a) / `3e7ab60` | 3 Dec 2026 | `79414076…` (per track (a) report) | Corrected Pnut boundary tx (public RPC, $0) |
+| `research/signal_a/expanded_validation.md` | Track (b) / `2922a11` | 3 Dec 2026 | `58957a0bf155b1e3…` | 15-pool validation report; M3 + I5 corrections; per-pool classifications |
+| `scripts/validate_route_c_sample.py` | Track (b) / `2922a11` | 3 Dec 2026 | `dde8c0596090b98d…` | Offline recomputation; 71 checks passed, 0 failed |
+| `evidence/route_c_validation_20261203/` | Track (b) / `2922a11` | 3 Dec 2026 | `SAMPLE.json  f9fd1ff32fbbd101…`; 38 files total | Per-pool routec/investigation/walk evidence (see `SAMPLE.json` for the design) |
+| `scripts/remeasure_queued_pools.py` | Coordinator / (this synthesis commit — see git log) | 3 Dec 2026 | — (this commit) | Re-ran fixed `identify_vaults` on saved L1/L2/I4 boundary txs; all three REFUSED (see addendum) |
+| `evidence/route_c_validation_20261203/remeasure_L1_L2_I4_20261203T041500Z.json` | Coordinator / (this synthesis commit) | 3 Dec 2026 | `e102e92f3bdef9431beb36607cd41aa768756b227dcf05dfc8f6941776239791` | Queued re-measurement results (L1/L2/I4 REFUSED) |
+| `research/signal_a/expanded_validation_ADDENDUM_2026-12-03.md` | Coordinator / (this synthesis commit) | 3 Dec 2026 | — (this commit) | Queue closure: fix covers Raydium AMM V4 + PumpSwap only (D-17) |
+| `docs/DELIVERY_2026-12-03_ROUTE_C.md` | Coordinator / (this synthesis commit) | 3 Dec 2026 | — (this commit) | Milestone delivery report (14 deliverables) |
+| `docs/DECISIONS.md` | Coordinator / (this synthesis commit) | 3 Dec 2026 | — (this commit) | D-16 verdict (CONDITIONAL NO / CONDITIONAL GO scoped pilot), D-17, D-18 |
+| `docs/RESEARCH_STATUS.md` | Coordinator / (this synthesis commit) | 3 Dec 2026 | — (this commit) | Milestone section + at-a-glance + open questions updated to final state |
+| `AGENTS.md` | Coordinator / (this synthesis commit) | 3 Dec 2026 | — (this commit) | Stale GitHub lines corrected; shared-file ownership wording reconciled |
+
+CoinGecko usage at synthesis: **4,206 / 500,000 calls used**
+(read live by the coordinator, 3 Dec 2026). Sequence of `/key`
+readings this milestone: 3,989 (delivery synthesis) → 4,012
+(track (b) start) → 4,178 (track (a) finish) → 4,205
+(track (b) finish) → 4,206 (coordinator synthesis). Total
+milestone spend: 217 calls, all live-test and probe calls. $0 total.

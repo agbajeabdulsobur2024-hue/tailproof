@@ -70,12 +70,21 @@ way to avoid saying which one you mean when it matters.
   secure connectors (`custom.coingecko`, `custom.birdeye`) or in
   `.env`, which is gitignored. `.env.example` carries placeholders
   only.
-- **No GitHub writes until the manual step is done.** The private
-  repo `agbajeabdulsobur2024-hue/tailproof` could not be created via
-  the GitHub App (403 "Resource not accessible by integration" on
-  `create_repository`, 2 Dec 2026). The user must create the empty
-  private repo on github.com first. Do not attempt any GitHub write.
-  Local commits only; do not push (no remote exists).
+- **GitHub remote exists; push with the dedicated key.** The private
+  repo `agbajeabdulsobur2024-hue/tailproof` exists (created manually
+  by the user, 3 Dec 2026) with remote `origin`
+  (`git@github.com:agbajeabdulsobur2024-hue/tailproof.git`), branch
+  `main`, pushed and in sync. Git remote operations REQUIRE the
+  dedicated GitHub-only key
+  (`~/.ssh/id_github_tailproof`, fingerprint
+  `SHA256:Cb87Kf//zqnrWpPITyrnwZ4+s3hHDsiyq+FvtYXjMCU`) via the env
+  var `GIT_SSH_COMMAND='ssh -i /home/hatch/.ssh/id_github_tailproof
+  -o IdentitiesOnly=yes'` on every invocation. The default key
+  (`~/.ssh/id_ed25519`) is the VPS key; GitHub rejects it, and it
+  must never be used for GitHub. Do NOT try to persist
+  `core.sshCommand` in `.git/config` — the runtime sanitises the
+  config file and drops it; use the env var each time. Tailproof
+  stays totally away from the Scout VPS environment.
 - **Do not modify the research workspace.** Read
   `~/workspace/tailproof-feasibility/`, `~/workspace/tailproof-validation/`,
   `~/workspace/tailproof-experiment/`; copy from them, never edit
@@ -102,7 +111,12 @@ way to avoid saying which one you mean when it matters.
   `src/tailproof/identity/`, `evidence/manifests/`). Shared files
   (`AGENTS.md`, `README.md`, `docs/DECISIONS.md`,
   `research/PROVENANCE.md`) are edited only by the coordinator
-  during synthesis, with the change noted in the commit message.
+  during synthesis, with the change noted in the commit message —
+  except that during a milestone a track may edit a shared file
+  only when the coordinator explicitly assigned it that file, and
+  the coordinator reconciles it at synthesis (this exception was
+  exercised in the Route C milestone, 3 Dec 2026; the coordinator
+  reconciled it in the synthesis commit).
   Earlier wording that assigned whole trees to one track is
   superseded by this split (corrected 3 Dec 2026).
 - Read `docs/RESEARCH_STATUS.md`, `docs/DATA_SOURCES.md`, and
@@ -121,9 +135,13 @@ way to avoid saying which one you mean when it matters.
   `trades/range` with ISO dates + public-RPC `getTransaction`);
   VERIFIED on five pools, ground-truth accuracy still open.
 - CoinGecko paid key: plan `"Other"`, 500 req/min, 500,000 calls/mo;
-  3,744 used at end of the trade-count survey. Birdeye free key:
+  4,206 used at Route C milestone synthesis (3 Dec 2026). Birdeye free key:
   Standard, 30,000 CU/mo; liquidity endpoints 401-gated to Lite.
 - Population frame: unsolved. Active work is the Route A one-day Old
   Faithful test (1 Oct 2026) — see `docs/DECISIONS.md` D-05.
-- Local repo: branch `main`, no remote. See `docs/DECISIONS.md` D-07
-  for the exact remaining GitHub step.
+- Local repo: branch `main`, remote `origin`, pushed and in sync
+  (see the GitHub bullet above). Route C milestone complete
+  3 Dec 2026: multi-hop vault fix verified, 15-pool validation,
+  EXACT/APPROXIMATE/UNAVAILABLE classifications; verdict CONDITIONAL
+  NO for unrestricted cohort scale, CONDITIONAL GO for a scoped
+  pilot (D-16).

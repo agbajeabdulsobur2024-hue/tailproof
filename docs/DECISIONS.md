@@ -368,14 +368,51 @@ in progress (uncommitted) when the classifier was written — if
 track (a) renames fields, update the reader in
 `classify_measurement`, not `route_c.py`.
 
-## D-16 — Cohort-readiness verdict: PENDING (coordinator's synthesis)
+## D-16 — Cohort-readiness verdict: CONDITIONAL NO for unrestricted cohort scale; CONDITIONAL GO for a scoped pilot (coordinator's synthesis, 3 Dec 2026)
 
-The cohort-readiness verdict is NOT decided by any track. It is
-for the coordinator's synthesis, on the basis of this milestone's
-evidence — including the multi-hop fix status (D-14: in progress,
-unverified, 6 live tests failing on ACT/Pnut) and the
-classification coverage (D-15). Do not present the cohort as ready
-until the verdict is recorded here.
+Recorded by the coordinator on the basis of this milestone's evidence
+(delivery report `docs/DELIVERY_2026-12-03_ROUTE_C.md`).
+
+- **Multi-hop fix (D-14): VERIFIED landed.** The 6 live ACT/Pnut
+  failures are fixed (length-keyed 17/18-account layouts); full suite
+  310 passed, 0 failed (coordinator's independent run).
+- **Classifications (D-15): VERIFIED landed.** 15-pool sample: 8 EXACT,
+  3 APPROXIMATE, 4 UNAVAILABLE; non-EXACT excluded by default.
+- **Verdict:** Route C is NOT ready for unrestricted cohort-scale use.
+  It IS ready for a **scoped pilot cohort restricted to Raydium AMM V4
+  + PumpSwap SOL-quote pools**, with classification gating enforced.
+  Full multi-program cohort use requires the D-17 decisions
+  (LaunchLab shapes or explicit exclusion; bonding-curve methodology)
+  plus boundary-Trade saving (D-18), a multi-hop frequency survey,
+  RPC reliability at cohort scale, and an independent reserve
+  cross-check. Do NOT build the Feb–Sep indexer yet. Do NOT run the
+  Signal A backtest yet.
+
+## D-17 — LaunchLab and bonding-curve scope (coordinator, 3 Dec 2026)
+
+Route C as implemented covers Raydium AMM V4 + PumpSwap SOL-quote
+pools only (VERIFIED: re-measurement of the queued L1/L2/I4 cases
+against the fixed code still refuses all three —
+`evidence/route_c_validation_20261203/remeasure_L1_L2_I4_20261203T041500Z.json`).
+LaunchLab pools (L1/L2) are UNAVAILABLE because their instruction
+shapes are not in `_layout_for`; bonding curves (I4) are structurally
+out of the two-sided vault model (no WSOL vault; 59–94% side gaps);
+Meteora USDC-quote pools (X1) are out of the SOL-quote design.
+Founder decision required: either add LaunchLab instruction shapes
+(with the LaunchLab IDL re-verified the way track (a) verified
+PumpSwap) or define the pilot cohort to exclude LaunchLab pools and
+bonding curves explicitly. Do not silently include UNAVAILABLE pools
+in any cohort.
+
+## D-18 — Boundary Trade object must be saved with every future measurement (coordinator, 3 Dec 2026)
+
+Boundary trade USD prices are saved nowhere (originals or new pools)
+— only derived `sol_usd` / `token_usd` — so corrected USD totals
+reproduce arithmetically but prices cannot be re-derived offline
+(track (b) finding). From this decision onward, every Route C
+measurement must save the boundary `Trade` object alongside the
+vault evidence. Existing measurements are not rewritten; the gap is
+recorded here.
 
 ## Superseded
 

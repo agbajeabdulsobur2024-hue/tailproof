@@ -1,0 +1,30 @@
+{
+ "code_version": "3e7ab60",
+ "method": "identify_vaults",
+ "cases": [
+  {
+   "code": "L1",
+   "pool": "AJrxQgRskBFfwz4TkQQcqUNzFsJe6G1f76NvJz2uwZWP",
+   "token_mint": "Fv5S2NZbYFC8mT21BaZQ8iw5GRiwjRLmoWxookyR6rZR",
+   "boundary_tx": "hZSEpRLsu7iWvehoxRtZj94bynMxS1FBq2XfwNAiK4nZQMs9nCZKGTVaXfwStyxU3mseM75akkySyL23kute4LL",
+   "outcome": "REFUSED",
+   "error": "expected exactly 1 SOL vault and 1 token vault for pool AJrxQgRskBFfwz4TkQQcqUNzFsJe6G1f76NvJz2uwZWP; found 0 SOL and 0 token vaults among pool/authority-owned balances, and no swap instruction names this pool"
+  },
+  {
+   "code": "L2",
+   "pool": "5MgC5q1wPQQqNkf4ms7nZCjvgK5dC3MaifB1tN6Uvy5a",
+   "token_mint": "3fHNF75ArhodnM4ojtNWBtBZ5fv7vh7ZpLoKac3Ezp5x",
+   "boundary_tx": "ufdUbTujUV5gL5TJ1SPS1J5VdtmZkWBkNsjufSWMKkBqqhNetL2uEak9cayHTp1eGCaMJa7QZVTY43PePSxXou3",
+   "outcome": "REFUSED",
+   "error": "expected exactly 1 SOL vault and 1 token vault for pool 5MgC5q1wPQQqNkf4ms7nZCjvgK5dC3MaifB1tN6Uvy5a; found 0 SOL and 0 token vaults among pool/authority-owned balances, and no swap instruction names this pool"
+  },
+  {
+   "code": "I4",
+   "pool": "HgqBvdmsoZfMEAwK2NQeK92p9QLLnf6qLgF8pu83BdpM",
+   "token_mint": "6wypr7QfYzmN3aQ7JnCXLgBWCQZDJ2uGGHuw3Kq7pump",
+   "boundary_tx": "2U33YWu1z3u2rSAjFZ5KX7FDuRgbdCYj1iPp9Ez4pwGDh9UeVBMcCX4PF9KFJw4SppGACQSLEbp3cqDHi5pbgSVS",
+   "outcome": "REFUSED",
+   "error": "expected exactly 1 SOL vault and 1 token vault for pool HgqBvdmsoZfMEAwK2NQeK92p9QLLnf6qLgF8pu83BdpM; found 0 SOL and 1 token vaults among pool/authority-owned balances, and no swap instruction names this pool"
+  }
+ ]
+}
