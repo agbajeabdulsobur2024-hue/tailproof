@@ -236,6 +236,147 @@ accuracy work is cohort-scale (multi-hop frequency, RPC reliability).
 One open defect remains: `find_vaults` refuses multi-hop Raydium
 routes (fail-loud, never wrong data).
 
+## D-14 — Vault-identification method (track (a), 3 Dec 2026)
+
+**Method, as recorded from track (a)'s code and diagnosis
+(`research/signal_a/multihop_diagnosis.md`, commit `f4a3d6a`;
+implementation in progress, uncommitted at time of writing):**
+`identify_vaults(tx, pool_address, token_mint)` is layered and
+fail-loud, never guessing a vault address and never using another
+pool's balances:
+
+- **Layer 1 — instruction layout (primary).** Scan top-level and
+  inner instructions for a known AMM swap program (Raydium AMM V4
+  `675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8`, PumpSwap
+  `pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA`) whose pool
+  position equals `pool_address`; take its two vault positions
+  (Raydium: accounts[1] = pool, accounts[4]/[5] = vaults;
+  PumpSwap: accounts[0] = pool, accounts[7]/[8] = vaults; which
+  vault is SOL vs token is determined by balance mint, not
+  position). Every pool-matching instruction must agree on the
+  same vault pair. Each bound vault is verified in
+  `postTokenBalances` (owner ∈ {pool, Raydium authority}, mint ∈
+  {WSOL, token mint}, exactly one of each). The Jupiter
+  top-level `SharedAccountsRoute` instruction must NOT be used for
+  this: its account list concatenates both hops. Success → method
+  `instruction_layout`.
+- **Layer 2 — owner-unique (legacy, preserved).** If no swap
+  instruction for the pool is found, the owner+mint scan is
+  accepted only when it yields exactly one SOL vault and exactly
+  one token vault. Success → method `owner_unique`.
+- **Layer 3 — fail loud.** Conflicting layout instructions, layout
+  vaults failing balance verification, ambiguous owner matches with
+  no resolving instruction, missing balances, or an out-of-range
+  account index raise `VaultIdentificationError`. Never take the
+  first match.
+
+**Return contract:** `identify_vaults` returns a
+`VaultIdentification` (`pool`, `token_mint`, `method`,
+`sol_vault`, `token_vault`, `pool_instructions`,
+`candidate_sol_vaults`, `candidate_token_vaults`, `checks` — a
+returned instance always has every check True). `find_vaults`
+keeps its `(sol_vault, token_vault)` signature and delegates to
+`identify_vaults`. `measure_boundary_liquidity` attaches the
+identification as `RouteCResult.vault_evidence`, serialised by
+`to_dict()` as a nested dict. Account indices resolve through
+`resolve_account_keys` (`providers/solana_rpc/client.py`): static
+`accountKeys` + `meta.loadedAddresses.writable` +
+`meta.loadedAddresses.readonly`, in that order.
+
+**Verified layouts (track (a), real transactions):** Raydium AMM V4
+swap layout verified on the ACT multi-hop tx (both hops), the ACT
+boundary tx and the Pnut boundary tx; PumpSwap layout verified on
+the ABR, JOB and GROKTIMUS boundary txs. **NOT handled:** Raydium
+CPMM/CLMM vault ownership and layouts are UNKNOWN (no CPMM/CLMM
+transaction in repo evidence); a CPMM/CLMM boundary trade fails
+loud. **UNKNOWN:** ALT ordering (no saved transaction uses loaded
+addresses — verified: `loadedAddresses` key absent from all five
+saved boundary transactions' `meta`); multi-hop frequency at
+cohort scale.
+
+**Status (3 Dec 2026, at track (c)'s finish): IN PROGRESS, NOT
+VERIFIED.** The diagnosis is committed; the implementation is
+uncommitted, and the working-tree code fails 6 live tests on the
+ACT/Pnut boundary transactions (`VaultIdentificationError`: a swap
+instruction names vault
+`8tWSYcoMmRjYUGcUoXEesV6kU6U1ikYcjEuaWMjC9pg3`, which has no
+`postTokenBalances` entry). Multi-hop coverage must not be claimed
+until track (a) lands a fix and the suite is green.
+
+## D-15 — Measurement classifications (track (c), 3 Dec 2026)
+
+**Decision (rules, version `2026-12-03.1`, implemented in
+`src/tailproof/liquidity/classifications.py`):** every Route C
+measurement carries one of three outcomes, decided by
+`classify_measurement()` over the measurement dict plus evidence
+fields:
+
+- **EXACT** — required transaction + vault evidence available; no
+  unexplained intervening balance changes; both sides reconcile;
+  valuation methodology sufficiently supported. Concretely: vaults
+  identified unambiguously; boundary verified as the on-chain-last
+  vault-touching transaction ≤ T; intervening activity checked with
+  zero LP events and no unexplained changes; side gap ≤ 2%;
+  valuation from the boundary trade's own prices. A stale boundary
+  (> 300 s before T) does not downgrade an otherwise EXACT
+  measurement when on-chain-last is verified.
+- **APPROXIMATE** — a defensible estimate exists; a known limitation
+  or uncertainty remains; the uncertainty is quantified or bounded
+  where possible. Concretely: intervening activity not checked;
+  same-second ordering ambiguity with a quantified error bound
+  (the ACT case: ~$3 on the total); side gap > 2%; stale boundary
+  without on-chain-last verification; duplicate boundary-trade
+  record; valuation from a source other than the boundary trade.
+- **UNAVAILABLE** — required evidence missing or contradictory;
+  the system cannot safely establish liquidity at T. Concretely:
+  no boundary trade / transaction, missing or unresolved vaults,
+  ambiguous vault selection, vault mint/ownership/decimal
+  mismatches, missing prices, missing side gap, an LP event in
+  (boundary, T], an unexplained intervening change, or an ordering
+  ambiguity with no error bound.
+
+**Thresholds (recorded, not fitted):** side-gap EXACT limit 2%
+(matches `route_c.py`'s `large_side_gap` flag); stale-boundary
+limit 300 s (matches `route_c.py`'s `stale_boundary` flag).
+Valuation uncertainty of the USD total is roughly half the side
+gap (accuracy investigation §6).
+
+**Rules (binding):** approximate/unavailable measurements must
+NEVER silently enter the experiment as exact. `attach_classification()`
+stamps the classification, reasons and rule version onto every
+measurement in experiment output. `aggregate_measurements()`
+computes totals over EXACT measurements only by default; including
+non-EXACT measurements requires an explicit loud opt-in
+(`include_non_exact=True` plus a non-empty `non_exact_reason`),
+and they are then reported in a separately labelled section, never
+blended into the headline total. `require_exact()` raises instead
+of letting a caller silently consume a non-EXACT measurement.
+
+**Five-pool verdicts under these rules (VERIFIED against the
+accuracy investigation record):** JOB/ABR/GROKTIMUS/Pnut EXACT;
+ACT APPROXIMATE (same-second ambiguity, ~$3 bound). The five
+recorded (pre-fix) measurements are APPROXIMATE (intervening
+activity unchecked at record time).
+
+**Integration point (open, for synthesis):** the classifier reads
+track (a)'s nested `vault_evidence` and the flat aliases; it does
+not import `route_c`. The experiment-runner call site that stamps
+classifications onto measurements before the Signal A experiment
+consumes them does not exist yet (belongs in
+`src/tailproof/experiments/`). Track (a)'s return shape was still
+in progress (uncommitted) when the classifier was written — if
+track (a) renames fields, update the reader in
+`classify_measurement`, not `route_c.py`.
+
+## D-16 — Cohort-readiness verdict: PENDING (coordinator's synthesis)
+
+The cohort-readiness verdict is NOT decided by any track. It is
+for the coordinator's synthesis, on the basis of this milestone's
+evidence — including the multi-hop fix status (D-14: in progress,
+unverified, 6 live tests failing on ACT/Pnut) and the
+classification coverage (D-15). Do not present the cohort as ready
+until the verdict is recorded here.
+
 ## Superseded
 
 - **Broad "cheapest path" assignment (2 Dec 2026 evening):** five

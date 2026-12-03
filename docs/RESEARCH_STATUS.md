@@ -1,10 +1,12 @@
 # Tailproof — Research Status
 
-**Updated: 2 Dec 2026.** Faithful summary of all five research phases.
-Full reports are imported under `research/` and `evidence/reports/`;
-this file summarises them and does not replace them. Labels:
-**VERIFIED** (checked against primary evidence), **INFERRED** (follows
-from verified facts), **UNKNOWN** (cannot be established).
+**Updated: 3 Dec 2026.** Faithful summary of all five research phases
+plus the Route C milestone (measurement classifications + multi-hop
+vault fix, 3 Dec 2026). Full reports are imported under `research/`
+and `evidence/reports/`; this file summarises them and does not
+replace them. Labels: **VERIFIED** (checked against primary
+evidence), **INFERRED** (follows from verified facts), **UNKNOWN**
+(cannot be established).
 
 ## At a glance
 
@@ -15,6 +17,7 @@ from verified facts), **UNKNOWN** (cannot be established).
 | 3. Signal A experiment | 2 Dec | INCONCLUSIVE |
 | 4. $0 free-path assignment | 2 Dec, 18:52–19:15 WAT | Free path EXISTS (Route C); replay route FAILED |
 | 5. Trade-count survey | 2 Dec, 19:16–20:31 UTC | YES — a 3,000-pool cohort fits the CoinGecko cap |
+| Route C milestone: measurement classifications (track (c)) + multi-hop vault fix (track (a)) | 3 Dec | Classifications built (80 new tests); multi-hop fix in progress, NOT yet verified — 6 live tests failing on ACT/Pnut |
 
 **Standing position:** Signal A is UNVALIDATED. No predictive signal
 is validated. No historical population exists. No product is built.
@@ -293,6 +296,70 @@ and in `docs/DECISIONS.md` (D-10 to D-13).
    accuracy work; Old Faithful data is public but extraction
    needs substantial infrastructure.
 
+## Route C milestone — measurement classifications + multi-hop fix (3 Dec 2026)
+
+Work: track (c) (classifications + tests + docs/provenance) and
+track (a) (multi-hop vault discovery) in parallel. $0 spent.
+
+- **Measurement classifications — BUILT** (track (c),
+  `src/tailproof/liquidity/classifications.py`, rules v2026-12-03.1,
+  decisions D-15): every Route C measurement now carries an explicit
+  outcome — EXACT / APPROXIMATE / UNAVAILABLE — decided from the
+  measurement dict plus evidence fields (intervening-walk findings,
+  on-chain-last verification, vault-identification method and
+  candidate lists, same-second findings). Aggregation defaults to
+  EXACT-only; including non-EXACT measurements requires a loud
+  opt-in and they are reported separately, never blended into the
+  headline total. The classifier reads track (a)'s nested
+  `vault_evidence` (`VaultIdentification`: method,
+  `candidate_*_vaults`, `checks`) and the flat aliases.
+- **Five-pool classifications (VERIFIED against the accuracy
+  investigation record):** corrected L(T) — ACT $749,581,
+  JOB $131,860, ABR $3,802,283, GROKTIMUS $84,454, Pnut $93,302 —
+  classify as JOB/ABR/GROKTIMUS/Pnut **EXACT** (up to valuation
+  uncertainty ~±0.8%) and ACT **APPROXIMATE** (same-second ordering
+  ambiguity, error bounded ~$3 on the total). The five RECORDED
+  (pre-fix) measurements classify **APPROXIMATE**: at record time
+  the intervening-activity check had not been run, so none may
+  present itself as exact L(T).
+- **Tests:** 80 new tests (track (c)) — synthetic unit tests plus
+  offline historical-evidence integration tests (real multi-hop tx,
+  five-pool verdicts, recorded measurements). Full suite at
+  milestone time: baseline 204 passed, 0 failed (3 Dec, before
+  this milestone) → final run 307 collected, 301 passed, 6 failed.
+  The 6 failures are baseline live tests (ACT/Pnut in
+  `test_route_c_live.py` and `test_route_c_accuracy_live.py`)
+  failing on track (a)'s uncommitted `route_c.py` (see next
+  bullet) — NOT regressions from track (c): track (c)'s 80/80 pass
+  in isolation and in the full run, track (a)'s new
+  `test_vault_discovery.py` passes 23/23, and no file outside
+  track (c)'s own imports its module.
+- **Multi-hop vault fix — IN PROGRESS, NOT VERIFIED** (track (a)):
+  diagnosis committed (`research/signal_a/multihop_diagnosis.md`,
+  commit `f4a3d6a`): `find_vaults` identified vaults by owner+mint
+  only and refuses any Jupiter route through two Raydium pools
+  (two authority-owned WSOL balances). The fix design is layered —
+  Layer 1 binds vaults by address through the pool's own swap
+  instruction (Raydium AMM V4 / PumpSwap layouts, top-level and
+  inner instructions), Layer 2 falls back to owner+mint only when
+  it yields exactly one vault per side, Layer 3 fails loud — with
+  `identify_vaults` returning a `VaultIdentification` (method,
+  candidate lists, checks) attached to the result as
+  `vault_evidence`, and account indices resolved through the full
+  table (static keys + `loadedAddresses`). The implementation is
+  uncommitted and, as of this writing, **fails 6 live tests on the
+  ACT/Pnut boundary transactions**
+  (`VaultIdentificationError`: a swap instruction names vault
+  `8tWSYcoMmRjYUGcUoXEesV6kU6U1ikYcjEuaWMjC9pg3`, which has no
+  `postTokenBalances` entry). Multi-hop coverage must NOT be claimed
+  until track (a) lands a fix and the suite is green. CPMM/CLMM
+  vaults are not handled (UNKNOWN); ALT ordering is unverified live
+  (no saved transaction uses loaded addresses).
+- **Cohort-readiness verdict: PENDING** (D-16, for the coordinator's
+  synthesis — not decided by any track). The experiment-runner
+  wiring that stamps classifications onto measurements before the
+  Signal A experiment consumes them does not exist yet.
+
 ## Open questions (carried forward)
 
 1. Can Signal A beat the cohort base rate out-of-sample? (Gate 1 —
@@ -301,9 +368,12 @@ and in `docs/DECISIONS.md` (D-10 to D-13).
    tested window; full-day reconstruction and Feb–Sep build host
    undecided — founder decision; see `docs/DECISIONS.md` D-11.)
 3. What is Route C's ground-truth accuracy for L(T) at cohort
-   scale? (Five-pool accuracy answered — see correction 1 above;
-   remaining: multi-hop boundary frequency, public-RPC reliability
-   at 3,000-pool scale, independent reserve cross-check.)
+   scale? (Five-pool accuracy answered — JOB/ABR/GROKTIMUS/Pnut
+   EXACT, ACT APPROXIMATE with a ~$3 bound; remaining: multi-hop
+   boundary frequency — the fix is in progress and unverified, 6
+   live tests failing on ACT/Pnut at 3 Dec 2026 — public-RPC
+   reliability at 3,000-pool scale, independent reserve
+   cross-check.)
 4. Which CoinGecko tier unlocks the gated endpoints, and what is the
    exact daily-OHLCV depth rule? (UNKNOWN.)
 5. Can the secondary flag (unique traders < 100) be measured at $0,
