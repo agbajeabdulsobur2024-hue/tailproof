@@ -12,7 +12,6 @@
  */
 import type {
   AssistantResponse,
-  HealthResponse,
   Investigation,
   InvestigationSummary,
 } from "./types";
@@ -37,12 +36,6 @@ async function parseError(res: Response): Promise<Error> {
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) throw await parseError(res);
   return (await res.json()) as T;
-}
-
-/** Backend health, including live CoinGecko usage (or unavailable). */
-export async function fetchHealth(): Promise<HealthResponse> {
-  const res = await fetch("/api/health", { cache: "no-store" });
-  return json<HealthResponse>(res);
 }
 
 /** Start an investigation. Returns 202 with the investigation id. */
@@ -91,18 +84,6 @@ export async function sendAssistantMessage(body: {
 /** Server-side only: absolute backend base for server components. */
 export function serverApiBase(): string {
   return API_INTERNAL_URL.replace(/\/$/, "");
-}
-
-export async function fetchHealthServer(): Promise<HealthResponse | null> {
-  try {
-    const res = await fetch(`${serverApiBase()}/health`, {
-      cache: "no-store",
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as HealthResponse;
-  } catch {
-    return null;
-  }
 }
 
 export async function fetchRecentServer(

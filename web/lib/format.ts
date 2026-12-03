@@ -90,6 +90,42 @@ export function jupiterTokenUrl(mint: string): string {
   return `https://jup.ag/tokens/${mint}`;
 }
 
+/**
+ * Measurement scope — the display wording for the pool-eligibility
+ * scope (settled founder decision, 3 Dec 2026). The verbatim scope
+ * definition, preserved everywhere it appears:
+ * "Raydium AMM V4 / PumpSwap SOL-quote only".
+ * The source record (engine `not_measured_reason`) still carries
+ * the internal wording "D-19 Route C scope" for traceability; the
+ * change is presentation only — the engine field is unchanged.
+ */
+export const MEASUREMENT_SCOPE = "measurement scope";
+export const MEASUREMENT_SCOPE_DEFINITION =
+  "Raydium AMM V4 / PumpSwap SOL-quote only";
+
+/** Display translation for engine text: internal decision IDs never
+ *  reach the user. Only the known scope phrases are replaced. */
+export function displayScopeText(text: string | null | undefined): string {
+  if (!text) return "";
+  return text
+    .replaceAll("D-19 Route C scope", MEASUREMENT_SCOPE)
+    .replaceAll("D-19 scope", MEASUREMENT_SCOPE)
+    .replaceAll("D-19", MEASUREMENT_SCOPE);
+}
+
+/**
+ * SHA-256 display truncation, kept from the Direction 1 prototype
+ * (settled decision, 3 Dec 2026): first 8 hex + ellipsis + last 6,
+ * e.g. `848f027f…db5e9d`. The full 64-character hash is always
+ * available via the copy button next to it; filenames, sizes and
+ * retrieval timestamps are shown in full.
+ */
+export function truncateHash(hash: string | null | undefined): string {
+  if (!hash) return UNKNOWN;
+  if (hash.length <= 20) return hash;
+  return `${hash.slice(0, 8)}…${hash.slice(-6)}`;
+}
+
 /** Base58 Solana mint validation, mirroring the backend (32–44 chars). */
 const B58 = new Set("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz");
 

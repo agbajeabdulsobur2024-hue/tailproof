@@ -10,16 +10,6 @@
 
 export type InvestigationStatus = "running" | "completed" | "failed";
 
-export interface HealthResponse {
-  status: string;
-  version?: string;
-  coingecko?: {
-    status?: string;
-    used: number | null;
-    limit: number;
-  };
-}
-
 export interface InvestigationSummary {
   investigation_id: string;
   status: InvestigationStatus;

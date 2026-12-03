@@ -36,8 +36,10 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     return [
-      // Backend health lives at /health; expose it same-origin so the
-      // UI can show live CoinGecko usage without a direct backend call.
+      // Backend health lives at /health. The rewrite stays for
+      // operational use, but the UI no longer displays backend
+      // status or CoinGecko usage (customer-facing information
+      // principle) — nothing in web/ calls /api/health.
       { source: "/api/health", destination: `${API_INTERNAL_URL}/health` },
       {
         source: "/api/investigate",

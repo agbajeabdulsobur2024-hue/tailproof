@@ -1,39 +1,60 @@
 @import "tailwindcss";
 
 /*
- * Tailproof visual direction (brief §6, governs):
- * deep charcoal / near-black ground, graphite surfaces, restrained
- * electric lime accent, white / soft-grey type, hairline borders,
- * restrained motion. Premium intelligence workspace — NOT a generic
- * crypto dashboard, trading-signals site, or generic AI chatbot.
+ * Tailproof visual direction v2 — editorial research workspace,
+ * light "paper" theme (founder decision, 3 Dec 2026 ~14:24 WAT).
  *
- * Tailwind v4 theme tokens. Surfaces stay dark in both colour
- * schemes: this app is dark-only by design, so there is no light
- * theme to fall back to.
+ * This SUPERSEDES the Phase A1 Obsidian/Lime direction in
+ * docs/DESIGN_DIRECTION.md (dark ground, lime accent). That spec is
+ * kept in the repo as history; the latest explicitly approved
+ * decision governs, and this file implements it. The product reads
+ * like a premium research note / financial statement, not a
+ * dashboard: paper ground, white surfaces, hairline dividers,
+ * one restrained deep-teal accent, serif for report prose and
+ * headlines, system sans for UI, monospace for addresses, hashes
+ * and figures (tabular numerals).
+ *
+ * Single light theme for this milestone. Tokens are CSS variables
+ * in Tailwind 4 @theme, so a dark variant is a future one-line
+ * addition — no second theme is built now.
+ *
+ * Semantic colours are muted and never carry meaning alone:
+ * VERIFIED deep green, OBSERVED ink blue, INFERRED amber-brown,
+ * UNKNOWN neutral grey. Up/down green/red only ever appear with
+ * an arrow or ± sign, never colour alone.
+ *
+ * Class names are the same semantic tokens the v1 components use
+ * (ink / surface / fg / accent / line / warn / danger / info), so
+ * existing components re-theme by changing these values — no
+ * component needs a colour rewrite to adopt the new direction.
  */
 @theme {
-  --color-ink: #0a0a0b; /* page ground — near-black */
-  --color-surface: #121214; /* graphite card surface */
-  --color-surface-2: #17171a; /* raised surface */
-  --color-surface-3: #1e1e22; /* hover / input surface */
-  --color-line: #26262b; /* hairline borders and dividers */
-  --color-line-strong: #34343b;
-  --color-fg: #f4f4f5; /* primary type — near-white */
-  --color-fg-muted: #a1a1aa; /* soft-grey secondary type */
-  --color-fg-faint: #71717a; /* tertiary type */
-  --color-accent: #a3e635; /* restrained electric lime */
-  --color-accent-dim: #84cc16;
-  --color-accent-ink: #1a2e05; /* dark text on a lime fill */
-  --color-warn: #fbbf24; /* amber — INSUFFICIENT EVIDENCE / PARTIAL */
-  --color-danger: #f87171; /* errors / failed */
-  --color-info: #7dd3fc; /* informational notes */
+  --color-ink: #faf9f6; /* page ground — paper */
+  --color-surface: #ffffff; /* surface — white */
+  --color-surface-2: #f3f1ec; /* raised surface */
+  --color-surface-3: #e9e6de; /* hover / input surface */
+  --color-line: #e5e2da; /* hairline borders and dividers */
+  --color-line-strong: #cfccc0;
+  --color-fg: #191817; /* primary type — ink */
+  --color-fg-muted: #57534a; /* secondary type */
+  --color-fg-faint: #8a8578; /* tertiary type */
+  --color-accent: #0d5c54; /* deep teal — active / selected / links, sparingly */
+  --color-accent-dim: #0a4a44;
+  --color-accent-ink: #ffffff; /* text on a teal fill */
+  --color-warn: #92400e; /* amber-brown — INFERRED / PARTIAL */
+  --color-danger: #b91c1c; /* errors / failed / down (with arrow/± only) */
+  --color-info: #1e40af; /* OBSERVED — ink blue */
+  --color-verified: #166534; /* VERIFIED — deep green */
+  --color-up: #15803d;
+  --color-down: #b91c1c;
 
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 html {
@@ -62,4 +83,10 @@ body {
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--color-line-strong) transparent;
+}
+
+/* Visible keyboard focus everywhere: a teal ring, never removed. */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
