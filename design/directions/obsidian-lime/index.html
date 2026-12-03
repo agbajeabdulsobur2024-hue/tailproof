@@ -204,7 +204,7 @@ details.howto li b{color:var(--text)}
 .msg.ai .bubble{background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--lime);border-radius:12px 12px 12px 4px;padding:12px 14px;font-size:15px;color:var(--text2)}
 .msg.ai .bubble b{color:var(--text)}
 .msg.ai .bubble .mono{font-size:13px}
-.gemini-tag{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--lime);background:var(--lime-surface);border:1px solid rgba(184,243,106,.35);border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:1px}
+.prov-tag{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--lime);background:var(--lime-surface);border:1px solid rgba(184,243,106,.35);border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:1px}
 .loading{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:14px}
 .loading .dots i{width:7px;height:7px;border-radius:50%;background:var(--lime);display:inline-block;margin-right:4px;animation:pulse 1.2s infinite}
 .loading .dots i:nth-child(2){animation-delay:.2s}.loading .dots i:nth-child(3){animation-delay:.4s}
@@ -481,7 +481,7 @@ details.howto li b{color:var(--text)}
 <section class="screen" id="ai">
   <div class="screen-head"><p class="kicker">Screen C · Desktop · 1280px frame</p><h2>AI investigator — integrated panel, not a pasted-on chatbot</h2><p>The assistant sits beside the workspace it is answering about, cites the same evidence refs as the report, and is visually distinct from the underlying evidence: lime-edged answers, teal evidence refs, plain user questions. Static design mock — this is not a claim of live behaviour.</p></div>
   <div class="frame"><div class="frame-inner">
-    <div class="frame-bar"><span class="dots"><i></i><i></i><i></i></span><span class="url">tailproof / investigations / JOB — with assistant</span><span style="margin-left:auto">Static mock — answers shown are report-grounded, deterministic-style content</span></div>
+    <div class="frame-bar"><span class="dots"><i></i><i></i><i></i></span><span class="url">tailproof / investigations / JOB — with assistant</span><span style="margin-left:auto">Static mock — answers shown are report-grounded</span></div>
     <div class="ai-layout">
       <div class="ws" style="padding:24px 28px">
         <div class="ws-head"><div class="ws-id">
@@ -500,12 +500,12 @@ details.howto li b{color:var(--text)}
         </div>
       </div>
       <aside class="ai-panel" aria-label="AI investigator panel">
-        <div class="ai-panel-head"><h3>Ask the investigator <span class="gemini-tag">GEMINI</span></h3><p>Answers only from this investigation's report and evidence. Unknowns stay unknown.</p></div>
+        <div class="ai-panel-head"><h3>Ask the investigator <span class="prov-tag">Report-grounded</span></h3><p>Answers only from this investigation's report and evidence. Unknowns stay unknown.</p></div>
         <div class="ai-body">
           <div class="msg user"><p class="who">You</p><div class="bubble">What is happening with its liquidity?</div></div>
-          <div class="msg ai"><p class="who">Assistant <span class="gemini-tag">GEMINI</span></p><div class="bubble"><b>Boundary liquidity is $131,859.82, classified EXACT at T = 2026-10-28T19:13:28Z</b> under rules 2026-12-03.3. The walk is complete: 584 rows examined, 0 in-window LP events and 0 unknown events, with deposit detection verified and the boundary verified on-chain-last. <span class="evref">[E1]</span> <span class="evref">[E3]</span> <span class="evref">[E4]</span><br><br><span style="color:var(--muted)">That is a measurement at T — not a claim about liquidity now. The current reserve ($281,282.80) is UNRELIABLE and is not used here.</span></div></div>
+          <div class="msg ai"><p class="who">Assistant <span class="prov-tag">Report-grounded</span></p><div class="bubble"><b>Boundary liquidity is $131,859.82, classified EXACT at T = 2026-10-28T19:13:28Z</b> under rules 2026-12-03.3. The walk is complete: 584 rows examined, 0 in-window LP events and 0 unknown events, with deposit detection verified and the boundary verified on-chain-last. <span class="evref">[E1]</span> <span class="evref">[E3]</span> <span class="evref">[E4]</span><br><br><span style="color:var(--muted)">That is a measurement at T — not a claim about liquidity now. The current reserve ($281,282.80) is UNRELIABLE and is not used here.</span></div></div>
           <div class="msg user"><p class="who">You</p><div class="bubble">Is this the original token or a copycat?</div></div>
-          <div class="msg ai"><p class="who">Assistant <span class="gemini-tag">GEMINI</span></p><div class="bubble"><b>UNKNOWN.</b> Identity is resolved only to MEDIUM — DogWifJob / JOB, with no creation signature — and LaunchLab lineage is UNKNOWN. A copycat determination needs an attested creation link, which is missing. <span class="evref">[E1]</span><br><br><span style="color:var(--muted)">What would close the gap: a creation signature or an attested creation link for this mint.</span></div></div>
+          <div class="msg ai"><p class="who">Assistant <span class="prov-tag">Report-grounded</span></p><div class="bubble"><b>UNKNOWN.</b> Identity is resolved only to MEDIUM — DogWifJob / JOB, with no creation signature — and LaunchLab lineage is UNKNOWN. A copycat determination needs an attested creation link, which is missing. <span class="evref">[E1]</span><br><br><span style="color:var(--muted)">What would close the gap: a creation signature or an attested creation link for this mint.</span></div></div>
           <div class="loading"><span class="dots"><i></i><i></i><i></i></span><span>Investigator is checking the evidence…</span></div>
           <div class="followups">
             <span>What remains unverified?</span>
@@ -579,10 +579,10 @@ details.howto li b{color:var(--text)}
       </div>
       <div class="m-sec">
         <div class="m-sheet">
-          <div class="m-sheet-head"><b style="font-size:14px">Ask the investigator <span class="gemini-tag">GEMINI</span></b><span style="color:var(--muted)">✕</span></div>
+          <div class="m-sheet-head"><b style="font-size:14px">Ask the investigator <span class="prov-tag">Report-grounded</span></b><span style="color:var(--muted)">✕</span></div>
           <div class="m-sheet-body">
             <div class="msg user"><p class="who">You</p><div class="bubble">Is this the original token or a copycat?</div></div>
-            <div class="msg ai" style="margin-top:12px"><p class="who">Assistant <span class="gemini-tag">GEMINI</span></p><div class="bubble"><b>UNKNOWN.</b> Identity is MEDIUM with no creation signature, and LaunchLab lineage is UNKNOWN. A copycat determination needs an attested creation link, which is missing. <span class="evref">[E1]</span></div></div>
+            <div class="msg ai" style="margin-top:12px"><p class="who">Assistant <span class="prov-tag">Report-grounded</span></p><div class="bubble"><b>UNKNOWN.</b> Identity is MEDIUM with no creation signature, and LaunchLab lineage is UNKNOWN. A copycat determination needs an attested creation link, which is missing. <span class="evref">[E1]</span></div></div>
             <div class="followups" style="margin-top:12px"><span>What remains unverified?</span><span>Which pools matter most?</span></div>
             <div class="compose"><input type="text" placeholder="Ask about this investigation…" aria-label="Ask about this investigation"><button class="btn btn-lime" type="button" style="padding:12px 14px">Ask</button></div>
             <p class="small" style="margin-top:10px">Assistant as a full-screen sheet on mobile. Static design mock — not a live reply.</p>

@@ -93,7 +93,6 @@
     background:var(--bg);font-family:var(--mono);font-size:11px;color:var(--mut);padding:5px 16px}
   .status-strip span{white-space:nowrap}
   .status-strip span+span::before{content:"·";margin:0 8px;color:var(--dis)}
-  .status-strip .ok{color:var(--ok)}
   .status-strip .cy{color:var(--acc)}
 
   /* ---------- landing ---------- */
@@ -385,7 +384,6 @@
         <span class="tag acc" style="margin-left:auto">NO SCORE · NO SAFETY CLAIM</span>
       </div>
       <div class="status-strip">
-        <span><span class="ok">●</span> backend ok</span>
         <span>coingecko <span class="cy">4,948 / 500,000</span> calls</span>
         <span>evidence: 5 entries · sha256 verified</span>
         <span>check-job · 2026-12-03T07:51:47Z</span>
@@ -413,7 +411,7 @@
             <h3 style="margin-bottom:6px">Recent investigations</h3>
             <div class="tbl-wrap">
               <table>
-                <thead><tr><th>Symbol</th><th>Mint</th><th>Verdict</th><th>Time (UTC)</th><th>Duration</th><th>Calls</th></tr></thead>
+                <thead><tr><th>Symbol</th><th>Mint</th><th>Verdict</th><th>Time (UTC)</th><th>Duration</th></tr></thead>
                 <tbody>
                   <tr>
                     <td><span class="num">JOB</span> <span style="color:var(--mut)">DogWifJob</span></td>
@@ -421,13 +419,12 @@
                     <td><span class="cell-v">Checks run as described below; no risk conclusion is drawn.</span></td>
                     <td><span class="num">2026-12-03 07:51:47</span></td>
                     <td><span class="cell-v" style="color:var(--mut)">— not recorded</span></td>
-                    <td><span class="cell-v" style="color:var(--mut)">— not recorded</span></td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <p class="note" style="margin-top:8px">One investigation in this demo set. Duration and CoinGecko calls per run are not
-            recorded in check-job.json, so they are shown as not recorded — not estimated.</p>
+            <p class="note" style="margin-top:8px">One investigation in this demo set. Duration per run is not
+            recorded in check-job.json, so it is shown as not recorded — not estimated.</p>
           </div>
         </div>
         <details>
@@ -463,7 +460,6 @@
         <span class="tag" style="margin-left:auto">CHECK-JOB · 2026-12-03T07:51:47Z</span>
       </div>
       <div class="status-strip">
-        <span><span class="ok">●</span> backend ok</span>
         <span>coingecko <span class="cy">4,948 / 500,000</span> calls</span>
         <span>route c · rules 2026-12-03.3</span>
         <span>evidence: 5 entries</span>
@@ -738,7 +734,6 @@
           <nav class="topnav"><a href="#" class="on">INVESTIGATE</a><a href="#">REPORTS</a><a href="#">EVIDENCE</a></nav>
         </div>
         <div class="status-strip">
-          <span><span class="ok">●</span> backend ok</span>
           <span>coingecko <span class="cy">4,948 / 500,000</span></span>
         </div>
         <div class="landing">
@@ -763,7 +758,7 @@
                 <div class="l2">mint 9Pq7aLAbh…ypump <button class="copy" type="button">COPY</button></div>
                 <div class="l2">2026-12-03 07:51:47 UTC · no risk conclusion drawn</div>
               </div>
-              <p class="note" style="margin-top:8px">One investigation in this demo set. Duration and calls per run are not recorded in check-job.json.</p>
+              <p class="note" style="margin-top:8px">One investigation in this demo set. Duration per run is not recorded in check-job.json.</p>
             </div>
           </div>
           <details>
@@ -788,7 +783,6 @@
           <nav class="topnav"><a href="#" class="on">INVESTIGATE</a><a href="#">REPORTS</a><a href="#">EVIDENCE</a></nav>
         </div>
         <div class="status-strip">
-          <span><span class="ok">●</span> backend ok</span>
           <span>coingecko <span class="cy">4,948 / 500,000</span></span>
         </div>
         <div class="ws">
