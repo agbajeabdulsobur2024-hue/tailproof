@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { InvestigationSummary } from "@/lib/types";
 import { INSUFFICIENT_EVIDENCE } from "@/lib/types";
@@ -16,12 +15,14 @@ function verdictBadge(inv: InvestigationSummary) {
 }
 
 /**
- * P0 history surface: the recent-investigations list on screen A.
- * A compact, table-like list — mint, verdict, timestamp, duration —
- * with no card per row and no operations metadata (the per-run
- * CoinGecko call count is not shown here or anywhere in the UI).
- * Historical findings are labelled with their timestamp — they are
- * not current market conditions.
+ * P0 history surface: the recent-investigations monitor (MON) on
+ * screen A (terminal.html §3.1, §7). A compact table-like list —
+ * mint, verdict, timestamp, duration — with no card per row and no
+ * operations metadata (the per-run CoinGecko call count is not
+ * shown here or anywhere in the UI). Historical findings are
+ * labelled with their timestamp — they are not current market
+ * conditions. Long mints truncate in the middle; the full mint is
+ * the investigation itself, one tap away.
  */
 export function RecentInvestigations({
   items,
@@ -33,8 +34,8 @@ export function RecentInvestigations({
   return (
     <section id="recent" aria-label="Recent investigations" className="scroll-mt-20">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 className="text-lg font-semibold tracking-tight">
-          Recent investigations
+        <h2 className="font-mono text-xs uppercase tracking-[0.14em] text-fg">
+          Recent — Mon
         </h2>
         <span className="text-xs text-fg-faint">
           Historical findings — not current market conditions
@@ -59,10 +60,10 @@ export function RecentInvestigations({
             <li key={inv.investigation_id}>
               <Link
                 href={`/investigations/${inv.investigation_id}`}
-                className="flex flex-col gap-1 py-3 transition-colors hover:bg-surface-2/50 sm:flex-row sm:items-center sm:gap-4 sm:px-2"
+                className="flex min-w-0 flex-col gap-1 py-3 transition-colors hover:bg-surface-2/50 sm:flex-row sm:items-center sm:gap-4 sm:px-2"
               >
                 <span className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="font-mono text-sm break-all">
+                  <span className="min-w-0 font-mono text-sm break-all">
                     {shortAddress(inv.mint, 8, 8)}
                   </span>
                   {verdictBadge(inv)}
@@ -74,9 +75,8 @@ export function RecentInvestigations({
                   {inv.duration_s !== null && inv.duration_s !== undefined && (
                     <span className="tabular-nums">{inv.duration_s}s</span>
                   )}
-                  <span className="inline-flex items-center gap-1 text-fg-muted">
-                    Open
-                    <ArrowRight className="size-3.5" aria-hidden />
+                  <span className="inline-flex items-center gap-1 font-mono text-fg-muted">
+                    Open ›
                   </span>
                 </span>
                 {inv.verdict_reason && (

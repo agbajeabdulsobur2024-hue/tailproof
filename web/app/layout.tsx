@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { AppShell } from "@/components/AppShell";
@@ -17,6 +17,21 @@ export const metadata: Metadata = {
   title: "Tailproof — Solana token intelligence",
   description:
     "Evidence-backed Solana token investigations: identity, pools, market activity, liquidity, and on-chain evidence — with the sources shown, not just the conclusions.",
+};
+
+/**
+ * Mobile-native viewport (mobile-native skill): edge-to-edge under
+ * the notch, keyboard resizes content on Android, theme-color
+ * matches the obsidian ground (#080B10) in both schemes — this app
+ * is dark-only. Zoom is never disabled; 16px inputs (globals.css)
+ * are what stops the iOS input zoom.
+ */
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
+  themeColor: "#080b10",
 };
 
 export default function RootLayout({

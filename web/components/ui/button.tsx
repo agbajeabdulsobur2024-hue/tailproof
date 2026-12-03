@@ -3,13 +3,19 @@ import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
+/**
+ * Terminal buttons: square, no shadows, amber focus ring. The
+ * primary action is the amber <GO> / Investigate key (terminal.html
+ * §2: amber is the action colour). Press feedback is a 0.98 scale on
+ * :active (emil-design-eng) — instant, no enter/exit animation.
+ */
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 min-h-11 px-4 py-2 touch-manipulation",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 min-h-11 px-4 py-2 touch-manipulation active:scale-[0.98]",
   {
     variants: {
       variant: {
         default:
-          "bg-accent text-accent-ink hover:bg-accent-dim font-semibold",
+          "bg-accent font-mono font-bold uppercase tracking-[0.08em] text-accent-ink hover:bg-accent-dim",
         secondary:
           "bg-surface-3 text-fg hover:bg-line-strong border border-line",
         outline:

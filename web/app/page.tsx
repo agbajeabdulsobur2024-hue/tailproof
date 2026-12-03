@@ -10,70 +10,31 @@ async function RecentSection() {
 }
 
 /**
- * Screen A — home / investigation workspace.
+ * Screen A — home (terminal.html §7, desktop home specimen).
  *
- * One dominant investigation moment: the mint input is the hero,
- * not a card. Example questions are the entry to the assistant.
- * Recent investigations are a compact list (the P0 history surface).
- * The four explainer cards are folded into a single quiet strip, and
- * every "no score / no safety" statement lives in one collapsible
- * disclosure — not repeated through the page.
+ * No hero, no headline, no metric strip: the command line in the
+ * shell leads, the mint input below it is the ordinary path, and a
+ * recent-investigations monitor (MON) sits beneath it. Example
+ * questions are text links. The "How to read a Tailproof report"
+ * disclosure stays — it is HELP, the one findable place for what
+ * EXACT / PARTIAL / UNKNOWN mean. The 4-cell "What an investigation
+ * covers" strip is gone (tile-like).
  */
 export default function Home() {
   return (
-    <div className="space-y-10 md:space-y-12">
+    <div className="space-y-8 md:space-y-10">
       <section aria-label="Investigate a token">
-        <p className="text-xs font-medium uppercase tracking-widest text-accent">
-          Solana token intelligence
-        </p>
-        <h1 className="mt-3 max-w-3xl text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">
-          Investigate a token. See the evidence, not just a verdict.
+        <h1 className="font-mono text-xs uppercase tracking-[0.14em] text-fg-faint">
+          Investigate a token
         </h1>
-        <p className="mt-4 max-w-2xl text-base leading-relaxed text-fg-muted md:text-lg">
-          Tailproof resolves a token&apos;s identity, discovers its
-          pools, measures liquidity from on-chain evidence, and reports
-          exactly what the evidence establishes — and what it
-          doesn&apos;t.
-        </p>
 
-        <div className="mt-8 max-w-3xl">
+        <div className="mt-4 max-w-3xl">
           <MintForm />
         </div>
 
         <p className="mt-4 text-xs leading-relaxed text-fg-faint">
           An investigation usually takes about 25 seconds.
         </p>
-      </section>
-
-      {/* What an investigation covers — one quiet strip, not four cards. */}
-      <section aria-label="What an investigation covers">
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-line py-4 md:grid-cols-4">
-          {[
-            {
-              title: "Identity",
-              body: "Name, symbol, decimals, confidence.",
-            },
-            {
-              title: "Pools",
-              body: "Every pool found — and which can be measured.",
-            },
-            {
-              title: "Market",
-              body: "Volume and trades, labelled PARTIAL when capped.",
-            },
-            {
-              title: "Liquidity & evidence",
-              body: "Boundary measurement, walk, evidence files with verifiable hashes.",
-            },
-          ].map((c) => (
-            <div key={c.title}>
-              <dt className="text-sm font-semibold">{c.title}</dt>
-              <dd className="mt-0.5 text-xs leading-relaxed text-fg-muted">
-                {c.body}
-              </dd>
-            </div>
-          ))}
-        </dl>
       </section>
 
       <Suspense

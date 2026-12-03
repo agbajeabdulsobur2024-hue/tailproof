@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Loader2, FlaskConical } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { startInvestigation } from "@/lib/api";
@@ -21,10 +20,13 @@ const EXAMPLE_QUESTIONS = [
 ];
 
 /**
- * Screen A primary action: mint input + optional natural-language
- * question. Submitting starts an investigation (202) and routes to
- * the report page, which polls until the report lands. The question,
- * when given, is sent to the assistant there as the first turn.
+ * Screen A primary action — the ordinary path (D-33 condition 2:
+ * the command line is an accelerator, not the only way in). Mint
+ * input + optional natural-language question, in the command-line
+ * grammar: mono input, amber INVESTIGATE key. Submitting starts an
+ * investigation (202) and routes to the report page, which polls
+ * until the report lands. The question, when given, is sent to the
+ * assistant there as the first turn.
  */
 export function MintForm() {
   const router = useRouter();
@@ -63,9 +65,9 @@ export function MintForm() {
       <div>
         <label
           htmlFor="mint"
-          className="mb-2 block text-sm font-medium text-fg"
+          className="mb-2 block font-mono text-xs uppercase tracking-[0.1em] text-fg-muted"
         >
-          Solana token mint address
+          Mint — Solana token mint address
         </label>
         <div className="flex flex-col gap-2 sm:flex-row">
           <Input
@@ -82,17 +84,7 @@ export function MintForm() {
             aria-describedby={error ? "mint-error" : "mint-hint"}
           />
           <Button type="submit" size="lg" disabled={starting} className="h-14 w-full shrink-0 px-6 sm:w-auto">
-            {starting ? (
-              <>
-                <Loader2 className="size-4 animate-spin" aria-hidden />
-                Starting…
-              </>
-            ) : (
-              <>
-                Investigate
-                <ArrowRight className="size-4" aria-hidden />
-              </>
-            )}
+            {starting ? "Starting…" : "Investigate"}
           </Button>
         </div>
         {error ? (
@@ -111,9 +103,9 @@ export function MintForm() {
       <div>
         <label
           htmlFor="question"
-          className="mb-1.5 block text-sm font-medium text-fg"
+          className="mb-1.5 block font-mono text-xs uppercase tracking-[0.1em] text-fg-muted"
         >
-          Ask a question <span className="font-normal text-fg-faint">(optional)</span>
+          Ask a question <span className="normal-case tracking-normal text-fg-faint">(optional)</span>
         </label>
         <Input
           id="question"
@@ -123,26 +115,30 @@ export function MintForm() {
           autoComplete="off"
           className="text-sm"
         />
-        <div className="mt-2 flex flex-wrap gap-2" aria-label="Example questions">
-          {EXAMPLE_QUESTIONS.map((q) => (
-            <button
-              key={q}
-              type="button"
-              onClick={() => setQuestion(q)}
-              className="rounded-full border border-line bg-surface-2 px-3 py-1.5 text-xs text-fg-muted transition-colors hover:border-line-strong hover:text-fg"
-            >
-              {q}
-            </button>
+        <p className="mt-2 text-xs leading-relaxed text-fg-faint">
+          <span className="font-mono uppercase tracking-[0.1em] text-fg-muted">
+            Example questions —{" "}
+          </span>
+          {EXAMPLE_QUESTIONS.map((q, i) => (
+            <span key={q}>
+              {i > 0 && <span aria-hidden> · </span>}
+              <button
+                type="button"
+                onClick={() => setQuestion(q)}
+                className="text-left text-fg-muted underline-offset-4 hover:text-fg hover:underline"
+              >
+                {q}
+              </button>
+            </span>
           ))}
-        </div>
+        </p>
       </div>
 
       <button
         type="button"
         onClick={() => setMint(DEMO_MINT)}
-        className="inline-flex items-center gap-1.5 text-xs text-fg-muted underline-offset-4 hover:text-fg hover:underline"
+        className="text-left font-mono text-xs text-fg-muted underline-offset-4 hover:text-fg hover:underline"
       >
-        <FlaskConical className="size-3.5" aria-hidden />
         Try the JOB demo token — a completed example investigation
       </button>
     </form>

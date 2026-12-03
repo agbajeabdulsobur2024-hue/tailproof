@@ -74,6 +74,34 @@ export function formatGeneratedAt(iso: string | null | undefined): string {
   }) + " UTC";
 }
 
+/** Middle-truncate a SHA-256 hash for display (settled decision D1):
+ *  the full value stays available via copy / on request, never in the
+ *  visible text. Short values pass through unchanged. */
+export function truncateHash(
+  value: string | null | undefined,
+  head = 12,
+  tail = 8,
+): string {
+  if (!value) return UNKNOWN;
+  if (value.length <= head + tail + 3) return value;
+  return `${value.slice(0, head)}…${value.slice(-tail)}`;
+}
+
+/** One-decimal share of a total, e.g. 9 of 17 → "52.9%". */
+export function formatShare(count: number, total: number): string {
+  if (!total || total <= 0) return UNKNOWN;
+  return `${((count / total) * 100).toFixed(1)}%`;
+}
+
+/** De-snake-case an engine classification-reason code into plain
+ *  language ("missing_boundary_trade" → "Missing boundary trade").
+ *  Mechanical rewording only — the reason itself is the engine's. */
+export function humanizeReasonCode(code: string): string {
+  const words = code.replace(/_/g, " ").trim().toLowerCase();
+  if (!words) return code;
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export function solscanTxUrl(signature: string): string {
   return `https://solscan.io/tx/${signature}`;
 }
