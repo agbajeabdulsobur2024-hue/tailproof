@@ -1023,6 +1023,66 @@ fake connection only, and the post-deploy §3 checks in
 still the proof. A JOB investigation alone is not sufficient proof
 of production readiness.
 
+## D-31 — Phase A1 + Phase B approved and implemented together (founder, 3 Dec 2026 ~11:29 WAT)
+
+The founder reviewed the Phase A audit
+(`docs/PHASE_A_AUDIT.md`) and approved proceeding with Phase A1
+(frontend redesign) and Phase B (conversational AI) together, with
+10 binding instructions:
+
+1. Do NOT wait for the Gemini API key before beginning. Implement
+   and test the complete provider integration using mocks and the
+   existing deterministic fallback first. The founder provides the
+   Gemini key through Railway environment variables when live
+   provider verification is reached. No key exists now; no account
+   is created, no key obtained, no live LLM called by the team.
+2. The frontend redesign must be substantial. Preserve the existing
+   palette and design tokens, but rethink composition, information
+   hierarchy, navigation, investigation workspace, report
+   presentation, data visualisation and responsive layouts. Not
+   another generic card-based dashboard.
+3. Do NOT add charts for decoration. Visualisations must represent
+   real retrieved data, identify their time ranges, and disclose
+   incomplete data.
+4. Make the investigation overview immediately useful. Token
+   identity, market activity, liquidity and important findings take
+   precedence over decimals, investigation duration and API call
+   counts.
+5. Surface important evidence alongside the findings it supports.
+   Do not force users through multiple tabs to understand a
+   conclusion.
+6. Fix the assistant architecture properly: report context,
+   question interpretation, tool selection, evidence-grounded
+   answers, conversation persistence and responsive state handling.
+   Do not treat the Gemini key as the only fix.
+7. Preserve all existing evidence classifications and the frozen
+   Signal A definition. No unsupported safety claims or
+   validated-signal claims. JOB facts remain intact.
+8. Correct the stale demo artifact and documentation inconsistencies
+   identified in the audit, including the Railway Dockerfile
+   build-time `API_INTERNAL_URL` fix from commit `538fa30`.
+9. Keep the $0 constraint. No paid templates, subscriptions,
+   upgrades, new accounts or billing activation. No time spent
+   choosing a Framer template — the founder decided against it; the
+   brief's design direction governs.
+10. Work in the existing repository. Do not restart the project or
+    replace the investigation engine.
+
+Acceptance (founder): genuinely redesigned desktop interface;
+properly designed mobile and tablet experience; real charts and
+structured data presentations where supported by the available
+evidence; a conversational assistant that answers different
+questions differently; answers grounded in the investigation report
+and relevant evidence; follow-up conversations that retain context;
+conversation persistence after reload; correct deterministic
+fallback behaviour when no provider key is configured; passing
+tests and a verified Railway deployment. The team does NOT deploy
+or restart Railway — the founder redeploys; the team verifies live
+afterwards. Postgres service name and API private domain are NOT
+blockers (deployment already verified live 3 Dec 2026 ~11:19 WAT).
+The full Tailproof product vision (blueprint) remains the governing
+destination.
+
 ## Superseded
 
 - **Broad "cheapest path" assignment (2 Dec 2026 evening):** five
