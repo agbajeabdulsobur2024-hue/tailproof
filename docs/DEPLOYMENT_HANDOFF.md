@@ -12,6 +12,11 @@ application. Vercel is completely out. AI stays deferred: P0 deploys
 with the deterministic assistant fallback (`fallback: true`); the
 Gemini integration is the Step 4 milestone, not this one.*
 
+***Deployment baseline: commit `73a0a03` (main, pushed, tree clean).
+Full suite 703 passed, 1 skipped, 1 warning. The D-30 Postgres
+production guard is implemented in this baseline — it is not an
+outstanding decision.***
+
 *Companion doc: `docs/RAILWAY_SETUP_CHECKLIST.md` (the full
 reference — §3 env vars, §4 settings, §6 persistence, §10
 verification, §12 open questions). This handoff is the ordered
@@ -29,8 +34,8 @@ checklist is corrected in §7 below.*
    `/app/evidence` on the `api` service.
 5. Database connection: `DATABASE_URL` must reference Railway
    PostgreSQL. **Production must never silently fall back to
-   MemoryStore** — see Defect 1 in §6: the code as landed does not
-   enforce this yet; it is a human check until the guard is built.
+   MemoryStore** — enforced by the D-30 guard (see §6, Defect 1 —
+   FIXED, commit `73a0a03`).
 6. Evidence directory: `/app/evidence/checks`
    (`TAILPROOF_EVIDENCE_DIR`).
 7. Accounting ledger: `/app/evidence/accounting.json`
@@ -309,15 +314,14 @@ Service names are already locked by D-28 (no longer a question):
   (restart/redeploy persistence against real Railway Postgres) —
   the guard is verified against a fake connection only.
 - **Defect 2 — `/health` does not prove persistence works.**
-  `/health` checks only the process and the CoinGecko `/key` read.
-  It never touches Postgres or the volume, and the Postgres schema
-  is created lazily, so a broken `DATABASE_URL` (wrong credentials,
-  Postgres down) surfaces only at the first investigation/session
-  write. "Both services healthy" in the dashboard is therefore NOT
-  proof of a working production deploy; the JOB investigation and
-  the restart-survival checks in §3 are the real proof. The
-  `/health` store field in Defect 1's fix addresses the visibility
-  half; the §3 checks address the rest.
+  `/health` reports the store type and a cached `SELECT 1`, but it
+  never proves data survives a restart or that evidence files
+  persist across redeploys. In production the D-30 guard now
+  catches a broken `DATABASE_URL` at startup, so that failure mode
+  no longer surfaces only at the first write — but "both services
+  healthy" in the dashboard is still NOT proof of a working
+  production deploy; the JOB investigation and the
+  restart-survival checks in §3 are the real proof.
 
 ### Inconsistencies found (docs, corrected in this handoff)
 
@@ -353,6 +357,3 @@ Service names are already locked by D-28 (no longer a question):
 - Railway account access and every dashboard step in §2.
 - `COINGECKO_API_KEY` value into Railway variables.
 - Answers to §5.
-- Defect 1 fix decision (implement the guard before deploy, or
-  deploy with the manual `DATABASE_URL` check in §3 item 11 as the
-  only protection).
