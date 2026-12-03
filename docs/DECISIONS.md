@@ -953,6 +953,38 @@ deploys with the deterministic assistant fallback. Budget $0.
 Founder handles account access and all dashboard actions. Full
 runbook: `docs/DEPLOYMENT_HANDOFF.md`.
 
+## D-29 — CoinGecko as the foundational data layer (founder, 3 Dec 2026)
+
+Core architectural requirement, recorded as a standing principle
+(see `docs/ARCHITECTURE.md`, "Product pipeline principle (D-29)"):
+
+CoinGecko must be central to Tailproof's intelligence engine, not
+just an API used to fetch token prices or decorate investigation
+reports. The intended product is much bigger than a token lookup
+tool. CoinGecko is the foundational data layer supporting seven
+intelligence areas: (1) token discovery and identity; (2) market
+intelligence (volume, transactions, price behaviour, activity);
+(3) pool intelligence (discovery, lifecycle, activity, market
+relationships); (4) liquidity intelligence (measurements and
+changes, complemented by independently verified on-chain data);
+(5) historical intelligence (behaviour across meaningful time
+windows); (6) risk intelligence (CoinGecko data + on-chain evidence
+to investigate suspicious or unusual behaviour); (7) AI
+investigations (users and AI agents asking questions; Tailproof
+investigates using these data sources).
+
+Pipeline principle: CoinGecko data + Solana on-chain evidence →
+shared intelligence engine → AI investigation → web, Telegram, API
+and MCP.
+
+Preserved distinction: CoinGecko is central but NOT the sole source
+of truth for everything. Where its coverage is incomplete, use
+on-chain evidence, disclose limitations, and avoid inventing
+conclusions. Implementation is assessed against this full vision,
+not simply whether the current JOB demonstration works. Deployment
+must not become the point where Tailproof is quietly narrowed into
+a basic token lookup application.
+
 ## Superseded
 
 - **Broad "cheapest path" assignment (2 Dec 2026 evening):** five

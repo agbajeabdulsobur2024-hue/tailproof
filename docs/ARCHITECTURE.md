@@ -8,6 +8,40 @@ below marked **planned** is design, not built. The other tracks own
 `src/` and `tests/`; this document is the shared design they build
 against.
 
+## Product pipeline principle (D-29, founder, 3 Dec 2026)
+
+CoinGecko is the **foundational data layer** of Tailproof's
+intelligence engine — central, not ornamental. The product is much
+bigger than a token lookup tool. The pipeline is:
+
+```
+CoinGecko data + Solana on-chain evidence
+        → shared intelligence engine
+        → AI investigation
+        → web, Telegram, API and MCP
+```
+
+CoinGecko supports seven intelligence areas (status as of 3 Dec
+2026 — honest, not aspirational):
+
+| Area | What it covers | Status |
+|---|---|---|
+| Token discovery & identity | Identifying tokens, markets, associated pools | Built in part — `identity/resolve.py::resolve_token`, live CoinGecko token→pools, staged HIGH/MEDIUM/LOW/UNRESOLVED confidence. LaunchLab lineage and copycat determination remain open. |
+| Market intelligence | Trading volume, transactions, price behaviour, market activity | Built in part — `market.py` summary, `get_token` / `get_token_pools`, trades. Present in investigation reports. |
+| Pool intelligence | Pool discovery, lifecycle, activity, market relationships | Partial — discovery built; lifecycle limited (CoinGecko `liquidity_events` sparse / 400 for Raydium; no full lifecycle event stream). |
+| Liquidity intelligence | Liquidity measurements and changes, complemented by independently verified on-chain data | Partial — Route C + EXACT/APPROXIMATE/UNAVAILABLE classifications built; only 1 EXACT measurement (JOB); cohort-scale unvalidated; no independent reserve cross-check yet. |
+| Historical intelligence | Token behaviour across meaningful time windows | Partial — `trades/range` windows work for single tokens; population frame unresolved; no Feb–Sep indexer; no historical-comparison module in the product yet. |
+| Risk intelligence | Combining CoinGecko data with on-chain evidence to investigate suspicious or unusual behaviour | Not built as validated claims — Signal A is INCONCLUSIVE; no risk scores by design. The product reports evidence observations only. This is the thinnest area and must stay honest until a signal passes historical validation. |
+| AI investigations | Users and AI agents asking questions; Tailproof investigates using these data sources | Abstraction built (`src/tailproof/ai/`), live integration deferred to Step 4 (D-26); deterministic fallback only today. |
+
+Distinction that must be preserved: **CoinGecko is central but not
+the sole source of truth.** Where its coverage is incomplete, use
+on-chain evidence, disclose limitations, and never invent a
+conclusion. Deployment must not quietly narrow Tailproof into a
+basic token lookup application. Implementation is assessed against
+this full vision, not merely against whether the current JOB
+demonstration works.
+
 ## Layers
 
 ```
@@ -24,7 +58,7 @@ request accounting. A client never silently returns zero: an empty
 response is retried on a spaced schedule and only recorded as absence
 after repeated retests.
 
-- **CoinGecko** (`providers/coingecko/`) — planned. Pro API key via
+- **CoinGecko** (`providers/coingecko/`) — built. Pro API key via
   the registered `custom.coingecko` connection inside Muse; `.env`
   outside Muse (never committed). Required behaviours, all VERIFIED
   by probe: `trades/range` with **ISO date strings** for `from`/`to`
