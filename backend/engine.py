@@ -88,8 +88,15 @@ def run_investigation(
     rpc = SolanaRpcClient(cfg.solana_rpc_url)
     store = EvidenceStore(config.evidence_dir)
     before = cg.usage_summary()["total_calls"]
+    # Market checkpoint resume (Phase C, C1): checkpoints live in a
+    # `checkpoints/` sibling of the evidence store, on the same
+    # Railway volume, so windowed market fetches survive restarts
+    # and complete across checks. They are mutable working state,
+    # not write-once evidence — the EvidenceStore never manages
+    # them.
     outcome = check_mint(
         mint, coingecko=cg, rpc=rpc, store=store, pool=pool,
+        market_checkpoint_dir=config.evidence_dir.parent / "checkpoints",
     )
     calls_this_run = cg.usage_summary()["total_calls"] - before
     report = outcome.report

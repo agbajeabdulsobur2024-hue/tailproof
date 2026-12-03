@@ -530,6 +530,7 @@ class CoinGeckoClient:
         *,
         network: str = "solana",
         max_pages: int | None = None,
+        max_new_pages: int | None = None,
         checkpoint_path: str | Path | None = None,
         truncate_ok: bool = False,
     ) -> TradesResult:
@@ -543,6 +544,14 @@ class CoinGeckoClient:
         which case the fetch ends with ``complete=False`` (used by
         :meth:`last_trade_at_or_before`, which only needs page 1).
 
+        ``max_pages`` is a TOTAL cap (pages already fetched under a
+        resumed checkpoint count toward it). ``max_new_pages`` is a
+        PER-RUN budget: the run fetches at most that many new pages
+        beyond the checkpoint, however many pages earlier runs
+        fetched — this is what lets a resumed fetch make progress
+        instead of stopping at the total cap with zero new pages.
+        When both are set, the run stops at whichever hits first.
+
         With ``checkpoint_path`` set, a previous run's checkpoint is
         resumed exactly (same pool + window required); progress is
         saved after every page.
@@ -551,6 +560,8 @@ class CoinGeckoClient:
         to_iso = validate_iso(to_iso, name="to")
         if max_pages is not None and max_pages < 1:
             raise ValueError("max_pages must be >= 1")
+        if max_new_pages is not None and max_new_pages < 1:
+            raise ValueError("max_new_pages must be >= 1")
 
         checkpoint: FetchCheckpoint | None = None
         if checkpoint_path is not None:
@@ -587,6 +598,7 @@ class CoinGeckoClient:
         skipped = checkpoint.skipped_missing_volume
         cursor = checkpoint.cursor
         pages = checkpoint.pages_fetched
+        pages_at_start = pages
 
         truncated = False
         while True:
@@ -604,6 +616,30 @@ class CoinGeckoClient:
                     "fetch is incomplete — resume from the checkpoint"
                 )
             if max_pages is not None and pages >= max_pages:
+                break
+            if (
+                max_new_pages is not None
+                and pages - pages_at_start >= max_new_pages
+                and cursor is not None
+            ):
+                # Per-run budget spent with more data waiting:
+                # explicit truncation, same as the total cap.
+                if checkpoint_path is not None:
+                    save_checkpoint(checkpoint_path, checkpoint)
+                if truncate_ok:
+                    truncated = True
+                    break
+                raise TruncatedError(
+                    f"trades/range hit max_new_pages={max_new_pages} "
+                    f"for pool {pool_address} with next_cursor still set "
+                    f"({pages} pages total, {checkpoint.trades_seen} "
+                    "trades so far); fetch is incomplete — resume from "
+                    "the checkpoint"
+                )
+            if (
+                max_new_pages is not None
+                and pages - pages_at_start >= max_new_pages
+            ):
                 break
             path = (
                 f"/onchain/networks/{network}/pools/{pool_address}/trades/range"

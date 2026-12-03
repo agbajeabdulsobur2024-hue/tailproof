@@ -32,6 +32,7 @@ import json
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from .experiments.eligibility import save_boundary_trade
 from .experiments.evidence import EvidenceStore
@@ -198,6 +199,7 @@ def check_mint(
     store: EvidenceStore,
     pool: str | None = None,
     progress: object = None,
+    market_checkpoint_dir: str | Path | None = None,
 ) -> CheckOutcome:
     """Run one full mint check through the shared engine.
 
@@ -206,6 +208,13 @@ def check_mint(
     pass it, headless callers leave it unset. Raises ValueError
     for caller-input errors (requested pool unknown or not
     measurable for this mint) before anything is stored.
+
+    ``market_checkpoint_dir`` enables checkpoint resume for the
+    market summary (Phase C, C1): the creation+24h window is
+    fetched at most ``max_new_pages`` pages per check and completes
+    across checks instead of re-fetching the first pages every
+    time. Unset (the default) keeps the original single-shot
+    page-capped fetch.
     """
     mint = validate_mint_address(mint)
 
@@ -301,6 +310,7 @@ def check_mint(
     market = summarize_pool_market(
         coingecko, pool_address=selected.address, token_mint=mint,
         from_iso=from_iso, to_iso=to_iso,
+        checkpoint_dir=market_checkpoint_dir,
     )
     if market.error:
         _say(f"market summary incomplete: {market.error}")

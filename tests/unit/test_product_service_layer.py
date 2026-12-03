@@ -66,6 +66,7 @@ class StubCoinGecko:
         self._token_attrs = token_attrs
         self._pools = pools
         self._trades = trades
+        self.trades_range_calls: list = []
 
     def get_token(self, network, mint):
         return self._token_attrs
@@ -80,6 +81,7 @@ class StubCoinGecko:
 
     def trades_range(self, pool, from_iso, to_iso, **kw):
         from tailproof.providers.coingecko.client import TradesResult
+        self.trades_range_calls.append((pool, from_iso, to_iso, dict(kw)))
         return TradesResult(pool=pool, from_iso=from_iso, to_iso=to_iso,
                             trades=self._trades, pages_fetched=1,
                             total_volume_usd=Decimal("21.89"),
@@ -219,6 +221,44 @@ def test_full_investigation_via_service_layer_without_cli(tmp_path):
         (store.root / outcome.report_entries[1]["filename"]).read_text())
     assert stored["liquidity_observations"][0]["classification"] == "EXACT"
     assert stored["verdict"] == outcome.report.verdict
+
+
+def test_check_mint_passes_market_checkpoint_dir_to_summary(tmp_path):
+    """Phase C, C1 wiring: with `market_checkpoint_dir` set, the
+    market summary's trades/range call carries a checkpoint path
+    under that directory; without it, no checkpoint path is passed
+    and behaviour is the original single-shot fetch."""
+    from tailproof.experiments.evidence import EvidenceStore
+    from tailproof.service import check_mint
+
+    ckpt_dir = tmp_path / "checkpoints"
+    cg, rpc = _stub_clients()
+    store = EvidenceStore(tmp_path / "evidence")
+    outcome = check_mint(
+        JOB_MINT, coingecko=cg, rpc=rpc, store=store,
+        market_checkpoint_dir=ckpt_dir)
+    assert outcome.status == "completed"
+    assert outcome.market_summaries[0].volume_usd == Decimal("21.89")
+    market_calls = [
+        call for call in cg.trades_range_calls
+        if call[1] == "2026-10-27T19:13"
+        and call[2] == "2026-10-28T19:13:00Z"
+    ]
+    assert len(market_calls) == 1
+    ckpt_path = market_calls[0][3].get("checkpoint_path")
+    assert ckpt_path is not None
+    assert str(ckpt_path).startswith(str(ckpt_dir))
+    # The aggregate was written alongside the (stub-ignored)
+    # checkpoint path, so a resumed check would find it.
+    assert list(ckpt_dir.glob("market-*.json")) != []
+
+    cg2, rpc2 = _stub_clients()
+    store2 = EvidenceStore(tmp_path / "evidence2")
+    check_mint(JOB_MINT, coingecko=cg2, rpc=rpc2, store=store2)
+    assert all(
+        "checkpoint_path" not in call[3]
+        for call in cg2.trades_range_calls
+    )
 
 
 def test_verified_walk_supersedes_unchecked_limitation(tmp_path):
