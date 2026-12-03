@@ -128,6 +128,28 @@ class AssistantRequest(BaseModel):
 
 # -- app factory ------------------------------------------------------------
 
+def _store_503(exc: Exception) -> HTTPException:
+    """Map a store failure to a plain-language 503.
+
+    A database that dies after startup must not surface as an
+    unhandled 500: the user gets a retryable, plain-language
+    error, and the server log carries the cause. HTTPExceptions
+    raised by the caller (422/404 validation) are never routed
+    through here.
+    """
+    logger.warning(json.dumps({
+        "event": "store_unavailable",
+        "error": str(exc) or exc.__class__.__name__,
+    }))
+    return HTTPException(
+        status_code=503,
+        detail=(
+            "The investigation store is unavailable right now. "
+            "Please try again shortly."
+        ),
+    )
+
+
 def _plain_investigation_error(exc: BaseException) -> str:
     """Map a runner exception to a plain-language failure kind.
 
@@ -411,7 +433,10 @@ def create_app(
             mint = validate_mint_address(body.mint)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
-        record = start_investigation(mint, body.pool)
+        try:
+            record = start_investigation(mint, body.pool)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
         return {
             "investigation_id": record["investigation_id"],
             "status": "running",
@@ -419,7 +444,10 @@ def create_app(
 
     @app.get("/api/investigations/{investigation_id}")
     def get_investigation(investigation_id: str):
-        record = store.get_investigation(investigation_id)
+        try:
+            record = store.get_investigation(investigation_id)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
         if record is None:
             raise HTTPException(
                 status_code=404,
@@ -430,8 +458,12 @@ def create_app(
     @app.get("/api/investigations")
     def list_investigations(limit: int = 20):
         limit = max(1, min(int(limit), 100))
+        try:
+            records = store.list_investigations(limit=limit)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
         summaries = []
-        for record in store.list_investigations(limit=limit):
+        for record in records:
             summaries.append({
                 "investigation_id": record["investigation_id"],
                 "status": record["status"],
@@ -460,25 +492,33 @@ def create_app(
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc))
         investigation_id = body.investigation_id
-        if investigation_id is not None:
-            if store.get_investigation(investigation_id) is None:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"unknown investigation: {investigation_id}",
-                )
-        if body.session_id:
-            session = store.get_session(body.session_id)
-        else:
-            session = None
+        try:
+            if investigation_id is not None:
+                if store.get_investigation(investigation_id) is None:
+                    raise HTTPException(
+                        status_code=404,
+                        detail=f"unknown investigation: {investigation_id}",
+                    )
+            if body.session_id:
+                session = store.get_session(body.session_id)
+            else:
+                session = None
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
         if session is None:
             # Unknown session id (e.g. after a restart with the memory
             # store): start a fresh session rather than failing the
             # turn. The response carries the new session id.
             session = new_session()
-        return handle_assistant(
-            store, tools, session, body.message.strip(),
-            mint, investigation_id,
-        )
+        try:
+            return handle_assistant(
+                store, tools, session, body.message.strip(),
+                mint, investigation_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
 
     return app
 
