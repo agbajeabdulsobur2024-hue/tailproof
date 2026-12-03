@@ -985,6 +985,45 @@ not simply whether the current JOB demonstration works. Deployment
 must not become the point where Tailproof is quietly narrowed into
 a basic token lookup application.
 
+## D-30 — Postgres production guard (founder, 3 Dec 2026)
+
+P0 requirement: production must never silently fall back to
+MemoryStore. Implemented before Railway deployment:
+
+- `TAILPROOF_ENV=production` makes `DATABASE_URL` mandatory.
+  Missing → startup fails with a clear error.
+- Present but unreachable, invalid, or schema-uninitialisable →
+  startup fails clearly (`PostgresStore.verify()`: connect with a
+  5 s timeout + `CREATE TABLE IF NOT EXISTS` for
+  `tailproof_investigations` / `tailproof_sessions` + `SELECT 1`,
+  before accepting traffic).
+- Never silently falls back to MemoryStore in production.
+- Deliberate MemoryStore use preserved for local development
+  (`TAILPROOF_ENV` unset / `development`) and tests (explicit store
+  injection into `create_app` bypasses the guard; the injected
+  choice is deliberate and `/health` still reports it honestly).
+- `/health` exposes the active storage backend (`"store":
+  "postgres" | "memory"`) and database readiness (`"database":
+  {"status": "ok" | "unavailable" | "not_configured"}`) from a
+  cached lightweight `SELECT 1` (30 s cache) — reporting, not an
+  expensive per-request operation. A database that dies after
+  startup is reported as `unavailable`; the fail-loud mechanism is
+  the startup guard, not a health-check crash.
+- `TAILPROOF_ENV` values are validated: anything other than
+  `development` / `production` fails config load (a typo must not
+  silently become development).
+
+Tests: `tests/backend/test_production_guard.py` (12 tests: missing /
+invalid / unreachable / schema-failure startup; successful Postgres
+startup against a fake connection; development without DATABASE_URL;
+explicit MemoryStore injection; health naming the active store;
+invalid environment value). Live Postgres verification remains
+outstanding until Railway deploy — the guard is verified against a
+fake connection only, and the post-deploy §3 checks in
+`docs/DEPLOYMENT_HANDOFF.md` (restart/redeploy persistence) are
+still the proof. A JOB investigation alone is not sufficient proof
+of production readiness.
+
 ## Superseded
 
 - **Broad "cheapest path" assignment (2 Dec 2026 evening):** five

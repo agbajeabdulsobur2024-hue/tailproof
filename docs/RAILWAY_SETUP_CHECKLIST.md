@@ -115,7 +115,8 @@ Values marked `[path]` are non-secret filesystem paths.
 |---|---|---|
 | `PORT` | Railway-injected | Do NOT set manually. Railway assigns it; uvicorn binds to it. |
 | `COINGECKO_API_KEY` | **Yes, for production** | Secret. Without it, the engine falls back to the Muse helper transport, which does not exist on Railway — CoinGecko calls fail, `/health` reports CoinGecko `unavailable`, and investigations fail. Set it from the existing key (the 500,000 calls/mo plan). Never paste it anywhere except Railway variables. |
-| `DATABASE_URL` | **Yes, for production** | Railway-provided. Set as a reference to the Postgres service, e.g. `[reference]` `${{Postgres.DATABASE_URL}}` — use the *actual* Postgres service name from step 2. Without it the backend runs with an in-memory store and **all investigations/sessions are lost on restart**. |
+| `DATABASE_URL` | **Yes, for production** | Railway-provided. Set as a reference to the Postgres service, e.g. `[reference]` `${{Postgres.DATABASE_URL}}` — use the *actual* Postgres service name from step 2. **Enforced by the D-30 guard:** with `TAILPROOF_ENV=production` a missing, invalid, or unreachable database fails startup loudly — the backend no longer silently runs on MemoryStore. |
+| `TAILPROOF_ENV` | **Yes, for production** | `production`. Makes `DATABASE_URL` mandatory and verifies live PostgreSQL at startup (D-30). Leave unset / `development` only for local dev. |
 | `SOLANA_RPC_URL` | No | Optional. Default is the public keyless endpoint `https://api.mainnet-beta.solana.com`. Set only if a different RPC is chosen. |
 | `LLM_PROVIDER` | No (P0) | Optional until the Step 4 AI milestone. Founder-locked values: `gemini` (primary) / `groq` (fallback); OpenRouter rejected as a primary dependency. Unset → the assistant degrades to a deterministic reply quoted from the stored report (`fallback: true`). |
 | `LLM_API_KEY` | No (P0) | Secret. Only when the founder approves/provides a key. Never expose it in frontend code. No paid fallback, no automatic billing. |
@@ -212,10 +213,12 @@ Set these in each service's **Settings** tab (there is no
   context persist in Postgres (schema created lazily on first use).
   Postgres data survives deploys and restarts. Back it up before
   any manual schema change; there are no migrations in P0.
-- **Without `DATABASE_URL` the api service still starts** — with an
-  in-memory store. That is for local dev only: everything is lost
-  on restart. Do not treat a deploy without `DATABASE_URL` as a
-  working production deploy.
+- **Without `DATABASE_URL` the api service still starts in local
+  dev** — with an in-memory store, and everything is lost on
+  restart. In production (`TAILPROOF_ENV=production`) it does not:
+  the D-30 guard fails startup loudly instead (see §3). Do not
+  treat a deploy without `DATABASE_URL` as a working production
+  deploy — it will not start at all.
 - **Evidence files need a volume.** Railway container storage is
   ephemeral: a redeploy wipes it. The backend's write-once evidence
   store (reports, walk pages, boundary trades) and the CoinGecko

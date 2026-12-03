@@ -82,6 +82,8 @@ class Store(Protocol):
 class MemoryStore:
     """In-process store. Default when DATABASE_URL is unset."""
 
+    kind = "memory"
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._investigations: dict[str, dict] = {}
@@ -120,6 +122,10 @@ class MemoryStore:
             record = self._sessions.get(session_id)
             return dict(record) if record is not None else None
 
+    def ping(self) -> bool:
+        """In-process store: always available."""
+        return True
+
 
 # -- Postgres ---------------------------------------------------------------
 #
@@ -155,6 +161,8 @@ class PostgresStore:
     driver (local dev without Postgres).
     """
 
+    kind = "postgres"
+
     def __init__(self, database_url: str, *, connection_factory=None) -> None:
         self._database_url = database_url
         self._connection_factory = connection_factory
@@ -166,7 +174,56 @@ class PostgresStore:
             return self._connection_factory()
         import psycopg  # deferred: only needed when DATABASE_URL is set
 
-        return psycopg.connect(self._database_url)
+        # Bounded so an unreachable host fails in seconds, not after
+        # a long default timeout — this is the startup-guard path.
+        return psycopg.connect(self._database_url, connect_timeout=5)
+
+    def verify(self) -> None:
+        """Startup check: connect and initialise the schema.
+
+        Raises ``RuntimeError`` (chaining the underlying error) when
+        PostgreSQL cannot be reached or the schema cannot be created.
+        Called by :func:`create_store` in production before the app
+        accepts traffic, so a bad database fails startup loudly
+        instead of surfacing at the first investigation write.
+        """
+        try:
+            conn = self._connect()
+        except Exception as exc:
+            raise RuntimeError(
+                "production database unreachable: could not connect "
+                "to PostgreSQL with DATABASE_URL "
+                f"({exc.__class__.__name__}: {exc})"
+            ) from exc
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+        except Exception as exc:
+            raise RuntimeError(
+                "production database not ready: schema initialisation "
+                f"or readiness check failed "
+                f"({exc.__class__.__name__}: {exc})"
+            ) from exc
+        finally:
+            conn.close()
+
+    def ping(self) -> bool:
+        """Cheap readiness probe (``SELECT 1``). Never raises: the
+        health endpoint reports ``False`` rather than failing."""
+        try:
+            conn = self._connect()
+        except Exception:
+            return False
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+                cur.fetchone()
+            return True
+        except Exception:
+            return False
+        finally:
+            conn.close()
 
     def _ensure_schema(self, conn) -> None:
         if self._schema_ready:
@@ -260,8 +317,28 @@ class PostgresStore:
         return self._decode(row[0]) if row else None
 
 
-def create_store(database_url: str | None) -> Store:
-    """Select the store: Postgres when DATABASE_URL is set, else memory."""
+def create_store(database_url: str | None, *, require_postgres: bool = False) -> Store:
+    """Select the store: Postgres when DATABASE_URL is set, else memory.
+
+    ``require_postgres`` is True only in production (D-30): a missing
+    DATABASE_URL, an unreachable PostgreSQL, or a schema that cannot
+    be initialised all raise ``RuntimeError`` here, so the app fails
+    startup loudly instead of silently falling back to MemoryStore.
+    Development and tests keep deliberate MemoryStore use by leaving
+    ``require_postgres`` False (the default) or by injecting a store
+    explicitly into :func:`backend.main.create_app`.
+    """
+    if require_postgres:
+        if not database_url:
+            raise RuntimeError(
+                "production requires DATABASE_URL: refusing to start "
+                "on MemoryStore because production data would be "
+                "lost on restart. Set DATABASE_URL to the Railway "
+                "PostgreSQL connection string."
+            )
+        store = PostgresStore(database_url)
+        store.verify()
+        return store
     if database_url:
         return PostgresStore(database_url)
     return MemoryStore()

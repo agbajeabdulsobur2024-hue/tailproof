@@ -3,11 +3,20 @@
 Endpoints (the frontend builds against exactly this surface):
 
 - ``GET /health`` → ``{"status": "ok", "version": "0.1.0",
-  "coingecko": {"used": N, "limit": 500000}}``. The CoinGecko
-  monthly total is read live from ``/key`` (60 s cache so a
+  "coingecko": {"used": N, "limit": 500000},
+  "store": "postgres" | "memory",
+  "database": {"status": "ok" | "unavailable" | "not_configured"}}``.
+  The CoinGecko monthly total is read live from ``/key`` (60 s cache so a
   health-check loop does not burn a call per probe). When the
   lookup fails, ``coingecko`` reports ``{"status": "unavailable",
   "limit": 500000, "used": null}`` — never a faked number.
+  ``store`` names the active storage backend so a production deploy
+  can be distinguished from a MemoryStore fallback at a glance.
+  ``database`` reports Postgres readiness from a cached lightweight
+  ``SELECT 1`` (30 s cache, so health stays cheap); it reports,
+  it does not fail the check — the fail-loud mechanism is the
+  startup guard (D-30), which refuses to start in production
+  without a reachable, schema-ready PostgreSQL.
 - ``POST /api/investigate`` ``{"mint", "pool"?}`` → 202
   ``{"investigation_id", "status": "running"}`` immediately.
   Investigations take ~24 s+ live; the run happens in a background
@@ -57,6 +66,40 @@ logger = logging.getLogger("tailproof.backend")
 
 __all__ = ["app", "create_app"]
 
+# Database-readiness cache for /health: a lightweight SELECT 1 is
+# cheap, but a health-check loop still should not hit the database
+# on every probe. Same pattern as the CoinGecko /key cache.
+_DB_CACHE_TTL_S = 30.0
+_db_cache_lock = threading.Lock()
+_db_cache: dict = {"at": 0.0, "value": None}
+
+
+def _database_status(store) -> dict:
+    """Health reporting for the store (D-30).
+
+    MemoryStore has no database: ``not_configured``. PostgresStore
+    reports the cached result of a lightweight ping: ``ok`` or
+    ``unavailable``. This reports readiness; it never fails the
+    health check — a database that dies after startup is visible
+    here, while the startup guard is what refuses to start without
+    a working database in the first place.
+    """
+    if getattr(store, "kind", "memory") != "postgres":
+        return {"status": "not_configured"}
+    now = time.monotonic()
+    with _db_cache_lock:
+        if (
+            _db_cache["value"] is not None
+            and now - _db_cache["at"] < _DB_CACHE_TTL_S
+        ):
+            return dict(_db_cache["value"])
+    ok = store.ping()
+    value = {"status": "ok" if ok else "unavailable"}
+    with _db_cache_lock:
+        _db_cache["at"] = now
+        _db_cache["value"] = dict(value)
+    return value
+
 
 # -- request bodies ---------------------------------------------------------
 
@@ -88,7 +131,16 @@ def create_app(
     :func:`backend.engine.run_investigation`.
     """
     config = config or load_backend_config()
-    store = store if store is not None else create_store(config.database_url)
+    # No injected store: the default path. In production this enforces
+    # the D-30 guard — missing/unreachable/uninitialisable PostgreSQL
+    # raises here and the app fails startup instead of silently
+    # falling back to MemoryStore. An explicitly injected store is a
+    # deliberate choice (local dev, tests) and bypasses the guard.
+    store = (
+        store
+        if store is not None
+        else create_store(config.database_url, require_postgres=config.require_postgres)
+    )
     runner = engine_runner or (lambda mint, pool: run_investigation(
         mint, pool, config))
     app = FastAPI(title="Tailproof API", version=__version__)
@@ -178,7 +230,13 @@ def create_app(
             }
         else:
             coingecko = {"used": usage["used"], "limit": usage["limit"]}
-        return {"status": "ok", "version": __version__, "coingecko": coingecko}
+        return {
+            "status": "ok",
+            "version": __version__,
+            "coingecko": coingecko,
+            "store": getattr(store, "kind", "memory"),
+            "database": _database_status(store),
+        }
 
     @app.post("/api/investigate", status_code=202)
     def investigate(body: InvestigateRequest):

@@ -29,7 +29,8 @@ calls.
 |---|---|---|
 | `PORT` | No | `8000` |
 | `FRONTEND_ORIGIN` | No | `http://localhost:3000` (CORS allow-list, single origin) |
-| `DATABASE_URL` | No | Unset → in-memory store (local dev, data lost on restart). Set → Postgres store (Railway managed Postgres in production). |
+| `TAILPROOF_ENV` | No | `development`. Set `production` on Railway: `DATABASE_URL` becomes mandatory and the app verifies live PostgreSQL (connect + schema) at startup, failing loudly instead of falling back to MemoryStore (D-30). Any other value fails config load. |
+| `DATABASE_URL` | **Yes in production** | Unset → in-memory store (local dev only, data lost on restart). Set → Postgres store (Railway managed Postgres in production). In production (`TAILPROOF_ENV=production`) a missing, invalid, or unreachable URL, or a schema that cannot be initialised, fails startup with a clear error. |
 | `COINGECKO_API_KEY` | No | Unset → requests go through the registered helper (inside Muse). Set → direct transport. Never commit a key. |
 | `SOLANA_RPC_URL` | No | `https://api.mainnet-beta.solana.com` (public, keyless) |
 | `TAILPROOF_ACCOUNTING_PATH` | No | JSON file persisting CoinGecko request counts across restarts. Unset → in-memory counts only. |
@@ -42,11 +43,16 @@ No Railway-specific logic lives in this app. Railway provides
 
 ## API
 
-- `GET /health` → `{"status":"ok","version":"0.1.0","coingecko":{"used":N,"limit":500000}}`.
+- `GET /health` → `{"status":"ok","version":"0.1.0","coingecko":{"used":N,"limit":500000},"store":"postgres"|"memory","database":{"status":"ok"|"unavailable"|"not_configured"}}`.
   The monthly total is read live from CoinGecko `/key` (60 s cache
   so health probes don't burn a call each). If the lookup fails,
   `coingecko` is `{"status":"unavailable","used":null,"limit":500000}` —
-  never a faked number.
+  never a faked number. `store` names the active storage backend;
+  `database` reports Postgres readiness from a cached lightweight
+  `SELECT 1` (30 s cache). In production the startup guard (D-30)
+  refuses to start without a reachable, schema-ready PostgreSQL, so
+  a running production `api` must report `"store": "postgres"` and
+  `"database": {"status": "ok"}`.
 - `POST /api/investigate` `{"mint","pool"?}` → 202 `{"investigation_id","status":"running"}`.
   Invalid mint → 422 with a clear error, never a crash, never a report.
 - `GET /api/investigations/{id}` → full record (`running`/`completed`/`failed`).

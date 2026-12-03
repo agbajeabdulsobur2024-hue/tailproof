@@ -4,7 +4,14 @@ Env vars (see ``backend/README.md`` for the full list):
 ``FRONTEND_ORIGIN``, ``PORT``, ``DATABASE_URL``, ``SOLANA_RPC_URL``,
 ``TAILPROOF_ACCOUNTING_PATH``, ``TAILPROOF_EVIDENCE_DIR``,
 ``LLM_PROVIDER`` / ``LLM_API_KEY`` (read by Track E's provider code,
-not here), ``COINGECKO_API_KEY`` (read by the engine's config).
+not here), ``COINGECKO_API_KEY`` (read by the engine's config),
+``TAILPROOF_ENV`` (``development`` default, ``production``).
+
+Production guard (D-30): when ``TAILPROOF_ENV=production``,
+``DATABASE_URL`` is mandatory and the store is verified against
+live PostgreSQL at startup — the application must fail startup
+rather than silently fall back to MemoryStore. Development and
+tests keep deliberate MemoryStore use.
 """
 
 from __future__ import annotations
@@ -14,6 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+_ENVIRONMENTS = ("development", "production")
 
 
 @dataclass(frozen=True)
@@ -28,12 +37,27 @@ class BackendConfig:
     evidence_dir: Path
     coingecko_key_configured: bool
     llm_provider_configured: bool
+    # Default keeps every existing construction valid; production is
+    # opt-in via TAILPROOF_ENV so local dev and tests stay on
+    # deliberate MemoryStore unless they ask for the guard.
+    environment: str = "development"
+
+    @property
+    def require_postgres(self) -> bool:
+        """True only in production: DATABASE_URL is mandatory there."""
+        return self.environment == "production"
 
 
 def load_backend_config() -> BackendConfig:
     """Build configuration from the environment."""
     accounting = os.environ.get("TAILPROOF_ACCOUNTING_PATH")
     evidence = os.environ.get("TAILPROOF_EVIDENCE_DIR")
+    environment = os.environ.get("TAILPROOF_ENV", "development")
+    if environment not in _ENVIRONMENTS:
+        raise ValueError(
+            f"invalid TAILPROOF_ENV {environment!r}: expected one of "
+            f"{', '.join(_ENVIRONMENTS)}"
+        )
     return BackendConfig(
         frontend_origin=os.environ.get(
             "FRONTEND_ORIGIN", "http://localhost:3000"
@@ -52,4 +76,5 @@ def load_backend_config() -> BackendConfig:
             os.environ.get("LLM_PROVIDER")
             and os.environ.get("LLM_API_KEY")
         ),
+        environment=environment,
     )

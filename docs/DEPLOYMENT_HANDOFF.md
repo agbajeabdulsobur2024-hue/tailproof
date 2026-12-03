@@ -101,8 +101,9 @@ checklist is corrected in §7 below.*
 
    | Variable | Value |
    |---|---|
+   | `TAILPROOF_ENV` | `production` — **Required for production.** Makes `DATABASE_URL` mandatory and verifies live PostgreSQL (connect + schema) at startup; a missing, invalid, or unreachable database fails startup loudly instead of falling back to MemoryStore (D-30). |
    | `COINGECKO_API_KEY` | Secret — paste the existing Analyst key. **Required for production.** Without it, CoinGecko calls fail and investigations fail. |
-   | `DATABASE_URL` | Reference: `${{Postgres.DATABASE_URL}}` — use the exact Postgres service name from Step 2. **Required for production.** Without it the backend silently runs on MemoryStore and all investigations/sessions are lost on restart (Defect 1, §6). |
+   | `DATABASE_URL` | Reference: `${{Postgres.DATABASE_URL}}` — use the exact Postgres service name from Step 2. **Required for production.** Enforced by the D-30 guard: without it the app refuses to start. |
    | `TAILPROOF_EVIDENCE_DIR` | `/app/evidence/checks` (on the §3 volume). **Required for production** (was "Recommended" in the checklist — corrected here per D-28.6). |
    | `TAILPROOF_ACCOUNTING_PATH` | `/app/evidence/accounting.json` (on the §3 volume). **Required for production** (was "Recommended" — corrected per D-28.7). Without it, CoinGecko counts are in-memory only. |
    | `FRONTEND_ORIGIN` | Set in Step 5, after the `web` public URL exists: `https://<web-domain>`. Do not guess it now. |
@@ -295,19 +296,18 @@ Service names are already locked by D-28 (no longer a question):
 
 ### Defects requiring code changes (do not deploy past these blind)
 
-- **Defect 1 — Production can silently fall back to MemoryStore.**
-  `create_store` (`backend/store.py:264-267`) returns MemoryStore
-  whenever `DATABASE_URL` is unset: no startup failure, no
-  `/health` signal, no startup log of which store is active. If the
-  `DATABASE_URL` reference is mistyped or forgotten, `api` starts,
-  passes health checks, serves investigations — and loses
-  everything on restart, silently. The checklist only warns about
-  this in prose. This directly contradicts D-28.5. Proposed fix
-  (small, needs tests): a startup guard — e.g.
-  `TAILPROOF_REQUIRE_POSTGRES=1` (set on `api` in production) makes
-  a missing `DATABASE_URL` fail startup loudly — plus a `"store":
-  "postgres" | "memory"` field in `/health` so the running store is
-  visible. **Not yet implemented — founder decision needed.**
+- **Defect 1 — FIXED by D-30 (Postgres production guard).**
+  `TAILPROOF_ENV=production` now makes `DATABASE_URL` mandatory:
+  missing, invalid, unreachable, or schema-uninitialisable
+  PostgreSQL fails startup loudly (`PostgresStore.verify()`:
+  connect with a 5 s timeout + schema initialisation + `SELECT 1`,
+  before accepting traffic). `/health` reports the active store
+  (`"store": "postgres" | "memory"`) and database readiness, so a
+  MemoryStore fallback can no longer hide. 12 new tests in
+  `tests/backend/test_production_guard.py`; full suite green.
+  The remaining live proof is still the post-deploy §3 checks
+  (restart/redeploy persistence against real Railway Postgres) —
+  the guard is verified against a fake connection only.
 - **Defect 2 — `/health` does not prove persistence works.**
   `/health` checks only the process and the CoinGecko `/key` read.
   It never touches Postgres or the volume, and the Postgres schema
