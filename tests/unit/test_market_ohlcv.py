@@ -60,7 +60,22 @@ TO_ISO = "2026-10-28T19:13:00Z"
 # -- fixtures ---------------------------------------------------------------
 
 def _unix(iso: str) -> int:
-    return int(datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp())
+    """Unix seconds for an ISO timestamp, read as UTC.
+
+    A value with no offset is UTC, matching the client's
+    ``_parse_iso_ts`` contract ("a value with no offset is read as
+    UTC"). ``datetime.timestamp()`` on a naive datetime reads LOCAL
+    time instead, so under any non-UTC TZ every fixture bucket
+    shifted by the local UTC offset and one bucket fell outside the
+    window — reproduced as exactly one candle short in 4 tests
+    under TZ=Africa/Lagos (and 5 under TZ=America/New_York).
+    No expectation below changes; only the fixture construction
+    now means what it always meant.
+    """
+    parsed = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return int(parsed.timestamp())
 
 
 def _buckets() -> list[int]:
