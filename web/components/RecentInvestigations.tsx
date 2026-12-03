@@ -37,9 +37,12 @@ function verdictBadge(inv: InvestigationSummary) {
 export function RecentInvestigations({
   items,
   unavailable,
+  unavailableDetail,
 }: {
   items: InvestigationSummary[] | null;
   unavailable: boolean;
+  /** Backend 503 detail when the store is down; generic text otherwise. */
+  unavailableDetail?: string | null;
 }) {
   return (
     <section id="recent" aria-label="Recent investigations" className="scroll-mt-20">
@@ -54,10 +57,8 @@ export function RecentInvestigations({
 
       {unavailable || items === null ? (
         <p className="border-y border-line py-4 text-sm text-fg-muted">
-          Recent investigations are unavailable right now — Tailproof
-          couldn&apos;t load them. Starting a new investigation would
-          fail too until the service is back; nothing here is cached
-          or faked.
+          {unavailableDetail ??
+            "Recent investigations are unavailable right now — Tailproof couldn't load them. Starting a new investigation would fail too until the service is back; nothing here is cached or faked."}
         </p>
       ) : items.length === 0 ? (
         <p className="border-y border-line py-4 text-sm text-fg-muted">

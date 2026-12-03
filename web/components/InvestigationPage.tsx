@@ -9,7 +9,7 @@ import { ReportHeader, ReportView } from "@/components/ReportView";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { fetchInvestigation, startInvestigation } from "@/lib/api";
+import { fetchInvestigation, isStoreUnavailableError, startInvestigation } from "@/lib/api";
 import type { Investigation } from "@/lib/types";
 import { formatUtc, shortAddress } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -82,12 +82,15 @@ export default function InvestigationPage({ id }: { id: string }) {
       setInv(record);
       setError(null);
       return record.status;
-    } catch {
+    } catch (err) {
       // Plain language only (audit A7): no backend detail or HTTP
       // status reaches the user; the load error is one fixed
-      // sentence.
+      // sentence — except a 503, whose backend detail is itself the
+      // plain-language outage message (see lib/api.ts).
       setError(
-        "That investigation couldn't be loaded. The link may be wrong, or the investigation may no longer be available. Try again, or start a new investigation.",
+        isStoreUnavailableError(err)
+          ? err.message
+          : "That investigation couldn't be loaded. The link may be wrong, or the investigation may no longer be available. Try again, or start a new investigation.",
       );
       return "error";
     }

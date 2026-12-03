@@ -26,12 +26,43 @@ async function parseError(res: Response): Promise<Error> {
   // user-facing text — a raw status or exception used to reach
   // the user through every `catch (err) { setError(err.message) }`.
   // The status is logged to the console for debugging; call sites
-  // render their own specific plain-language message. The body is
-  // not read: nothing in it is shown to the user.
+  // render their own specific plain-language message.
+  //
+  // One exception, by design: a 503 from the backend carries a
+  // deliberately plain-language, user-facing `detail` (see
+  // backend/main.py `_store_503` — "The investigation store is
+  // unavailable right now. Please try again shortly."). It is the
+  // backend's own retryable-outage message, not a diagnostic, so
+  // it is surfaced verbatim and flagged with `storeUnavailable`
+  // for call sites to prefer over their generic text. Every other
+  // status keeps the generic message and the body is not read.
   if (typeof console !== "undefined") {
     console.warn("Tailproof request failed", res.status, res.url);
   }
+  if (res.status === 503) {
+    try {
+      const body = (await res.json()) as { detail?: unknown };
+      if (typeof body.detail === "string" && body.detail.trim()) {
+        const err = new Error(body.detail) as Error & {
+          storeUnavailable?: boolean;
+        };
+        err.storeUnavailable = true;
+        return err;
+      }
+    } catch {
+      // Unreadable body: fall through to the generic message.
+    }
+  }
   return new Error("That request couldn't be completed. Try again.");
+}
+
+/** True when `err` is a backend 503 surfaced by `parseError`. */
+export function isStoreUnavailableError(err: unknown): err is Error {
+  return (
+    err instanceof Error &&
+    (err as Error & { storeUnavailable?: boolean }).storeUnavailable ===
+      true
+  );
 }
 
 async function json<T>(res: Response): Promise<T> {
@@ -107,15 +138,36 @@ export async function fetchHealthServer(): Promise<HealthResponse | null> {
 
 export async function fetchRecentServer(
   limit = 10,
-): Promise<InvestigationSummary[] | null> {
+): Promise<{
+  items: InvestigationSummary[] | null;
+  /** Backend 503 detail when the store is down, else null. */
+  unavailableDetail: string | null;
+}> {
   try {
     const res = await fetch(
       `${serverApiBase()}/api/investigations?limit=${limit}`,
       { cache: "no-store" },
     );
-    if (!res.ok) return null;
-    return (await res.json()) as InvestigationSummary[];
+    if (!res.ok) {
+      // A 503 carries the backend's plain-language outage message
+      // (see parseError); surface it instead of the generic text.
+      if (res.status === 503) {
+        try {
+          const body = (await res.json()) as { detail?: unknown };
+          if (typeof body.detail === "string" && body.detail.trim()) {
+            return { items: null, unavailableDetail: body.detail };
+          }
+        } catch {
+          // Fall through to the generic unavailable state.
+        }
+      }
+      return { items: null, unavailableDetail: null };
+    }
+    return {
+      items: (await res.json()) as InvestigationSummary[],
+      unavailableDetail: null,
+    };
   } catch {
-    return null;
+    return { items: null, unavailableDetail: null };
   }
 }
