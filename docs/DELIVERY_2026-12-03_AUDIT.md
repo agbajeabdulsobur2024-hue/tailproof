@@ -417,7 +417,18 @@ in the reconciliation appendix and in D-20/D-21).
 
 ## 7. Local/remote HEAD and clean-tree verification
 
-*(Verified at push; filled in by the coordinator synthesis commit.)*
+**VERIFIED at push (coordinator, 3 Dec 2026):** local HEAD
+`5b42e11` ("Coordinator synthesis: Measurement Integrity Audit +
+D-17 lock — D-22, tally corrections, audit delivery report") =
+`origin/main` `5b42e118c70728f19c8379b58241bbd7e5b00166` (confirmed
+via `git ls-remote` and the GitHub API `list_commits`, which shows
+`5b42e11` as the latest commit). Push went from `67fa2a3` to
+`5b42e11` on `main`, fast-forward, no force. Tree clean after the
+push except for this §7 fill-in, committed as the follow-up commit
+below. Total commits on `main`: 18 (13 before this milestone + 5
+new: `00d32cf`, `b4f54a1`, `ee590ab`, `9265147`, `5b42e11` + this
+§7 verification commit). Push used the dedicated GitHub-only key
+via env var; the VPS key was never used for GitHub.
 
 ## 8. Remaining blockers and recommendation
 
