@@ -24,3 +24,6 @@ evidence/raw/
 **/*_page*.json
 *.log
 !evidence/reports/
+
+# Local verification screenshots (redesign) — never commit
+shots/
