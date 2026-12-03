@@ -60,6 +60,10 @@ def _measurement(**overrides):
     verified as the on-chain-last vault transaction <= T, intervening
     activity checked with zero LP events, sides reconcile (gap
     0.95%), valuation from the boundary trade's own prices.
+    Since rules v2026-12-03.3 EXACT additionally requires
+    ``walk_complete`` and ``deposit_detection_verified`` (both
+    attested here); this fixture is synthetic, so supplying them is
+    legitimate — it represents no real pool.
     """
     base = {
         "pool": POOL_PUMP,
@@ -90,6 +94,11 @@ def _measurement(**overrides):
             {"kind": "failed"},
             {"kind": "zero_delta"},
         ],
+        # v2026-12-03.3 gates: the intervening walk is proven
+        # complete and deposit detection is demonstrated for the
+        # pool's program — both required for EXACT.
+        "walk_complete": True,
+        "deposit_detection_verified": True,
         "boundary_verified_onchain_last": True,
         "vault_identification_method": "owner_mint",
         "vault_candidates_sol": 1,

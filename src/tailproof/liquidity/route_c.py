@@ -81,12 +81,18 @@ PUMPSWAP_PROGRAM_ID = "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA"
 #   at [7]/[8], stable across the 17-account (inner) and 26-account
 #   (top-level) shapes observed.
 # Which vault is SOL vs token is decided by the balance mint, never
-# by position. Vault positions are also the vault slots in the same
-# programs' deposit/withdraw instructions, so a pool-touching
-# instruction of either kind binds the same vaults — and every
-# layout-derived vault is still verified against postTokenBalances
-# (owner + mint) before use, so a non-swap instruction can only fail
-# loud, never inject a wrong vault.
+# by position. LP (deposit/withdraw) layouts DIFFER from the swap
+# layouts above — do not reuse swap vault slots for LP instructions:
+# PumpSwap deposit/withdraw vaults are at [9]/[10] (vs swap [7]/[8]);
+# Raydium AMM V4 deposit/withdraw vaults are at [6]/[7] (vs swap
+# [4]/[5] or [5]/[6]). VERIFIED on real deposit transactions (see
+# research/signal_a/lp_deposit_detection.md): PumpSwap
+# 3Vx2b7bCFLGYfDjoEG4N6UXYd5HHDFH5WzoPDZEqorQ1D1Y7vAGYQ65TbkR3555TcrfugMTDyujdBK6xKQhQQ1Ko
+# and Raydium AMM V4
+# 4dA2R5u986jKnDHJ8rMKHBS1Vhd7DwvEmyCGmeHsTvm1htGxer5UJYWHpkPqQg3tMLhzUMkDy8yvB5z7ZMo5mNAg.
+# Every layout-derived vault is still verified against
+# postTokenBalances (owner + mint) before use, so a non-swap
+# instruction can only fail loud, never inject a wrong vault.
 # Raydium CPMM / CLMM layouts are NOT in this table: no CPMM/CLMM
 # transaction exists in repo evidence and their vault ownership is
 # unestablished, so they are not guessed (see the diagnosis §6.4).

@@ -4,10 +4,15 @@ HISTORICAL EVIDENCE (offline, no network).
 These replay the saved evidence to reproduce the CORRECTED 15-pool
 table from ``research/signal_a/classification_reconciliation.md``
 (3 Dec 2026), instead of the delivery report §6 table (8 EXACT / 3
-APPROXIMATE / 4 UNAVAILABLE). The corrected tally is **7 EXACT / 4
+APPROXIMATE / 4 UNAVAILABLE). The D-20 corrected tally was **7 EXACT / 4
 APPROXIMATE / 4 UNAVAILABLE**: A1 CLAUDIA moves EXACT → APPROXIMATE
 because its side gap is 2.539%, above the 2% EXACT limit in D-15.
-Everything else in the table is confirmed against the records.
+Under rules v2026-12-03.3 (D-21) the tally is **0 EXACT / 11
+APPROXIMATE / 4 UNAVAILABLE**: the 7 former EXACTs become
+APPROXIMATE because no real pool carries the walk-completeness or
+deposit-detection attestations the new gates require. The values
+are unchanged — only the labels moved. Everything else in the
+table is confirmed against the records.
 
 Construction rules (no record is rewritten; every value below is
 read from a saved evidence file, with the source named):
@@ -36,9 +41,10 @@ read from a saved evidence file, with the source named):
   trade-shaped in-window txs AND zero trade-shaped same-second
   newer txs. A2's walk is the weakest in the sample (5 full pages,
   5,000 signatures, no saved signature pages — see the
-  reconciliation report §5.4); its EXACT here follows the
-  investigation record, with that caveat carried in the report,
-  not hidden by the test.
+  reconciliation report §5.4); under rules v2026-12-03.3 its
+  verdict is APPROXIMATE (walk completeness + deposit detection
+  unattested), with that caveat carried in the report, not hidden
+  by the test.
 - M3, CORRECTED version: ``M3_correction.json`` (last same-second
   trade is the corrected boundary; corrected balances equal that
   trade's post-balances exactly). Corrected side gap is recomputed
@@ -354,22 +360,35 @@ def test_reconciliation_recorded_originals_are_approximate(name):
 # -- (ii) Corrected table, originals -----------------------------------------
 
 @pytest.mark.parametrize("name", ["JOB", "ABR", "GROKTIMUS", "Pnut"])
-def test_reconciliation_corrected_originals_are_exact(name):
+def test_reconciliation_corrected_originals_are_approximate_under_v2026_12_03_3(name):
     """HISTORICAL EVIDENCE (constructed): the corrected JOB / ABR /
-    GROKTIMUS / Pnut measurements are EXACT — the delivery §6 table
-    is right about these four."""
+    GROKTIMUS / Pnut measurements are APPROXIMATE under rules
+    v2026-12-03.3 (D-21) — the delivery §6 table's EXACT for these
+    four (and the D-20 tally's) no longer holds, because no real
+    pool carries the walk-completeness or deposit-detection
+    attestations the new gates require. The corrected values are
+    unchanged; only the labels moved."""
     result = classify_measurement(_corrected_original(name))
-    assert result.classification is Classification.EXACT
-    assert result.reasons == []
+    assert result.classification is Classification.APPROXIMATE
+    assert result.reasons == [
+        "walk_completeness_unverified",
+        "deposit_detection_unverified",
+    ]
 
 
 def test_reconciliation_corrected_act_is_approximate():
     """HISTORICAL EVIDENCE (constructed): corrected ACT is
     APPROXIMATE (same-second ordering, ~$3 bound) — the table is
-    right about ACT too."""
+    right about ACT too — and under rules v2026-12-03.3 (D-21) the
+    walk-completeness and deposit-detection gates add two further
+    APPROXIMATE reasons."""
     result = classify_measurement(_corrected_original("ACT"))
     assert result.classification is Classification.APPROXIMATE
-    assert result.reasons == ["same_second_ordering_ambiguity"]
+    assert result.reasons == [
+        "walk_completeness_unverified",
+        "deposit_detection_unverified",
+        "same_second_ordering_ambiguity",
+    ]
 
 
 # -- (ii) Corrected table, new pools ------------------------------------------
@@ -381,29 +400,49 @@ def test_reconciliation_a1_is_approximate_not_exact():
     walk is otherwise clean (167/167 fetched: 0 trade, 0 LP, 130
     zero, 37 failed; 12 same-second txs, 0 trade-shaped). This is
     the one EXACT classification the delivery §6 table gets wrong,
-    and the correction that moves the tally from 8/3/4 to 7/4/4."""
+    and the correction that moves the tally from 8/3/4 to 7/4/4
+    under D-20 (and to 0/11/4 under rules v2026-12-03.3, D-21,
+    when the walk-completeness and deposit-detection reasons are
+    added — see below)."""
     result = classify_measurement(_measured_new_pool("A1"))
     assert result.classification is Classification.APPROXIMATE
-    assert result.reasons == ["large_side_gap"]
+    assert result.reasons == [
+        "large_side_gap",
+        "walk_completeness_unverified",
+        "deposit_detection_unverified",
+    ]
 
 
 @pytest.mark.parametrize("code", ["A2", "A3", "M4"])
-def test_reconciliation_new_exact_pools_are_exact(code):
+def test_reconciliation_new_exact_pools_are_approximate_under_v2026_12_03_3(code):
     """HISTORICAL EVIDENCE (constructed): CATE, ANSEM and
-    KarenBench are EXACT — the table is right about these three."""
+    KarenBench were EXACT in the D-20 table, but under rules
+    v2026-12-03.3 (D-21) they are APPROXIMATE — no real pool
+    carries the walk-completeness or deposit-detection attestations
+    the new gates require. The values are unchanged; only the
+    labels moved."""
     result = classify_measurement(_measured_new_pool(code))
-    assert result.classification is Classification.EXACT
-    assert result.reasons == []
+    assert result.classification is Classification.APPROXIMATE
+    assert result.reasons == [
+        "walk_completeness_unverified",
+        "deposit_detection_unverified",
+    ]
 
 
 def test_reconciliation_corrected_m3_is_approximate():
     """HISTORICAL EVIDENCE (constructed from M3_correction.json):
     corrected Chadmas ($32,070.13) is APPROXIMATE — the boundary is
     now the on-chain-last trade, but the corrected side gap is
-    3.43%, above the 2% EXACT limit."""
+    3.43%, above the 2% EXACT limit, and under rules v2026-12-03.3
+    (D-21) the walk-completeness and deposit-detection gates add
+    two further APPROXIMATE reasons."""
     result = classify_measurement(_corrected_m3())
     assert result.classification is Classification.APPROXIMATE
-    assert "large_side_gap" in result.reasons
+    assert result.reasons == [
+        "large_side_gap",
+        "walk_completeness_unverified",
+        "deposit_detection_unverified",
+    ]
 
 
 def test_reconciliation_corrected_i5_is_approximate():
@@ -411,11 +450,19 @@ def test_reconciliation_corrected_i5_is_approximate():
     corrected ABR-duplicate (~$0) is APPROXIMATE — over-determined:
     the post-remove walk was targeted not exhaustive
     (intervening_check_partial) and the dust-scale corrected side
-    gap is 52.91% (large_side_gap)."""
+    gap is 52.91% (large_side_gap); the stale boundary (86,185 s,
+    on-chain-last not verified) and, under rules v2026-12-03.3
+    (D-21), the walk-completeness and deposit-detection gates add
+    three further APPROXIMATE reasons."""
     result = classify_measurement(_corrected_i5())
     assert result.classification is Classification.APPROXIMATE
-    assert "intervening_check_partial" in result.reasons
-    assert "large_side_gap" in result.reasons
+    assert result.reasons == [
+        "large_side_gap",
+        "intervening_check_partial",
+        "walk_completeness_unverified",
+        "deposit_detection_unverified",
+        "stale_boundary",
+    ]
 
 
 @pytest.mark.parametrize("code", ["L1", "L2", "I4", "X1"])
@@ -426,11 +473,14 @@ def test_reconciliation_unavailable_pools_are_unavailable(code):
     assert result.classification is Classification.UNAVAILABLE
 
 
-def test_reconciliation_corrected_tally_is_7_exact_4_approximate_4_unavailable():
-    """The corrected 15-pool tally (D-20), reproduced by the
-    classifier from the saved evidence: 7 EXACT / 4 APPROXIMATE / 4
-    UNAVAILABLE — not the delivery §6 table's 8 / 3 / 4. The only
-    change is A1 EXACT → APPROXIMATE."""
+def test_reconciliation_corrected_tally_is_0_exact_11_approximate_4_unavailable():
+    """The corrected 15-pool tally under rules v2026-12-03.3 (D-21),
+    reproduced by the classifier from the saved evidence: 0 EXACT /
+    11 APPROXIMATE / 4 UNAVAILABLE — not the delivery §6 table's
+    8 / 3 / 4, and not the D-20 corrected tally's 7 / 4 / 4. The
+    only change from D-20 is the 7 former EXACTs (JOB/ABR/GROKTIMUS/
+    Pnut/A2/A3/M4) moving to APPROXIMATE on the two new gates; the
+    values are unchanged."""
     records = (
         [_corrected_original(n) for n in ("ACT", "JOB", "ABR", "GROKTIMUS", "Pnut")]
         + [_measured_new_pool(c) for c in ("A1", "A2", "A3", "M4")]
@@ -438,22 +488,18 @@ def test_reconciliation_corrected_tally_is_7_exact_4_approximate_4_unavailable()
         + [_unavailable(c) for c in ("L1", "L2", "I4", "X1")]
     )
     assert len(records) == 15
-    counts = {}
+    counts = {"EXACT": 0, "APPROXIMATE": 0, "UNAVAILABLE": 0}
     exact_pools = []
     for record in records:
         label = classify_measurement(record).classification.value
         counts[label] = counts.get(label, 0) + 1
         if label == "EXACT":
             exact_pools.append(record.get("pool"))
-    assert counts == {"EXACT": 7, "APPROXIMATE": 4, "UNAVAILABLE": 4}
-    # EXACT-eligible for aggregation: the four corrected originals
-    # (JOB/ABR/GROKTIMUS/Pnut) + CATE/ANSEM/KarenBench.
-    assert set(exact_pools) == {
-        _load_live(n)["pool"] for n in ("JOB", "ABR", "GROKTIMUS", "Pnut")
-    } | {
-        json.loads((VALIDATION_EVIDENCE / f"{c}_routec.json").read_text())["pool"]
-        for c in ("A2", "A3", "M4")
-    }
+    assert counts == {"EXACT": 0, "APPROXIMATE": 11, "UNAVAILABLE": 4}
+    # No pool is EXACT-eligible for aggregation under v2026-12-03.3:
+    # every real pool lacks the walk-completeness and/or
+    # deposit-detection attestation the new gates require.
+    assert exact_pools == []
 
 
 # -- (iii) Recorded vs corrected are different records -------------------------
@@ -491,11 +537,14 @@ def test_reconciliation_recorded_and_corrected_act_are_different_records():
     carried["boundary_tx_hash"] = corrected["boundary_tx_hash"]
     assert classification_matches_record(carried) is False
     # The corrected record's own fresh stamp matches, and carries
-    # the same-second reason, not the unchecked reason.
+    # the same-second reason plus the two v2026-12-03.3 gate
+    # reasons, not the unchecked reason.
     stamped_corrected = attach_classification(corrected)
     assert stamped_corrected["classification"] == "APPROXIMATE"
     assert stamped_corrected["classification_reasons"] == [
-        "same_second_ordering_ambiguity"
+        "walk_completeness_unverified",
+        "deposit_detection_unverified",
+        "same_second_ordering_ambiguity",
     ]
     assert classification_matches_record(stamped_corrected) is True
 

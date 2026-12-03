@@ -7,8 +7,9 @@ the delivery report's §6 table (8 EXACT / 3 APPROXIMATE / 4
 UNAVAILABLE) was a manual synthesis, not classifier output, and one
 of its EXACT labels is wrong under the D-15 rules as written: A1
 CLAUDIA's side gap is 2.539%, above the 2% EXACT limit, so A1 is
-APPROXIMATE. The corrected tally is 7 EXACT / 4 APPROXIMATE / 4
-UNAVAILABLE. The historical-evidence version of the corrected table
+APPROXIMATE. The D-20 corrected tally was 7 EXACT / 4 APPROXIMATE / 4
+UNAVAILABLE (under rules v2026-12-03.3 the same 15 real pools are
+0 / 11 / 4 — see the note at the end of this docstring). The historical-evidence version of the corrected table
 lives in ``tests/integration/
 test_classification_reconciliation_evidence.py``; these unit tests
 pin the rules that produce it:
@@ -24,6 +25,17 @@ pin the rules that produce it:
 (iv) a targeted/sampled intervening check (I5: 103 of 16,695
     in-window signatures classified) classifies APPROXIMATE, never
     EXACT, even with zero LP events found in the checked part.
+
+Note on tallies: the D-20 corrected tally was 7 EXACT / 4
+APPROXIMATE / 4 UNAVAILABLE. Under rules v2026-12-03.3 (D-21) the
+same 15 real pools classify 0 EXACT / 11 APPROXIMATE / 4
+UNAVAILABLE — the values are unchanged, only the labels move,
+because no real pool carries the walk-completeness or
+deposit-detection attestations the new gates require. The
+historical-evidence version of that tally lives in
+``tests/integration/test_classification_reconciliation_evidence.py``.
+The synthetic fixtures in this file DO carry both attestations, so
+the rule-level behaviour pinned here is unchanged.
 """
 
 from __future__ import annotations
@@ -60,7 +72,13 @@ def _vault(address, mint, owner, ui_amount="637.50603826", decimals=9):
 
 
 def _measurement(**overrides):
-    """A fully EXACT-eligible synthetic measurement (PumpSwap JOB-like)."""
+    """A fully EXACT-eligible synthetic measurement (PumpSwap JOB-like).
+
+    Since rules v2026-12-03.3 EXACT additionally requires
+    ``walk_complete`` and ``deposit_detection_verified`` (both
+    attested here); this fixture is synthetic, so supplying them is
+    legitimate — it represents no real pool.
+    """
     base = {
         "pool": POOL_PUMP,
         "token_mint": TOKEN,
@@ -89,6 +107,11 @@ def _measurement(**overrides):
             {"kind": "failed"},
             {"kind": "zero_delta"},
         ],
+        # v2026-12-03.3 gates: the intervening walk is proven
+        # complete and deposit detection is demonstrated for the
+        # pool's program — both required for EXACT.
+        "walk_complete": True,
+        "deposit_detection_verified": True,
         "boundary_verified_onchain_last": True,
         "vault_identification_method": "owner_mint",
         "vault_candidates_sol": 1,

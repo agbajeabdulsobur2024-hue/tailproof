@@ -87,6 +87,10 @@ def _measurement(**overrides):
     PumpSwap SOL-quote pool, vaults bound by instruction layout,
     boundary verified on-chain-last, intervening activity checked
     with zero LP events, sides reconcile, boundary Trade saved.
+    Since rules v2026-12-03.3 EXACT additionally requires
+    ``walk_complete`` and ``deposit_detection_verified`` (both
+    attested here); this fixture is synthetic, so supplying them is
+    legitimate — it represents no real pool.
     """
     base = {
         "pool": POOL_PUMP,
@@ -119,6 +123,11 @@ def _measurement(**overrides):
             {"kind": "failed"},
             {"kind": "zero_delta"},
         ],
+        # v2026-12-03.3 gates: the intervening walk is proven
+        # complete and deposit detection is demonstrated for the
+        # pool's program — both required for EXACT.
+        "walk_complete": True,
+        "deposit_detection_verified": True,
         "boundary_verified_onchain_last": True,
         "vault_identification_method": "instruction_layout",
         "vault_candidates_sol": 1,
@@ -380,7 +389,7 @@ def test_admitted_observation_preserves_evidence_and_version():
     records, _ = prepare_experiment_records([_measurement()])
     admitted = records[0]
     assert admitted["classification_version"] == CLASSIFICATION_VERSION
-    assert admitted["classification_version"] == "2026-12-03.2"
+    assert admitted["classification_version"] == "2026-12-03.3"
     assert admitted["classification_record_id"] == (
         f"{POOL_PUMP}:sigboundary")
     assert admitted["vault_evidence"]["pool_instructions"] == [

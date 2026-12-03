@@ -17,9 +17,14 @@ not re-measure anything. Two kinds of test live here:
    USD split is reconstructed from the corrected total + side gap,
    and the vault balances are the recorded-boundary balances (the
    classification depends on their presence, not their values).
-   They must reproduce the investigation's verdicts: JOB / ABR /
-   GROKTIMUS / Pnut EXACT, ACT APPROXIMATE (same-second ordering,
-   ~$3 bound).
+   They must reproduce the investigation's corrected VALUES — but
+   under rules v2026-12-03.3 (D-21) not its EXACT verdicts: JOB /
+   ABR / GROKTIMUS / Pnut are APPROXIMATE
+   (``walk_completeness_unverified`` + ``deposit_detection_unverified``
+   — no real pool carries the walk-completeness or deposit-detection
+   attestations the new gates require) and ACT is APPROXIMATE with
+   those two reasons plus its same-second ordering bound (~$3).
+   The values are unchanged; only the labels moved.
 3. The real multi-hop transaction
    (``evidence/route_c_accuracy_20261202/ACT_multihop_tx_5foM9iCjg4.json``):
    vaults resolved BY ADDRESS from the saved transaction, with
@@ -159,15 +164,23 @@ def test_historical_recorded_measurements_carry_classification():
 # -- 2. Corrected measurements (investigation verdicts) -----------------------
 
 @pytest.mark.parametrize("name", ["JOB", "ABR", "GROKTIMUS", "Pnut"])
-def test_historical_corrected_measurements_are_exact(name):
+def test_historical_corrected_measurements_are_approximate_under_v2026_12_03_3(name):
     """HISTORICAL EVIDENCE (constructed — see module docstring):
-    the investigation's verdict for JOB/ABR/GROKTIMUS/Pnut is exact
-    L(T) up to valuation uncertainty: corrected boundary verified as
+    the investigation's corrected values for JOB/ABR/GROKTIMUS/Pnut
+    are unchanged, but under rules v2026-12-03.3 (D-21) they are
+    APPROXIMATE, not EXACT: the corrected boundary is verified as
     the on-chain-last vault tx <= T, zero LP events in (boundary, T],
-    sides reconcile. The classifier must reproduce that verdict."""
+    sides reconcile — but neither the intervening walk's completeness
+    nor deposit detection for the pool's program is attested for
+    these real pools, and the new gates require both for EXACT.
+    The classifier must reproduce that verdict (run the classifier
+    to confirm the reasons; do not guess them)."""
     result = classify_measurement(_constructed_corrected_measurement(name))
-    assert result.classification is Classification.EXACT
-    assert result.reasons == []
+    assert result.classification is Classification.APPROXIMATE
+    assert result.reasons == [
+        "walk_completeness_unverified",
+        "deposit_detection_unverified",
+    ]
     # Valuation uncertainty is roughly half the side gap.
     total = Decimal(CORRECTED[name]["total"])
     gap = Decimal(CORRECTED[name]["side_gap_pct"])
@@ -180,10 +193,17 @@ def test_historical_corrected_act_is_approximate_with_bound():
     """HISTORICAL EVIDENCE (constructed): the investigation's verdict
     for ACT is approximation with a bounded error — the corrected
     boundary is one trade before the on-chain-last trade <= T (same
-    slot/second, tx index 953 vs 955), ~$3 on the total."""
+    slot/second, tx index 953 vs 955), ~$3 on the total — and under
+    rules v2026-12-03.3 (D-21) the walk-completeness and
+    deposit-detection gates add two further APPROXIMATE reasons
+    (no attestation for either on this real pool)."""
     result = classify_measurement(_constructed_corrected_measurement("ACT"))
     assert result.classification is Classification.APPROXIMATE
-    assert result.reasons == ["same_second_ordering_ambiguity"]
+    assert result.reasons == [
+        "walk_completeness_unverified",
+        "deposit_detection_unverified",
+        "same_second_ordering_ambiguity",
+    ]
     assert result.ordering_error_bound_usd == Decimal("3")
     assert result.valuation_uncertainty_usd == pytest.approx(
         Decimal("749580.66") * Decimal("0.040") / Decimal("200"),
@@ -300,13 +320,20 @@ def _hypothetical_multihop_measurement(method):
     }
 
 
-def test_historical_multihop_tx_resolved_by_address_is_exact():
+def test_historical_multihop_tx_resolved_by_address_is_approximate():
     """HISTORICAL EVIDENCE (hypothetical measurement — see module
     docstring): the real multi-hop tx, with vaults resolved by
-    address, classifies EXACT. Address resolution is the fix the
-    open defect needs; the classifier already accepts it."""
+    address, classifies APPROXIMATE under rules v2026-12-03.3
+    (D-21): address resolution is the fix the open defect needs
+    and the classifier accepts it, but the hypothetical measurement
+    carries no walk-completeness or deposit-detection attestation
+    for this real pool, so it cannot be EXACT."""
     result = classify_measurement(_hypothetical_multihop_measurement("address"))
-    assert result.classification is Classification.EXACT
+    assert result.classification is Classification.APPROXIMATE
+    assert result.reasons == [
+        "walk_completeness_unverified",
+        "deposit_detection_unverified",
+    ]
 
 
 def test_historical_multihop_tx_resolved_by_owner_mint_is_unavailable():
@@ -367,13 +394,20 @@ def test_historical_saved_txs_use_address_lookup_tables():
 
 
 def test_historical_lookup_table_use_does_not_downgrade():
-    """HISTORICAL EVIDENCE: an EXACT-eligible measurement built from
-    the saved ACT evidence classifies EXACT with and without the
-    address_lookup_tables_used flag — ALT use is informational, not
-    a downgrade."""
+    """HISTORICAL EVIDENCE: an EXACT-eligible-shaped measurement built
+    from the saved ACT evidence classifies the SAME with and without
+    the address_lookup_tables_used flag — ALT use is informational,
+    not a downgrade. Under rules v2026-12-03.3 (D-21) that shared
+    verdict is APPROXIMATE (walk completeness + deposit detection
+    unattested for this real pool), in both cases."""
     base = _constructed_corrected_measurement("JOB")
     base["transaction_version"] = 0
     for flag in (True, False):
         m = dict(base)
         m["address_lookup_tables_used"] = flag
-        assert classify_measurement(m).classification is Classification.EXACT
+        result = classify_measurement(m)
+        assert result.classification is Classification.APPROXIMATE
+        assert result.reasons == [
+            "walk_completeness_unverified",
+            "deposit_detection_unverified",
+        ]
