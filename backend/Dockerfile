@@ -18,9 +18,13 @@
 # (src/tailproof, stdlib-only) is installed from pyproject.toml into
 # the venv AND copied as src/ so the image mirrors a repo checkout.
 # The backend wraps service.check_mint() and must not reimplement
-# the pipeline. It runs without Postgres: PostgresStore is used only
-# when DATABASE_URL is set, otherwise an in-memory store (data lost
-# on restart — see the checklist).
+# the pipeline. It runs without Postgres only in local dev:
+# PostgresStore is used when DATABASE_URL is set, otherwise an
+# in-memory store (data lost on restart). In production
+# (TAILPROOF_ENV=production) the D-30 guard fails startup loudly
+# without DATABASE_URL — there is no in-memory fallback there.
+# (Correction 3 Dec 2026: the earlier wording implied the
+# in-memory store was the general behaviour; it is local-dev only.)
 #
 # RUNTIME: uvicorn listens on $PORT (injected by Railway) on 0.0.0.0.
 # Single worker (default): the EvidenceStore / CoinGecko accounting

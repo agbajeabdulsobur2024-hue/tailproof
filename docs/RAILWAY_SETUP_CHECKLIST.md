@@ -18,8 +18,13 @@ fast.*
 
 *Status of the code this checklist deploys (3 Dec 2026): backend
 (FastAPI, `backend/`) and web (Next.js, `web/`) have both landed and
-were verified locally against each other (see §13). Nothing here is
-deployed yet — deployment is blocked on the founder's account step.*
+were verified locally against each other (see §13). Correction
+3 Dec 2026 ~11:19 WAT: the app IS now deployed live — web URL
+https://accomplished-optimism-production-d09a7522.up.railway.app
+renders and `/api/health` returns the live backend payload
+(`store: postgres`, CoinGecko 4,948 / 500,000). The "nothing here is
+deployed yet" line below is superseded; this checklist remains the
+reference for the settings that produced the live deployment.*
 
 ## Why there is no `railway.json`
 
@@ -46,9 +51,17 @@ private URL server-side (rewrites in `web/next.config.ts`).
 
 | Service | Purpose | Build source | Dockerfile / setup |
 |---|---|---|---|
-| `web` (suggested name — confirm, §12) | Next.js + TypeScript frontend: screens A/B/C, mobile-first, dark theme. The only public service. | GitHub repo `agbajeabdulsobur2024-hue/tailproof`, branch `main` | `web/Dockerfile` (Node 24, `npm ci`, `next build`, `next start` on `$PORT`) |
-| `api` (suggested name — confirm, §12) | Python + FastAPI backend incl. the intelligence engine (`service.check_mint()`). No separate engine service. | Same repo + branch | `backend/Dockerfile` (Python 3.12 slim, `backend/requirements.txt`, `uvicorn backend.main:app` on `$PORT`) |
-| `db` / `Postgres` (suggested name — confirm, §12) | Railway managed PostgreSQL: investigations, sessions, conversation context. | Railway Postgres template (no code) | No Dockerfile. `DATABASE_URL` is auto-provided by Railway; the api service references it (see §3). |
+| `web` (name UNKNOWN — do not guess; the live web service name was never confirmed, §12 Q3) | Next.js + TypeScript frontend: screens A/B/C, mobile-first, dark theme. The only public service. | GitHub repo `agbajeabdulsobur2024-hue/tailproof`, branch `main` | `web/Dockerfile` (Node 24, `npm ci`, `next build`, `next start` on `$PORT`) |
+| `tailproof` (FOUNDER-CONFIRMED live name, 3 Dec 2026 ~11:30 WAT — NOT `api`) | Python + FastAPI backend incl. the intelligence engine (`service.check_mint()`). No separate engine service. | Same repo + branch | `backend/Dockerfile` (Python 3.12 slim, `backend/requirements.txt`, `uvicorn backend.main:app` on `$PORT`) |
+| `Postgres` (FOUNDER-CONFIRMED, 3 Dec 2026 ~11:30 WAT — from the Railway dashboard fragments in the deployment-details message) | Railway managed PostgreSQL: investigations, sessions, conversation context. | Railway Postgres template (no code) | No Dockerfile. `DATABASE_URL` is auto-provided by Railway; the `tailproof` service references it (see §3). |
+
+*Naming note (correction 3 Dec 2026): the backend service's live name
+is `tailproof`, not `api` as this checklist assumed. Where the body
+below still says "api service" it means the `tailproof` service (the
+backend role); the `API_INTERNAL_URL` / `DATABASE_URL` references
+have been corrected to `tailproof` / `Postgres` wherever they appear
+as reference variables. The web service name is UNKNOWN — it was
+never confirmed; do not guess it.*
 | Telegram bot | P1, later. Python, same backend API, no duplicated logic. **Do not create now.** | — | — |
 
 Build settings that apply to BOTH code services (set in each
@@ -96,7 +109,8 @@ service's Settings tab — see §4):
    `/health` payload through the proxy (see §10).
 7. **End-to-end verification.** Run the §10 checks (JOB mint,
    mobile + desktop, follow-up question, evidence links, CoinGecko
-   usage delta ≈ 17 calls).
+   usage delta 15 calls — correction 3 Dec 2026 ~11:19 WAT: the two
+   deployed JOB runs each cost exactly 15 calls, not ≈17).
 8. **Report back.** Send the items in §11 so deployment can proceed
    immediately on confirmation. Record the deployed URLs in the repo
    docs (coordinator).
@@ -120,8 +134,8 @@ Values marked `[path]` are non-secret filesystem paths.
 | `SOLANA_RPC_URL` | No | Optional. Default is the public keyless endpoint `https://api.mainnet-beta.solana.com`. Set only if a different RPC is chosen. |
 | `LLM_PROVIDER` | No (P0) | Optional until the Step 4 AI milestone. Founder-locked values: `gemini` (primary) / `groq` (fallback); OpenRouter rejected as a primary dependency. Unset → the assistant degrades to a deterministic reply quoted from the stored report (`fallback: true`). |
 | `LLM_API_KEY` | No (P0) | Secret. Only when the founder approves/provides a key. Never expose it in frontend code. No paid fallback, no automatic billing. |
-| `TAILPROOF_ACCOUNTING_PATH` | Recommended | `[path]` Suggested value: `/app/evidence/accounting.json` (on the §6 volume, so CoinGecko request counts survive restarts). Unset → in-memory counts only. |
-| `TAILPROOF_EVIDENCE_DIR` | Recommended | `[path]` Suggested value: `/app/evidence/checks` (on the §6 volume; this is also the backend's default layout — `evidence/checks` under the app root). |
+| `TAILPROOF_ACCOUNTING_PATH` | **Yes, for production** | `[path]` Value: `/app/evidence/accounting.json` (on the §6 volume, so CoinGecko request counts survive restarts). Unset → in-memory counts only. **Required** per D-28.7 (corrected 3 Dec 2026 — was "Recommended"). |
+| `TAILPROOF_EVIDENCE_DIR` | **Yes, for production** | `[path]` Value: `/app/evidence/checks` (on the §6 volume; this is also the backend's default layout — `evidence/checks` under the app root). **Required** per D-28.6 (corrected 3 Dec 2026 — was "Recommended"). |
 | `FRONTEND_ORIGIN` | Yes | The web service's public URL from step 4 (e.g. `https://<web-domain>`). CORS allow-list, single origin. Set in step 5. |
 
 ### web service
@@ -129,7 +143,7 @@ Values marked `[path]` are non-secret filesystem paths.
 | Variable | Required? | Notes |
 |---|---|---|
 | `PORT` | Railway-injected | Do NOT set manually. |
-| `API_INTERNAL_URL` | **Yes** | `[reference]` `http://${{api.RAILWAY_PRIVATE_DOMAIN}}:${{api.PORT}}` — use the *actual* api service name. Plain `http` (private network, no TLS on `.railway.internal`), with the api service's `$PORT`. This is a **runtime** value: `next start` reads it when loading `web/next.config.ts`, so it must be set on the service (not baked in at build time). Private networking is per-environment: production web reaches production api only. |
+| `API_INTERNAL_URL` | **Yes** | `[reference]` `http://${{tailproof.RAILWAY_PRIVATE_DOMAIN}}:${{tailproof.PORT}}` — the live backend service is named `tailproof`, not `api` (corrected 3 Dec 2026). Plain `http` (private network, no TLS on `.railway.internal`), with the `tailproof` service's `$PORT`. `${{tailproof.RAILWAY_PRIVATE_DOMAIN}}` is expected to resolve to `accomplished-optimism.railway.internal` (FOUNDER-CONFIRMED 3 Dec 2026 ~11:30 WAT — expected value, not live-verified from outside Railway's network). This value is needed at **build time as well as runtime**: Railway builds do not expose service variables to build stages unless declared as `ARG`; `web/Dockerfile` declares `ARG API_INTERNAL_URL` in both the builder and runner stages (founder's `538fa30`), and `web/next.config.ts` generates the `/api/*` rewrite destinations during `next build` — so the backend URL must be available when the image builds, not only when `next start` runs. A changed api private domain needs a web rebuild. Private networking is per-environment: production web reaches production api only. |
 | `NODE_ENV` | Yes | `production`. |
 
 **Do NOT set `NEXT_PUBLIC_API_URL`.** There are no browser-to-
@@ -186,8 +200,11 @@ Set these in each service's **Settings** tab (there is no
   HTTP and runtime logs). Do not write log files inside the
   container — container storage is ephemeral (§6).
 - **Timeouts — investigations are slow by design.** A live JOB
-  investigation takes ~24 s and ~17 CoinGecko calls. Budget:
-  **≥ 120 s** end-to-end. The design already respects this:
+  investigation takes ~24 s locally and ~15 CoinGecko calls.
+  Correction 3 Dec 2026 ~11:19 WAT: the two deployed JOB runs took
+  6.5 s / 6.9 s and exactly 15 CoinGecko calls each (the "≈17 calls"
+  figure is superseded for deployed runs — it likely included
+  retries or health reads). Budget: **≥ 120 s** end-to-end. The design already respects this:
   `POST /api/investigate` returns 202 immediately and the run
   happens in a background thread; the client polls
   `GET /api/investigations/{id}` until `completed`/`failed`. No
@@ -239,8 +256,10 @@ Set these in each service's **Settings** tab (there is no
 ## §7 — Usage monitoring (CoinGecko + Railway trial credit)
 
 - **CoinGecko.** Plan: 500,000 calls/mo. Usage at last check
-  (3 Dec 2026, live `/health` read): **4,796 / 500,000 (0.96%)**.
-  Cost per investigation: **~17 calls** (JOB demo, measured live).
+  (3 Dec 2026 ~11:19 WAT, live `/health` read): **4,948 / 500,000
+  (0.99%)**. Cost per investigation: **15 calls** (deployed JOB
+  runs, measured live — two runs, 15 calls each; the earlier "≈17"
+  figure is superseded for deployed runs).
   The live count is always visible on `GET /health` (and via
   `/api/health` on the web service) — check it after every demo
   session. If usage ever jumps unexpectedly, the accounting ledger
@@ -301,15 +320,19 @@ Run these in order; all must pass before the deploy counts as done.
    (session context must persist); if no LLM key is set yet, the
    reply must be the deterministic fallback (`fallback: true`),
    quoted from the stored report — not an invented answer.
-6. Confirm CoinGecko usage moved by ≈ 17 calls for the investigation
-   (compare `/api/health` before/after).
+6. Confirm CoinGecko usage moved by 15 calls for the investigation
+   (compare `/api/health` before/after; correction 3 Dec 2026
+   ~11:19 WAT — deployed JOB runs cost exactly 15 calls, not ≈17).
 
 ## §11 — What to send back
 
 So deployment can proceed immediately on confirmation, send back:
 
 - The **web public URL** and the **api private domain** (hostname
-  only, e.g. `api.railway.internal` — never a secret).
+  only, e.g. `accomplished-optimism.railway.internal` — the
+  FOUNDER-CONFIRMED private domain, 3 Dec 2026 ~11:30 WAT; expected
+  value of `${{tailproof.RAILWAY_PRIVATE_DOMAIN}}`, not live-verified
+  from outside Railway's network — never a secret).
 - The **Postgres service name** used in the `DATABASE_URL`
   reference.
 - The output of steps §10.2–§10.3 (status codes + the `/health`
@@ -325,10 +348,13 @@ So deployment can proceed immediately on confirmation, send back:
 
 1. **Project name** — what should the Railway project be called?
 2. **Region** — which Railway region should the services run in?
-3. **Service names** — confirm the suggested names `web`, `api`,
-   and `Postgres` (or give different ones). The `API_INTERNAL_URL`
-   and `DATABASE_URL` references in §3 use these names verbatim,
-   so a rename must be reflected there.
+3. **Service names** — CONFIRMED (correction 3 Dec 2026 ~11:30 WAT,
+   founder, from the Railway dashboard fragments in the
+   deployment-details message): backend service is `tailproof` (not
+   `api`); Postgres service is `Postgres`. The web service name is
+   still UNKNOWN — it was never confirmed; do not guess it. The
+   `API_INTERNAL_URL` and `DATABASE_URL` references in §3 use the
+   confirmed names verbatim, so a rename must be reflected there.
 4. **Postgres plan/size** — which Railway Postgres plan/size?
    (P0 load is tiny — investigations/sessions only — but the choice
    is yours, not ours to guess.)
@@ -364,7 +390,9 @@ Verified by review + local (non-Docker) runs, 3 Dec 2026:
   `/app`. Verified live in a throwaway venv: `pip install .` +
   pinned requirements import cleanly, and the exact Dockerfile
   start command serves `GET /health` → 200 with a live CoinGecko
-  read (4,796 / 500,000). One real defect caught and fixed in
+  read (correction 3 Dec 2026: the usage figure recorded here at the
+  time of that local verification is superseded — the live figure is
+  4,948 / 500,000, see §7). One real defect caught and fixed in
   review: an earlier draft ran `uvicorn main:app` from
   `/app/backend`, which would have failed because `backend/main.py`
   uses absolute `from backend.config import …` imports — the
@@ -375,6 +403,14 @@ Verified by review + local (non-Docker) runs, 3 Dec 2026:
   `web/next.config.ts` (server-side `/api/*` rewrites to
   `API_INTERNAL_URL`, read at `next start` runtime — which is why
   the Dockerfile copies `next.config.ts` into the runner stage).
+  Correction 3 Dec 2026 (founder's `538fa30`, missing from the audit
+  until the D3 corrections): `API_INTERNAL_URL` is also needed at
+  BUILD time, not only at runtime — Railway builds do not expose
+  service variables to build stages unless declared as `ARG`, and
+  `web/Dockerfile` declares `ARG API_INTERNAL_URL` in both the
+  builder and runner stages because `next.config.ts` generates the
+  `/api/*` rewrite destinations during `next build`. A changed api
+  private domain needs a web rebuild.
   Verified live on disk-backed storage: `npm ci` from the committed
   lockfile (394 packages), `next build` compiles cleanly, `next
   start -H 0.0.0.0 -p $PORT` serves `/` → 200, and `/api/health`
@@ -391,8 +427,13 @@ Verified by review + local (non-Docker) runs, 3 Dec 2026:
 - **Railway schema.** `railway.json` intentionally omitted — see
   the note at the top (Config as Code cutoff 2026-12-01, Railway's
   own support reply). The private-network wiring form
-  (`http://${{api.RAILWAY_PRIVATE_DOMAIN}}:${{api.PORT}}`) follows
-  Railway's own lockdown guide and reference-variable docs.
+  (`http://${{tailproof.RAILWAY_PRIVATE_DOMAIN}}:${{tailproof.PORT}}`)
+  follows Railway's own lockdown guide and reference-variable docs.
+  (Correction 3 Dec 2026: the pre-deploy form used the assumed `api`
+  service name — the live backend service is `tailproof`;
+  `${{tailproof.RAILWAY_PRIVATE_DOMAIN}}` is expected to resolve to
+  `accomplished-optimism.railway.internal`, founder-confirmed 3 Dec
+  2026 ~11:30 WAT.)
 
 **Not verified (cannot be, from here):** the Railway cloud build
 itself (no Docker binary, no Railway account access from this VM —

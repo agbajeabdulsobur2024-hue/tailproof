@@ -1,5 +1,22 @@
 # Tailproof check — `9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump`
 
+> **CORRECTION NOTE (added 3 Dec 2026, Phase A1/D3 — the report below is NOT regenerated).**
+> This artifact was generated 2026-12-03T07:51:47Z, before the walk-evidence
+> limitation override existed in the code. Its §4 still carries the stale
+> Route C limitation *"that check has not been done"*, which contradicts §6's
+> finding. Current `src/tailproof/service.py:406-435` overrides that limitation
+> text whenever the classifier returns EXACT: the intervening vault walk over
+> (boundary, T] is then stated as complete, with rows examined and LP/unknown
+> event counts. The correct statement for JOB is the one in the latest
+> `evidence/checks/` run (`20261203T082911Z_check-9Pq7aLAb.md`, 08:29:11Z):
+> *"Boundary-trade balance: liquidity seconds before T. The intervening vault
+> walk over (boundary, T] is complete: 584 rows examined, 0 LP events,
+> 0 unknown events — no vault-affecting event was found between the boundary
+> trade and T."* Classification EXACT (rules 2026-12-03.3), boundary liquidity
+> $131,859.82, and the walk evidence are unaffected. Do not quote the stale
+> §4 limitation from this file; quote the 08:29:11Z run instead. The original
+> text below is preserved unchanged as a historical record.
+
 Generated (UTC): 2026-12-03T07:51:47Z
 Verdict: **Checks run as described below; no risk conclusion is drawn.**
 

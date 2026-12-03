@@ -71,6 +71,13 @@ checklist is corrected in §7 below.*
 9. Budget: $0.
 10. The founder handles account access and all dashboard actions.
 
+*Correction (3 Dec 2026 ~11:30 WAT, founder-confirmed): D-28.2's
+`api` is NOT the live service name — the live backend service is
+named `tailproof` (the `api` name was the pre-deploy assumption;
+see the live record addendum at the top). The Postgres service name
+`Postgres` in D-28.2 is confirmed as the live name. The web service
+name was never confirmed — it remains UNKNOWN; do not guess it.*
+
 ## §1 — What you need before starting
 
 - Your existing Railway account (do not create a new one).
@@ -109,6 +116,10 @@ checklist is corrected in §7 below.*
 
 1. Create an **empty** service first (so variables and settings go
    in before the first deploy). Name it exactly `api`.
+   *Correction (3 Dec 2026 ~11:30 WAT): the live backend service is
+   actually named `tailproof`, not `api` — see the live record
+   addendum. (Original step text preserved; the name above was the
+   pre-deploy assumption.)*
 2. Connect the repo `agbajeabdulsobur2024-hue/tailproof`, branch
    `main`.
 3. Settings:
@@ -164,7 +175,7 @@ checklist is corrected in §7 below.*
 
    | Variable | Value |
    |---|---|
-   | `API_INTERNAL_URL` | Reference: `http://${{tailproof.RAILWAY_PRIVATE_DOMAIN}}:${{tailproof.PORT}}` — use the exact `tailproof` service name (corrected 3 Dec 2026: the live API service is named `tailproof`, not `api`). Plain `http` (private network, no TLS on `.railway.internal`), with the api service's `$PORT`. **Required.** This is a runtime value: `next start` reads it when loading `web/next.config.ts`. `api` must exist first (Step 3). |
+   | `API_INTERNAL_URL` | Reference: `http://${{tailproof.RAILWAY_PRIVATE_DOMAIN}}:${{tailproof.PORT}}` — use the exact `tailproof` service name (corrected 3 Dec 2026: the live API service is named `tailproof`, not `api`). Plain `http` (private network, no TLS on `.railway.internal`), with the api service's `$PORT`. **Required.** This is a runtime value: `next start` reads it when loading `web/next.config.ts`. `api` must exist first (Step 3). **Build-time requirement (founder's `538fa30`, documented 3 Dec 2026):** the value is ALSO needed at build time — Railway builds do not expose service variables to build stages unless declared as `ARG`; `web/Dockerfile` declares `ARG API_INTERNAL_URL` in both the builder and runner stages, and `web/next.config.ts` generates the `/api/*` rewrite destinations during `next build`. A changed api private domain needs a web rebuild. |
    | `NODE_ENV` | `production` |
 
    Do NOT set `PORT` manually. Do NOT set `NEXT_PUBLIC_API_URL` —
@@ -207,6 +218,13 @@ service name; the outputs of §3; any error output in full (deploy
 logs, health-check failures, 4xx/5xx) plus which step it happened
 at; trial-credit remaining, if the dashboard shows it.
 
+*Correction (3 Dec 2026 ~11:30 WAT, founder-confirmed): the example
+private-domain hostname above is superseded — the live API private
+domain is `accomplished-optimism.railway.internal` (expected value
+of `${{tailproof.RAILWAY_PRIVATE_DOMAIN}}`, not live-verified from
+outside Railway's network), and the live Postgres service name is
+`Postgres` (original text preserved).*
+
 ## §3 — Post-deployment verification checklist
 
 (Owner: the assistant, once the founder sends the deployment
@@ -242,6 +260,9 @@ verifies the rest.)
 10. CoinGecko usage is accounted for correctly: compare `/health`
     `used` before/after the JOB investigation — it should move by
     ≈ 17 calls; the accounting ledger's per-run count should agree.
+    *Correction (3 Dec 2026 ~11:19 WAT, live check): deployed JOB
+    runs cost exactly 15 calls each, not ≈17 — the "≈17" figure is
+    superseded for deployed runs.*
 11. **Store check (guards Defect 1):** confirm the running `api`
     is actually using Postgres — the restart-survival checks (3, 4)
     are the proof. A deploy that passes health checks but loses
@@ -254,6 +275,10 @@ verifies the rest.)
 | `web` | `agbajeabdulsobur2024-hue/tailproof` / `main` | (empty — repo root) | `web/Dockerfile` | **Yes — generate one** | None |
 | `api` | same | (empty — repo root) | `backend/Dockerfile` | **No — internal-only** | `/app/evidence` |
 | `Postgres` | Railway Postgres template (no code) | — | — | No | Managed by Railway |
+
+*Correction (3 Dec 2026 ~11:30 WAT): the `api` row above is the
+`tailproof` service — the live backend service is named `tailproof`,
+not `api` (original table preserved).*
 
 No `railway.json` — deliberate. Railway's Config as Code stopped
 being read on 2026-12-01 (Railway's own support channel); a
@@ -284,6 +309,11 @@ above are entered in the dashboard.
 
 Service names are already locked by D-28 (no longer a question):
 `web`, `api`, `Postgres`.
+
+*Correction (3 Dec 2026 ~11:30 WAT): the live backend service name
+is `tailproof`, not `api` — D-28.2's `api` was the pre-deploy
+assumption. The web service name was never confirmed and remains
+UNKNOWN; do not guess it.*
 
 ## §6 — Deployment-readiness review (3 Dec 2026, against `main` @ `f616afb`)
 
@@ -324,6 +354,9 @@ Service names are already locked by D-28 (no longer a question):
   calls the backend directly. No Railway-specific logic in the app.
   No Vercel anywhere.
 - CoinGecko usage at last check: 4,873 / 500,000 (0.97%).
+  *Correction (3 Dec 2026 ~11:19 WAT, live `/health` read): now
+  4,948 / 500,000 — the 4,918 → 4,948 move is exactly the two
+  15-call deployed JOB runs (see the live record addendum).*
 
 ### Defects requiring code changes (do not deploy past these blind)
 
@@ -354,7 +387,11 @@ Service names are already locked by D-28 (no longer a question):
 - Checklist §3 lists `TAILPROOF_EVIDENCE_DIR` and
   `TAILPROOF_ACCOUNTING_PATH` as "Recommended" — D-28.6/7 make
   them required production paths. Corrected to Required above.
-- Checklist §7 usage figure (4,796) is stale — now 4,873.
+- Checklist §7 usage figure is stale — it was recorded here as
+  superseded at the time of this review.
+  *Correction (3 Dec 2026 ~11:19 WAT): the live figure is 4,948 /
+  500,000 — the checklist was corrected to it in the Phase A1/D3
+  milestone.*
 - Checklist §10 has no restart-survival checks — added in §3
   above (items 3, 4, 5, 11).
 
@@ -363,10 +400,18 @@ Service names are already locked by D-28 (no longer a question):
 - The Railway cloud build of either Dockerfile (no Docker binary,
   no Railway access from this VM — by design).
 - The reference-variable syntax resolving live
-  (`${{api.RAILWAY_PRIVATE_DOMAIN}}`,
-  `${{api.PORT}}`, `${{Postgres.DATABASE_URL}}`) — follows
-  Railway's documented reference-variable form; unproven in this
-  account until Step 6.
+  (`${{tailproof.RAILWAY_PRIVATE_DOMAIN}}`,
+  `${{tailproof.PORT}}`, `${{Postgres.DATABASE_URL}}`) — follows
+  Railway's documented reference-variable form.
+  *Correction (3 Dec 2026 ~11:30 WAT): the pre-deploy form of this
+  bullet used the assumed `api` service name; the live references
+  use `tailproof`. Originally recorded as "unproven in this account
+  until Step 6" — that is now superseded: the deployment works
+  end-to-end (verified live ~11:19 WAT), so the references must
+  already resolve; the private domain is founder-confirmed as
+  `accomplished-optimism.railway.internal` (expected value of
+  `${{tailproof.RAILWAY_PRIVATE_DOMAIN}}`, not live-verified from
+  outside Railway's network).*
 - Postgres live behaviour (schema creation, persistence across
   restarts) — mock-tested only; §3 items 2–5 verify it after
   deploy.
