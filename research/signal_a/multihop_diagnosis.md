@@ -380,3 +380,42 @@ result — a returned result never carries a failed check.
 - `docs/DECISIONS.md` D-13 (open defect statement).
 - Reproduction run of current `find_vaults` on the multi-hop
   transaction (this session, §2).
+
+## 11. Addendum — the 17-account layout was incomplete (3 Dec 2026)
+
+**Correction to §6.2 (VERIFIED, found by the live test suite after
+the first implementation):** the Raydium AMM V4 swap instruction
+has **two** account-list shapes, and §6.2 described only one. The
+five saved boundary transactions and the multi-hop transaction are
+all Jupiter-routed (17 accounts, vaults at [4]/[5]); the **corrected**
+("true") boundary transactions for ACT (`3kBXwsNv…`) and Pnut
+(`3e6oshYGGBtg…`) are **direct** top-level swaps with **18**
+accounts, where `[4]` is `ammTargetOrders` (a non-token PDA with no
+`postTokenBalances` entry) and the vaults sit at **[5]/[6]**. The
+first implementation read vaults at [4]/[5] unconditionally and
+failed loud on both direct transactions — which the full live suite
+caught (6 failures, all ACT/Pnut live tests). Both instruction
+forms carry the same instruction byte (`0x09`, SwapBaseIn, 17 bytes
+of data: 1-byte index + two u64 amounts), so the shape is decided
+by the account-list length, not by instruction type or caller.
+**Why one program accepts both shapes is UNKNOWN** (the handler
+must tolerate the targetOrders account being present or absent;
+the mechanism was not established — it does not affect the fix,
+because the length-keyed rule plus the owner+mint balance
+verification fails loud on any shape it misreads). The corrected
+rule, now implemented: 17 accounts → vaults [4]/[5]; 18 accounts →
+vaults [5]/[6]; any other length → instruction skipped. PumpSwap
+vaults at [7]/[8] are unchanged (verified at 17 and 26 accounts).
+
+**New evidence saved (public RPC, 3 Dec 2026, $0):**
+- `evidence/route_c_accuracy_20261202/ACT_true_boundary_tx_3kBXwsNv.json`
+  (sha256 `ba3717e40a30b95f334bf772037c23146c2116357edb4964a8d806805248c7db`),
+  slot 296675486, blockTime 1729424199, version 0.
+- `evidence/route_c_accuracy_20261202/Pnut_true_boundary_tx_3e6oshYGGBtg.json`
+  (sha256 `7941407619e9f55b59202159909f68748d1a18fb617217193c1650402fc87eda`),
+  slot 298927699, blockTime 1730473607, version 0.
+Their post-balances reconcile exactly with the investigation's net
+deltas vs the recorded boundaries (ACT +15.59 SOL / −207,265.76 ACT
+before the final same-slot 3aBo trade; Pnut −21.12 SOL /
++6,121,574.18 Pnut). These are `getTransaction` result objects, as
+returned by the RPC client (same shape the tests load directly).

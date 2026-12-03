@@ -28,6 +28,28 @@ DEFAULT_RPC_URL = "https://api.mainnet-beta.solana.com"
 VERSION_UNSUPPORTED_CODE = -32015
 
 
+def resolve_account_keys(tx: dict) -> list[str]:
+    """Full account table for a ``getTransaction`` result.
+
+    ``postTokenBalances`` ``accountIndex`` values address this table,
+    which is the static ``message.accountKeys`` followed by the
+    addresses loaded from lookup tables: ``meta.loadedAddresses``
+    ``writable`` first, then ``readonly``. A versioned transaction
+    that uses an ALT has indices beyond the static keys; resolving
+    against the static keys alone would return the wrong account
+    (or raise out-of-range). ``accountKeys`` entries may be plain
+    strings or ``{"pubkey": ...}`` dicts (``jsonParsed`` encoding).
+    """
+    message = (tx.get("transaction") or {}).get("message") or {}
+    keys: list[str] = []
+    for key in message.get("accountKeys") or []:
+        keys.append(key if isinstance(key, str) else key.get("pubkey", ""))
+    loaded = (tx.get("meta") or {}).get("loadedAddresses") or {}
+    keys.extend(loaded.get("writable") or [])
+    keys.extend(loaded.get("readonly") or [])
+    return keys
+
+
 class SolanaRpcError(Exception):
     """Base class for Solana RPC errors."""
 
