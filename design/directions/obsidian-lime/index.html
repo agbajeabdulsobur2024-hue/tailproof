@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tailproof — Direction 1: Obsidian Intelligence + Electric Lime + Subtle Teal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#080B10; --bg2:#0B1017; --surface:#101720; --raised:#151F2B; --elevated:#1B2735;
+  --border-subtle:#202C39; --border:#293746; --border-strong:#394B5D;
+  --text:#F3F6FA; --text2:#A6B2C2; --muted:#778596; --disabled:#536170;
+  --lime:#B8F36A; --lime-hover:#C9FF80; --lime-muted:#91C84D; --lime-surface:#182511;
+  --teal:#63D7C4; --teal-muted:#379F91; --teal-surface:#102723;
+  --blue:#79AFFF; --violet:#A78BFA;
+  --ok:#54D69A; --warn:#F2B85B; --err:#F17878; --info:#79AFFF; --unknown:#8793A3;
+  --brand:linear-gradient(110deg,#B8F36A 0%,#83DDA0 55%,#63D7C4 100%);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:var(--lime)}
+.mono{font-family:"Geist Mono","JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.num{font-variant-numeric:tabular-nums}
+.wrap{max-width:1280px;margin:0 auto;padding:0 24px}
+h1,h2,h3,h4{line-height:1.15;margin:0}
+p{margin:0}
+.small{font-size:13px;color:var(--muted)}
+.label{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+/* ---------- top bar ---------- */
+.topbar{position:sticky;top:0;z-index:5;background:rgba(8,11,16,.92);border-bottom:1px solid var(--border-subtle)}
+.topbar-in{max-width:1280px;margin:0 auto;padding:14px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:-.02em;font-size:18px}
+.logo-mark{width:28px;height:28px;border-radius:8px;background:var(--brand);display:grid;place-items:center;color:#080B10;font-weight:800;font-size:15px;flex:none}
+.logo span em{font-style:normal;color:var(--lime)}
+.topnav{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap}
+.topnav a{color:var(--text2);text-decoration:none;font-size:14px;padding:8px 10px;border-radius:8px}
+.topnav a:hover{color:var(--text);background:var(--surface)}
+.dir-tag{font-size:12px;font-weight:600;color:var(--lime);background:var(--lime-surface);border:1px solid var(--border);padding:5px 9px;border-radius:999px;white-space:nowrap}
+/* ---------- specimen ---------- */
+.specimen{padding:48px 0 8px}
+.specimen h1{font-size:34px;letter-spacing:-.03em;max-width:760px}
+.specimen h1 .grad{background:var(--brand);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{color:var(--text2);font-size:17px;max-width:760px;margin-top:12px}
+.tradeoff{margin-top:20px;padding:16px 18px;background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--lime);border-radius:12px;max-width:860px}
+.tradeoff strong{color:var(--text)}
+.spec-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:24px}
+.spec-card{background:var(--bg2);border:1px solid var(--border-subtle);border-radius:14px;padding:20px;min-width:0}
+.spec-card h3{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:14px}
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
+.swatch{border:1px solid var(--border-subtle);border-radius:10px;overflow:hidden;min-width:0}
+.swatch i{display:block;height:44px}
+.swatch b{display:block;font-size:12px;padding:8px 9px 2px;font-weight:600}
+.swatch span{display:block;font-size:11px;color:var(--muted);padding:0 9px 8px;font-family:"Geist Mono",ui-monospace,monospace}
+.grad-sample{height:44px;border-radius:10px;margin-bottom:10px;border:1px solid var(--border-subtle)}
+.grad-sample + p{font-size:12px;color:var(--text2);margin-bottom:14px}
+.type-sample .display{font-size:32px;font-weight:700;letter-spacing:-.02em}
+.type-sample .kpi{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.type-sample .body{font-size:15px;color:var(--text2);margin-top:6px}
+.type-sample .mono-sample{font-family:"Geist Mono",ui-monospace,monospace;font-size:13px;color:var(--teal);overflow-wrap:anywhere;margin-top:6px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:4px 9px;border-radius:999px;border:1px solid var(--border);white-space:nowrap}
+.chip .dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.chip-ok{color:var(--ok);border-color:rgba(84,214,154,.4);background:rgba(84,214,154,.08)}
+.chip-warn{color:var(--warn);border-color:rgba(242,184,91,.4);background:rgba(242,184,91,.08)}
+.chip-unknown{color:var(--unknown);border-color:var(--border-strong);background:var(--surface)}
+.chip-info{color:var(--info);border-color:rgba(121,175,255,.4);background:rgba(121,175,255,.08)}
+.chip-lime{color:var(--lime);border-color:rgba(184,243,106,.4);background:var(--lime-surface)}
+.chip-teal{color:var(--teal);border-color:rgba(99,215,196,.4);background:var(--teal-surface)}
+/* ---------- screen sections ---------- */
+.screen{padding:56px 0 8px}
+.screen-head{max-width:1280px;margin:0 auto 20px;padding:0 24px}
+.screen-head .kicker{color:var(--lime);font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.screen-head h2{font-size:26px;letter-spacing:-.02em;margin-top:8px}
+.screen-head p{color:var(--text2);margin-top:8px;max-width:760px}
+.frame{max-width:1280px;margin:0 auto;padding:0 24px}
+.frame-inner{background:var(--bg2);border:1px solid var(--border);border-radius:18px;overflow:hidden;min-width:0}
+.frame-bar{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border-subtle);color:var(--muted);font-size:12px;flex-wrap:wrap}
+.frame-bar .dots{display:flex;gap:6px}
+.frame-bar .dots i{width:9px;height:9px;border-radius:50%;background:var(--border-strong);display:block}
+.frame-bar .url{font-family:"Geist Mono",ui-monospace,monospace;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:10px;border:1px solid transparent;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;padding:12px 18px;font-size:15px}
+.btn-lime{background:var(--lime);color:#0B1017}
+.btn-lime:hover{background:var(--lime-hover)}
+.btn-ghost{background:transparent;color:var(--text);border-color:var(--border-strong)}
+.btn-ghost:hover{border-color:var(--lime-muted)}
+.btn-teal{background:var(--teal-surface);color:var(--teal);border-color:rgba(99,215,196,.35)}
+input[type=text]{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--border-strong);border-radius:10px;padding:13px 14px;width:100%;min-width:0}
+input[type=text]:focus{outline:2px solid var(--lime-muted);outline-offset:1px;border-color:var(--lime)}
+input[type=text]::placeholder{color:var(--disabled)}
+.copy{font-family:"Geist Mono",ui-monospace,monospace;font-size:11px;color:var(--muted);border:1px solid var(--border);background:var(--surface);border-radius:6px;padding:3px 7px;cursor:pointer;white-space:nowrap}
+.copy:hover{color:var(--lime);border-color:var(--lime-muted)}
+.trunc{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+/* landing */
+.hero{position:relative;padding:64px 32px 48px;background:radial-gradient(ellipse at 50% 0%,rgba(184,243,106,.13),transparent 65%),radial-gradient(ellipse at 100% 0%,rgba(99,215,196,.10),transparent 60%),var(--bg2)}
+.hero h2{font-size:44px;letter-spacing:-.03em;line-height:1.08;max-width:720px}
+.hero h2 .grad{background:var(--brand);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{color:var(--text2);font-size:18px;margin-top:16px;max-width:640px}
+.hero-form{display:flex;gap:10px;margin-top:28px;max-width:720px}
+.hero-form input{flex:1}
+.hero-note{font-size:13px;color:var(--muted);margin-top:10px}
+.hero-note b{color:var(--text2);font-weight:600}
+.q-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+.q-chip{display:inline-block;padding:10px 14px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--text2);font-size:14px;text-decoration:none}
+.q-chip:hover{border-color:var(--lime-muted);color:var(--text)}
+.q-chip b{color:var(--lime);font-weight:600}
+.landing-lower{padding:28px 32px 36px;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px}
+.landing-lower h3{font-size:16px;margin-bottom:12px}
+.inv-row{display:flex;align-items:center;gap:12px;padding:13px 4px;border-bottom:1px solid var(--border-subtle);min-width:0}
+.inv-row:last-child{border-bottom:0}
+.inv-ava{width:38px;height:38px;border-radius:10px;background:var(--raised);display:grid;place-items:center;font-weight:700;color:var(--lime);flex:none}
+.inv-row .who{min-width:0;flex:1}
+.inv-row .who b{display:block;font-size:15px}
+.inv-row .who span{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.inv-row .when{font-size:12px;color:var(--muted);white-space:nowrap;text-align:right}
+details.howto{border:1px solid var(--border);border-radius:12px;padding:14px 16px;background:var(--surface)}
+details.howto summary{cursor:pointer;font-weight:600;font-size:14px;color:var(--text)}
+details.howto summary::marker{color:var(--lime)}
+details.howto p{color:var(--text2);font-size:14px;margin-top:10px}
+details.howto ul{color:var(--text2);font-size:14px;margin:10px 0 0;padding-left:18px}
+details.howto li{margin:6px 0}
+details.howto li b{color:var(--text)}
+/* workspace */
+.ws{padding:28px 32px 36px}
+.ws-head{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.ws-id{min-width:0;flex:1}
+.ws-id h2{font-size:28px;letter-spacing:-.02em}
+.ws-id h2 span{color:var(--muted);font-weight:600}
+.ws-meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.ws-meta .mono{font-size:13px;color:var(--text2);overflow-wrap:anywhere}
+.verdict{margin-top:18px;padding:16px 18px;border:1px solid var(--border);border-left:3px solid var(--teal);border-radius:12px;background:var(--surface)}
+.verdict p{color:var(--text2);font-size:15px}
+.verdict p b{color:var(--text)}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:20px}
+.kpi{background:var(--surface);border:1px solid var(--border-subtle);border-radius:12px;padding:16px;min-width:0}
+.kpi .label{margin-bottom:8px}
+.kpi .val{font-size:26px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.kpi .sub{font-size:13px;color:var(--muted);margin-top:6px}
+.kpi .sub b{color:var(--text2)}
+.kpi.hero-kpi{background:linear-gradient(145deg,#151F2B 0%,#0D141C 100%);border-color:var(--border)}
+.kpi.hero-kpi .val{color:var(--lime)}
+.ws-sec{margin-top:28px}
+.ws-sec>h3{font-size:18px;letter-spacing:-.01em;padding-bottom:10px;border-bottom:1px solid var(--border-subtle);display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.ws-sec>h3 .n{color:var(--lime);font-family:"Geist Mono",ui-monospace,monospace;font-size:13px}
+.ws-sec>h3 span{color:var(--muted);font-size:13px;font-weight:500}
+.finding{display:flex;gap:14px;padding:16px 0;border-bottom:1px solid var(--border-subtle)}
+.finding:last-child{border-bottom:0}
+.finding .no{font-family:"Geist Mono",ui-monospace,monospace;color:var(--lime);font-size:13px;padding-top:3px;flex:none}
+.finding p{font-size:15px;color:var(--text2)}
+.finding p b{color:var(--text)}
+.evref{font-family:"Geist Mono",ui-monospace,monospace;font-size:11px;color:var(--teal);background:var(--teal-surface);border-radius:5px;padding:1px 5px;white-space:nowrap}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin-top:14px}
+.kv div{min-width:0}
+.kv .label{margin-bottom:4px}
+.kv .v{font-size:15px;overflow-wrap:anywhere}
+.kv .v.mono{font-size:13px}
+.warnbox{margin-top:16px;padding:14px 16px;border:1px solid rgba(242,184,91,.4);background:rgba(242,184,91,.07);border-radius:12px}
+.warnbox b{color:var(--warn)}
+.warnbox p{color:var(--text2);font-size:14px;margin-top:4px}
+.cover{margin-top:16px}
+.cover-bar{height:22px;border-radius:8px;overflow:hidden;display:flex;border:1px solid var(--border-strong)}
+.cover-bar i{display:block;flex:1;background:var(--teal);border-right:1px solid var(--bg)}
+.cover-bar i:last-child{border-right:0}
+.cover-bar i.cap{background:repeating-linear-gradient(45deg,#F2B85B 0 6px,#8a6a2e 6px 12px)}
+.cover-cap{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-top:8px}
+.cover-cap b{color:var(--warn)}
+.poolstrip{margin-top:16px}
+.poolstrip-bar{display:flex;height:34px;border-radius:9px;overflow:hidden;border:1px solid var(--border-strong);min-width:0}
+.poolstrip-bar i{display:block;height:100%}
+.seg-pump{background:#3A2E4A}
+.seg-manifest{background:#2E4A5A}
+.seg-damm{background:#4A3A2E}
+.seg-pumpswap{background:var(--lime)}
+.seg-orca{background:#2E4A3A}
+.seg-meteora{background:#4A2E3A}
+.pool-legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:12px;font-size:13px;color:var(--text2)}
+.pool-legend i{width:10px;height:10px;border-radius:3px;display:inline-block;margin-right:6px;vertical-align:-1px}
+.checklist{margin:14px 0 0;padding:0;list-style:none}
+.checklist li{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--border-subtle);font-size:15px;color:var(--text2)}
+.checklist li:last-child{border-bottom:0}
+.checklist .tick{color:var(--ok);font-weight:700;flex:none}
+.checklist b{color:var(--text)}
+.ev-table{width:100%;border-collapse:collapse;margin-top:14px;font-size:14px}
+.ev-table th{text-align:left;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--border)}
+.ev-table td{padding:11px 10px;border-bottom:1px solid var(--border-subtle);vertical-align:top;color:var(--text2)}
+.ev-table td:first-child{color:var(--text);font-weight:600}
+.ev-table .mono{font-size:12px;overflow-wrap:anywhere}
+.ev-scroll{overflow-x:auto}
+.unknowns{margin-top:14px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.unknown-card{background:var(--surface);border:1px solid var(--border-subtle);border-radius:12px;padding:14px 16px}
+.unknown-card b{display:block;font-size:14px;margin-bottom:4px}
+.unknown-card p{font-size:13px;color:var(--text2)}
+/* AI */
+.ai-layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:0}
+.ai-panel{border-left:1px solid var(--border);background:var(--bg);display:flex;flex-direction:column;min-width:0}
+.ai-panel-head{padding:16px 18px;border-bottom:1px solid var(--border-subtle)}
+.ai-panel-head h3{font-size:15px}
+.ai-panel-head p{font-size:13px;color:var(--muted);margin-top:4px}
+.ai-body{padding:16px 18px;display:flex;flex-direction:column;gap:16px;flex:1;min-width:0}
+.msg{max-width:100%}
+.msg .who{font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px}
+.msg.user .bubble{background:var(--raised);border:1px solid var(--border);border-radius:12px 12px 4px 12px;padding:12px 14px;font-size:15px}
+.msg.ai .bubble{background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--lime);border-radius:12px 12px 12px 4px;padding:12px 14px;font-size:15px;color:var(--text2)}
+.msg.ai .bubble b{color:var(--text)}
+.msg.ai .bubble .mono{font-size:13px}
+.gemini-tag{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--lime);background:var(--lime-surface);border:1px solid rgba(184,243,106,.35);border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:1px}
+.loading{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:14px}
+.loading .dots i{width:7px;height:7px;border-radius:50%;background:var(--lime);display:inline-block;margin-right:4px;animation:pulse 1.2s infinite}
+.loading .dots i:nth-child(2){animation-delay:.2s}.loading .dots i:nth-child(3){animation-delay:.4s}
+@keyframes pulse{0%,100%{opacity:.3}50%{opacity:1}}
+.followups{display:flex;gap:8px;flex-wrap:wrap}
+.followups span{font-size:13px;color:var(--text2);border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:8px 12px}
+.compose{display:flex;gap:8px;padding:14px 16px;border-top:1px solid var(--border-subtle)}
+.compose input{flex:1}
+.ai-note{padding:10px 16px;border-top:1px solid var(--border-subtle);font-size:12px;color:var(--muted)}
+.ai-mini{padding:16px 18px;border-top:1px solid var(--border-subtle)}
+.ai-mini h4{font-size:13px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase;margin-bottom:10px}
+/* mobile */
+.mobiles{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.phone{width:360px;max-width:100%;flex:none;background:var(--bg2);border:1px solid var(--border);border-radius:22px;overflow:hidden}
+.phone-bar{padding:12px 16px;border-bottom:1px solid var(--border-subtle);display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.m-hero{padding:28px 20px 20px;background:radial-gradient(ellipse at 50% 0%,rgba(184,243,106,.13),transparent 65%),var(--bg2)}
+.m-hero h2{font-size:28px;letter-spacing:-.02em;line-height:1.12}
+.m-hero h2 .grad{background:var(--brand);-webkit-background-clip:text;background-clip:text;color:transparent}
+.m-hero p{color:var(--text2);font-size:15px;margin-top:10px}
+.m-hero form{margin-top:18px;display:flex;flex-direction:column;gap:10px}
+.m-hero form .btn{width:100%}
+.m-sec{padding:20px;border-top:1px solid var(--border-subtle)}
+.m-sec h3{font-size:16px;margin-bottom:12px}
+.m-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.m-kpi{background:var(--surface);border:1px solid var(--border-subtle);border-radius:10px;padding:12px;min-width:0}
+.m-kpi .val{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.m-kpi .sub{font-size:12px;color:var(--muted);margin-top:4px}
+.m-addr{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--border-subtle);border-radius:10px;padding:10px 12px}
+.m-addr .mono{font-size:12px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2)}
+.m-sheet{margin-top:14px;border:1px solid var(--border);border-radius:14px;background:var(--bg);overflow:hidden}
+.m-sheet-head{padding:12px 14px;border-bottom:1px solid var(--border-subtle);display:flex;justify-content:space-between;align-items:center}
+.m-sheet-body{padding:14px}
+.m-sheet-body .msg.ai .bubble{font-size:14px}
+.m-sheet-body .compose{padding:12px 0 0;border-top:0}
+.footer{padding:48px 24px 64px;color:var(--muted);font-size:13px}
+.footer .wrap{max-width:1280px}
+@media (max-width:900px){
+  .spec-grid{grid-template-columns:1fr}
+  .landing-lower{grid-template-columns:1fr}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ai-layout{grid-template-columns:1fr}
+  .ai-panel{border-left:0;border-top:1px solid var(--border)}
+  .hero h2{font-size:32px}
+  .hero{padding:40px 20px 32px}
+  .ws{padding:20px}
+  .landing-lower{padding:20px}
+  .kv,.unknowns{grid-template-columns:1fr}
+  .hero-form{flex-direction:column}
+}
+@media (max-width:420px){
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpi .val{font-size:20px}
+  .hero h2{font-size:28px}
+  .phone{width:100%}
+}
+</style>
+</head>
+<body>
+<header class="topbar"><div class="topbar-in">
+  <div class="logo"><span class="logo-mark">T</span><span>Tail<em>proof</em></span></div>
+  <span class="dir-tag">Direction 1 — Obsidian Intelligence</span>
+  <nav class="topnav"><a href="#landing">Landing</a><a href="#workspace">Investigation</a><a href="#ai">AI investigator</a><a href="#mobile">Mobile</a><a href="#specimen">Specimen</a></nav>
+</div></header>
+
+<main>
+<!-- ============ SPECIMEN ============ -->
+<section class="specimen wrap" id="specimen">
+  <p class="label">Design direction · 1 of 3 · Static mock — not a live product</p>
+  <h1>Obsidian Intelligence + <span class="grad">Electric Lime</span> + Subtle Teal</h1>
+  <p class="lede">A dark, forensic workspace where lime marks the brand and the one thing that matters most, teal marks evidence and navigation, and everything else stays quiet. No score, no safety colour, no decoration pretending to be data.</p>
+  <div class="tradeoff"><strong>What this direction is — and what it trades off.</strong> It trades warmth and approachability for authority and restraint: the near-black obsidian field and a single loud lime make the investigation feel like an instrument, not a consumer app. That focus is the strength — and the risk: lime must stay scarce or it stops meaning anything, and the dark, dense workspace asks more of a first-time visitor than a lighter, friendlier direction would.</div>
+
+  <div class="spec-grid">
+    <div class="spec-card"><h3>Colour palette</h3><div class="swatches">
+      <div class="swatch"><i style="background:#080B10"></i><b>Main bg</b><span>#080B10</span></div>
+      <div class="swatch"><i style="background:#0B1017"></i><b>Secondary bg</b><span>#0B1017</span></div>
+      <div class="swatch"><i style="background:#101720"></i><b>Surface</b><span>#101720</span></div>
+      <div class="swatch"><i style="background:#151F2B"></i><b>Raised</b><span>#151F2B</span></div>
+      <div class="swatch"><i style="background:#1B2735"></i><b>Elevated</b><span>#1B2735</span></div>
+      <div class="swatch"><i style="background:#B8F36A"></i><b>Lime</b><span>#B8F36A</span></div>
+      <div class="swatch"><i style="background:#C9FF80"></i><b>Lime hover</b><span>#C9FF80</span></div>
+      <div class="swatch"><i style="background:#91C84D"></i><b>Lime muted</b><span>#91C84D</span></div>
+      <div class="swatch"><i style="background:#182511"></i><b>Lime surface</b><span>#182511</span></div>
+      <div class="swatch"><i style="background:#63D7C4"></i><b>Teal</b><span>#63D7C4</span></div>
+      <div class="swatch"><i style="background:#379F91"></i><b>Teal muted</b><span>#379F91</span></div>
+      <div class="swatch"><i style="background:#102723"></i><b>Teal surface</b><span>#102723</span></div>
+      <div class="swatch"><i style="background:#F3F6FA"></i><b>Text</b><span>#F3F6FA</span></div>
+      <div class="swatch"><i style="background:#A6B2C2"></i><b>Text secondary</b><span>#A6B2C2</span></div>
+      <div class="swatch"><i style="background:#778596"></i><b>Muted</b><span>#778596</span></div>
+      <div class="swatch"><i style="background:#79AFFF"></i><b>Cool blue*</b><span>#79AFFF</span></div>
+      <div class="swatch"><i style="background:#A78BFA"></i><b>Violet*</b><span>#A78BFA</span></div>
+      <div class="swatch"><i style="background:#54D69A"></i><b>Confirmed</b><span>#54D69A</span></div>
+      <div class="swatch"><i style="background:#F2B85B"></i><b>Warning</b><span>#F2B85B</span></div>
+      <div class="swatch"><i style="background:#F17878"></i><b>Failed</b><span>#F17878</span></div>
+      <div class="swatch"><i style="background:#8793A3"></i><b>Unknown</b><span>#8793A3</span></div>
+    </div><p class="small" style="margin-top:12px">* Blue and violet are data accents only, used selectively. They never carry the brand. Semantic colours mark information states only — never token safety.</p></div>
+
+    <div class="spec-card"><h3>Gradients — disciplined, selective</h3>
+      <div class="grad-sample" style="background:linear-gradient(110deg,#B8F36A 0%,#83DDA0 55%,#63D7C4 100%)"></div><p>Brand — primary brand moments and small highlights only.</p>
+      <div class="grad-sample" style="background:radial-gradient(ellipse at 50% 0%,rgba(184,243,106,.13),transparent 65%),#0B1017"></div><p>Ambient hero — lime glow behind the investigation experience only.</p>
+      <div class="grad-sample" style="background:radial-gradient(ellipse at 100% 0%,rgba(99,215,196,.10),transparent 60%),#0B1017"></div><p>Teal ambient — secondary ambient, used sparingly.</p>
+      <div class="grad-sample" style="background:linear-gradient(145deg,#151F2B 0%,#0D141C 100%)"></div><p>Dark surface — selected elevated surfaces only.</p>
+      <div class="grad-sample" style="background:linear-gradient(180deg,rgba(184,243,106,.20) 0%,rgba(184,243,106,0) 100%),#0B1017"></div><p>Chart area — only where a real data series supports it. No price line chart is drawn in this direction, because no historical price series exists for this token.</p>
+    </div>
+
+    <div class="spec-card type-sample"><h3>Typography</h3>
+      <div class="display">DogWifJob — investigate the evidence</div>
+      <div class="kpi num" style="margin-top:10px">$131,859.82 <span style="font-size:14px;color:var(--muted);font-weight:500">boundary liquidity · EXACT</span></div>
+      <p class="body">Inter for UI. Display and KPI figures are large, semibold, tabular-nums — price, market cap, volume and liquidity must be easy to scan at a glance.</p>
+      <p class="mono-sample">Geist Mono — 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump</p>
+      <p class="mono-sample" style="color:var(--muted)">Geist Mono / JetBrains Mono for addresses, hashes, IDs and figures.</p>
+    </div>
+
+    <div class="spec-card"><h3>Information states — semantic colour only</h3>
+      <p style="display:flex;gap:8px;flex-wrap:wrap"><span class="chip chip-ok"><span class="dot"></span>EXACT · confirmed</span><span class="chip chip-warn"><span class="dot"></span>PARTIAL · incomplete</span><span class="chip chip-unknown"><span class="dot"></span>UNKNOWN</span><span class="chip chip-info"><span class="dot"></span>CURRENT · informational</span></p>
+      <p style="color:var(--text2);font-size:14px;margin-top:14px">Green-family colour is never used to imply a token is safe. <span style="color:var(--ok)">#54D69A</span> means a check is confirmed; <span style="color:var(--warn)">#F2B85B</span> means incomplete or unreliable; <span style="color:var(--unknown)">#8793A3</span> means unavailable. Lime <span style="color:var(--lime)">#B8F36A</span> is brand, not a verdict.</p>
+      <p style="color:var(--text2);font-size:14px;margin-top:10px">Borders are restrained: subtle <span class="mono">#202C39</span>, standard <span class="mono">#293746</span>, strong <span class="mono">#394B5D</span>. Not every element sits inside a bordered box.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ (a) LANDING ============ -->
+<section class="screen" id="landing">
+  <div class="screen-head"><p class="kicker">Screen A · Desktop · 1280px frame</p><h2>Landing / home</h2><p>The mint input is the product. One headline, one supporting line, three real questions as entry points — no decorative statistics cards, no invented totals.</p></div>
+  <div class="frame"><div class="frame-inner">
+    <div class="frame-bar"><span class="dots"><i></i><i></i><i></i></span><span class="url">tailproof — investigate a token</span><span style="margin-left:auto">Evidence, not just a verdict</span></div>
+    <div class="hero">
+      <h2>Investigate a token. <span class="grad">See the evidence, not just a verdict.</span></h2>
+      <p>Enter a Solana mint. Tailproof resolves its identity, finds its pools, measures what can be measured — and shows you exactly what it could not.</p>
+      <form class="hero-form" onsubmit="return false"><input type="text" value="9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump" aria-label="Token mint address"><button class="btn btn-lime" type="submit">Investigate →</button></form>
+      <p class="hero-note"><b>DogWifJob · JOB</b> — already investigated. Identity confidence <b>MEDIUM</b>. No risk conclusion is drawn.</p>
+      <div class="q-row">
+        <a class="q-chip" href="#workspace"><b>Ask</b> &nbsp;What is happening with its liquidity?</a>
+        <a class="q-chip" href="#ai"><b>Ask</b> &nbsp;Is this the original token or a copycat?</a>
+        <a class="q-chip" href="#workspace"><b>Ask</b> &nbsp;What remains unverified?</a>
+      </div>
+    </div>
+    <div class="landing-lower">
+      <div>
+        <h3>Recent investigations</h3>
+        <div class="inv-row"><span class="inv-ava">J</span><div class="who"><b>DogWifJob · JOB</b><span class="mono">9Pq7aLAbh…HWuypump</span></div><span class="chip chip-warn"><span class="dot"></span>MEDIUM identity</span><span class="when">2026-12-03<br>07:51 UTC</span></div>
+        <p class="small" style="margin-top:12px">One investigation is shown — the only one in this demo data. No other tokens are listed here, because none were investigated in the source record.</p>
+      </div>
+      <div>
+        <details class="howto" open><summary>How to read a report</summary>
+          <p>Every report states what was checked, in plain language. It draws no risk conclusion and gives no numeric score.</p>
+          <ul><li><b>EXACT</b> — measured under the stated rules, with the evidence linked.</li><li><b>PARTIAL</b> — a lower bound only. More may exist beyond what was retrieved.</li><li><b>CURRENT</b> — pool state at check time, not history.</li><li><b>UNKNOWN</b> — cannot be established from the evidence. Absence of evidence is not evidence of safety.</li></ul>
+        </details>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<!-- ============ (b) INVESTIGATION WORKSPACE ============ -->
+<section class="screen" id="workspace">
+  <div class="screen-head"><p class="kicker">Screen B · Desktop · 1280px frame — the most important screen</p><h2>Investigation workspace — DogWifJob (JOB)</h2><p>Section order follows the investigation: identity and status, KPI strip, findings with inline evidence, identity, market with window coverage, pools, liquidity with the walk checklist, evidence explorer, unknowns and limitations. No price line chart — no historical price series exists for this pool.</p></div>
+  <div class="frame"><div class="frame-inner">
+    <div class="frame-bar"><span class="dots"><i></i><i></i><i></i></span><span class="url">tailproof / investigations / JOB</span><span style="margin-left:auto">Check generated 2026-12-03T07:51:47Z</span></div>
+    <div class="ws">
+      <div class="ws-head"><div class="ws-id">
+        <p class="label">Token investigation</p>
+        <h2 style="margin-top:6px">DogWifJob <span>· JOB</span></h2>
+        <div class="ws-meta"><span class="chip chip-warn"><span class="dot"></span>Identity confidence · MEDIUM</span><span class="chip chip-unknown"><span class="dot"></span>LaunchLab lineage · UNKNOWN</span><span class="chip chip-info"><span class="dot"></span>No signal validated</span></div>
+        <p class="mono" style="margin-top:10px;font-size:13px;color:var(--text2)">Mint&nbsp; 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump <button class="copy" type="button">Copy</button></p>
+      </div></div>
+      <div class="verdict"><p class="label" style="margin-bottom:6px">Verdict</p><p><b>Checks run as described below; no risk conclusion is drawn.</b> That states what was checked — it is not a safety claim, a numeric score, or a Signal A outcome. No signal is validated.</p></div>
+
+      <div class="kpis">
+        <div class="kpi"><p class="label">Current price</p><p class="val num">$0.006365</p><p class="sub"><b>CURRENT</b> — as of check time, not history</p></div>
+        <div class="kpi"><p class="label">Current FDV</p><p class="val num">$6.24M</p><p class="sub"><b>CURRENT</b> — as of check time, not history</p></div>
+        <div class="kpi"><p class="label">First-24h volume</p><p class="val num">$53,796.66</p><p class="sub"><b>PARTIAL</b> — lower bound · <span class="num">999</span> trades · page-capped</p></div>
+        <div class="kpi hero-kpi"><p class="label" style="color:var(--lime)">Boundary liquidity · at T</p><p class="val num">$131,859.82</p><p class="sub"><b style="color:var(--ok)">EXACT</b> · rules 2026-12-03.3 · T = 2026-10-28T19:13:28Z</p></div>
+        <div class="kpi"><p class="label">Pools discovered</p><p class="val num">17</p><p class="sub"><b>1 measurable</b> · 16 identified, not measured</p></div>
+        <div class="kpi"><p class="label">Trades retrieved</p><p class="val num">999</p><p class="sub">Window 2026-10-27T19:13 → 2026-10-28T19:13:28Z</p></div>
+      </div>
+
+      <div class="ws-sec"><h3><span class="n">01</span> Findings <span>plain language, each with its evidence</span></h3>
+        <div class="finding"><span class="no">F1</span><p><b>Identity resolved to MEDIUM — DogWifJob / JOB, no creation signature.</b> A resolver-only record caps confidence at MEDIUM. <span class="evref">[E1]</span></p></div>
+        <div class="finding"><span class="no">F2</span><p><b>17 pools discovered, 1 measurable — PumpSwap JOB/SOL.</b> The other 16 are identified, not measured: quote-side, or a dex outside the D-19 Route C scope (Raydium AMM V4 / PumpSwap SOL-quote only). <span class="evref">[E1]</span></p></div>
+        <div class="finding"><span class="no">F3</span><p><b>First-24h volume $53,796.66 from 999 trades — PARTIAL lower bound, page-capped</b> at 10 pages × 100 trades. The full 24h volume is unknown. <span class="evref">[E2]</span></p></div>
+        <div class="finding"><span class="no">F4</span><p><b>Boundary liquidity $131,859.82 EXACT at T, walk complete, 0 in-window LP events.</b> T = 2026-10-28T19:13:28Z. <span class="evref">[E3]</span> <span class="evref">[E4]</span> <span class="evref">[E5]</span></p></div>
+        <div class="finding"><span class="no">F5</span><p><b>LaunchLab lineage UNKNOWN — no verified linkage exists.</b> Not “no lineage”: no verified linkage exists in the evidence. <span class="evref">[E1]</span></p></div>
+      </div>
+
+      <div class="ws-sec"><h3><span class="n">02</span> Identity <span>what the token is — and what is not established</span></h3>
+        <div class="kv">
+          <div><p class="label">Name / symbol</p><p class="v"><b>DogWifJob</b> / JOB</p></div>
+          <div><p class="label">Decimals</p><p class="v num">6</p></div>
+          <div><p class="label">Mint</p><p class="v mono">9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump</p></div>
+          <div><p class="label">Confidence</p><p class="v"><span class="chip chip-warn"><span class="dot"></span>MEDIUM</span> &nbsp;<span style="color:var(--muted);font-size:13px">No creation signature — resolver-only record caps at MEDIUM.</span></p></div>
+          <div><p class="label">LaunchLab lineage</p><p class="v"><span class="chip chip-unknown"><span class="dot"></span>UNKNOWN</span></p></div>
+          <div><p class="label">Creation signature</p><p class="v" style="color:var(--text2)">None found — this is why confidence caps at MEDIUM.</p></div>
+        </div>
+      </div>
+
+      <div class="ws-sec"><h3><span class="n">03</span> Market <span>PumpSwap JOB/SOL · pool HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8 · created 2026-10-27T19:13:28Z</span></h3>
+        <div class="kv">
+          <div><p class="label">Window</p><p class="v mono">2026-10-27T19:13 → 2026-10-28T19:13:28Z</p></div>
+          <div><p class="label">Volume in window</p><p class="v num"><b>$53,796.66</b> · <span style="color:var(--warn)">PARTIAL — lower bound</span></p></div>
+          <div><p class="label">Trades retrieved</p><p class="v num"><b>999</b> · 10 pages × 100 trades</p></div>
+          <div><p class="label">OHLCV</p><p class="v" style="color:var(--text2)">Not available. Hourly pool OHLCV is verified to work for Raydium pools only and returns empty for PumpSwap. No OHLCV is synthesised.</p></div>
+        </div>
+        <div class="cover"><p class="label" style="margin-bottom:8px">Window coverage — what was retrieved, and where retrieval stopped</p>
+          <div class="cover-bar" role="img" aria-label="Window coverage bar: 10 retrieved pages, then the page cap."><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="cap"></i></div>
+          <div class="cover-cap"><span>Retrieved: <b style="color:var(--teal)">10 pages</b> · 999 trades</span><span>Page cap reached at <b>10 pages × 100 trades</b> — coverage beyond the cap is <b>unknown</b>, not zero</span></div>
+          <p class="small" style="margin-top:8px">Measured: trades retrieved in the 24h window. Time range: 2026-10-27T19:13 → 2026-10-28T19:13:28Z. Completeness: PARTIAL — this bar shows retrieval, not a share of all trades, because the total is unknown.</p>
+        </div>
+        <div class="warnbox"><b>Current reserve $281,282.80 — UNRELIABLE. Shown only with this warning.</b><p>Verified: ABR $3.5B reserve vs $3.2k FDV. Current reserve is never used as historical liquidity, and historical liquidity must not be inferred from trading volume either. It is not a KPI.</p></div>
+      </div>
+
+      <div class="ws-sec"><h3><span class="n">04</span> Pools <span>17 total · pools_complete: true · 1 measurable</span></h3>
+        <div class="poolstrip"><p class="label" style="margin-bottom:8px">Pool composition — 17 pools by program</p>
+          <div class="poolstrip-bar" role="img" aria-label="Pool composition strip: 9 pump.fun bonding curve, 3 manifest, 2 Meteora DAMM v2, 1 PumpSwap measurable in lime, 1 Orca, 1 Meteora.">
+            <i class="seg-pump" style="flex:9"></i><i class="seg-manifest" style="flex:3"></i><i class="seg-damm" style="flex:2"></i><i class="seg-pumpswap" style="flex:1"></i><i class="seg-orca" style="flex:1"></i><i class="seg-meteora" style="flex:1"></i>
+          </div>
+          <div class="pool-legend">
+            <span><i class="seg-pump"></i>9 · pump.fun bonding curve</span>
+            <span><i class="seg-manifest"></i>3 · manifest</span>
+            <span><i class="seg-damm"></i>2 · Meteora DAMM v2</span>
+            <span><i class="seg-pumpswap"></i>1 · PumpSwap — <b style="color:var(--lime)">measurable</b></span>
+            <span><i class="seg-orca"></i>1 · Orca</span>
+            <span><i class="seg-meteora"></i>1 · Meteora</span>
+          </div>
+          <p class="small" style="margin-top:10px">Measured: pool count by program across all 17 discovered pools. The lime segment is the single measurable pool (PumpSwap JOB/SOL). The other 16 are identified, not measured — quote-side, or a dex outside the D-19 Route C scope.</p>
+        </div>
+      </div>
+
+      <div class="ws-sec"><h3><span class="n">05</span> Liquidity <span>boundary liquidity at T — the measured figure</span></h3>
+        <div class="kv">
+          <div><p class="label">Boundary liquidity</p><p class="v num" style="font-size:24px;font-weight:700;color:var(--lime)">$131,859.82</p></div>
+          <div><p class="label">Classification</p><p class="v"><span class="chip chip-ok"><span class="dot"></span>EXACT</span> &nbsp;rules 2026-12-03.3</p></div>
+          <div><p class="label">T (horizon)</p><p class="v mono">2026-10-28T19:13:28Z</p></div>
+          <div><p class="label">Side gap</p><p class="v num">1.45%</p></div>
+          <div><p class="label">Boundary transaction</p><p class="v mono">52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp</p></div>
+          <div><p class="label">Pool</p><p class="v mono">HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8</p></div>
+        </div>
+        <ul class="checklist">
+          <li><span class="tick">✓</span><span><b>Walk complete</b> — intervening vault walk over (boundary, T] finished.</span></li>
+          <li><span class="tick">✓</span><span><b>Deposit detection verified.</b></span></li>
+          <li><span class="tick">✓</span><span><b>Boundary verified on-chain-last.</b></span></li>
+          <li><span class="tick">✓</span><span><b>In-window LP events: 0.</b></span></li>
+          <li><span class="tick">✓</span><span><b>Unknown events: 0.</b></span></li>
+          <li><span class="tick">✓</span><span><b>Intervening vault walk: 584 rows examined.</b></span></li>
+        </ul>
+      </div>
+
+      <div class="ws-sec"><h3><span class="n">06</span> Evidence explorer <span>5 entries · every claim above links to one of these</span></h3>
+        <div class="ev-scroll"><table class="ev-table">
+          <thead><tr><th>Ref</th><th>Entry</th><th>sha256</th><th></th></tr></thead>
+          <tbody>
+            <tr><td>E1</td><td>Boundary trade — pool HAUVBmNt, tx 52uZBtUy…</td><td class="mono">848f027f…db5e9d</td><td><button class="copy" type="button">Copy</button></td></tr>
+            <tr><td>E2</td><td>Walk page — vault DdMN1AS2, page 1</td><td class="mono">37009abf…5bde</td><td><button class="copy" type="button">Copy</button></td></tr>
+            <tr><td>E3</td><td>Walk page — vault DdMN1AS2, page 2</td><td class="mono">4f53cda1…b945</td><td><button class="copy" type="button">Copy</button></td></tr>
+            <tr><td>E4</td><td>Walk page — vault 58wMRxQs, page 1</td><td class="mono">36220760…43453f</td><td><button class="copy" type="button">Copy</button></td></tr>
+            <tr><td>E5</td><td>Walk page — vault 58wMRxQs, page 2</td><td class="mono">4f53cda1…b945</td><td><button class="copy" type="button">Copy</button></td></tr>
+          </tbody>
+        </table></div>
+        <p class="small" style="margin-top:10px">E3 and E5 carry the same truncated hash in the source record — both are recorded as shown, not merged or re-typed. Full hashes are in evidence/product_demo/check-job.json.</p>
+      </div>
+
+      <div class="ws-sec"><h3><span class="n">07</span> Unknowns and limitations <span>what this investigation does not establish</span></h3>
+        <div class="unknowns">
+          <div class="unknown-card"><b>LaunchLab lineage — UNKNOWN</b><p>No verified linkage exists. A lineage claim would need an attested creation link, which is missing.</p></div>
+          <div class="unknown-card"><b>Full 24h volume — UNKNOWN</b><p>Volume $53,796.66 is a PARTIAL lower bound. Retrieval stopped at the 10-page cap.</p></div>
+          <div class="unknown-card"><b>OHLCV for this pool — unavailable</b><p>Hourly pool OHLCV returns empty for PumpSwap pools. No series was synthesised.</p></div>
+          <div class="unknown-card"><b>Pools outside D-19 scope — unmeasured</b><p>16 pools are identified, not measured. Their liquidity was not measured in this check.</p></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<!-- ============ (c) AI INVESTIGATOR ============ -->
+<section class="screen" id="ai">
+  <div class="screen-head"><p class="kicker">Screen C · Desktop · 1280px frame</p><h2>AI investigator — integrated panel, not a pasted-on chatbot</h2><p>The assistant sits beside the workspace it is answering about, cites the same evidence refs as the report, and is visually distinct from the underlying evidence: lime-edged answers, teal evidence refs, plain user questions. Static design mock — this is not a claim of live behaviour.</p></div>
+  <div class="frame"><div class="frame-inner">
+    <div class="frame-bar"><span class="dots"><i></i><i></i><i></i></span><span class="url">tailproof / investigations / JOB — with assistant</span><span style="margin-left:auto">Static mock — answers shown are report-grounded, deterministic-style content</span></div>
+    <div class="ai-layout">
+      <div class="ws" style="padding:24px 28px">
+        <div class="ws-head"><div class="ws-id">
+          <p class="label">Token investigation</p>
+          <h2 style="margin-top:6px;font-size:24px">DogWifJob <span>· JOB</span></h2>
+          <div class="ws-meta"><span class="chip chip-warn"><span class="dot"></span>Identity · MEDIUM</span><span class="chip chip-unknown"><span class="dot"></span>LaunchLab · UNKNOWN</span></div>
+        </div></div>
+        <div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+          <div class="kpi hero-kpi"><p class="label" style="color:var(--lime)">Boundary liquidity · at T</p><p class="val num" style="font-size:22px">$131,859.82</p><p class="sub"><b style="color:var(--ok)">EXACT</b> · T = 2026-10-28T19:13:28Z</p></div>
+          <div class="kpi"><p class="label">First-24h volume</p><p class="val num" style="font-size:22px">$53,796.66</p><p class="sub"><b>PARTIAL</b> — lower bound · 999 trades</p></div>
+          <div class="kpi"><p class="label">Current price</p><p class="val num" style="font-size:22px">$0.006365</p><p class="sub"><b>CURRENT</b> — as of check time</p></div>
+          <div class="kpi"><p class="label">Pools</p><p class="val num" style="font-size:22px">17</p><p class="sub"><b>1 measurable</b> · PumpSwap JOB/SOL</p></div>
+        </div>
+        <div class="ai-mini"><h4>Why the panel is on the right</h4>
+          <p style="font-size:14px;color:var(--text2)">The assistant answers from this report only. Its answers carry the same evidence refs <span class="evref">[E1]</span>–<span class="evref">[E5]</span> as the workspace on the left, so a reader can check any sentence against the evidence explorer without leaving the screen. Answers are lime-edged; evidence is teal; the two are never blended into one voice.</p>
+        </div>
+      </div>
+      <aside class="ai-panel" aria-label="AI investigator panel">
+        <div class="ai-panel-head"><h3>Ask the investigator <span class="gemini-tag">GEMINI</span></h3><p>Answers only from this investigation's report and evidence. Unknowns stay unknown.</p></div>
+        <div class="ai-body">
+          <div class="msg user"><p class="who">You</p><div class="bubble">What is happening with its liquidity?</div></div>
+          <div class="msg ai"><p class="who">Assistant <span class="gemini-tag">GEMINI</span></p><div class="bubble"><b>Boundary liquidity is $131,859.82, classified EXACT at T = 2026-10-28T19:13:28Z</b> under rules 2026-12-03.3. The walk is complete: 584 rows examined, 0 in-window LP events and 0 unknown events, with deposit detection verified and the boundary verified on-chain-last. <span class="evref">[E1]</span> <span class="evref">[E3]</span> <span class="evref">[E4]</span><br><br><span style="color:var(--muted)">That is a measurement at T — not a claim about liquidity now. The current reserve ($281,282.80) is UNRELIABLE and is not used here.</span></div></div>
+          <div class="msg user"><p class="who">You</p><div class="bubble">Is this the original token or a copycat?</div></div>
+          <div class="msg ai"><p class="who">Assistant <span class="gemini-tag">GEMINI</span></p><div class="bubble"><b>UNKNOWN.</b> Identity is resolved only to MEDIUM — DogWifJob / JOB, with no creation signature — and LaunchLab lineage is UNKNOWN. A copycat determination needs an attested creation link, which is missing. <span class="evref">[E1]</span><br><br><span style="color:var(--muted)">What would close the gap: a creation signature or an attested creation link for this mint.</span></div></div>
+          <div class="loading"><span class="dots"><i></i><i></i><i></i></span><span>Investigator is checking the evidence…</span></div>
+          <div class="followups">
+            <span>What remains unverified?</span>
+            <span>What should we investigate next?</span>
+            <span>Which pools matter most?</span>
+          </div>
+        </div>
+        <div class="compose"><input type="text" placeholder="Ask about this investigation…" aria-label="Ask about this investigation"><button class="btn btn-lime" type="button" style="padding:12px 16px">Ask</button></div>
+        <p class="ai-note">Static design mock. The exchange above is report-grounded content written for this direction; it is not a recording of a live model reply.</p>
+      </aside>
+    </div>
+  </div></div>
+</section>
+
+<!-- ============ (d) MOBILE ============ -->
+<section class="screen" id="mobile">
+  <div class="screen-head"><p class="kicker">Screen D · Mobile · 360px frames</p><h2>Mobile treatment — deliberately designed, not shrunk</h2><p>Stacked sections, full-width input and button, KPI strip in two columns, long mint addresses truncated with a copy affordance, and the assistant as a full-screen sheet. No horizontal overflow at 360px.</p></div>
+  <div class="frame"><div class="mobiles" style="padding:24px">
+    <div class="phone">
+      <div class="phone-bar"><span class="logo-mark" style="width:22px;height:22px;font-size:12px">T</span><b style="color:var(--text)">Tailproof</b><span style="margin-left:auto">Direction 1</span></div>
+      <div class="m-hero">
+        <h2>Investigate a token. <span class="grad">See the evidence, not just a verdict.</span></h2>
+        <p>Enter a Solana mint. Tailproof shows what was measured — and what it could not.</p>
+        <form onsubmit="return false"><input type="text" value="9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump" aria-label="Token mint address"><button class="btn btn-lime" type="submit">Investigate →</button></form>
+        <p class="hero-note"><b>DogWifJob · JOB</b> — identity <b>MEDIUM</b>. No risk conclusion is drawn.</p>
+        <div class="q-row"><a class="q-chip" href="#mobile">What is happening with its liquidity?</a><a class="q-chip" href="#mobile">Is this the original token or a copycat?</a><a class="q-chip" href="#mobile">What remains unverified?</a></div>
+      </div>
+      <div class="m-sec"><h3>Recent investigations</h3>
+        <div class="inv-row"><span class="inv-ava">J</span><div class="who"><b>DogWifJob · JOB</b><span class="mono">9Pq7aLAbh…HWuypump</span></div><span class="chip chip-warn"><span class="dot"></span>MEDIUM</span></div>
+        <p class="small" style="margin-top:10px">One investigation — the only one in this demo data.</p>
+      </div>
+      <div class="m-sec"><details class="howto"><summary>How to read a report</summary><p><b>EXACT</b> — measured under the stated rules, with evidence linked. <b>PARTIAL</b> — a lower bound only. <b>CURRENT</b> — pool state at check time, not history. <b>UNKNOWN</b> — cannot be established. Absence of evidence is not evidence of safety.</p></details></div>
+    </div>
+
+    <div class="phone">
+      <div class="phone-bar"><span>←</span><b style="color:var(--text)">DogWifJob · JOB</b><span style="margin-left:auto">07:51 UTC</span></div>
+      <div class="m-sec" style="border-top:0">
+        <div class="ws-meta" style="margin-top:0"><span class="chip chip-warn"><span class="dot"></span>Identity · MEDIUM</span><span class="chip chip-unknown"><span class="dot"></span>LaunchLab · UNKNOWN</span></div>
+        <div class="m-addr" style="margin-top:12px"><span class="mono">9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump</span><button class="copy" type="button">Copy</button></div>
+        <p style="font-size:14px;color:var(--text2);margin-top:12px"><b style="color:var(--text)">Checks run as described below; no risk conclusion is drawn.</b></p>
+      </div>
+      <div class="m-sec"><h3>At a glance</h3><div class="m-kpis">
+        <div class="m-kpi"><p class="label">Boundary liquidity</p><p class="val num" style="color:var(--lime)">$131,859.82</p><p class="sub"><b style="color:var(--ok)">EXACT</b> · T = 2026-10-28T19:13:28Z</p></div>
+        <div class="m-kpi"><p class="label">First-24h volume</p><p class="val num">$53,796.66</p><p class="sub"><b>PARTIAL</b> · 999 trades</p></div>
+        <div class="m-kpi"><p class="label">Current price</p><p class="val num">$0.006365</p><p class="sub"><b>CURRENT</b> — as of check time</p></div>
+        <div class="m-kpi"><p class="label">Current FDV</p><p class="val num">$6.24M</p><p class="sub"><b>CURRENT</b> — as of check time</p></div>
+        <div class="m-kpi"><p class="label">Pools</p><p class="val num">17</p><p class="sub"><b>1 measurable</b> · PumpSwap</p></div>
+        <div class="m-kpi"><p class="label">Side gap</p><p class="val num">1.45%</p><p class="sub">Walk complete · 0 LP events</p></div>
+      </div></div>
+      <div class="m-sec"><h3>Window coverage</h3>
+        <div class="cover-bar"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="cap"></i></div>
+        <p class="small" style="margin-top:8px">10 pages · 999 trades · <b style="color:var(--warn)">page cap reached</b> — full 24h volume unknown.</p>
+        <p class="small" style="margin-top:8px">OHLCV not available for this PumpSwap pool. No series synthesised.</p>
+      </div>
+      <div class="m-sec"><h3>Pools — 17 by program</h3>
+        <div class="poolstrip-bar"><i class="seg-pump" style="flex:9"></i><i class="seg-manifest" style="flex:3"></i><i class="seg-damm" style="flex:2"></i><i class="seg-pumpswap" style="flex:1"></i><i class="seg-orca" style="flex:1"></i><i class="seg-meteora" style="flex:1"></i></div>
+        <p class="small" style="margin-top:8px">9 pump.fun bonding curve · 3 manifest · 2 Meteora DAMM v2 · <b style="color:var(--lime)">1 PumpSwap (measurable)</b> · 1 Orca · 1 Meteora</p>
+      </div>
+      <div class="m-sec"><h3>Liquidity walk</h3>
+        <ul class="checklist">
+          <li><span class="tick">✓</span><span><b>Walk complete</b> — 584 rows examined.</span></li>
+          <li><span class="tick">✓</span><span><b>Deposit detection verified.</b></span></li>
+          <li><span class="tick">✓</span><span><b>Boundary verified on-chain-last.</b></span></li>
+          <li><span class="tick">✓</span><span><b>In-window LP events: 0. Unknown events: 0.</b></span></li>
+        </ul>
+        <div class="warnbox"><b>Current reserve $281,282.80 — UNRELIABLE.</b><p>Never used as historical liquidity. Not a KPI.</p></div>
+      </div>
+      <div class="m-sec"><h3>Evidence — 5 entries</h3>
+        <p class="mono" style="font-size:12px;color:var(--text2);line-height:2">E1 · 848f027f…db5e9d<br>E2 · 37009abf…5bde<br>E3 · 4f53cda1…b945<br>E4 · 36220760…43453f<br>E5 · 4f53cda1…b945</p>
+        <p class="small" style="margin-top:8px">Unknowns: LaunchLab lineage · full 24h volume · OHLCV · pools outside D-19 scope.</p>
+      </div>
+      <div class="m-sec">
+        <div class="m-sheet">
+          <div class="m-sheet-head"><b style="font-size:14px">Ask the investigator <span class="gemini-tag">GEMINI</span></b><span style="color:var(--muted)">✕</span></div>
+          <div class="m-sheet-body">
+            <div class="msg user"><p class="who">You</p><div class="bubble">Is this the original token or a copycat?</div></div>
+            <div class="msg ai" style="margin-top:12px"><p class="who">Assistant <span class="gemini-tag">GEMINI</span></p><div class="bubble"><b>UNKNOWN.</b> Identity is MEDIUM with no creation signature, and LaunchLab lineage is UNKNOWN. A copycat determination needs an attested creation link, which is missing. <span class="evref">[E1]</span></div></div>
+            <div class="followups" style="margin-top:12px"><span>What remains unverified?</span><span>Which pools matter most?</span></div>
+            <div class="compose"><input type="text" placeholder="Ask about this investigation…" aria-label="Ask about this investigation"><button class="btn btn-lime" type="button" style="padding:12px 14px">Ask</button></div>
+            <p class="small" style="margin-top:10px">Assistant as a full-screen sheet on mobile. Static design mock — not a live reply.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</section>
+</main>
+
+<footer class="footer"><div class="wrap">
+  <p><b style="color:var(--text2)">Tailproof — Direction 1: Obsidian Intelligence + Electric Lime + Subtle Teal.</b> One self-contained static HTML file. Data: the real JOB investigation only, from evidence/product_demo/check-job.json. No invented figures, no price line chart, no safety claim, no numeric score. Semantic colours mark information states only.</p>
+  <p style="margin-top:8px">Source record: check generated 2026-12-03T07:51:47Z · pool HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8 · PumpSwap JOB/SOL, created 2026-10-27T19:13:28Z.</p>
+</div></footer>
+</body>
+</html>

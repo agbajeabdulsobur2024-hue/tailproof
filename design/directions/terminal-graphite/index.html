@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tailproof — Direction 2: Terminal Graphite</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#07090C; --bg2:#0B0F14; --surf:#0C1015; --raised:#11161D; --elev:#161D27;
+    --b-sub:#1B232E; --b:#232E3B; --b-strong:#334155;
+    --t1:#E8EEF4; --t2:#9AA8B8; --mut:#5F6E7E; --dis:#3D4A58;
+    --acc:#67E8F9; --acc-surf:#0E2A30; --acc-mut:#22D3EE;
+    --amber:#F5B544; --blue:#7AA7FF;
+    --ok:#3ECF8E; --warn:#F5B544; --err:#F26D6D; --info:#7AA7FF; --unk:#6B7A8C;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    --sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{-webkit-text-size-adjust:100%}
+  body{background:var(--bg);color:var(--t1);font-family:var(--sans);font-size:14px;line-height:1.55;
+    padding:16px 12px 64px}
+  a{color:var(--acc);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .page{max-width:1280px;margin:0 auto;min-width:0}
+  .mono{font-family:var(--mono)}
+  .num{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:600}
+  .sec-label{font-family:var(--mono);font-size:11px;line-height:1.4;text-transform:uppercase;
+    letter-spacing:.12em;color:var(--mut);font-weight:500}
+  .rule{border:0;border-top:1px solid var(--b-sub)}
+  .tag{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;
+    padding:2px 6px;border:1px solid var(--b);color:var(--t2);white-space:nowrap}
+  .tag.acc{color:var(--acc);border-color:var(--acc);background:var(--acc-surf)}
+  .tag.ok{color:var(--ok);border-color:var(--ok)}
+  .tag.warn{color:var(--warn);border-color:var(--warn)}
+  .tag.info{color:var(--info);border-color:var(--info)}
+  .tag.unk{color:var(--unk);border-color:var(--unk)}
+  .tag.err{color:var(--err);border-color:var(--err)}
+  .screen-note{font-family:var(--mono);font-size:11px;color:var(--mut);line-height:1.6}
+  .screen-note b{color:var(--t2);font-weight:600}
+  h1{font-family:var(--sans);font-size:22px;line-height:1.25;font-weight:600;letter-spacing:-.01em}
+  h2{font-family:var(--sans);font-size:17px;line-height:1.3;font-weight:600}
+  h3{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--mut);font-weight:500}
+
+  /* ---------- direction header ---------- */
+  .dir-head{border:1px solid var(--b);background:var(--bg2);padding:16px}
+  .dir-head .kicker{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--acc);text-transform:uppercase}
+  .dir-head p.lede{color:var(--t2);font-size:13px;margin-top:8px;max-width:78ch}
+  .dir-head p.lede b{color:var(--t1);font-weight:600}
+
+  /* ---------- specimen ---------- */
+  .specimen{border:1px solid var(--b);background:var(--surf);margin-top:12px}
+  .specimen .inner{padding:14px 16px}
+  .swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:1px;
+    background:var(--b-sub);border:1px solid var(--b-sub);margin-top:12px}
+  .sw{padding:10px;background:var(--surf);min-width:0}
+  .sw .chip{height:28px;border:1px solid var(--b-strong);margin-bottom:6px}
+  .sw .nm{font-family:var(--mono);font-size:11px;color:var(--t1)}
+  .sw .hx{font-family:var(--mono);font-size:11px;color:var(--mut)}
+  .type-row{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14px}
+  .type-row .cell{border-top:1px solid var(--b-sub);padding-top:10px;min-width:0}
+  .type-row .cell p{font-size:13px;color:var(--t2);margin-top:6px}
+  .type-row .cell p.mono{font-size:12px}
+  .tradeoff{margin-top:14px;border-top:1px solid var(--b-sub);padding-top:12px;
+    font-family:var(--mono);font-size:12px;line-height:1.7;color:var(--t2)}
+  .tradeoff b{color:var(--acc);font-weight:600}
+
+  /* ---------- screens ---------- */
+  section.screen{margin-top:28px;min-width:0}
+  section.screen>header{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:space-between;
+    margin-bottom:10px}
+  section.screen>header h2 .idx{font-family:var(--mono);font-size:12px;color:var(--acc);margin-right:8px}
+  .frame{border:1px solid var(--b-strong);background:var(--bg2);max-width:1280px;margin:0 auto;min-width:0}
+  .frame .frame-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;
+    padding:6px 12px;border-bottom:1px solid var(--b-sub);background:var(--bg);
+    font-family:var(--mono);font-size:11px;color:var(--mut)}
+  .frame .frame-bar .dots{color:var(--dis);letter-spacing:4px}
+
+  /* ---------- top bar + status strip ---------- */
+  .topbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 16px;
+    border-bottom:1px solid var(--b-sub);background:var(--surf)}
+  .logo{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-weight:700;
+    font-size:13px;letter-spacing:.06em;color:var(--t1);white-space:nowrap}
+  .logo .mark{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;
+    border:1px solid var(--acc);color:var(--acc);font-size:12px;background:var(--acc-surf)}
+  .topnav{display:flex;flex-wrap:wrap;gap:2px 18px;font-family:var(--mono);font-size:12px}
+  .topnav a{color:var(--t2)}
+  .topnav a.on{color:var(--acc)}
+  .topnav a .soon{color:var(--dis);font-size:10px}
+  .status-strip{display:flex;flex-wrap:wrap;gap:4px 0;border-bottom:1px solid var(--b-sub);
+    background:var(--bg);font-family:var(--mono);font-size:11px;color:var(--mut);padding:5px 16px}
+  .status-strip span{white-space:nowrap}
+  .status-strip span+span::before{content:"·";margin:0 8px;color:var(--dis)}
+  .status-strip .ok{color:var(--ok)}
+  .status-strip .cy{color:var(--acc)}
+
+  /* ---------- landing ---------- */
+  .landing{padding:28px 16px 20px}
+  .landing .hero{max-width:760px}
+  .landing h1{font-size:26px}
+  .landing h1 .cy{color:var(--acc)}
+  .landing .sub{color:var(--t2);font-size:13px;margin-top:10px;max-width:64ch}
+  .prompt{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px;max-width:760px}
+  .prompt .cmd{flex:1 1 320px;min-width:0;display:flex;align-items:center;gap:8px;
+    border:1px solid var(--b-strong);background:var(--surf);padding:0 12px;height:44px}
+  .prompt .cmd .gt{font-family:var(--mono);color:var(--acc);font-weight:700;font-size:14px}
+  .prompt .cmd input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--t1);
+    font-family:var(--mono);font-size:13px}
+  .prompt .cmd input::placeholder{color:var(--dis)}
+  .btn{font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;
+    border:1px solid var(--acc);background:var(--acc-surf);color:var(--acc);
+    padding:0 18px;height:44px;cursor:pointer;white-space:nowrap}
+  .btn:hover{background:var(--acc);color:#062A30}
+  .btn.ghost{border-color:var(--b-strong);background:transparent;color:var(--t2)}
+  .btn.ghost:hover{border-color:var(--acc);color:var(--acc);background:var(--acc-surf)}
+  .examples{margin-top:20px;max-width:760px}
+  .examples .cmdline{display:flex;gap:10px;align-items:baseline;padding:7px 0;
+    border-bottom:1px solid var(--b-sub);font-family:var(--mono);font-size:12px;color:var(--t2);cursor:pointer}
+  .examples .cmdline:hover{color:var(--t1)}
+  .examples .cmdline .gt{color:var(--acc);font-weight:700}
+  .examples .cmdline .hint{margin-left:auto;color:var(--dis);font-size:11px;white-space:nowrap}
+  .landing .cols{display:grid;grid-template-columns:1fr;gap:0;margin-top:24px}
+  .landing .cols>div{border-top:1px solid var(--b-sub);padding-top:12px}
+  .landing details{margin-top:16px;border:1px solid var(--b);background:var(--surf)}
+  .landing details summary{cursor:pointer;padding:10px 12px;font-family:var(--mono);font-size:12px;color:var(--t2);list-style:none}
+  .landing details summary::-webkit-details-marker{display:none}
+  .landing details summary::before{content:"+ ";color:var(--acc);font-weight:700}
+  .landing details[open ] summary::before{content:"− "}
+  .landing details .body{padding:0 12px 12px;font-size:13px;color:var(--t2)}
+  .landing details .body code{font-family:var(--mono);font-size:12px;color:var(--t1)}
+  .landing details .body li{margin:4px 0 4px 16px}
+
+  /* ---------- tables (dense, hairline) ---------- */
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--mut);
+    font-weight:500;text-align:left;padding:7px 10px;border-bottom:1px solid var(--b)}
+  td{padding:7px 10px;border-bottom:1px solid var(--b-sub);vertical-align:top;color:var(--t2)}
+  td:first-child{color:var(--t1)}
+  tr:last-child td{border-bottom:0}
+  tbody tr:hover td{background:var(--surf)}
+  .tbl-wrap{overflow-x:auto}
+  .tbl-wrap table{min-width:640px}
+  .addr{font-family:var(--mono);font-size:12px;color:var(--t1);word-break:break-all}
+  .addr .dim{color:var(--dis)}
+  .copy{font-family:var(--mono);font-size:10px;color:var(--acc);border:1px solid var(--b);
+    padding:1px 5px;white-space:nowrap;cursor:pointer;background:transparent}
+  .note{font-family:var(--mono);font-size:11px;color:var(--mut);line-height:1.6}
+
+  /* ---------- workspace ---------- */
+  .ws{padding:0 0 8px}
+  .id-strip{display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center;padding:12px 16px;
+    border-bottom:1px solid var(--b-sub);background:var(--surf)}
+  .id-strip .tok{font-family:var(--mono);font-size:15px;font-weight:700;color:var(--t1)}
+  .id-strip .tok .sym{color:var(--acc)}
+  .id-strip .meta{font-family:var(--mono);font-size:11px;color:var(--mut)}
+  .id-strip .meta b{color:var(--t2);font-weight:500}
+  .kpi-row{display:grid;grid-template-columns:repeat(6,1fr);border-bottom:1px solid var(--b-sub)}
+  .kpi{padding:10px 12px;border-right:1px solid var(--b-sub);min-width:0}
+  .kpi:last-child{border-right:0}
+  .kpi .v{font-family:var(--mono);font-size:16px;font-weight:600;color:var(--t1);
+    font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kpi .v small{font-size:11px;color:var(--mut);font-weight:400}
+  .kpi .k{font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:.12em;color:var(--mut);margin-top:2px}
+  .kpi .q{font-family:var(--mono);font-size:10px;margin-top:2px}
+  .q.ok{color:var(--ok)} .q.warn{color:var(--warn)} .q.info{color:var(--info)} .q.unk{color:var(--unk)}
+  .ws-sec{padding:14px 16px 6px;border-bottom:1px solid var(--b-sub)}
+  .ws-sec:last-child{border-bottom:0}
+  .ws-sec>p.desc{font-size:13px;color:var(--t2);margin:6px 0 10px;max-width:80ch}
+  .log{font-family:var(--mono);font-size:12px;line-height:1.7}
+  .log .ln{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--b-sub);align-items:baseline}
+  .log .ln:last-child{border-bottom:0}
+  .log .no{color:var(--dis);flex:0 0 28px}
+  .log .tx{color:var(--t2);min-width:0}
+  .log .tx b{color:var(--t1);font-weight:600}
+  .log .tx .ev{color:var(--acc)}
+  .log .tx .fig{color:var(--t1);font-weight:600}
+  .kv{display:grid;grid-template-columns:repeat(2,1fr);gap:0 24px}
+  .kv .row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--b-sub);
+    font-family:var(--mono);font-size:12px}
+  .kv .row .k{color:var(--mut)}
+  .kv .row .v{color:var(--t1);text-align:right;word-break:break-all}
+  .warnline{border:1px solid var(--warn);border-left-width:3px;background:var(--surf);
+    padding:9px 12px;font-family:var(--mono);font-size:11px;line-height:1.65;color:var(--t2);margin:10px 0}
+  .warnline b{color:var(--warn);font-weight:600}
+  .warnline .fig{color:var(--t1);font-weight:600}
+  /* coverage bar: 10 page segments, cap marked — no invented proportion */
+  .cov{display:flex;gap:2px;margin:10px 0 4px}
+  .cov .seg{flex:1;height:14px;background:var(--acc-surf);border:1px solid var(--acc-mut)}
+  .cov .seg.cap{border-right:2px solid var(--warn)}
+  .cov-cap{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--mut)}
+  .cov-cap .r{color:var(--warn)}
+  /* composition strip: widths are exact pool counts / 17 */
+  .comp{display:flex;height:18px;border:1px solid var(--b-strong);margin:10px 0 6px;overflow:hidden}
+  .comp div{height:100%}
+  .comp .pf{background:#3D4A58}
+  .comp .mf{background:#5F6E7E}
+  .comp .dm{background:var(--amber)}
+  .comp .ps{background:var(--acc)}
+  .comp .or{background:var(--blue)}
+  .comp .me{background:#334155}
+  .legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-family:var(--mono);font-size:11px;color:var(--t2)}
+  .legend .dot{display:inline-block;width:8px;height:8px;margin-right:5px;vertical-align:-1px}
+  .legend .n{color:var(--mut)}
+  .check td.st{font-family:var(--mono);font-size:11px}
+  .unk-list{list-style:none;font-family:var(--mono);font-size:12px;line-height:1.8;color:var(--t2)}
+  .unk-list li::before{content:"? ";color:var(--unk);font-weight:700}
+  .unk-list li b{color:var(--t1);font-weight:600}
+
+  /* ---------- AI pane ---------- */
+  .ai-grid{display:grid;grid-template-columns:1fr 380px;min-height:420px}
+  .ai-grid .ws-pane{border-right:1px solid var(--b-sub);min-width:0}
+  .ai-pane{display:flex;flex-direction:column;background:var(--bg);min-width:0}
+  .ai-pane .ai-head{padding:10px 12px;border-bottom:1px solid var(--b-sub);display:flex;
+    flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between}
+  .ai-log{flex:1;padding:10px 12px;font-family:var(--mono);font-size:12px;line-height:1.65;overflow:hidden}
+  .ai-log .msg{margin-bottom:12px}
+  .ai-log .who{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);margin-bottom:2px}
+  .ai-log .who .ts{color:var(--dis);letter-spacing:0;text-transform:none}
+  .ai-log .who.asst{color:var(--acc)}
+  .ai-log .body{color:var(--t2)}
+  .ai-log .body b{color:var(--t1);font-weight:600}
+  .ai-log .body .ev{color:var(--acc)}
+  .tool-line{margin-top:6px;border:1px solid var(--b);background:var(--surf);padding:6px 8px;
+    font-size:11px;color:var(--t2)}
+  .tool-line .tk{color:var(--acc)}
+  .tool-line .res{color:var(--warn)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 10px}
+  .chips .chip{font-family:var(--mono);font-size:11px;color:var(--t2);border:1px solid var(--b-strong);
+    padding:5px 9px;cursor:pointer;background:var(--surf)}
+  .chips .chip:hover{color:var(--acc);border-color:var(--acc)}
+  .chips .chip::before{content:"> ";color:var(--acc)}
+  .ai-input{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--b-sub)}
+  .ai-input .cmd{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:1px solid var(--b-strong);
+    background:var(--surf);padding:0 10px;height:36px}
+  .ai-input .cmd .gt{font-family:var(--mono);color:var(--acc);font-weight:700}
+  .ai-input .cmd input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--t1);
+    font-family:var(--mono);font-size:12px}
+  .ai-input .cmd input::placeholder{color:var(--dis)}
+  .ai-input .btn{height:36px;padding:0 12px}
+
+  /* ---------- mobile frames ---------- */
+  .phones{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,360px));gap:24px;justify-content:start}
+  .phone{width:360px;max-width:100%;border:1px solid var(--b-strong);background:var(--bg2);
+    margin:0;min-width:0;overflow:hidden}
+  .phone .frame-bar{justify-content:center}
+  .phone .topbar{padding:8px 12px}
+  .phone .topnav{font-size:11px;gap:2px 12px}
+  .phone .status-strip{padding:5px 12px;font-size:10px}
+  .phone .landing{padding:18px 12px 14px}
+  .phone .landing h1{font-size:20px}
+  .phone .prompt{flex-direction:column}
+  .phone .prompt .cmd{flex:1 1 auto}
+  .phone .btn{width:100%;height:44px}
+  .phone .kpi-row{grid-template-columns:1fr 1fr}
+  .phone .kpi{border-bottom:1px solid var(--b-sub)}
+  .phone .kpi:nth-child(odd){border-right:1px solid var(--b-sub)}
+  .phone .kpi:nth-child(even){border-right:0}
+  .phone .ws-sec{padding:12px 12px 4px}
+  .phone .id-strip{padding:10px 12px}
+  .phone .ai-grid{grid-template-columns:1fr}
+  .phone .ai-grid .ws-pane{border-right:0}
+  .phone .ai-pane{border-top:1px solid var(--b-strong)}
+  .mrow{border-top:1px solid var(--b-sub);padding:8px 0;font-family:var(--mono);font-size:12px}
+  .mrow:first-of-type{border-top:0}
+  .mrow .l1{display:flex;justify-content:space-between;gap:10px;color:var(--t1)}
+  .mrow .l2{color:var(--mut);font-size:11px;margin-top:2px;word-break:break-all}
+  .mrow .l2 .r{float:right;color:var(--t2)}
+  .sheet{border-top:1px solid var(--b-strong);background:var(--bg);padding:12px}
+  .sheet .grab{width:36px;height:3px;background:var(--b-strong);margin:0 auto 10px}
+  .foot{margin-top:28px;border-top:1px solid var(--b);padding-top:12px}
+  .foot p{font-family:var(--mono);font-size:11px;color:var(--mut);line-height:1.7}
+
+  @media (max-width:900px){
+    .kpi-row{grid-template-columns:repeat(3,1fr)}
+    .kpi:nth-child(3n){border-right:0}
+    .kpi:nth-child(-n+3){border-bottom:1px solid var(--b-sub)}
+    .ai-grid{grid-template-columns:1fr}
+    .ai-grid .ws-pane{border-right:0}
+    .ai-pane{border-top:1px solid var(--b-strong)}
+    .kv{grid-template-columns:1fr}
+    .type-row{grid-template-columns:1fr}
+  }
+  @media (max-width:640px){
+    body{padding:12px 8px 48px}
+    .landing{padding:20px 12px 14px}
+    .landing h1{font-size:21px}
+    .kpi-row{grid-template-columns:1fr 1fr}
+    .kpi{border-bottom:1px solid var(--b-sub)}
+    .kpi:nth-child(odd){border-right:1px solid var(--b-sub)}
+    .kpi:nth-child(even){border-right:0}
+    .kpi:nth-child(3n){border-right:1px solid var(--b-sub)}
+    .kpi:nth-child(6){border-right:0}
+    /* tables collapse to labelled rows */
+    .tbl-wrap table,.tbl-wrap tbody,.tbl-wrap tr,.tbl-wrap td{display:block;width:100%;min-width:0}
+    .tbl-wrap thead{display:none}
+    .tbl-wrap table{min-width:0}
+    .tbl-wrap tr{border-bottom:1px solid var(--b);padding:6px 0}
+    .tbl-wrap tr:last-child{border-bottom:0}
+    .tbl-wrap td{border-bottom:0;padding:3px 10px;display:flex;justify-content:space-between;gap:12px}
+    .tbl-wrap td::before{content:attr(data-label);font-family:var(--mono);font-size:10px;
+      text-transform:uppercase;letter-spacing:.12em;color:var(--mut);flex:0 0 auto}
+    .tbl-wrap td .cell-v{text-align:right;min-width:0;word-break:break-all}
+    .cov-cap{flex-wrap:wrap;gap:2px 12px}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ============ DIRECTION HEADER ============ -->
+  <div class="dir-head">
+    <div class="kicker">Tailproof · Visual direction 2 of 3</div>
+    <h1 style="margin-top:8px">Terminal Graphite</h1>
+    <p class="lede">A professional financial terminal: dense, tabular, hairline-ruled, flat. JetBrains Mono
+    carries the interface; Inter speaks only when prose is required. Colour is rationed to one cool
+    accent — ice cyan — and semantic colour is spent only on <b>information states</b> (confirmed,
+    partial, unknown), never on token safety. There is no score, no safety claim, and no verdict
+    beyond what the checks actually ran.</p>
+  </div>
+
+  <!-- ============ SPECIMEN ============ -->
+  <div class="specimen">
+    <div class="inner">
+      <h3>Specimen — tokens</h3>
+      <div class="swatches">
+        <div class="sw"><div class="chip" style="background:#07090C"></div><div class="nm">bg / main</div><div class="hx">#07090C</div></div>
+        <div class="sw"><div class="chip" style="background:#0B0F14"></div><div class="nm">bg / secondary</div><div class="hx">#0B0F14</div></div>
+        <div class="sw"><div class="chip" style="background:#0C1015"></div><div class="nm">surface / primary</div><div class="hx">#0C1015</div></div>
+        <div class="sw"><div class="chip" style="background:#11161D"></div><div class="nm">surface / raised</div><div class="hx">#11161D</div></div>
+        <div class="sw"><div class="chip" style="background:#161D27"></div><div class="nm">surface / elevated</div><div class="hx">#161D27</div></div>
+        <div class="sw"><div class="chip" style="background:#1B232E"></div><div class="nm">border / subtle</div><div class="hx">#1B232E</div></div>
+        <div class="sw"><div class="chip" style="background:#232E3B"></div><div class="nm">border / standard</div><div class="hx">#232E3B</div></div>
+        <div class="sw"><div class="chip" style="background:#334155"></div><div class="nm">border / strong</div><div class="hx">#334155</div></div>
+        <div class="sw"><div class="chip" style="background:#E8EEF4"></div><div class="nm">text / primary</div><div class="hx">#E8EEF4</div></div>
+        <div class="sw"><div class="chip" style="background:#9AA8B8"></div><div class="nm">text / secondary</div><div class="hx">#9AA8B8</div></div>
+        <div class="sw"><div class="chip" style="background:#5F6E7E"></div><div class="nm">text / muted</div><div class="hx">#5F6E7E</div></div>
+        <div class="sw"><div class="chip" style="background:#67E8F9"></div><div class="nm">accent / ice cyan</div><div class="hx">#67E8F9</div></div>
+        <div class="sw"><div class="chip" style="background:#0E2A30"></div><div class="nm">accent / surface</div><div class="hx">#0E2A30</div></div>
+        <div class="sw"><div class="chip" style="background:#22D3EE"></div><div class="nm">accent / muted — sparing</div><div class="hx">#22D3EE</div></div>
+        <div class="sw"><div class="chip" style="background:#F5B544"></div><div class="nm">data / amber</div><div class="hx">#F5B544</div></div>
+        <div class="sw"><div class="chip" style="background:#7AA7FF"></div><div class="nm">data / cool blue</div><div class="hx">#7AA7FF</div></div>
+        <div class="sw"><div class="chip" style="background:#3ECF8E"></div><div class="nm">state / confirmed</div><div class="hx">#3ECF8E</div></div>
+        <div class="sw"><div class="chip" style="background:#F26D6D"></div><div class="nm">state / failed</div><div class="hx">#F26D6D</div></div>
+        <div class="sw"><div class="chip" style="background:#6B7A8C"></div><div class="nm">state / unknown</div><div class="hx">#6B7A8C</div></div>
+      </div>
+      <div class="type-row">
+        <div class="cell">
+          <h3>Typography — JetBrains Mono (dominant)</h3>
+          <p class="mono">DogWifJob · JOB · 9Pq7aLAbh…ypump · $131,859.82 EXACT · 999 trades · 2026-10-28T19:13:28Z</p>
+          <p class="mono" style="color:var(--mut)">SECTION LABEL — 11PX / UPPERCASE / 0.12EM · FIGURES TABULAR-NUMS, SEMIBOLD</p>
+        </div>
+        <div class="cell">
+          <h3>Typography — Inter (prose only)</h3>
+          <p>Checks run as described below; no risk conclusion is drawn. The report states what was
+          measured, what was partial, and what is unknown — in that order, and nothing else.</p>
+          <p style="color:var(--mut)">Headline and body prose only. Every figure, label, address, hash and table cell is mono.</p>
+        </div>
+      </div>
+      <p class="tradeoff"><b>WHAT THIS DIRECTION IS:</b> a terminal for people who read tables, not cards — density,
+      hairlines and one cyan accent doing all the work. <b>WHAT IT TRADES OFF:</b> warmth and
+      approachability for precision and speed of scanning; first-time users get no decorative
+      reassurance, only the evidence, the gaps, and the exact words for both. No gradients, no glow,
+      no lime, no teal-green, no violet — anywhere in this direction.</p>
+    </div>
+  </div>
+
+  <!-- ============ (a) LANDING / HOME — DESKTOP ============ -->
+  <section class="screen">
+    <header>
+      <h2><span class="idx">(a)</span>Landing / home — desktop · 1280px frame</h2>
+      <span class="screen-note"><b>Terminal-style.</b> Status strip, compact headline, command-line mint prompt, example questions as command entries, recent investigations as a dense table. No decorative statistics cards.</span>
+    </header>
+    <div class="frame">
+      <div class="frame-bar"><span class="dots">●●●</span><span>tailproof — home</span><span>1280 × 800</span></div>
+      <div class="topbar">
+        <div class="logo"><span class="mark">T</span>TAILPROOF</div>
+        <nav class="topnav">
+          <a href="#" class="on">INVESTIGATE</a>
+          <a href="#">REPORTS</a>
+          <a href="#">COMPARE <span class="soon">SOON</span></a>
+          <a href="#">EVIDENCE</a>
+        </nav>
+        <span class="tag acc" style="margin-left:auto">NO SCORE · NO SAFETY CLAIM</span>
+      </div>
+      <div class="status-strip">
+        <span><span class="ok">●</span> backend ok</span>
+        <span>coingecko <span class="cy">4,948 / 500,000</span> calls</span>
+        <span>evidence: 5 entries · sha256 verified</span>
+        <span>check-job · 2026-12-03T07:51:47Z</span>
+      </div>
+      <div class="landing">
+        <div class="hero">
+          <div class="sec-label">Solana token intelligence — evidence-led</div>
+          <h1 style="margin-top:10px">Paste a mint. Read what was <span class="cy">actually measured</span> — and what wasn&rsquo;t.</h1>
+          <p class="sub">Tailproof resolves a token, finds its pools, measures first-24h volume and boundary
+          liquidity from on-chain evidence, and reports the gaps in the same breath. No risk score.
+          No safety claim. No signal validated.</p>
+        </div>
+        <div class="prompt">
+          <label class="cmd"><span class="gt">&gt;_</span><input type="text" value="9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump" aria-label="Token mint address" readonly></label>
+          <button class="btn" type="button">Run investigation&nbsp;&nbsp;↵</button>
+        </div>
+        <div class="examples">
+          <h3 style="margin-bottom:4px">Example questions — ask the investigator</h3>
+          <div class="cmdline"><span class="gt">&gt;</span><span>What is happening with its liquidity?</span><span class="hint">JOB · boundary $131,859.82 EXACT</span></div>
+          <div class="cmdline"><span class="gt">&gt;</span><span>Is this the original token or a copycat?</span><span class="hint">identity MEDIUM · no creation signature</span></div>
+          <div class="cmdline"><span class="gt">&gt;</span><span>What remains unverified?</span><span class="hint">4 unknowns listed in the report</span></div>
+        </div>
+        <div class="cols">
+          <div>
+            <h3 style="margin-bottom:6px">Recent investigations</h3>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Symbol</th><th>Mint</th><th>Verdict</th><th>Time (UTC)</th><th>Duration</th><th>Calls</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td><span class="num">JOB</span> <span style="color:var(--mut)">DogWifJob</span></td>
+                    <td><span class="addr">9Pq7aLAbh<span class="dim">…</span>ypump</span></td>
+                    <td><span class="cell-v">Checks run as described below; no risk conclusion is drawn.</span></td>
+                    <td><span class="num">2026-12-03 07:51:47</span></td>
+                    <td><span class="cell-v" style="color:var(--mut)">— not recorded</span></td>
+                    <td><span class="cell-v" style="color:var(--mut)">— not recorded</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="note" style="margin-top:8px">One investigation in this demo set. Duration and CoinGecko calls per run are not
+            recorded in check-job.json, so they are shown as not recorded — not estimated.</p>
+          </div>
+        </div>
+        <details>
+          <summary>How to read a report</summary>
+          <div class="body">
+            <ul>
+              <li><code>EXACT</code> — measured under rules <code>2026-12-03.3</code>, with the walk evidence behind it.</li>
+              <li><code>PARTIAL</code> — a lower bound. The 24h volume is page-capped at 10 pages × 100 trades; trades beyond the cap are unretrieved, not zero.</li>
+              <li><code>CURRENT</code> — pool state at check time, not history. Never read it as the state at T.</li>
+              <li><code>UNKNOWN</code> — cannot be established from the evidence available. Absence of evidence is not evidence of safety.</li>
+              <li>Every figure carries an evidence ref. <code>sha256</code> hashes are listed in §8 of the report.</li>
+            </ul>
+          </div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ (b) INVESTIGATION WORKSPACE — DESKTOP ============ -->
+  <section class="screen">
+    <header>
+      <h2><span class="idx">(b)</span>Investigation workspace — desktop · 1280px frame</h2>
+      <span class="screen-note"><b>Tables, not cards.</b> Identity strip, mono KPI row, numbered findings log, identity, market + coverage, pools table, liquidity walk, evidence hash table, unknowns.</span>
+    </header>
+    <div class="frame">
+      <div class="frame-bar"><span class="dots">●●●</span><span>tailproof — investigation · JOB</span><span>1280 × 800</span></div>
+      <div class="topbar">
+        <div class="logo"><span class="mark">T</span>TAILPROOF</div>
+        <nav class="topnav">
+          <a href="#" class="on">INVESTIGATE</a><a href="#">REPORTS</a>
+          <a href="#">COMPARE <span class="soon">SOON</span></a><a href="#">EVIDENCE</a>
+        </nav>
+        <span class="tag" style="margin-left:auto">CHECK-JOB · 2026-12-03T07:51:47Z</span>
+      </div>
+      <div class="status-strip">
+        <span><span class="ok">●</span> backend ok</span>
+        <span>coingecko <span class="cy">4,948 / 500,000</span> calls</span>
+        <span>route c · rules 2026-12-03.3</span>
+        <span>evidence: 5 entries</span>
+      </div>
+      <div class="ws">
+        <div class="id-strip">
+          <span class="tok">DogWifJob <span class="sym">/ JOB</span></span>
+          <span class="meta">decimals <b>6</b></span>
+          <span class="meta">mint <b>9Pq7aLAbh…ypump</b> <button class="copy" type="button">COPY</button></span>
+          <span class="meta">identity <b>MEDIUM</b></span>
+          <span class="tag unk" style="margin-left:auto">LaunchLab lineage: UNKNOWN</span>
+        </div>
+        <div class="kpi-row">
+          <div class="kpi"><div class="v">$131,859.82</div><div class="k">Boundary liquidity · L(T)</div><div class="q ok">EXACT · rules 2026-12-03.3</div></div>
+          <div class="kpi"><div class="v">$53,796.66</div><div class="k">First-24h volume</div><div class="q warn">PARTIAL · lower bound</div></div>
+          <div class="kpi"><div class="v">999</div><div class="k">Trades retrieved</div><div class="q warn">PARTIAL · page-capped</div></div>
+          <div class="kpi"><div class="v">$0.006365</div><div class="k">Current price</div><div class="q info">CURRENT · check time</div></div>
+          <div class="kpi"><div class="v">$6.24M</div><div class="k">Current FDV</div><div class="q info">CURRENT · check time</div></div>
+          <div class="kpi"><div class="v">17 <small>/ 1</small></div><div class="k">Pools · measurable</div><div class="q unk">16 identified-not-measured</div></div>
+        </div>
+
+        <div class="ws-sec">
+          <h3>§0 — Verdict</h3>
+          <p class="desc">Checks run as described below; no risk conclusion is drawn. No signal is validated.
+          No safety claim is made. No numeric score exists.</p>
+        </div>
+
+        <div class="ws-sec">
+          <h3>§6 — Findings · terminal log</h3>
+          <div class="log" style="margin-top:8px">
+            <div class="ln"><span class="no">01</span><span class="tx">Identity resolved to <b>MEDIUM</b> — DogWifJob / JOB, decimals 6. No creation signature; resolver-only record caps confidence at MEDIUM. <span class="ev">[ev: identity]</span></span></div>
+            <div class="ln"><span class="no">02</span><span class="tx"><b>17 pools</b> discovered, <b>1 measurable</b> — PumpSwap JOB/SOL <span class="fig">HAUVBmNt…x4C8</span>. <span class="ev">[ev: pools_complete]</span></span></div>
+            <div class="ln"><span class="no">03</span><span class="tx">First-24h volume <span class="fig">$53,796.66</span> from <span class="fig">999 trades</span> — <b>PARTIAL</b> lower bound, page-capped at 10 pages × 100 trades. <span class="ev">[ev: market]</span></span></div>
+            <div class="ln"><span class="no">04</span><span class="tx">Boundary liquidity <span class="fig">$131,859.82 EXACT</span> at T = 2026-10-28T19:13:28Z. Walk complete, <span class="fig">0</span> in-window LP events. <span class="ev">[ev: boundary-trade · walk p1/p2 ×2]</span></span></div>
+            <div class="ln"><span class="no">05</span><span class="tx">LaunchLab lineage <b>UNKNOWN</b> — no verified linkage from a LaunchLab curve pool to a destination pool exists in the evidence available. <span class="ev">[ev: launchpad_note]</span></span></div>
+          </div>
+        </div>
+
+        <div class="ws-sec">
+          <h3>§1 — Token identity</h3>
+          <div class="kv" style="margin-top:8px">
+            <div class="row"><span class="k">name / symbol</span><span class="v">DogWifJob / JOB</span></div>
+            <div class="row"><span class="k">decimals</span><span class="v">6</span></div>
+            <div class="row"><span class="k">mint</span><span class="v">9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump</span></div>
+            <div class="row"><span class="k">confidence</span><span class="v">MEDIUM — no creation signature</span></div>
+            <div class="row"><span class="k">launchlab lineage</span><span class="v">UNKNOWN</span></div>
+            <div class="row"><span class="k">pools discovered</span><span class="v">17 · pools_complete: true</span></div>
+          </div>
+          <p class="note" style="margin-top:8px">Reason for the MEDIUM cap: no creation signature — the record is resolver-only.
+          A copycat determination needs an attested creation link, which is missing.</p>
+        </div>
+
+        <div class="ws-sec">
+          <h3>§3 — Market · PumpSwap JOB/SOL · HAUVBmNt…x4C8</h3>
+          <p class="desc">Pool created 2026-10-27T19:13:28Z. Window 2026-10-27T19:13 → 2026-10-28T19:13:28Z.
+          999 trades retrieved. Volume $53,796.66, PARTIAL — lower bound, page-capped.
+          Current price $0.006365 and current FDV $6.24M are CURRENT (pool state at check time), not history.
+          OHLCV: not available — hourly pool OHLCV is verified to work for Raydium pools only and returns
+          empty for PumpSwap; no OHLCV is synthesised. <b>No historical price series exists — no price line chart is drawn.</b></p>
+          <h3 style="margin-top:4px">Chart 1 of 2 — Window coverage · what was measured, 24h window, completeness</h3>
+          <div class="cov" role="img" aria-label="Ten retrieved trade pages, page cap reached at page 10 of 10. Volume is a lower bound.">
+            <div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg cap"></div>
+          </div>
+          <div class="cov-cap"><span>10 pages retrieved · 100 trades/page · 999 trades</span><span>window 2026-10-27T19:13 → 2026-10-28T19:13:28Z</span><span class="r">▲ PAGE CAP REACHED — VOLUME IS A LOWER BOUND</span></div>
+          <p class="note" style="margin-top:6px">Coverage shown as pages retrieved against the fetch cap — not as a share of total
+          trades, which is unknown. Trades beyond the cap are unretrieved, not zero.</p>
+          <div class="warnline"><b>WARNING — CURRENT RESERVE, UNRELIABLE:</b> current reserve <span class="fig">$281,282.80</span> is shown
+          for completeness only and is <b>never</b> used as historical liquidity. Verified: ABR $3.5B reserve vs $3.2k FDV.
+          Historical liquidity must not be inferred from trading volume either. This figure appears here — and nowhere as a KPI.</div>
+        </div>
+
+        <div class="ws-sec">
+          <h3>§2 — Pools · 17 total · pools_complete: true</h3>
+          <h3 style="margin-top:10px">Chart 2 of 2 — Pool composition · 17 pools by program · measurable pool marked</h3>
+          <div class="comp" role="img" aria-label="Pool composition: 9 pump.fun bonding curve, 3 manifest, 2 Meteora DAMM v2, 1 PumpSwap measurable, 1 Orca, 1 Meteora.">
+            <div class="pf" style="width:52.94%"></div><div class="mf" style="width:17.65%"></div><div class="dm" style="width:11.76%"></div><div class="ps" style="width:5.88%"></div><div class="or" style="width:5.88%"></div><div class="me" style="width:5.88%"></div>
+          </div>
+          <div class="legend">
+            <span><span class="dot" style="background:#3D4A58"></span>pump.fun bonding curve <span class="n">9</span></span>
+            <span><span class="dot" style="background:#5F6E7E"></span>manifest <span class="n">3</span></span>
+            <span><span class="dot" style="background:#F5B544"></span>Meteora DAMM v2 <span class="n">2</span></span>
+            <span><span class="dot" style="background:#67E8F9"></span>PumpSwap <span class="n">1 · MEASURABLE</span></span>
+            <span><span class="dot" style="background:#7AA7FF"></span>Orca <span class="n">1</span></span>
+            <span><span class="dot" style="background:#334155"></span>Meteora <span class="n">1</span></span>
+          </div>
+          <p class="note" style="margin-top:6px">Only 1 pool is measurable. The other 16 are identified-not-measured: quote-side
+          (JOB is the quote asset, not the base), or dex outside the D-19 Route C scope (Raydium AMM V4 / PumpSwap SOL-quote only).</p>
+          <div class="tbl-wrap" style="margin-top:10px">
+            <table>
+              <thead><tr><th>Pool</th><th>Pair</th><th>Program</th><th>Created (UTC)</th><th>Status</th></tr></thead>
+              <tbody>
+                <tr><td><span class="addr">HAUVBmNt…x4C8</span></td><td><span class="cell-v">JOB / SOL</span></td><td><span class="cell-v">PumpSwap</span></td><td><span class="num">2026-10-27T19:13:28Z</span></td><td><span class="tag acc">MEASURABLE</span></td></tr>
+                <tr><td><span class="addr">6rWq9TXF…ixacA</span></td><td><span class="cell-v">JOB / JOB</span></td><td><span class="cell-v">pump.fun bonding curve</span></td><td><span class="num">2026-10-27T23:55:17Z</span></td><td><span class="cell-v">quote-side — not measured</span></td></tr>
+                <tr><td><span class="addr">B9MM4bJ4…gnbVTB</span></td><td><span class="cell-v">job / JOB</span></td><td><span class="cell-v">pump.fun bonding curve</span></td><td><span class="num">2026-12-02T21:38:07Z</span></td><td><span class="cell-v">quote-side — not measured</span></td></tr>
+                <tr><td><span class="addr">tYoPSeum…ZiJfNUV</span></td><td><span class="cell-v">JOB / JOB</span></td><td><span class="cell-v">pump.fun bonding curve</span></td><td><span class="num">2026-12-02T21:45:07Z</span></td><td><span class="cell-v">quote-side — not measured</span></td></tr>
+                <tr><td><span class="addr">C6TKiorZ…wtqbjgw</span></td><td><span class="cell-v">JOB / SOL</span></td><td><span class="cell-v">Orca</span></td><td><span class="num">2026-10-28T01:24:03Z</span></td><td><span class="cell-v">outside D-19 scope — not measured</span></td></tr>
+                <tr><td><span class="addr">J5XUyytC…AgpLjST</span></td><td><span class="cell-v">JOB / SOL</span></td><td><span class="cell-v">Meteora</span></td><td><span class="num">2026-10-29T19:13:03Z</span></td><td><span class="cell-v">outside D-19 scope — not measured</span></td></tr>
+                <tr><td><span class="addr">CULF4cT5…tcZR5vDk</span></td><td><span class="cell-v">DWH / JOB</span></td><td><span class="cell-v">pump.fun bonding curve</span></td><td><span class="num">2026-11-05T14:08:22Z</span></td><td><span class="cell-v">quote-side — not measured</span></td></tr>
+                <tr><td><span class="addr">EztZpbs2…jQqRR43C</span></td><td><span class="cell-v">Puppy / JOB</span></td><td><span class="cell-v">pump.fun bonding curve</span></td><td><span class="num">2026-11-05T14:12:53Z</span></td><td><span class="cell-v">quote-side — not measured</span></td></tr>
+                <tr><td><span class="addr">FELQQMh5…io26JdTC</span></td><td><span class="cell-v">JOB / JOB</span></td><td><span class="cell-v">pump.fun bonding curve</span></td><td><span class="num">2026-11-30T16:27:37Z</span></td><td><span class="cell-v">quote-side — not measured</span></td></tr>
+                <tr><td><span class="addr">EnYEM9YC…ducncBnAN</span></td><td><span class="cell-v">JOB2 / JOB</span></td><td><span class="cell-v">pump.fun bonding curve</span></td><td><span class="num">2026-11-30T16:15:24Z</span></td><td><span class="cell-v">quote-side — not measured</span></td></tr>
+                <tr><td><span class="addr">GDKUcB68…j2WKyvS</span></td><td><span class="cell-v">JOBLESS / JOB</span></td><td><span class="cell-v">pump.fun bonding curve</span></td><td><span class="num">2026-11-05T09:05:49Z</span></td><td><span class="cell-v">quote-side — not measured</span></td></tr>
+                <tr><td><span class="addr">2G7kr5bU…MLii7wSM</span></td><td><span class="cell-v">JOB / USDC</span></td><td><span class="cell-v">manifest</span></td><td><span class="num">2026-12-01T22:11:22Z</span></td><td><span class="cell-v">outside D-19 scope — not measured</span></td></tr>
+                <tr><td><span class="addr">Uz7KXYnn…Q32CbgEg</span></td><td><span class="cell-v">JOB / SOL</span></td><td><span class="cell-v">Meteora DAMM v2</span></td><td><span class="num">2026-10-28T01:06:32Z</span></td><td><span class="cell-v">outside D-19 scope — not measured</span></td></tr>
+                <tr><td><span class="addr">FBues4vV…sWPjuzve</span></td><td><span class="cell-v">JOB / SOL</span></td><td><span class="cell-v">manifest</span></td><td><span class="num">2026-10-30T19:41:50Z</span></td><td><span class="cell-v">outside D-19 scope — not measured</span></td></tr>
+                <tr><td><span class="addr">GxTmE6dZ…3kvccYJ</span></td><td><span class="cell-v">JOB / SOL</span></td><td><span class="cell-v">pump.fun bonding curve</span></td><td><span class="num">2026-10-27T19:13:28Z</span></td><td><span class="cell-v">outside D-19 scope — not measured</span></td></tr>
+                <tr><td><span class="addr">BXTVU4Wm…PBnQNdQt</span></td><td><span class="cell-v">JOB / SOL</span></td><td><span class="cell-v">manifest</span></td><td><span class="num">2026-10-28T01:45:50Z</span></td><td><span class="cell-v">outside D-19 scope — not measured</span></td></tr>
+                <tr><td><span class="addr">2BKNVmSE…HRpBvDV</span></td><td><span class="cell-v">JOB / SOL</span></td><td><span class="cell-v">Meteora DAMM v2</span></td><td><span class="num">2026-10-27T23:46:50Z</span></td><td><span class="cell-v">outside D-19 scope — not measured</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="ws-sec">
+          <h3>§4 — Liquidity · boundary walk as checklist</h3>
+          <p class="desc">Pool HAUVBmNt…x4C8 · T = 2026-10-28T19:13:28Z · rules 2026-12-03.3 ·
+          boundary liquidity <span class="num" style="color:var(--t1)">$131,859.82</span> · classification
+          <span class="tag ok">EXACT</span></p>
+          <div class="tbl-wrap">
+            <table class="check">
+              <thead><tr><th>Check</th><th>Result</th><th>Evidence</th></tr></thead>
+              <tbody>
+                <tr><td><span class="cell-v">Boundary trade verified on-chain last</span></td><td class="st" style="color:var(--ok)">CONFIRMED</td><td><span class="addr">52uZBtUy…M1aLYp</span></td></tr>
+                <tr><td><span class="cell-v">Deposit detection verified</span></td><td class="st" style="color:var(--ok)">CONFIRMED</td><td><span class="cell-v">walk pages, 2 vaults</span></td></tr>
+                <tr><td><span class="cell-v">Intervening vault walk (boundary, T]</span></td><td class="st" style="color:var(--ok)">COMPLETE · 584 rows examined</td><td><span class="cell-v">4 walk pages</span></td></tr>
+                <tr><td><span class="cell-v">In-window LP events</span></td><td class="st"><span class="num">0</span></td><td><span class="cell-v">—</span></td></tr>
+                <tr><td><span class="cell-v">Unknown events</span></td><td class="st"><span class="num">0</span></td><td><span class="cell-v">—</span></td></tr>
+                <tr><td><span class="cell-v">Side gap</span></td><td class="st"><span class="num">1.45%</span></td><td><span class="cell-v">boundary-trade balance</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note" style="margin-top:8px">Boundary tx (full):
+          <span class="addr">52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp</span>
+          <button class="copy" type="button">COPY</button></p>
+        </div>
+
+        <div class="ws-sec">
+          <h3>§5 / §8 — Evidence explorer · hash table · 5 entries</h3>
+          <div class="tbl-wrap" style="margin-top:8px">
+            <table>
+              <thead><tr><th>Entry</th><th>sha256</th><th>Size</th><th>Timestamp (UTC)</th></tr></thead>
+              <tbody>
+                <tr><td><span class="addr">20261203T075142Z_boundary-trade-HAUVBmNt-52uZBtUy.json</span></td><td><span class="addr">848f027f…db5e9d</span></td><td><span class="num">724 B</span></td><td><span class="num">2026-12-03T07:51:42Z</span></td></tr>
+                <tr><td><span class="addr">20261203T075144Z_walk-page-HAUVBmNt-DdMN1AS2-p1.json</span></td><td><span class="addr">37009abf…15bde</span></td><td><span class="num">86,408 B</span></td><td><span class="num">2026-12-03T07:51:44Z</span></td></tr>
+                <tr><td><span class="addr">20261203T075145Z_walk-page-HAUVBmNt-DdMN1AS2-p2.json</span></td><td><span class="addr">4f53cda1…02b945</span></td><td><span class="num">2 B</span></td><td><span class="num">2026-12-03T07:51:45Z</span></td></tr>
+                <tr><td><span class="addr">20261203T075146Z_walk-page-HAUVBmNt-58wMRxQs-p1.json</span></td><td><span class="addr">36220760…53f</span></td><td><span class="num">85,865 B</span></td><td><span class="num">2026-12-03T07:51:46Z</span></td></tr>
+                <tr><td><span class="addr">20261203T075147Z_walk-page-HAUVBmNt-58wMRxQs-p2.json</span></td><td><span class="addr">4f53cda1…02b945</span></td><td><span class="num">2 B</span></td><td><span class="num">2026-12-03T07:51:47Z</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note" style="margin-top:8px">Hashes truncated for display; full sha256 values are in check-job.json.
+          The two p2 pages share a hash and are 2 bytes each — empty pages, recorded as retrieved, not as missing.</p>
+        </div>
+
+        <div class="ws-sec">
+          <h3>§7 — Unknowns and limitations</h3>
+          <ul class="unk-list" style="margin-top:8px">
+            <li><b>LaunchLab lineage</b> — no verified linkage exists in the evidence available.</li>
+            <li><b>Full 24h volume</b> — page cap at 10 pages × 100 trades; 999 trades retrieved is a lower bound.</li>
+            <li><b>OHLCV for this pool</b> — hourly pool OHLCV verified for Raydium pools only; empty for PumpSwap.</li>
+            <li><b>Any pool outside D-19 scope</b> — 16 pools identified, not measured; no liquidity figure exists for them.</li>
+          </ul>
+          <p class="note" style="margin:8px 0 10px">Source: evidence/product_demo/check-job.json ·
+          generated 2026-12-03T07:51:47Z · rules 2026-12-03.3 · no signal validated.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ (c) AI INVESTIGATOR — DESKTOP ============ -->
+  <section class="screen">
+    <header>
+      <h2><span class="idx">(c)</span>AI investigator — desktop · workspace + integrated terminal pane</h2>
+      <span class="screen-note"><b>Static design mock</b> — layout and copy only, not a claim of live behaviour. Conversation as a mono log with timestamps, inline evidence refs, one tool-activity line, follow-ups as command entries.</span>
+    </header>
+    <div class="frame">
+      <div class="frame-bar"><span class="dots">●●●</span><span>tailproof — investigation · JOB · assistant</span><span>1280 × 800</span></div>
+      <div class="topbar">
+        <div class="logo"><span class="mark">T</span>TAILPROOF</div>
+        <nav class="topnav">
+          <a href="#" class="on">INVESTIGATE</a><a href="#">REPORTS</a>
+          <a href="#">COMPARE <span class="soon">SOON</span></a><a href="#">EVIDENCE</a>
+        </nav>
+        <span class="tag acc" style="margin-left:auto">ASSISTANT · REPORT-GROUNDED</span>
+      </div>
+      <div class="ai-grid">
+        <div class="ws-pane">
+          <div class="id-strip">
+            <span class="tok">DogWifJob <span class="sym">/ JOB</span></span>
+            <span class="meta">identity <b>MEDIUM</b></span>
+            <span class="meta">T <b>2026-10-28T19:13:28Z</b></span>
+            <span class="tag unk" style="margin-left:auto">LaunchLab: UNKNOWN</span>
+          </div>
+          <div class="kpi-row" style="grid-template-columns:repeat(3,1fr)">
+            <div class="kpi"><div class="v">$131,859.82</div><div class="k">Boundary liquidity · L(T)</div><div class="q ok">EXACT</div></div>
+            <div class="kpi"><div class="v">$53,796.66</div><div class="k">First-24h volume</div><div class="q warn">PARTIAL · lower bound</div></div>
+            <div class="kpi"><div class="v">999</div><div class="k">Trades · 17 pools / 1 meas.</div><div class="q warn">PARTIAL · page-capped</div></div>
+          </div>
+          <div class="ws-sec">
+            <h3>§6 — Findings · terminal log</h3>
+            <div class="log" style="margin-top:8px">
+              <div class="ln"><span class="no">01</span><span class="tx">Identity resolved to <b>MEDIUM</b> — DogWifJob / JOB, no creation signature. <span class="ev">[ev: identity]</span></span></div>
+              <div class="ln"><span class="no">02</span><span class="tx"><b>17 pools</b> discovered, <b>1 measurable</b> — PumpSwap JOB/SOL. <span class="ev">[ev: pools_complete]</span></span></div>
+              <div class="ln"><span class="no">03</span><span class="tx">First-24h volume <span class="fig">$53,796.66</span> from <span class="fig">999 trades</span> — <b>PARTIAL</b> lower bound. <span class="ev">[ev: market]</span></span></div>
+              <div class="ln"><span class="no">04</span><span class="tx">Boundary liquidity <span class="fig">$131,859.82 EXACT</span> at T, walk complete, <span class="fig">0</span> in-window LP events. <span class="ev">[ev: boundary-trade · walk]</span></span></div>
+              <div class="ln"><span class="no">05</span><span class="tx">LaunchLab lineage <b>UNKNOWN</b>. <span class="ev">[ev: launchpad_note]</span></span></div>
+            </div>
+            <p class="note" style="margin:10px 0">Verdict: checks run as described below; no risk conclusion is drawn.
+            Full workspace — market, pools table, walk checklist, evidence hashes, unknowns — as in (b).</p>
+          </div>
+        </div>
+        <aside class="ai-pane" aria-label="Assistant pane — static design mock">
+          <div class="ai-head">
+            <h3>Assistant — JOB investigation</h3>
+            <span class="tag">STATIC MOCK</span>
+          </div>
+          <div class="ai-log">
+            <div class="msg">
+              <div class="who">USER <span class="ts">07:52:03Z</span></div>
+              <div class="body">What is happening with its liquidity?</div>
+            </div>
+            <div class="msg">
+              <div class="who asst">ASSISTANT <span class="ts">07:52:05Z</span></div>
+              <div class="body">Boundary liquidity is <b>$131,859.82 — EXACT</b> at T = 2026-10-28T19:13:28Z
+              under rules 2026-12-03.3 <span class="ev">[ev: liquidity]</span>. The intervening vault walk over
+              (boundary, T] is complete — <b>584 rows examined, 0 LP events, 0 unknown events</b> — and the
+              boundary trade was verified on-chain last <span class="ev">[ev: boundary-trade 52uZBtUy…M1aLYp]</span>.
+              First-24h volume is a separate, weaker figure: <b>$53,796.66 from 999 trades, PARTIAL</b> lower bound,
+              page-capped <span class="ev">[ev: market]</span>. No liquidity claim is made for the other 16 pools.</div>
+              <div class="tool-line"><span class="tk">tool: get_market_overview</span> → <span class="num">999 trades</span>, <span class="res">PARTIAL</span> · <span class="tk">tool: get_liquidity_walk</span> → <span class="num">584 rows</span>, <span style="color:var(--ok)">EXACT</span></div>
+            </div>
+            <div class="msg">
+              <div class="who">USER <span class="ts">07:53:41Z</span></div>
+              <div class="body">Is this the original token or a copycat?</div>
+            </div>
+            <div class="msg">
+              <div class="who asst">ASSISTANT <span class="ts">07:53:44Z</span></div>
+              <div class="body"><b>UNKNOWN.</b> Identity is resolved to <b>MEDIUM</b> only — DogWifJob / JOB, decimals 6,
+              with no creation signature <span class="ev">[ev: identity]</span>. A copycat determination needs an attested
+              creation link, which is missing, and LaunchLab lineage is likewise <b>UNKNOWN</b>
+              <span class="ev">[ev: launchpad_note]</span>. Nothing in this report confirms or rules out a copy.</div>
+            </div>
+          </div>
+          <div class="chips">
+            <span class="chip">What remains unverified?</span>
+            <span class="chip">What should we investigate next?</span>
+            <span class="chip">Which pools matter most?</span>
+          </div>
+          <div class="ai-input">
+            <label class="cmd"><span class="gt">&gt;_</span><input type="text" placeholder="Ask a follow-up about this report…" aria-label="Ask a follow-up"></label>
+            <button class="btn" type="button">Send&nbsp;↵</button>
+          </div>
+          <p class="note" style="padding:0 12px 10px">Static design mock. Answers above are grounded in
+          check-job.json (2026-12-03T07:51:47Z); timestamps are illustrative layout, not a live session.</p>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ (d) MOBILE — 360px FRAMES ============ -->
+  <section class="screen">
+    <header>
+      <h2><span class="idx">(d)</span>Mobile treatment — 360px frames</h2>
+      <span class="screen-note"><b>Deliberately designed, not shrunk.</b> Stacked sections, full-width input/button, KPI figures in 2 columns, tables collapse to labelled rows, long mints truncated with a copy affordance, assistant as a full-screen sheet. No horizontal overflow at 360px.</span>
+    </header>
+    <div class="phones">
+      <!-- mobile landing -->
+      <div class="phone">
+        <div class="frame-bar"><span>tailproof — home · 360px</span></div>
+        <div class="topbar">
+          <div class="logo"><span class="mark">T</span>TAILPROOF</div>
+          <nav class="topnav"><a href="#" class="on">INVESTIGATE</a><a href="#">REPORTS</a><a href="#">EVIDENCE</a></nav>
+        </div>
+        <div class="status-strip">
+          <span><span class="ok">●</span> backend ok</span>
+          <span>coingecko <span class="cy">4,948 / 500,000</span></span>
+        </div>
+        <div class="landing">
+          <div class="sec-label">Solana token intelligence</div>
+          <h1 style="margin-top:8px">Paste a mint. Read what was <span style="color:var(--acc)">actually measured</span>.</h1>
+          <p class="sub">Evidence-led, no score, no safety claim. What was measured, what was partial, what is unknown — in that order.</p>
+          <div class="prompt">
+            <label class="cmd"><span class="gt">&gt;_</span><input type="text" value="9Pq7aLAbh…ypump" aria-label="Token mint address" readonly></label>
+            <button class="btn" type="button">Run investigation&nbsp;&nbsp;↵</button>
+          </div>
+          <div class="examples">
+            <h3 style="margin-bottom:4px">Example questions</h3>
+            <div class="cmdline"><span class="gt">&gt;</span><span>What is happening with its liquidity?</span></div>
+            <div class="cmdline"><span class="gt">&gt;</span><span>Is this the original token or a copycat?</span></div>
+            <div class="cmdline"><span class="gt">&gt;</span><span>What remains unverified?</span></div>
+          </div>
+          <div class="cols">
+            <div>
+              <h3 style="margin-bottom:6px">Recent investigations</h3>
+              <div class="mrow">
+                <div class="l1"><span class="num">JOB · DogWifJob</span><span class="q warn">PARTIAL VOL</span></div>
+                <div class="l2">mint 9Pq7aLAbh…ypump <button class="copy" type="button">COPY</button></div>
+                <div class="l2">2026-12-03 07:51:47 UTC · no risk conclusion drawn</div>
+              </div>
+              <p class="note" style="margin-top:8px">One investigation in this demo set. Duration and calls per run are not recorded in check-job.json.</p>
+            </div>
+          </div>
+          <details>
+            <summary>How to read a report</summary>
+            <div class="body">
+              <ul>
+                <li><code>EXACT</code> — measured under rules <code>2026-12-03.3</code>, with walk evidence.</li>
+                <li><code>PARTIAL</code> — a lower bound; page-capped at 10 × 100 trades.</li>
+                <li><code>CURRENT</code> — pool state at check time, not history.</li>
+                <li><code>UNKNOWN</code> — cannot be established. Absence of evidence is not evidence of safety.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <!-- mobile investigation -->
+      <div class="phone">
+        <div class="frame-bar"><span>tailproof — investigation · JOB · 360px</span></div>
+        <div class="topbar">
+          <div class="logo"><span class="mark">T</span>TAILPROOF</div>
+          <nav class="topnav"><a href="#" class="on">INVESTIGATE</a><a href="#">REPORTS</a><a href="#">EVIDENCE</a></nav>
+        </div>
+        <div class="status-strip">
+          <span><span class="ok">●</span> backend ok</span>
+          <span>coingecko <span class="cy">4,948 / 500,000</span></span>
+        </div>
+        <div class="ws">
+          <div class="id-strip">
+            <span class="tok">DogWifJob <span class="sym">/ JOB</span></span>
+            <span class="meta">decimals <b>6</b> · identity <b>MEDIUM</b></span>
+            <span class="meta">mint <b>9Pq7aLAbh…ypump</b> <button class="copy" type="button">COPY</button></span>
+            <span class="tag unk">LaunchLab: UNKNOWN</span>
+          </div>
+          <div class="kpi-row">
+            <div class="kpi"><div class="v">$131,859.82</div><div class="k">Boundary liq. · L(T)</div><div class="q ok">EXACT</div></div>
+            <div class="kpi"><div class="v">$53,796.66</div><div class="k">First-24h volume</div><div class="q warn">PARTIAL</div></div>
+            <div class="kpi"><div class="v">999</div><div class="k">Trades retrieved</div><div class="q warn">PARTIAL</div></div>
+            <div class="kpi"><div class="v">$0.006365</div><div class="k">Current price</div><div class="q info">CURRENT</div></div>
+            <div class="kpi"><div class="v">$6.24M</div><div class="k">Current FDV</div><div class="q info">CURRENT</div></div>
+            <div class="kpi"><div class="v">17 / 1</div><div class="k">Pools / measurable</div><div class="q unk">16 not measured</div></div>
+          </div>
+          <div class="ws-sec">
+            <h3>Verdict</h3>
+            <p class="desc">Checks run as described below; no risk conclusion is drawn. No signal validated. No score.</p>
+          </div>
+          <div class="ws-sec">
+            <h3>Findings</h3>
+            <div class="log" style="margin-top:8px">
+              <div class="ln"><span class="no">01</span><span class="tx">Identity <b>MEDIUM</b> — DogWifJob / JOB, no creation signature. <span class="ev">[ev: identity]</span></span></div>
+              <div class="ln"><span class="no">02</span><span class="tx"><b>17 pools</b>, <b>1 measurable</b> — PumpSwap JOB/SOL. <span class="ev">[ev: pools]</span></span></div>
+              <div class="ln"><span class="no">03</span><span class="tx">Volume <span class="fig">$53,796.66</span> / <span class="fig">999 trades</span> — <b>PARTIAL</b>, page-capped. <span class="ev">[ev: market]</span></span></div>
+              <div class="ln"><span class="no">04</span><span class="tx">Boundary <span class="fig">$131,859.82 EXACT</span> at T; walk complete, <span class="fig">0</span> LP events. <span class="ev">[ev: walk]</span></span></div>
+              <div class="ln"><span class="no">05</span><span class="tx">LaunchLab lineage <b>UNKNOWN</b>. <span class="ev">[ev: launchpad]</span></span></div>
+            </div>
+          </div>
+          <div class="ws-sec">
+            <h3>Market · PumpSwap JOB/SOL</h3>
+            <p class="desc">Pool HAUVBmNt…x4C8, created 2026-10-27T19:13:28Z. Window 2026-10-27T19:13 → 2026-10-28T19:13:28Z.
+            OHLCV not available for PumpSwap — no price chart is drawn.</p>
+            <h3>Window coverage · 24h · completeness</h3>
+            <div class="cov"><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg cap"></div></div>
+            <div class="cov-cap"><span>10 pages · 999 trades</span><span class="r">▲ CAP — LOWER BOUND</span></div>
+            <div class="warnline"><b>WARNING:</b> current reserve <span class="fig">$281,282.80</span> is UNRELIABLE
+            (verified: ABR $3.5B reserve vs $3.2k FDV). Shown for completeness only — never historical liquidity, never a KPI.</div>
+          </div>
+          <div class="ws-sec">
+            <h3>Pools · 17 · composition</h3>
+            <div class="comp" role="img" aria-label="Pool composition: 9 pump.fun, 3 manifest, 2 Meteora DAMM v2, 1 PumpSwap measurable, 1 Orca, 1 Meteora.">
+              <div class="pf" style="width:52.94%"></div><div class="mf" style="width:17.65%"></div><div class="dm" style="width:11.76%"></div><div class="ps" style="width:5.88%"></div><div class="or" style="width:5.88%"></div><div class="me" style="width:5.88%"></div>
+            </div>
+            <div class="legend">
+              <span><span class="dot" style="background:#3D4A58"></span>pump.fun <span class="n">9</span></span>
+              <span><span class="dot" style="background:#5F6E7E"></span>manifest <span class="n">3</span></span>
+              <span><span class="dot" style="background:#F5B544"></span>DAMM v2 <span class="n">2</span></span>
+              <span><span class="dot" style="background:#67E8F9"></span>PumpSwap <span class="n">1 · MEAS.</span></span>
+              <span><span class="dot" style="background:#7AA7FF"></span>Orca <span class="n">1</span></span>
+              <span><span class="dot" style="background:#334155"></span>Meteora <span class="n">1</span></span>
+            </div>
+            <div style="margin-top:10px">
+              <div class="mrow"><div class="l1"><span>HAUVBmNt…x4C8</span><span class="tag acc">MEASURABLE</span></div><div class="l2">JOB / SOL · PumpSwap · 2026-10-27T19:13:28Z</div></div>
+              <div class="mrow"><div class="l1"><span>6rWq9TXF…ixacA</span><span style="color:var(--mut)">NOT MEAS.</span></div><div class="l2">JOB / JOB · pump.fun · quote-side</div></div>
+              <div class="mrow"><div class="l1"><span>B9MM4bJ4…gnbVTB</span><span style="color:var(--mut)">NOT MEAS.</span></div><div class="l2">job / JOB · pump.fun · quote-side</div></div>
+              <div class="mrow"><div class="l1"><span>tYoPSeum…ZiJfNUV</span><span style="color:var(--mut)">NOT MEAS.</span></div><div class="l2">JOB / JOB · pump.fun · quote-side</div></div>
+              <div class="mrow"><div class="l1"><span>C6TKiorZ…wtqbjgw</span><span style="color:var(--mut)">NOT MEAS.</span></div><div class="l2">JOB / SOL · Orca · outside D-19 scope</div></div>
+              <div class="mrow"><div class="l1"><span>J5XUyytC…AgpLjST</span><span style="color:var(--mut)">NOT MEAS.</span></div><div class="l2">JOB / SOL · Meteora · outside D-19 scope</div></div>
+              <div class="mrow"><div class="l1"><span>CULF4cT5…tcZR5vDk</span><span style="color:var(--mut)">NOT MEAS.</span></div><div class="l2">DWH / JOB · pump.fun · quote-side</div></div>
+              <div class="mrow"><div class="l1"><span>EztZpbs2…jQqRR43C</span><span style="color:var(--mut)">NOT MEAS.</span></div><div class="l2">Puppy / JOB · pump.fun · quote-side</div></div>
+              <div class="mrow"><div class="l1"><span>FELQQMh5…io26JdTC</span><span style="color:var(--mut)">NOT MEAS.</span></div><div class="l2">JOB / JOB · pump.fun · quote-side</div></div>
+              <div class="mrow"><div class="l1"><span>EnYEM9YC…ducncBnAN</span><span style="color:var(--mut)">NOT MEAS.</span></div><div class="l2">JOB2 / JOB · pump.fun · quote-side</div></div>
+              <div class="mrow"><div class="l1"><span>GDKUcB68…j2WKyvS</span><span style="color:var(--mut)">NOT MEAS.</span></div><div class="l2">JOBLESS / JOB · pump.fun · quote-side</div></div>
+              <div class="mrow"><div class="l1"><span>2G7kr5bU…MLii7wSM</span><span style="color:var(--mut)">NOT MEAS.</span></div><div class="l2">JOB / USDC · manifest · outside D-19 scope</div></div>
+              <div class="mrow"><div class="l1"><span>Uz7KXYnn…Q32CbgEg</span><span style="color:var(--mut)">NOT MEAS.</span></div><div class="l2">JOB / SOL · Meteora DAMM v2 · outside scope</div></div>
+              <div class="mrow"><div class="l1"><span>FBues4vV…sWPjuzve</span><span style="color:var(--mut)">NOT MEAS.</span></div><div class="l2">JOB / SOL · manifest · outside D-19 scope</div></div>
+              <div class="mrow"><div class="l1"><span>GxTmE6dZ…3kvccYJ</span><span style="color:var(--mut)">NOT MEAS.</span></div><div class="l2">JOB / SOL · pump.fun · outside D-19 scope</div></div>
+              <div class="mrow"><div class="l1"><span>BXTVU4Wm…PBnQNdQt</span><span style="color:var(--mut)">NOT MEAS.</span></div><div class="l2">JOB / SOL · manifest · outside D-19 scope</div></div>
+              <div class="mrow"><div class="l1"><span>2BKNVmSE…HRpBvDV</span><span style="color:var(--mut)">NOT MEAS.</span></div><div class="l2">JOB / SOL · Meteora DAMM v2 · outside scope</div></div>
+            </div>
+          </div>
+          <div class="ws-sec">
+            <h3>Liquidity walk · T = 2026-10-28T19:13:28Z</h3>
+            <div style="margin-top:8px">
+              <div class="mrow"><div class="l1"><span>Boundary trade verified</span><span style="color:var(--ok)">CONFIRMED</span></div><div class="l2">52uZBtUy…M1aLYp <button class="copy" type="button">COPY</button></div></div>
+              <div class="mrow"><div class="l1"><span>Deposit detection</span><span style="color:var(--ok)">CONFIRMED</span></div><div class="l2">walk pages, 2 vaults</div></div>
+              <div class="mrow"><div class="l1"><span>Vault walk (boundary, T]</span><span style="color:var(--ok)">COMPLETE</span></div><div class="l2">584 rows examined · 0 LP events · 0 unknown</div></div>
+              <div class="mrow"><div class="l1"><span>Side gap</span><span class="num">1.45%</span></div><div class="l2">boundary-trade balance · rules 2026-12-03.3</div></div>
+            </div>
+          </div>
+          <div class="ws-sec">
+            <h3>Evidence · 5 entries</h3>
+            <div style="margin-top:8px">
+              <div class="mrow"><div class="l1"><span>boundary-trade…52uZBtUy</span><span class="num">724 B</span></div><div class="l2">sha256 848f027f…db5e9d · 07:51:42Z</div></div>
+              <div class="mrow"><div class="l1"><span>walk-page…DdMN1AS2-p1</span><span class="num">86,408 B</span></div><div class="l2">sha256 37009abf…15bde · 07:51:44Z</div></div>
+              <div class="mrow"><div class="l1"><span>walk-page…DdMN1AS2-p2</span><span class="num">2 B</span></div><div class="l2">sha256 4f53cda1…02b945 · 07:51:45Z</div></div>
+              <div class="mrow"><div class="l1"><span>walk-page…58wMRxQs-p1</span><span class="num">85,865 B</span></div><div class="l2">sha256 36220760…53f · 07:51:46Z</div></div>
+              <div class="mrow"><div class="l1"><span>walk-page…58wMRxQs-p2</span><span class="num">2 B</span></div><div class="l2">sha256 4f53cda1…02b945 · 07:51:47Z</div></div>
+            </div>
+          </div>
+          <div class="ws-sec">
+            <h3>Unknowns</h3>
+            <ul class="unk-list" style="margin-top:8px">
+              <li><b>LaunchLab lineage</b> — no verified linkage.</li>
+              <li><b>Full 24h volume</b> — page cap; 999 is a lower bound.</li>
+              <li><b>OHLCV</b> — Raydium only; empty for PumpSwap.</li>
+              <li><b>16 pools outside scope</b> — identified, not measured.</li>
+            </ul>
+            <p class="note" style="margin:8px 0 10px">Source: check-job.json · 2026-12-03T07:51:47Z · no signal validated.</p>
+          </div>
+          <!-- assistant as full-screen sheet -->
+          <div class="sheet">
+            <div class="grab"></div>
+            <h3>Assistant — JOB · full-screen sheet</h3>
+            <p class="note" style="margin:6px 0 10px">STATIC MOCK — layout only, not a live session.</p>
+            <div class="ai-log" style="padding:0">
+              <div class="msg">
+                <div class="who">USER <span class="ts">07:52:03Z</span></div>
+                <div class="body">What is happening with its liquidity?</div>
+              </div>
+              <div class="msg">
+                <div class="who asst">ASSISTANT <span class="ts">07:52:05Z</span></div>
+                <div class="body">Boundary liquidity <b>$131,859.82 — EXACT</b> at T = 2026-10-28T19:13:28Z.
+                Walk complete: <b>584 rows, 0 LP events, 0 unknown</b> <span class="ev">[ev: walk]</span>.
+                Volume is weaker: <b>$53,796.66 / 999 trades, PARTIAL</b>, page-capped <span class="ev">[ev: market]</span>.</div>
+                <div class="tool-line"><span class="tk">tool: get_market_overview</span> → <span class="num">999 trades</span>, <span class="res">PARTIAL</span></div>
+              </div>
+              <div class="msg">
+                <div class="who">USER <span class="ts">07:53:41Z</span></div>
+                <div class="body">Is this the original token or a copycat?</div>
+              </div>
+              <div class="msg">
+                <div class="who asst">ASSISTANT <span class="ts">07:53:44Z</span></div>
+                <div class="body"><b>UNKNOWN.</b> Identity MEDIUM, no creation signature; a copycat determination
+                needs an attested creation link, which is missing <span class="ev">[ev: identity]</span>.</div>
+              </div>
+            </div>
+            <div class="chips" style="padding:0 0 10px">
+              <span class="chip">What remains unverified?</span>
+              <span class="chip">What should we investigate next?</span>
+              <span class="chip">Which pools matter most?</span>
+            </div>
+            <div class="ai-input" style="padding:0">
+              <label class="cmd"><span class="gt">&gt;_</span><input type="text" placeholder="Ask a follow-up…" aria-label="Ask a follow-up"></label>
+              <button class="btn" type="button">Send&nbsp;↵</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="foot">
+    <h3>Notes — what this file is and is not</h3>
+    <p style="margin-top:8px">Direction 2 of 3 for Tailproof. One self-contained static HTML file; CSS in a
+    &lt;style&gt; block; no external JavaScript; Google Fonts (Inter + JetBrains Mono) with system fallbacks.
+    All figures are from evidence/product_demo/check-job.json (JOB, generated 2026-12-03T07:51:47Z) and the
+    task data block — no invented figures, no synthesised series, no price line chart (no historical price
+    series exists). CoinGecko 4,948 / 500,000 is the live-check figure supplied with the brief. Semantic
+    colour is used only for information states (EXACT / PARTIAL / CURRENT / UNKNOWN); it never implies a
+    token is safe. No gradients, no glow, no lime, no teal-green, no violet anywhere in this direction.
+    The production app and the repo at ~/workspace/tailproof were not modified; nothing was committed or pushed.</p>
+  </div>
+
+</div>
+</body>
+</html>
