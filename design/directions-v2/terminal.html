@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TAILPROOF — Visual Direction: Analytical Terminal (Direction 1 of 3)</title>
+<style>
+  /* ANALYTICAL TERMINAL — direction tokens (PROPOSED, see §9 for D-31 conflicts).
+     No gradients, no glow, no border-radius, no shadows, no hero. */
+  :root{
+    --bg:#080b10;            /* approved obsidian ground — KEPT */
+    --bg2:#0b1017;           /* approved secondary ground — KEPT */
+    --panel:#0d131b;
+    --panel2:#101720;        /* approved primary surface — KEPT */
+    --line:#202c39;          /* approved subtle border */
+    --line2:#293746;         /* approved standard border */
+    --line3:#394b5d;         /* approved strong border */
+    --text:#f3f6fa;
+    --text2:#a6b2c2;
+    --muted:#778596;
+    --dim:#536170;
+    --amber:#ffa028;         /* PROPOSED functional accent — REPLACES lime, see §9 */
+    --amber-dim:#c77f1a;
+    --amber-bg:#241a08;
+    --blue:#79afff;          /* approved data blue — kept for info/links only */
+    --violet:#a78bfa;        /* approved data violet — kept, data only */
+    --ok:#54d69a;            /* approved success */
+    --warn:#f2b85b;          /* approved warning */
+    --err:#f17878;           /* approved error */
+    --unk:#8793a3;           /* approved unknown */
+    --mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,"Liberation Mono",monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{background:var(--bg)}
+  body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.55;
+    max-width:1180px;margin:0 auto;padding:0 20px 80px}
+  ::selection{background:var(--amber);color:#000}
+  a{color:var(--blue);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code,.mono{font-family:var(--mono)}
+  h1,h2,h3{font-family:var(--mono);text-transform:uppercase;letter-spacing:.06em}
+  h1{font-size:20px;line-height:1.3}
+  h2{font-size:15px;color:var(--amber);border-top:1px solid var(--line3);padding-top:14px;margin:44px 0 12px}
+  h2 .no{color:var(--dim)}
+  h3{font-size:12px;color:var(--text2);margin:20px 0 8px}
+  p{margin:0 0 10px;color:var(--text2);max-width:78ch}
+  p b,li b{color:var(--text)}
+  ul,ol{margin:0 0 12px 20px;color:var(--text2)}
+  li{margin-bottom:5px}
+  li::marker{color:var(--amber)}
+  .kicker{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--amber)}
+  .lede{color:var(--text);font-size:15px;max-width:78ch}
+  .note{border-left:2px solid var(--amber);padding:8px 12px;background:var(--amber-bg);color:var(--text2);font-size:13px;margin:12px 0}
+  .note b{color:var(--amber)}
+  .warnbox{border:1px solid var(--warn);padding:10px 12px;color:var(--text2);font-size:13px;margin:12px 0}
+  .warnbox b{color:var(--warn)}
+  .small{font-size:12px;color:var(--muted)}
+  .tag{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;
+    border:1px solid var(--line3);padding:1px 5px;color:var(--text2);white-space:nowrap}
+  .tag.amber{color:var(--amber);border-color:var(--amber-dim)}
+  .tag.ok{color:var(--ok);border-color:var(--ok)}
+  .tag.warn{color:var(--warn);border-color:var(--warn)}
+  .tag.err{color:var(--err);border-color:var(--err)}
+  .tag.unk{color:var(--unk)}
+  .tag.blue{color:var(--blue);border-color:var(--blue)}
+  .tag.violet{color:var(--violet);border-color:var(--violet)}
+  hr.sep{border:0;border-top:1px solid var(--line);margin:28px 0}
+  /* ---- direction meta table ---- */
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);
+    text-align:left;border-bottom:1px solid var(--line3);padding:6px 8px;font-weight:600}
+  td{border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top;color:var(--text2)}
+  td:first-child{color:var(--text)}
+  td.num,th.num{font-family:var(--mono);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  td.mono{font-family:var(--mono);font-size:12px}
+  tr.hl td{background:var(--panel)}
+  tr.sel td{background:var(--amber-bg)}
+  tr.sel td:first-child{color:var(--amber)}
+  tbody tr:hover td{background:var(--panel)}
+  .tblwrap{overflow-x:auto;border:1px solid var(--line2);margin:12px 0}
+  .tblwrap table{margin:0}
+  .tblwrap table td,.tblwrap table th{border-bottom:1px solid var(--line)}
+  /* ---- terminal screen mockups ---- */
+  .screen{border:1px solid var(--line3);background:#000;margin:14px 0 8px;font-family:var(--mono);font-size:12px}
+  .screen .cmdbar{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line3);
+    padding:6px 10px;background:var(--bg2);flex-wrap:wrap}
+  .screen .cmdbar .prompt{color:var(--amber)}
+  .screen .cmdbar input{flex:1;min-width:180px;background:#000;border:1px solid var(--line2);color:var(--text);
+    font-family:var(--mono);font-size:12px;padding:5px 8px}
+  .screen .cmdbar input:focus{outline:1px solid var(--amber)}
+  .screen .cmdbar .go{background:var(--amber);color:#000;border:0;font-family:var(--mono);font-size:11px;
+    font-weight:700;padding:6px 12px;letter-spacing:.08em;cursor:pointer}
+  .screen .cmdbar .clock{color:var(--muted);font-size:11px;white-space:nowrap}
+  .screen .statusbar{display:flex;gap:16px;border-top:1px solid var(--line3);padding:5px 10px;
+    background:var(--bg2);color:var(--muted);font-size:11px;flex-wrap:wrap}
+  .screen .statusbar b{color:var(--text2);font-weight:400}
+  .screen .statusbar .ok{color:var(--ok)}
+  .screen .statusbar .warn{color:var(--warn)}
+  .screen .panels{display:grid;grid-template-columns:1fr 1fr;gap:0}
+  .screen .panel{border-right:1px solid var(--line2);border-bottom:1px solid var(--line2);min-width:0}
+  .screen .panel:nth-child(2n){border-right:0}
+  .screen .panel.wide{grid-column:1/-1}
+  .screen .phead{display:flex;justify-content:space-between;gap:8px;background:var(--bg2);
+    border-bottom:1px solid var(--line2);padding:5px 10px;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+  .screen .phead .fn{color:var(--amber)}
+  .screen .phead .meta{color:var(--muted);letter-spacing:0;text-transform:none}
+  .screen .pbody{padding:8px 10px}
+  .screen .pbody .rowline{display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px solid var(--line)}
+  .screen .pbody .rowline:last-child{border-bottom:0}
+  .screen .pbody .k{color:var(--muted)}
+  .screen .pbody .v{color:var(--text);text-align:right;font-variant-numeric:tabular-nums}
+  .screen .pbody .v.amber{color:var(--amber)}
+  .screen .pbody .v.dim{color:var(--dim)}
+  .screen .pbody p{font-size:12px;margin:0 0 6px}
+  .screen table{font-size:12px}
+  .screen th{font-size:10px;padding:4px 8px}
+  .screen td{padding:4px 8px}
+  .screen .fig{font-size:20px;color:var(--text);font-variant-numeric:tabular-nums;line-height:1.2}
+  .screen .figlab{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .screen .quotestrip{display:grid;grid-template-columns:repeat(5,1fr);border-bottom:1px solid var(--line2)}
+  .screen .quotestrip>div{padding:8px 10px;border-right:1px solid var(--line2)}
+  .screen .quotestrip>div:last-child{border-right:0}
+  .screen .quotestrip .q{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .screen .quotestrip .f{font-size:16px;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .screen .quotestrip .s{font-size:11px;color:var(--muted);white-space:nowrap}
+  .screen .covbar{height:10px;border:1px solid var(--line3);position:relative;margin:6px 0 2px;background:var(--bg2)}
+  .screen .covbar .fill{position:absolute;left:0;top:0;bottom:0;width:99.9%;background:var(--amber);opacity:.85}
+  .screen .covbar .cap{position:absolute;right:0;top:-3px;bottom:-3px;width:2px;background:var(--warn)}
+  .screen .compstrip{display:flex;height:14px;border:1px solid var(--line3);margin:6px 0 2px}
+  .screen .compstrip div{border-right:1px solid #000}
+  .screen .askline{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line3);padding:7px 10px;background:var(--bg2)}
+  .screen .askline .prompt{color:var(--amber);white-space:nowrap}
+  .screen .askline input{flex:1;min-width:120px;background:#000;border:1px solid var(--line2);color:var(--text);
+    font-family:var(--mono);font-size:12px;padding:6px 8px}
+  .screen .askline input:focus{outline:1px solid var(--amber)}
+  .screen .askline button{background:transparent;border:1px solid var(--amber);color:var(--amber);
+    font-family:var(--mono);font-size:11px;padding:6px 10px;letter-spacing:.08em;cursor:pointer}
+  .fnkey{display:inline-block;font-family:var(--mono);font-size:10px;border:1px solid var(--line3);
+    padding:1px 6px;margin:0 2px;color:var(--amber)}
+  .caption{font-size:12px;color:var(--muted);margin:4px 0 18px}
+  .caption b{color:var(--text2);font-weight:600}
+  .viewlabel{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--amber);
+    border:1px solid var(--amber-dim);display:inline-block;padding:3px 8px;margin:22px 0 0}
+  .viewlabel.mob{color:var(--blue);border-color:var(--blue)}
+  /* ---- phone frames ---- */
+  .phones{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+  .phone{width:360px;flex:none;border:1px solid var(--line3);background:#000;font-family:var(--mono);font-size:12px}
+  .phone .notch{text-align:center;color:var(--dim);font-size:10px;letter-spacing:.2em;padding:6px 0 2px;text-transform:uppercase}
+  .phone .pcmd{padding:8px 10px;border-bottom:1px solid var(--line3);background:var(--bg2)}
+  .phone .pcmd .prompt{color:var(--amber)}
+  .phone .pcmd input{width:100%;background:#000;border:1px solid var(--line2);color:var(--text);
+    font-family:var(--mono);font-size:12px;padding:7px 8px;margin-top:6px}
+  .phone .pcmd input:focus{outline:1px solid var(--amber)}
+  .phone .psec{border-bottom:1px solid var(--line2);padding:10px}
+  .phone .psec h4{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--amber);margin-bottom:8px}
+  .phone .psec h4 .fn{color:var(--dim)}
+  .phone .rl{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid var(--line)}
+  .phone .rl:last-child{border-bottom:0}
+  .phone .rl .k{color:var(--muted)}
+  .phone .rl .v{color:var(--text);text-align:right;font-variant-numeric:tabular-nums}
+  .phone .fig{font-size:18px;color:var(--text);font-variant-numeric:tabular-nums}
+  .phone .pask{padding:10px;border-top:1px solid var(--line3);background:var(--bg2)}
+  .phone .pask input{width:100%;background:#000;border:1px solid var(--line2);color:var(--text);
+    font-family:var(--mono);font-size:12px;padding:8px;margin:6px 0}
+  .phone .pask button{width:100%;background:var(--amber);color:#000;border:0;font-family:var(--mono);
+    font-size:11px;font-weight:700;padding:9px;letter-spacing:.08em}
+  .phone .pcard{border:1px solid var(--line2);padding:8px;margin-bottom:8px}
+  .phone .pcard .t{color:var(--text);font-size:12px}
+  .swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:1px;background:var(--line2);border:1px solid var(--line2);margin:12px 0}
+  .swatches>div{background:var(--bg2);padding:10px;font-family:var(--mono);font-size:11px}
+  .swatches .chip{height:26px;margin-bottom:6px;border:1px solid var(--line3)}
+  .swatches .n{color:var(--text)}
+  .swatches .h{color:var(--muted)}
+  @media (max-width:760px){
+    body{padding:0 12px 60px}
+    .screen .panels{grid-template-columns:1fr}
+    .screen .panel{border-right:0}
+    .screen .quotestrip{grid-template-columns:repeat(2,1fr)}
+    .screen .quotestrip>div{border-bottom:1px solid var(--line2)}
+    .phone{width:100%;max-width:360px}
+  }
+</style>
+</head>
+<body>
+
+<p class="kicker">Tailproof &nbsp;·&nbsp; Visual direction 1 of 3 &nbsp;·&nbsp; Proposal — not a decision</p>
+<h1>Analytical Terminal</h1>
+<p class="lede">A professional research workstation in the lineage of Bloomberg and LSEG
+Workspace: dense, precise, analytical. Strict grid, tables as the primary surface,
+monospace tabular figures, a command line instead of a menu, provenance and
+timestamps sitting beside every figure. Numbers, findings, tables, evidence and
+explanations carry the experience — no hero, no metric-card dashboard, no glow.</p>
+<p class="small">Status: PROPOSAL for founder selection. Branch <span class="mono">redesign/product-ux</span>,
+HEAD <span class="mono">e6a2478</span>. Date: 3 Dec 2026. No commits made by this file.
+All JOB figures below are the documented real figures from the task brief; nothing
+else is invented. Where a value is not in the documented facts it is shown as
+UNKNOWN / not restated, never filled in.</p>
+
+<div class="note"><b>How to read this file.</b> Sections 1–2 are the research and the
+design system. Sections 3–7 are the product wearing the direction, built with real
+JOB data: the workspace (§3–4), pools and evidence (§5), the assistant (§6), and
+desktop + 360&nbsp;px mobile behaviour (§7). Section 8 argues why this fits Tailproof.
+Section 9 is the explicit conflict note against the approved tokens / D-31 — read
+it before judging the amber accent.</div>
+
+<!-- ================= 1. REFERENCES ================= -->
+<h2><span class="no">01 —</span> Actual visual references</h2>
+<p>What was examined, exactly what it contributed, and what could <b>not</b> be accessed.
+No Bloomberg Terminal access exists in this workspace; nothing here claims it.</p>
+
+<h3>1.1 Examined — Bloomberg Terminal (via public guides, not the product)</h3>
+<table>
+<tr><th style="width:34%">Source examined</th><th>What was read</th><th>Pattern taken</th></tr>
+<tr><td><b>Bloomberg getting-around guide</b><br><span class="mono small">bookdown.org/robohay/bloomberg/getting-around.html</span> — read in full, 3 Dec 2026</td>
+<td>Four-panel default layout; colour-coded keyboard (yellow sector keys, green action keys incl. <span class="mono">&lt;GO&gt;</span>, blue <span class="mono">&lt;PANEL&gt;</span>, red cancel); three navigation methods — command-line search, menu system, function–security pairs; as-you-type suggestions split into functions / securities; mnemonics e.g. <span class="mono">DES</span> description, <span class="mono">AAPL US Equity DES &lt;GO&gt;</span>.</td>
+<td>Command-line-first navigation; function mnemonics as the address system; four tiled panels; amber editable fields.</td></tr>
+<tr><td><b>University Bloomberg libguides</b><br><span class="small">Calgary, York, Oxford (Bodleian), NYIT, Grand Canyon — search snippets + guides, 3 Dec 2026</span></td>
+<td>Keyboard colour coding corroborated across five independent guides; mnemonic catalogue: <span class="mono">DES</span> description, <span class="mono">GP</span> graph price, <span class="mono">HP</span> historical price (table), <span class="mono">FA</span> financial analysis, <span class="mono">COMP</span> comparative returns, <span class="mono">EQS</span> screen; amber fields are the editable ones, grey fields select statements; <span class="mono">PgDn</span> pages through multi-page functions; <span class="mono">&lt;HELP&gt;&lt;HELP&gt;</span> reaches a human desk.</td>
+<td>Editable = amber; read-only = grey/white. Mnemonics are short, memorable, typed — not clicked. Paging (<span class="mono">PgDn</span>) as the model for long evidence lists.</td></tr>
+<tr><td><b>Interface Lineage: Bloomberg Terminal 1982</b><br><span class="mono small">interfacelineage.com/bloomberg-terminal-1982</span> — search extract, 3 Dec 2026</td>
+<td>History: Market Master delivered Dec 1982; amber-on-black unchanged since; short codes <span class="mono">WEI GO / WB GO / TOP GO</span>; custom keyboard with green <span class="mono">GO</span> opposite red <span class="mono">CANCEL</span>; 2–6 monitors per seat, multiple panels each.</td>
+<td>Density and amber-on-black as a <i>professional badge</i>, not a theme: the look signals "this is a working instrument". Stability of the visual language over decades.</td></tr>
+<tr><td><b>Third-party Bloomberg design spec</b> (NOT Bloomberg's own)<br><span class="mono small">github.com/chrisleekr/binance-trading-bot — docs/design/bloomberg-terminal-design-spec.md</span></td>
+<td>Third-party extraction/interpretation; the file itself warns its hex values are not Bloomberg's production values. Read for its layout rules: 4–8&nbsp;px cell padding, hairline borders, no shadows/radii/hero, 11–13&nbsp;px mono data, right-aligned tabular numerals, persistent top command bar, 2×2 tiled panels each with its own command line.</td>
+<td>Density rules (cell padding, row height 20–24&nbsp;px, no zebra or minimal zebra) and the "one row holds price, change, % change, volume" test. Treated as a secondary source throughout — see §1.3.</td></tr>
+</table>
+
+<h3>1.2 Examined — LSEG Workspace (via public guides, not the product)</h3>
+<table>
+<tr><th style="width:34%">Source examined</th><th>What was read</th><th>Pattern taken</th></tr>
+<tr><td><b>LSEG Workspace Quick-Start Guide, 09/2023</b><br><span class="mono small">lseg.com — workspace-quick-start-guide.pdf</span></td>
+<td>Single-window display; key elements: Workspace menu, hamburger menu, home page, tabs (up to 8 per window), search bar, bookmarks, alerts, help, save. Search bar accepts natural language <i>or codes</i> to launch apps / reach data. Layouts, templates and monitor lists sync across devices. Home page tailored to job role.</td>
+<td>Search bar that accepts codes (the LSEG twin of Bloomberg's command line); tabs as parallel investigations without losing work; role-tailored home = the mint input is the home.</td></tr>
+<tr><td><b>LSEG Workspace Monitor (MON) User Guide, 10/2024</b><br><span class="mono small">lseg.com — monitor-user-guide.pdf</span></td>
+<td>MON watches instruments/portfolios across asset classes in real time. Users create instrument lists, classify them, format and organise columns, write formulas over real-time analytic data. Add an instrument by typing in a cell with autosuggest; right-click a column header to edit/insert/delete it; column templates for predefined related columns; changes auto-save.</td>
+<td>The pool table as a <i>monitor</i>: rows are instruments, columns are user-meaningful measures, column headers are the control surface. Right-click / header-menu column editing as the model for Tailproof's pool/evidence tables.</td></tr>
+<tr><td><b>LSEG Workspace shortcut-code guide</b><br><span class="mono small">lseg.com — shortcode-reference-card-user-guide.pdf</span> + <span class="mono small">thesource.lseg.com</span> short-code lists</td>
+<td>App codes: <span class="mono">MON</span> Monitor, <span class="mono">CHT</span> Chart, <span class="mono">Q</span> Quote, <span class="mono">QLI</span> Quote Line, <span class="mono">PORTF</span> Portfolio Analytics, <span class="mono">NEWS / TOPNEWS</span>, <span class="mono">TAS</span> Time &amp; Sales, <span class="mono">IVA</span> Intraday Volume Analytics, <span class="mono">MM</span> Market Movers, <span class="mono">PULSE</span> Watchlist Pulse. Keyboard: <span class="mono">F2</span> Monitor, <span class="mono">F4</span> Quote, <span class="mono">F10</span> Chart, <span class="mono">Ctrl+Shift+C</span> quick search. Contextual navigation: RIC + code (e.g. <span class="mono">IBM OWNS</span>).</td>
+<td>Short codes as a complete addressing scheme for the whole workspace; function keys for the four most-used views; instrument + code pairing — the direct ancestor of Tailproof's <span class="mono">JOB DES / JOB LIQ</span> command grammar (§3).</td></tr>
+<tr><td><b>LSEG REDI on Workspace workflow map</b><br><span class="mono small">lseg.com — connect-workspace-workflows-to-redi</span></td>
+<td>Workflow-area map: Monitoring <span class="mono">MON/PULSE</span> → Alerts <span class="mono">ALERTM</span> → Market movement <span class="mono">MM</span> → News → Filings <span class="mono">FIL/ADVEV</span> → Charts <span class="mono">CHT</span> → Market depth <span class="mono">BOB</span> → Pricing <span class="mono">QLI</span> → Volume <span class="mono">IVA</span> → Time &amp; Sales <span class="mono">TAS</span>. Each step names its starting app and what the user does there.</td>
+<td>Workflow-as-a-map: Tailproof's seven-step workflow gets the same treatment — each step names its function code and its question (§3.2). No step is a dead end; every step leads to the next.</td></tr>
+<tr><td><b>LSEG Workspace mobile listings</b><br><span class="small">Google Play + AppRecs (iOS), read 3 Dec 2026</span></td>
+<td>Mobile: customised watchlist views, portfolio monitoring, research reports on mobile, cross-platform alerts, layouts sync across devices. Subscription-only access.</td>
+<td>Mobile is a <i>watchlist-first</i> condensation of the same data, not a different product — the model for §7's phone frames.</td></tr>
+</table>
+
+<h3>1.3 What could NOT be accessed — stated plainly</h3>
+<ul>
+<li><b>No Bloomberg Terminal access.</b> No licence, no login, no seat. Bloomberg Professional is a paid subscription (public reporting puts it at tens of thousands of dollars per seat per year); this workspace has none. No live Bloomberg screen was seen, no screenshot taken, no Bloomberg design token was read from the product — Bloomberg's production values are proprietary and unpublished.</li>
+<li><b>No LSEG Workspace access.</b> Subscription-only; the desktop app, the web version at workspace.refinitiv.com and the mobile apps all require a customer subscription. No live Workspace screen was seen.</li>
+<li><b>No first-hand screenshots of either product's current UI.</b> What was examined is public documentation, university training guides, LSEG's own published PDF guides, and third-party descriptions. Visual claims in this direction are therefore about <i>documented behaviour and structure</i> (panels, codes, columns, keyboard), not about pixel-level reproduction of either product.</li>
+<li><b>Third-party style summaries are secondary sources.</b> The binance-trading-bot Bloomberg spec and the Claude-design-skills "Bloomberg Terminal Dense Data" page are interpretations by third parties, not Bloomberg. Their hex values (e.g. amber <span class="mono">#ffa028</span>) are used here as a <i>proposed functional amber</i>, labelled as such — not presented as Bloomberg's colour.</li>
+<li><b>Nothing in this direction copies Bloomberg or LSEG trade dress, logos, or proprietary UI.</b> Patterns are adapted (command line, mnemonics, monitor tables, provenance beside figures); no screen is reproduced.</li>
+</ul>
+
+<h3>1.4 Specific patterns adapted (not mere description)</h3>
+<table>
+<tr><th style="width:26%">Pattern (source)</th><th>What it is, specifically</th><th>Tailproof adaptation</th></tr>
+<tr><td><b>Command line + &lt;GO&gt;</b> (Bloomberg)</td><td>One persistent input; type security + function mnemonic, press GO. As-you-type suggestions split functions / securities.</td><td>Top command bar on every screen: <span class="mono">9Pq7…ypump DES &lt;GO&gt;</span>. Suggestions split into FUNCTIONS (DES/MKT/POOL/LIQ/EVID/ASK) and INVESTIGATIONS (recent mints). The mint input is the command line, not a hero form.</td></tr>
+<tr><td><b>Function–security pairs</b> (Bloomberg)</td><td><span class="mono">AAPL US Equity DES &lt;GO&gt;</span> — the same security, many functions; the mnemonic in the toolbar always shows the current function.</td><td>Every panel header shows its function code (<span class="mono">JOB · LIQ</span>). Typing a new code swaps the focused panel; the token stays loaded. One token, many functions.</td></tr>
+<tr><td><b>Four tiled panels</b> (Bloomberg)</td><td>Default four windows, each with own command line and function, independent scroll; blue PANEL key rotates focus.</td><td>Desktop workspace is a 2×2 tile grid: Identity+Findings / Market / Pools+Liquidity / Evidence — plus the assistant as a command strip + docked panel, not a fifth tile competing for space (§6). Panels keep independent scroll.</td></tr>
+<tr><td><b>Amber = editable / active</b> (Bloomberg guides)</td><td>Amber boxes are fields the user can change; grey boxes select; white is data. Colour is a functional signal, not decoration.</td><td>Amber is reserved for: the command input + caret, editable fields, the active function code, the active panel header, the measurable-pool mark. Everything else is white/grey data. Amber never means "good".</td></tr>
+<tr><td><b>Monitor as a table</b> (LSEG MON)</td><td>Rows = instruments; columns = measures; right-click column header to change the column set; type-in-a-cell to add a row; formulas over live data.</td><td>Pools and evidence are MON-style monitors: sortable columns, a column menu on the header, row selection shared across panels (select a pool → its liquidity walk and evidence rows highlight, §5).</td></tr>
+<tr><td><b>Short codes for everything</b> (LSEG)</td><td><span class="mono">MON/CHT/Q/QLI/TAS/IVA/MM/PULSE</span>; F-keys for the top four views; RIC + code contextual navigation.</td><td>Tailproof code set: <span class="mono">DES MKT POOL LIQ EVID ASK MON HELP</span> (§3.2). F-keys: <span class="mono">F2</span> pools, <span class="mono">F4</span> quote/market, <span class="mono">F10</span> evidence. Mint + code pairing: <span class="mono">JOB LIQ</span>.</td></tr>
+<tr><td><b>Provenance beside the figure</b> (both, by structure)</td><td>Bloomberg: every function shows its security, as-of and source in the chrome; LSEG MON: each column is a named data item with a defined source; LSEG Data Audit traces a figure level-by-level to its source filing.</td><td>Every figure carries source + as-of + qualifier in the same row (§4). No figure without provenance. The evidence panel is a Data-Audit-style trace: figure → rule version → walk page → hash.</td></tr>
+<tr><td><b>Incomplete data shown as incomplete</b> (both, by structure)</td><td>Bloomberg HP tables show gaps as gaps; LSEG Monitor shows a blank/unavailable cell, never a zero. (General terminal convention, corroborated by the guides' treatment of missing fields.)</td><td>PARTIAL / UNKNOWN cells render as the words "PARTIAL" / "Unknown" with the reason in the adjacent column — never 0, never a dash that reads as zero. The coverage bar marks the cap (§4.3).</td></tr>
+<tr><td><b>Tabs keep parallel work</b> (LSEG Quick-Start)</td><td>Up to 8 tabs per window; new tab with <span class="mono">Ctrl+T</span>; work is not lost when you open a second view.</td><td>Up to 8 investigation tabs in the command bar. Opening a second mint opens a new tab; the first investigation (and its assistant transcript) stays exactly where it was.</td></tr>
+</table>
+
+<!-- ================= 2. TYPE + COLOUR ================= -->
+<h2><span class="no">02 —</span> Typography and colour direction</h2>
+<p>Two voices only: <b>monospace for data</b> (Bloomberg's rule — numbers must align
+in columns) and <b>system sans for prose</b> (findings, explanations, questions).
+No display face, no serif, no hero type. The largest type on any screen is a figure,
+not a headline.</p>
+
+<table>
+<tr><th style="width:26%">Role</th><th>Spec</th><th>Notes</th></tr>
+<tr><td>Data / figures / addresses / hashes</td><td class="mono">ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas — 12–13px, tabular-nums, right-aligned in tables</td><td>System mono stack only; no webfont dependency, renders offline. Fixed decimals per column. Digits never reflow.</td></tr>
+<tr><td>Headline figure (one per panel max)</td><td class="mono">Mono 20px, tabular-nums</td><td>e.g. boundary liquidity in the LIQ panel. Deliberately smaller than the current product's KPI type — density is the point; the figure earns size by being the panel's answer, not by being large.</td></tr>
+<tr><td>Panel / section headers</td><td class="mono">Mono 11px, ALL CAPS, letter-spacing .1em, amber function code + white title</td><td>Every panel header carries its function code: <span class="mono">JOB · LIQ — BOUNDARY LIQUIDITY</span>.</td></tr>
+<tr><td>Column headers</td><td class="mono">Mono 10–11px, ALL CAPS, muted grey</td><td>Right-aligned for numeric columns. Sort state shown in the header (▲/▼).</td></tr>
+<tr><td>Body / findings / explanations</td><td>Sans 13–14px, line-height 1.55, secondary text <span class="mono">#A6B2C2</span></td><td>Findings are plain-language sentences, not slogans. Evidence links are mono, truncated, with copy.</td></tr>
+<tr><td>Command line / query strip</td><td class="mono">Mono 13–14px, amber caret, amber <span class="mono">&lt;GO&gt;</span> button</td><td>Always keyboard-focusable; <span class="mono">/</span> focuses it from anywhere.</td></tr>
+<tr><td>Captions / provenance</td><td>Sans 11–12px, muted <span class="mono">#778596</span></td><td>Source, as-of, rule version, page count — beside the figure, same row or directly beneath.</td></tr>
+<tr><td>Minimum sizes</td><td>11px data / 12px body — nothing smaller</td><td>Terminal density, but not Bloomberg's 9px bitmap: a web product must stay readable without a zoom affordance. A font-size toggle (12 / 13 / 14px data) is a stated requirement, borrowed from the accessibility note in the third-party Bloomberg spec.</td></tr>
+</table>
+
+<h3>Colour — functional only</h3>
+<div class="swatches">
+<div><div class="chip" style="background:#080b10"></div><div class="n">GROUND — #080B10</div><div class="h">approved obsidian · KEPT</div></div>
+<div><div class="chip" style="background:#0b1017"></div><div class="n">GROUND 2 — #0B1017</div><div class="h">approved · KEPT</div></div>
+<div><div class="chip" style="background:#101720"></div><div class="n">SURFACE — #101720</div><div class="h">approved · KEPT</div></div>
+<div><div class="chip" style="background:#000000"></div><div class="n">PANEL — #000000</div><div class="h">terminal black · NEW, flagged §9</div></div>
+<div><div class="chip" style="background:#ffa028"></div><div class="n">AMBER — #FFA028</div><div class="h">functional accent · REPLACES lime §9</div></div>
+<div><div class="chip" style="background:#f3f6fa"></div><div class="n">TEXT — #F3F6FA</div><div class="h">approved · KEPT</div></div>
+<div><div class="chip" style="background:#a6b2c2"></div><div class="n">TEXT 2 — #A6B2C2</div><div class="h">approved · KEPT</div></div>
+<div><div class="chip" style="background:#778596"></div><div class="n">MUTED — #778596</div><div class="h">approved · KEPT</div></div>
+<div><div class="chip" style="background:#79afff"></div><div class="n">BLUE — #79AFFF</div><div class="h">approved · info/links only</div></div>
+<div><div class="chip" style="background:#54d69a"></div><div class="n">SUCCESS — #54D69A</div><div class="h">approved · state only</div></div>
+<div><div class="chip" style="background:#f2b85b"></div><div class="n">WARNING — #F2B85B</div><div class="h">approved · PARTIAL / cap</div></div>
+<div><div class="chip" style="background:#f17878"></div><div class="n">ERROR — #F17878</div><div class="h">approved · failed only</div></div>
+<div><div class="chip" style="background:#8793a3"></div><div class="n">UNKNOWN — #8793A3</div><div class="h">approved · UNKNOWN only</div></div>
+<div><div class="chip" style="background:#a78bfa"></div><div class="n">VIOLET — #A78BFA</div><div class="h">approved · data only, sparing</div></div>
+</div>
+<p><b>Amber's job description (the whole of it):</b> command input and caret, the
+<span class="mono">&lt;GO&gt;</span> key, editable fields, the active function code, the
+active panel's header code, the measurable-pool mark, and the EXACT qualifier.
+Amber never means "good", "safe", or "buy". <b>Colour never carries meaning alone:</b>
+every coloured state also carries its word (<span class="tag ok">EXACT</span>,
+<span class="tag warn">PARTIAL</span>, <span class="tag unk">UNKNOWN</span>) and, where a
+direction exists, a sign or arrow. Green/success is a <i>state</i> (a check completed),
+never a judgement about the token. There is no red/green up/down colouring anywhere:
+this direction shows no price-change series for JOB, and if one ever exists it will
+be signed (+/−) first and coloured second.</p>
+<p><b>What is absent, deliberately:</b> no gradients (the brief's brand, ambient and
+surface gradients are all declined — §9), no glow, no shadows, no border-radius
+(0 everywhere), no decorative charts, no badges that do not classify a figure.
+Borders are hairlines (<span class="mono">#202C39 / #293746</span>); panels are separated
+by 1px lines, not by cards floating on whitespace. Row separators only inside tables;
+no zebra striping (hover lightens a row — the FinTrader/Loky rule the earlier research
+already established).</p>
+
+<!-- ================= 3. NAVIGATION ================= -->
+<h2><span class="no">03 —</span> Navigation and page structure</h2>
+<p>The navigation <i>is</i> the command bar. There is no sidebar, no hero, no landing
+page to get past: the user lands in the work, types a mint, presses
+<span class="mono">&lt;GO&gt;</span>.</p>
+
+<h3>3.1 The command bar (every screen, persistent, top)</h3>
+<div class="screen">
+  <div class="cmdbar"><span class="prompt">TAILPROOF&gt;</span>
+    <input value="9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump LIQ" readonly aria-label="Command line — mint and function">
+    <button class="go">&lt;GO&gt;</button>
+    <span class="clock">WAT 15:19 · UTC 14:19 · <b style="color:var(--ok)">● ENGINE READY</b></span>
+  </div>
+  <div class="pbody">
+    <p><span style="color:var(--amber)">FUNCTIONS</span> &nbsp; DES identity &nbsp;·&nbsp; MKT market &nbsp;·&nbsp; POOL pools &nbsp;·&nbsp; LIQ liquidity &nbsp;·&nbsp; EVID evidence &nbsp;·&nbsp; ASK assistant &nbsp;·&nbsp; MON recent &nbsp;·&nbsp; HELP guide</p>
+    <p><span style="color:var(--amber)">INVESTIGATIONS</span> &nbsp; JOB — 9Pq7…ypump · completed &nbsp;·&nbsp; <span style="color:var(--dim)">(earlier investigations appear here; none other documented in this direction)</span></p>
+    <p class="small">As-you-type suggestions split FUNCTIONS / INVESTIGATIONS, Bloomberg-style. <span class="mono">/</span> focuses the bar from anywhere. <span class="mono">Ctrl+T</span> opens a new investigation tab (max 8, LSEG-style); the current investigation and its assistant transcript are untouched.</p>
+  </div>
+</div>
+<p class="caption"><b>View: desktop home / command bar.</b> The mint input is the command line. There is no separate "hero" — the first thing on screen is the instrument.</p>
+
+<h3>3.2 Function codes — the address system for the whole workflow</h3>
+<table>
+<tr><th>Code</th><th>Function</th><th>Workflow step</th><th>Question it answers</th><th>Key</th></tr>
+<tr><td class="mono">DES</td><td>Token identity</td><td>Understand token</td><td>What is this token, and how sure are we?</td><td class="mono">—</td></tr>
+<tr><td class="mono">MKT</td><td>Market window</td><td>Examine market</td><td>What traded, in the window we could retrieve?</td><td class="mono">F4</td></tr>
+<tr><td class="mono">POOL</td><td>Pool discovery</td><td>Investigate pools</td><td>Where does this token trade, and which pool can be measured?</td><td class="mono">F2</td></tr>
+<tr><td class="mono">LIQ</td><td>Boundary liquidity</td><td>Examine liquidity</td><td>What was the liquidity at T, and how exactly do we know?</td><td class="mono">—</td></tr>
+<tr><td class="mono">EVID</td><td>Evidence</td><td>Verify evidence</td><td>Show me the proof behind each claim.</td><td class="mono">F10</td></tr>
+<tr><td class="mono">ASK</td><td>Assistant</td><td>Ask deeper questions</td><td>What does this mean, and what is still unknown?</td><td class="mono">—</td></tr>
+<tr><td class="mono">MON</td><td>Recent investigations</td><td>—</td><td>What have I already investigated?</td><td class="mono">—</td></tr>
+<tr><td class="mono">HELP</td><td>How to read a report</td><td>—</td><td>What do EXACT / PARTIAL / UNKNOWN mean here?</td><td class="mono">—</td></tr>
+</table>
+<p>Grammar, Bloomberg-style: <span class="mono">MINT FUNCTION &lt;GO&gt;</span> — e.g.
+<span class="mono">9Pq7…ypump LIQ &lt;GO&gt;</span>. A function typed without a mint runs against the
+currently loaded token. The function code of the focused panel is always visible in
+its header, so the user learns the codes by using the product, not by reading a manual.
+<span class="mono">HELP</span> is the "How to read a report" disclosure (OpenCharts' "What's real"
+pattern): one findable place stating no universal score, no validated Signal A, and
+what each qualifier means.</p>
+
+<h3>3.3 Page structure — desktop</h3>
+<ul>
+<li><b>Command bar</b> (persistent, top): prompt, mint + function input, <span class="mono">&lt;GO&gt;</span>, clock, engine status. Investigation tabs sit directly beneath it.</li>
+<li><b>Quote strip</b> (one row, five cells, no cards): the token's headline figures as a table row — identity confidence, boundary liquidity, market volume, trades, pools discovered. Each cell: label (caps, muted) → figure (mono) → qualifier + as-of (small). This is the LSEG Quote Line (<span class="mono">QLI</span>) adapted: comparable figures packed in one eyeful, each wearing its qualifier. It replaces the KPI-strip-as-cards entirely.</li>
+<li><b>Tile grid 2×2</b> (Bloomberg's four panels): DES+findings · MKT · POOL+LIQ · EVID. Each tile has its own function code in the header, independent scroll, and a mini command line. The investigation's fixed reading order is preserved <i>within</i> the tiles (findings first, evidence last); the tiles are a workspace, not a dashboard of equals — DES is the anchor tile and is visually first.</li>
+<li><b>Assistant command strip</b> (persistent, bottom): <span class="mono">ASK&gt;</span> input + provider tag + tool-call line (§6). Docked, not floating; it never covers a panel.</li>
+<li><b>Status bar</b> (persistent, very bottom): engine version / rules version, CoinGecko usage state, store state, last refresh, investigation id. Operations metadata lives here and <i>only</i> here (D-31 #4: duration in the footer only).</li>
+<li><b>Running state:</b> the tiles show their stage as it completes — identity → market → liquidity → classification — with elapsed time in the status bar. No "Unknown token" heading: before identity resolves, the DES tile reads <span class="mono">IDENTITY — RESOLVING…</span>, never an asserted name. A stalled run is visible because the stage line stops advancing.</li>
+</ul>
+<p><b>What this is not:</b> not a sidebar + content layout (the earlier baseline), not a
+single-scroll narrative (the Dossier direction), not a rearrangeable widget desk
+(OpenTerminal's free-for-all — explicitly rejected: the evidence order must not be
+rearrangeable by the user).</p>
+
+<!-- ================= 4. REPORT ================= -->
+<h2><span class="no">04 —</span> How the investigation report looks</h2>
+<p>The report is the DES tile plus the quote strip: verdict as a <b>status line</b>,
+not a banner; findings as a <b>numbered table</b>; every figure with source, as-of
+and qualifier in the same row. JOB verdict (from the engine, D-24): <b>Checks run as
+described below; no risk conclusion is drawn.</b> — identity MEDIUM (resolver-only
+record caps at MEDIUM) and the single liquidity measurement classified EXACT under
+rules v2026-12-03.3, so no INSUFFICIENT EVIDENCE branch applies; the report states
+what was checked and draws no risk conclusion, and never upgrades it to a score or
+a safety claim.</p>
+
+<span class="viewlabel">Desktop — investigation workspace (JOB)</span>
+<div class="screen">
+  <div class="cmdbar"><span class="prompt">TAILPROOF&gt;</span>
+    <input value="9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump DES" readonly>
+    <button class="go">&lt;GO&gt;</button>
+    <span class="clock">JOB · INV aa440eb7c9ec487884b20011717af3f9 · COMPLETED</span>
+  </div>
+  <div class="quotestrip">
+    <div><div class="q">Identity</div><div class="f">MEDIUM</div><div class="s">confidence · <span style="color:var(--amber)">OBSERVED</span></div></div>
+    <div><div class="q">Boundary liquidity</div><div class="f">$131,859.82</div><div class="s">at T · <span style="color:var(--amber)">EXACT</span></div></div>
+    <div><div class="q">24h volume</div><div class="f">$53,796.66</div><div class="s">lower bound · <span style="color:var(--warn)">PARTIAL</span></div></div>
+    <div><div class="q">Trades (window)</div><div class="f">999</div><div class="s">page-capped · <span style="color:var(--warn)">PARTIAL</span></div></div>
+    <div><div class="q">Pools discovered</div><div class="f">17</div><div class="s">1 measurable · <span style="color:var(--amber)">OBSERVED</span></div></div>
+  </div>
+  <div class="panels">
+    <div class="panel">
+      <div class="phead"><span><span class="fn">DES</span> — IDENTITY + FINDINGS</span><span class="meta">1/2</span></div>
+      <div class="pbody">
+        <div class="rowline"><span class="k">VERDICT</span><span class="v">Checks run as described below; no risk conclusion is drawn.</span></div>
+        <div class="rowline"><span class="k">REASON</span><span class="v">Every liquidity measurement in this check classified EXACT under the current rules, and the identity is resolved. Not a safety claim, a numeric score, or a Signal A outcome.</span></div>
+        <div class="rowline"><span class="k">TOKEN</span><span class="v">JOB</span></div>
+        <div class="rowline"><span class="k">MINT</span><span class="v" style="font-size:11px">9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump</span></div>
+        <div class="rowline"><span class="k">CONFIDENCE</span><span class="v">MEDIUM <span class="tag amber">OBSERVED</span></span></div>
+        <div class="rowline"><span class="k">CONFIDENCE CAP</span><span class="v dim">resolver-only record; max MEDIUM</span></div>
+        <div class="rowline"><span class="k">LAUNCHLAB LINEAGE</span><span class="v">UNKNOWN <span class="tag unk">UNKNOWN</span></span></div>
+        <div class="rowline"><span class="k">DECIMALS</span><span class="v dim">from engine record</span></div>
+        <p style="margin-top:8px"><b style="color:var(--text)">FINDINGS</b> <span class="small">— numbered, evidence inline</span></p>
+        <div class="rowline"><span class="k">01 · VERIFIED</span><span class="v">17 pools discovered across 6 programs</span></div>
+        <div class="rowline"><span class="k">02 · OBSERVED</span><span class="v">1 of 17 pools measurable (PumpSwap)</span></div>
+        <div class="rowline"><span class="k">03 · OBSERVED</span><span class="v">Boundary liquidity $131,859.82 EXACT at T</span></div>
+        <div class="rowline"><span class="k">04 · OBSERVED</span><span class="v">999 trades, $53,796.66 — PARTIAL, lower bound</span></div>
+        <div class="rowline"><span class="k">05 · UNKNOWN</span><span class="v">Signal A outcome — not validated, no flag (R 7.257)</span></div>
+        <p class="small" style="margin-top:6px">Finding levels use the engine's classifications VERIFIED / OBSERVED / INFERRED / UNKNOWN. UNKNOWN wears the grey unknown tag — never the red error colour (fixes G16). Each finding links to its evidence in the EVID tile; the link is the finding's row, not a separate tab-hunt.</p>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="phead"><span><span class="fn">MKT</span> — MARKET WINDOW</span><span class="meta">2/2</span></div>
+      <div class="pbody">
+        <div class="rowline"><span class="k">POOL</span><span class="v" style="font-size:11px">HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8</span></div>
+        <div class="rowline"><span class="k">VENUE</span><span class="v">PumpSwap · SOL-quote</span></div>
+        <div class="rowline"><span class="k">POOL CREATED</span><span class="v">2026-10-27T19:13:28Z</span></div>
+        <div class="rowline"><span class="k">WINDOW</span><span class="v">creation → creation+24h</span></div>
+        <div class="rowline"><span class="k">T (BOUNDARY)</span><span class="v">2026-10-28T19:13:28Z</span></div>
+        <div class="rowline"><span class="k">TRADES</span><span class="v">999 <span class="tag warn">PARTIAL</span></span></div>
+        <div class="rowline"><span class="k">VOLUME USD</span><span class="v">$53,796.66 <span class="tag warn">PARTIAL</span></span></div>
+        <div class="rowline"><span class="k">VOLUME NOTE</span><span class="v dim">lower bound — page cap reached</span></div>
+        <div class="rowline"><span class="k">CURRENT PRICE</span><span class="v">Unknown <span class="tag unk">UNKNOWN</span></span></div>
+        <div class="rowline"><span class="k">CURRENT FDV</span><span class="v">Unknown <span class="tag unk">UNKNOWN</span></span></div>
+        <p class="small" style="margin-top:6px">Current price / FDV are <b>not restated</b> in this direction file — no figure is given in the documented facts, so the cells read Unknown here and render the engine's CURRENT figure with its as-of timestamp in the product. Filling them in would be invention.</p>
+        <p style="margin-top:8px"><b style="color:var(--text)">WINDOW COVERAGE</b></p>
+        <div class="covbar"><div class="fill"></div><div class="cap"></div></div>
+        <p class="small">999 trades retrieved · page-capped · volume is a lower bound.<br>
+        <b style="color:var(--text2)">Coverage beyond the cap is unknown, not zero.</b> <span style="color:var(--warn)">▮ cap</span> — the bar is deliberately near-full at the cap: the cap marker and the verbatim caption (settled decision D2) prevent the full bar from reading as completeness. This corrects G12.</p>
+        <p style="margin-top:8px"><b style="color:var(--text)">PRICE HISTORY</b></p>
+        <p class="small">OHLCV: hourly candles exist for Raydium pools only (engine record); 1m OHLCV does not. The product renders the engine's OHLCV counts or their absence — never the hardcoded "not available" line (fixes G13). No chart is drawn from a single window: a decorative chart would imply a series the engine does not have (G26).</p>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="phead"><span><span class="fn">LIQ</span> — BOUNDARY LIQUIDITY</span><span class="meta">1/2</span></div>
+      <div class="pbody">
+        <div class="figlab">Boundary liquidity</div>
+        <div class="fig">$131,859.82 <span class="tag amber">EXACT</span></div>
+        <p class="small">T = 2026-10-28T19:13:28Z (creation+24h) · Route C · rules v2026-12-03.3</p>
+        <div class="rowline"><span class="k">R = VOL / L(T)</span><span class="v">7.257 — NO FLAG (flag &gt; 50)</span></div>
+        <div class="rowline"><span class="k">SIGNAL A</span><span class="v">INCONCLUSIVE — unvalidated <span class="tag unk">UNKNOWN</span></span></div>
+        <div class="rowline"><span class="k">WALK COMPLETE</span><span class="v">from engine record</span></div>
+        <div class="rowline"><span class="k">DEPOSIT DETECTION</span><span class="v">from engine record</span></div>
+        <div class="rowline"><span class="k">BOUNDARY VERIFIED</span><span class="v">on-chain last, from engine record</span></div>
+        <div class="rowline"><span class="k">LP EVENTS (boundary, T]</span><span class="v">from engine record</span></div>
+        <div class="rowline"><span class="k">UNKNOWN EVENTS</span><span class="v">from engine record</span></div>
+        <p class="small" style="margin-top:6px">Walk-checklist values are rendered from the engine record in the product; this direction does not restate counts it was not given. The sub-line under an EXACT measurement never says "not proven exact" (fixes G11). Classification reasons are rendered in plain language, never raw snake_case rule codes (fixes G15).</p>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="phead"><span><span class="fn">EVID</span> — EVIDENCE</span><span class="meta">2/2</span></div>
+      <div class="pbody">
+        <p>On-chain references and stored evidence files for this investigation. Full SHA-256 lives in the record (<span class="mono">check-job.json</span>); display truncates hashes per settled decision D1.</p>
+        <div class="rowline"><span class="k">BOUNDARY TX</span><span class="v">Solscan link · from engine record</span></div>
+        <div class="rowline"><span class="k">POOL ADDRESS</span><span class="v" style="font-size:11px">HAUVBm…x4C8</span></div>
+        <div class="rowline"><span class="k">TOKEN MINT</span><span class="v" style="font-size:11px">9Pq7…ypump</span></div>
+        <div class="rowline"><span class="k">EVIDENCE FILES</span><span class="v">listed with hash · size · timestamp</span></div>
+        <p class="small" style="margin-top:6px">No hash or signature is printed in this direction file: none was supplied in the documented facts, and a plausible-looking hash would be a fabrication. The product renders the real truncated hash with copy + full value on request. Hashes are presented as <i>received</i>, with the verification limitation stated (G17: no in-browser verification endpoint exists yet).</p>
+      </div>
+    </div>
+  </div>
+  <div class="askline"><span class="prompt">ASK&gt;</span>
+    <input value="Why is the boundary liquidity EXACT but the volume only PARTIAL?" readonly>
+    <button>ASK</button>
+  </div>
+  <div class="statusbar"><span>ENGINE <b>rules v2026-12-03.3</b></span><span>DURATION <b>from engine record</b></span><span>INV <b>aa440eb7c9ec487884b20011717af3f9</b></span></div>
+</div>
+<p class="caption"><b>View: desktop investigation workspace.</b> Quote strip (5 cells, no cards) → 2×2 tiles → ASK strip → status bar. The verdict is one status line inside DES, not a banner. Duration appears only in the status bar (D-31 #4 / G22).</p>
+
+<h3>4.1 What the report deliberately does not do</h3>
+<ul>
+<li><b>No KPI cards.</b> The five headline figures are one table row (the quote strip). A figure without its qualifier and as-of is a bug, and a card per figure would push the findings below the fold.</li>
+<li><b>No verdict banner.</b> “Checks run as described below; no risk conclusion is drawn.” is a status line with its reason, in the DES tile, at the same size as the other rows. A banner would give a non-verdict the visual weight of a verdict.</li>
+<li><b>No decorative chart.</b> One window of trades supports a coverage bar (real retrieved data, cap marked, incompleteness captioned) and a pool-composition strip — nothing else. A price chart from a single window would be decoration pretending to be a series.</li>
+<li><b>No synthesis in the frontend.</b> Findings render the engine's findings (structured findings array, N1); the frontend never re-derives them (fixes G10 — including the LOW-confidence VERIFIED bug).</li>
+</ul>
+
+<h3>4.2 Measurement scope (settled wording, verbatim)</h3>
+<p>The LIQ tile carries the settled "measurement scope" wording with its definition
+verbatim and the source ID kept in the source record — not "D-19 Route C scope".
+Scope: Raydium AMM V4 + PumpSwap SOL-quote measurable; LaunchLab, bonding curves,
+Meteora USDC-quote, CPMM, CLMM out, each with its explicit reason, never silently
+skipped. Non-measurable pools show their <span class="mono">not_measured_reason</span>
+in the POOL table (§5), not a blank cell.</p>
+
+<!-- ================= 5. POOLS + EVIDENCE ================= -->
+<h2><span class="no">05 —</span> How pools and evidence are presented</h2>
+<p>Pools are a <b>MON monitor</b>: one table, 17 rows of discovery, sortable columns,
+shared selection. Evidence is a <b>Data-Audit trace</b>: figure → rule → walk page →
+hash, each step named.</p>
+
+<h3>5.1 Pool discovery — composition strip + monitor table</h3>
+<p>17 pools discovered. Composition strip (segments sized by count; the measurable
+segment amber; all other segments monochrome graphite — the pending segment-colour
+mapping is <b>not</b> applied and <b>not</b> locked in here, §9):</p>
+<div class="screen"><div class="pbody">
+<div class="compstrip" title="Pool composition: pump.fun 9, manifest 3, Meteora DAMM v2 2, PumpSwap 1, Orca 1, Meteora 1">
+  <div style="width:52.9%;background:#3a4757"></div><div style="width:17.6%;background:#2c3846"></div><div style="width:11.8%;background:#232f3d"></div><div style="width:5.9%;background:#ffa028"></div><div style="width:5.9%;background:#1d2836"></div><div style="width:5.9%;background:#2c3846"></div>
+</div>
+<p class="small">▮ pump.fun 9 &nbsp; ▮ manifest 3 &nbsp; ▮ Meteora DAMM v2 2 &nbsp; <span style="color:var(--amber)">▮ PumpSwap 1 — MEASURABLE</span> &nbsp; ▮ Orca 1 &nbsp; ▮ Meteora 1 &nbsp;·&nbsp; "discovery complete" (settled wording — not "pools_complete: true"). Segment colours pending founder approval; monochrome + amber used until then.</p>
+</div></div>
+
+<div class="tblwrap"><table>
+<tr><th>Program</th><th class="num">Pools</th><th class="num">Share</th><th>Measurable</th><th>Side / quote</th><th>Measurement scope</th></tr>
+<tr class="sel"><td><b>PumpSwap</b></td><td class="num">1</td><td class="num">5.9%</td><td><span class="tag amber">● MEASURABLE — EARLIEST-CREATED</span></td><td class="mono">base · SOL-quote</td><td>Measured — Route C at T. Pool <span class="mono">HAUVBm…x4C8</span>, created 2026-10-27T19:13:28Z.</td></tr>
+<tr><td>pump.fun</td><td class="num">9</td><td class="num">52.9%</td><td><span class="tag unk">NOT MEASURED</span></td><td class="mono">—</td><td>Out of measurement scope — reason per pool in engine record (<span class="mono">not_measured_reason</span>).</td></tr>
+<tr><td>manifest</td><td class="num">3</td><td class="num">17.6%</td><td><span class="tag unk">NOT MEASURED</span></td><td class="mono">—</td><td>Out of measurement scope — reason per pool in engine record.</td></tr>
+<tr><td>Meteora DAMM v2</td><td class="num">2</td><td class="num">11.8%</td><td><span class="tag unk">NOT MEASURED</span></td><td class="mono">—</td><td>Out of measurement scope — reason per pool in engine record.</td></tr>
+<tr><td>Orca</td><td class="num">1</td><td class="num">5.9%</td><td><span class="tag unk">NOT MEASURED</span></td><td class="mono">—</td><td>Out of measurement scope — reason per pool in engine record.</td></tr>
+<tr><td>Meteora</td><td class="num">1</td><td class="num">5.9%</td><td><span class="tag unk">NOT MEASURED</span></td><td class="mono">—</td><td>Out of measurement scope — reason per pool in engine record.</td></tr>
+<tr><td><b>TOTAL</b></td><td class="num"><b>17</b></td><td class="num"><b>100%</b></td><td><b>1 measurable</b></td><td></td><td>Coverage matrix: pools × measures — a tick where a measure is reported, blank where it is not. 1 of 17 reports liquidity.</td></tr>
+</table></div>
+<p class="small">Individual pool addresses for the 16 non-measurable pools are <b>not printed
+here</b>: they were not in the documented facts, and inventing 16 addresses would be
+fabrication. The product lists every discovered pool address from the engine record,
+one row per pool, with its program, side, quote and reason. The measurable pool's row
+expands in place to its market + liquidity detail (expandable-row pattern) — the row
+itself never navigates away. <b>Linked selection:</b> selecting the PumpSwap row
+highlights the same pool in the LIQ tile and its evidence rows in EVID — one
+selection, every surface follows. The pool-selection rule is stated in the table
+header in the product ("earliest-created measurable candidate; no pool override
+offered in this milestone" — G19, stated rather than hidden).</p>
+
+<h3>5.2 Evidence — the audit trace</h3>
+<div class="tblwrap"><table>
+<tr><th>Claim</th><th>Evidence</th><th>Source</th><th>As-of / rule</th><th>State</th></tr>
+<tr><td>Boundary liquidity $131,859.82</td><td class="mono">Boundary tx · Solscan link · from engine record</td><td>On-chain (public RPC) + CoinGecko trades/range</td><td>T = 2026-10-28T19:13:28Z · rules v2026-12-03.3</td><td><span class="tag amber">EXACT</span></td></tr>
+<tr><td>999 trades · $53,796.66 volume</td><td class="mono">Retrieved trade pages · from engine record</td><td>CoinGecko trades/range</td><td>Window creation → creation+24h · page-capped</td><td><span class="tag warn">PARTIAL</span></td></tr>
+<tr><td>17 pools discovered</td><td class="mono">Pool list · from engine record</td><td>CoinGecko get_token_pools</td><td>Discovery complete</td><td><span class="tag blue">OBSERVED</span></td></tr>
+<tr><td>Identity MEDIUM</td><td class="mono">Resolver record · from engine record</td><td>CoinGecko get_token</td><td>Resolver-only; caps at MEDIUM</td><td><span class="tag blue">OBSERVED</span></td></tr>
+<tr><td>Stored evidence files</td><td class="mono">Filename · truncated sha256 · size · timestamp</td><td>Evidence store (write-once)</td><td>Full SHA-256 in check-job.json (D1)</td><td><span class="tag unk">VERIFY*</span></td></tr>
+</table></div>
+<p class="small">* Hashes are shown as received; no endpoint yet lets a reader verify a hash
+against its file in the browser (G17). The direction states that limitation in place
+rather than letting a hash imply verification it cannot deliver. The EVID tile also
+carries a search box (substring search over evidence — the backend's
+<span class="mono">get_evidence</span> exists as an LLM tool only today; the direction
+surfaces it for the human reader too) and links each walk-page file to the
+walk-checklist step it supports (fixes G28).</p>
+
+<!-- ================= 6. ASSISTANT ================= -->
+<h2><span class="no">06 —</span> How the assistant fits into the workspace</h2>
+<p>The assistant is a <b>command-line function</b> (<span class="mono">ASK</span>), not a
+chat product. It sits in a docked strip at the bottom of the workspace and, on wide
+desktop, a docked panel beside the tile under discussion. It never floats, never
+covers a panel, never opens as a bubble. Its job is to answer about what is already
+on screen, citing the figures it used.</p>
+
+<span class="viewlabel">Desktop — assistant docked panel (JOB, answering)</span>
+<div class="screen">
+  <div class="phead" style="border-top:0"><span><span class="fn">ASK</span> — ASSISTANT · CONTEXT: JOB · LIQ TILE</span><span class="meta">provider: <b style="color:var(--text2)">GEMINI</b> · fallback: NO</span></div>
+  <div class="pbody">
+    <p><span style="color:var(--amber)">Q&gt;</span> Why is the boundary liquidity EXACT but the volume only PARTIAL?</p>
+    <p><span style="color:var(--amber)">A&gt;</span> They are measured by different paths with different gates. Boundary liquidity is a Route C measurement at a single instant T (2026-10-28T19:13:28Z): the walk over (boundary, T] completed, deposit detection was verified, and the boundary was verified on-chain last — so the classification rules (v2026-12-03.3) rate it EXACT. Volume is a retrieval over a 24h window: 999 trades were retrieved before the page cap, so the $53,796.66 is a lower bound and the window is PARTIAL. <b style="color:var(--text)">Coverage beyond the cap is unknown, not zero.</b></p>
+    <p class="small">FIGURES USED — Boundary liquidity $131,859.82 [EXACT] · Volume $53,796.66 [PARTIAL, lower bound] · Trades 999 [PARTIAL] · T 2026-10-28T19:13:28Z · Rules v2026-12-03.3</p>
+    <p class="small">TOOLS — Checked liquidity observations · Checked market data · 2 evidence entries &nbsp;·&nbsp; EVIDENCE — boundary tx (Solscan) · trade pages (store) &nbsp;·&nbsp; <span style="color:var(--ok)">✓ relevant</span> · <span style="color:var(--muted)">challenge this answer</span></p>
+    <p><span style="color:var(--amber)">Q&gt;</span> What would change the verdict?</p>
+    <p><span style="color:var(--amber)">A&gt;</span> <span style="color:var(--dim)">[Answer text renders here from the live or deterministic path. The direction does not pre-write an answer the engine has not given.]</span></p>
+    <p class="small">FOLLOW-UPS (generated from this investigation's unknowns, not static) — "Why is identity capped at MEDIUM?" · "What is still unknown about the other 16 pools?" · "What would make R flaggable?"</p>
+  </div>
+  <div class="askline"><span class="prompt">ASK&gt;</span>
+    <input value="" placeholder="Ask about this investigation — answers cite the report, or say what is unknown" readonly>
+    <button>ASK</button>
+  </div>
+</div>
+<p class="caption"><b>View: desktop assistant docked panel.</b> Provider tag on every live
+answer (fixes G1); tool calls as a quiet line ("Checked liquidity observations");
+figures used listed in the answer (Loky/Basis rule); relevance + challenge affordance
+on every answer (nine-check #5, fixes G3); follow-ups generated from the
+investigation's actual unknowns (fixes G5). A deterministic fallback reply carries a
+visible "DETERMINISTIC — from stored report" tag and never pretends to be live; a
+text-only live answer with zero tool calls is labelled as such.</p>
+<ul>
+<li><b>Context is explicit:</b> the panel header always names its context (token + tile). A second mint typed mid-conversation does not silently start an uncontrolled run: the strip offers "Investigate second token — opens new tab" (fixes G2; comparison stays an explicit new-tab action, not a hidden tool call).</li>
+<li><b>Failed investigation:</b> the ASK strip is disabled with the reason stated ("No report to ask about — investigation failed") instead of inviting a question it cannot answer (fixes G6).</li>
+<li><b>Persistence:</b> the transcript is part of the investigation record, restored on reload on any device (fixes G4 — server-side transcript; localStorage-only is the gap, not the design).</li>
+<li><b>No typing theatre:</b> sending state reads "Checking the report…" with the tool in progress named. No floating bubble, no avatar, no greeting.</li>
+</ul>
+
+<!-- ================= 7. DESKTOP + MOBILE ================= -->
+<h2><span class="no">07 —</span> Desktop behaviour and mobile behaviour</h2>
+<p><b>Desktop (≥1280px):</b> the full workspace above — command bar, quote strip, 2×2
+tiles, ASK strip, status bar. <b>Laptop (1024–1279px):</b> same tiles, narrower; the
+tiles stack 2×2 → 1×2+1×2 only below 1024px — the 1024–1279px cramp (G7) is fixed by
+dropping the sidebar entirely (there is none in this direction) and letting the tile
+grid take the full width. <b>Tablet (768–1023px):</b> single column of tiles in fixed
+order, quote strip 3+2, command bar condensed, ASK strip docked at the bottom.
+<b>Mobile (360–767px):</b> below — three standalone phone frames, per the settled
+decision that the mobile assistant is a third standalone phone.</p>
+
+<span class="viewlabel">Desktop — home (mint entry, no hero)</span>
+<div class="screen">
+  <div class="cmdbar"><span class="prompt">TAILPROOF&gt;</span>
+    <input value="" placeholder="Paste a Solana mint, or type JOB for the demo token — then DES <GO>" readonly>
+    <button class="go">&lt;GO&gt;</button>
+    <span class="clock">WAT 15:19 · <b style="color:var(--ok)">● ENGINE READY</b></span>
+  </div>
+  <div class="pbody">
+    <p><span style="color:var(--amber)">RECENT — MON</span></p>
+    <div class="rowline"><span class="k">JOB · 9Pq7…ypump</span><span class="v">completed</span></div>
+    <div class="rowline"><span class="k">—</span><span class="v dim">No other investigations documented in this direction</span></div>
+    <p class="small" style="margin-top:8px">EXAMPLE QUESTIONS (each starts the investigation and asks the question once it completes): "What do we know about this token?" · "What is happening with its liquidity?" · "Which pools matter most?" — one tap each; the question is never silently dropped if the run fails (fixes G6).</p>
+    <p class="small">HOW TO READ A REPORT — <span class="mono">HELP &lt;GO&gt;</span>: no universal score; Signal A unvalidated; EXACT / PARTIAL / UNKNOWN defined in one place.</p>
+  </div>
+  <div class="statusbar"><span>ENGINE <b>rules v2026-12-03.3</b></span><span>INV <b>aa440eb7c9ec487884b20011717af3f9</b></span></div>
+</div>
+<p class="caption"><b>View: desktop home.</b> The home is the command bar with a recent-investigations monitor beneath it. No provider-health status is shown — backend health is internal operational detail, not customer-facing content, so G20 is deliberately not implemented. A failed data source is named only where its data is missing (an evidence limitation at the affected figure), never as a standing status line. “Bad mint” is a validation state of the input, shown at the command bar.</p>
+
+<span class="viewlabel mob">Mobile — 360px · phone 1 of 3: investigation (report)</span>
+<div class="phones">
+<div class="phone">
+  <div class="notch">TAILPROOF · JOB · DES</div>
+  <div class="pcmd"><span class="prompt">TAILPROOF&gt; JOB DES &lt;GO&gt;</span>
+    <input value="9Pq7…ypump" readonly aria-label="Mint">
+  </div>
+  <div class="psec"><h4>QUOTE <span class="fn">QLI</span></h4>
+    <div class="rl"><span class="k">BOUNDARY LIQ · T</span><span class="v">$131,859.82 <span class="tag amber">EXACT</span></span></div>
+    <div class="rl"><span class="k">VOLUME 24H</span><span class="v">$53,796.66 <span class="tag warn">PARTIAL</span></span></div>
+    <div class="rl"><span class="k">TRADES</span><span class="v">999 <span class="tag warn">PARTIAL</span></span></div>
+    <div class="rl"><span class="k">IDENTITY</span><span class="v">MEDIUM <span class="tag blue">OBSERVED</span></span></div>
+    <div class="rl"><span class="k">POOLS</span><span class="v">17 · 1 measurable</span></div>
+  </div>
+  <div class="psec"><h4>VERDICT <span class="fn">DES</span></h4>
+    <div class="rl"><span class="k">VERDICT</span><span class="v">Checks run as described below; no risk conclusion is drawn.</span></div>
+    <div class="rl"><span class="k">R</span><span class="v">7.257 — NO FLAG</span></div>
+    <div class="rl"><span class="k">SIGNAL A</span><span class="v">INCONCLUSIVE</span></div>
+  </div>
+  <div class="psec"><h4>FINDINGS <span class="fn">DES</span></h4>
+    <div class="rl"><span class="k">01 · VERIFIED</span><span class="v">17 pools, 6 programs</span></div>
+    <div class="rl"><span class="k">02 · OBSERVED</span><span class="v">1 of 17 measurable</span></div>
+    <div class="rl"><span class="k">03 · OBSERVED</span><span class="v">Liq $131,859.82 EXACT</span></div>
+    <div class="rl"><span class="k">04 · OBSERVED</span><span class="v">999 trades PARTIAL</span></div>
+    <div class="rl"><span class="k">05 · UNKNOWN</span><span class="v">Signal A outcome</span></div>
+  </div>
+  <div class="psec"><h4>COVERAGE <span class="fn">MKT</span></h4>
+    <div class="fig">999 trades</div>
+    <p class="small" style="margin:4px 0">Page-capped · volume is a lower bound.<br><b style="color:var(--text2)">Coverage beyond the cap is unknown, not zero.</b></p>
+  </div>
+  <div class="psec"><h4>SECTIONS</h4>
+    <p class="small" style="margin:0">DES identity · MKT market · POOL pools · LIQ liquidity · EVID evidence — fixed order, stacked; jump via the command bar (<span class="mono">JOB LIQ &lt;GO&gt;</span>) or the section list. No tab-hunt; nothing hidden behind a tab.</p>
+  </div>
+</div>
+
+<span class="viewlabel mob">Mobile — 360px · phone 2 of 3: pools + evidence</span>
+<div class="phone">
+  <div class="notch">TAILPROOF · JOB · POOL / EVID</div>
+  <div class="pcmd"><span class="prompt">TAILPROOF&gt; JOB POOL &lt;GO&gt;</span>
+    <input value="9Pq7…ypump" readonly aria-label="Mint">
+  </div>
+  <div class="psec"><h4>POOL COMPOSITION <span class="fn">POOL</span></h4>
+    <div class="rl"><span class="k">pump.fun</span><span class="v">9 · 52.9%</span></div>
+    <div class="rl"><span class="k">manifest</span><span class="v">3 · 17.6%</span></div>
+    <div class="rl"><span class="k">Meteora DAMM v2</span><span class="v">2 · 11.8%</span></div>
+    <div class="rl"><span class="k" style="color:var(--amber)">PumpSwap ★ measurable</span><span class="v">1 · 5.9%</span></div>
+    <div class="rl"><span class="k">Orca</span><span class="v">1 · 5.9%</span></div>
+    <div class="rl"><span class="k">Meteora</span><span class="v">1 · 5.9%</span></div>
+    <div class="rl"><span class="k">TOTAL</span><span class="v">17 pools</span></div>
+  </div>
+  <div class="psec"><h4>MEASURABLE POOL <span class="fn">POOL</span></h4>
+    <div class="pcard"><div class="t">PumpSwap · earliest-created measurable</div>
+      <p class="small" style="margin:4px 0">HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8<br>Created 2026-10-27T19:13:28Z · SOL-quote<br>Boundary liq $131,859.82 <span class="tag amber">EXACT</span> at T</p>
+    </div>
+    <p class="small" style="margin:0">Tables become stacked rows on mobile (Loky rule): same fields, same order, one pool per block. 16 non-measurable pools list program + reason, one block each.</p>
+  </div>
+  <div class="psec"><h4>EVIDENCE <span class="fn">EVID</span></h4>
+    <div class="rl"><span class="k">BOUNDARY TX</span><span class="v">Solscan ↗</span></div>
+    <div class="rl"><span class="k">POOL</span><span class="v">HAUVBm…x4C8</span></div>
+    <div class="rl"><span class="k">FILES</span><span class="v">hash · size · time</span></div>
+    <p class="small" style="margin:6px 0 0">Full SHA-256 in check-job.json (D1). Hashes shown as received; in-browser verification not yet available (G17) — stated here, not implied.</p>
+  </div>
+</div>
+
+<span class="viewlabel mob">Mobile — 360px · phone 3 of 3: assistant (standalone)</span>
+<div class="phone">
+  <div class="notch">TAILPROOF · JOB · ASK — STANDALONE</div>
+  <div class="pcmd"><span class="prompt">ASK&gt; CONTEXT: JOB · LIQ</span>
+    <input value="" placeholder="Ask about this investigation…" readonly aria-label="Ask the assistant">
+  </div>
+  <div class="psec"><h4>ANSWER <span class="fn">GEMINI · NO FALLBACK</span></h4>
+    <p style="font-size:12px">Boundary liquidity is a Route C measurement at one instant T, so its gates can all pass and it rates EXACT. Volume is a retrieval over 24h that hit the page cap, so $53,796.66 is a lower bound and the window is PARTIAL.</p>
+    <p class="small" style="margin:6px 0">FIGURES USED — $131,859.82 [EXACT] · $53,796.66 [PARTIAL] · 999 trades · T 2026-10-28T19:13:28Z</p>
+    <p class="small" style="margin:0">TOOLS — Checked liquidity · Checked market · <span style="color:var(--ok)">✓ relevant</span> · challenge</p>
+  </div>
+  <div class="psec"><h4>FOLLOW-UPS <span class="fn">FROM THIS INVESTIGATION</span></h4>
+    <div class="rl"><span class="k">›</span><span class="v" style="text-align:left">Why is identity capped at MEDIUM?</span></div>
+    <div class="rl"><span class="k">›</span><span class="v" style="text-align:left">What is unknown about the other 16 pools?</span></div>
+    <div class="rl"><span class="k">›</span><span class="v" style="text-align:left">What would make R flaggable?</span></div>
+  </div>
+  <div class="pask">
+    <span style="color:var(--amber)">ASK&gt;</span>
+    <input placeholder="Ask about JOB — answers cite the report" readonly>
+    <button>ASK</button>
+    <p class="small" style="margin:8px 0 0">Per the settled decision, the mobile assistant is a third standalone phone — a full screen, not a sheet over the report and not a floating bubble. It keeps its context (JOB), its transcript, and its provider tag. Back returns to the report exactly where the reader left it.</p>
+  </div>
+</div>
+</div>
+<p class="caption"><b>Views: mobile 360px.</b> Phone 1 report · Phone 2 pools + evidence · Phone 3 assistant standalone. Fixed section order on all three; tables become stacked rows with identical field order; touch targets ≥44px (the ASK button and command input meet it; copy controls are full-width rows, not 28px icons — fixes G8); no hover-only affordance; no horizontal overflow (long mints/hashes truncate with copy).</p>
+
+<h3>7.1 Responsive rules (stated, not implied)</h3>
+<ul>
+<li><b>Order never changes:</b> DES → MKT → POOL → LIQ → EVID on every viewport. Layout adapts; the investigation's argument does not.</li>
+<li><b>Density scales by column count, not by hiding content:</b> quote strip 5 → 3+2 → stacked rows; tiles 2×2 → 1 column; nothing is put behind a tab to save space.</li>
+<li><b>Command bar survives on mobile:</b> condensed to prompt + input + GO; function codes are typed, not menu'd. The <span class="mono">/</span> shortcut has no mobile equivalent — the bar is always visible instead.</li>
+<li><b>Assistant:</b> desktop docked strip + panel; tablet docked strip; mobile third standalone phone (settled decision). One transcript, one session, all three.</li>
+<li><b>Font-size toggle</b> (12 / 13 / 14px data) in the status bar — the terminal-density accessibility requirement.</li>
+</ul>
+
+<!-- ================= 8. WHY ================= -->
+<h2><span class="no">08 —</span> Why this direction is appropriate for Tailproof</h2>
+<ul>
+<li><b>The user's job is verification, not browsing.</b> A trader checking a token before touching it needs comparable figures, provenance and incompleteness in one eyeful — exactly what terminals are built for. Density here is not decoration; it is the difference between "I saw the number" and "I saw the number, its qualifier, its source and its as-of".</li>
+<li><b>The deterministic engine is the source of truth — the terminal makes that visible.</b> Every panel shows its function code, its source and its rule version. The assistant is one function among eight (<span class="mono">ASK</span>), addressed the same way as the data functions. The hierarchy is structural: data functions first, ASK last in the code list, docked at the bottom. An AI-first layout would invert exactly this.</li>
+<li><b>Honesty is a component, not a disclaimer.</b> PARTIAL / UNKNOWN are cells in the table with reasons beside them; the cap is a mark on the bar with a verbatim caption; the hash-verification limit is stated where the hash appears. This is the terminal convention (a blank cell is never a zero) applied to Tailproof's evidence classifications.</li>
+<li><b>It scales with the product's own workflow.</b> The seven-step workflow maps 1:1 onto function codes, so new capabilities (comparison, history, Telegram) arrive as new codes and tiles, not as redesigns. LSEG's workflow map is the precedent: each step names its app and its question.</li>
+<li><b>It is honest about its own limits.</b> A terminal direction for a product with one window of data and one measurable pool must not pretend to be a live market terminal: no streaming ticks, no price-change colouring, no chart from a single window. The direction shows what the engine actually has — and says where it stops.</li>
+<li><b>It is buildable at $0 with the approved stack.</b> System mono + system sans, hairlines, tables, no webfonts, no chart library, no paid template, no Framer. The whole direction is HTML/CSS the existing Next.js + Tailwind frontend can express with its current primitives.</li>
+</ul>
+<p><b>Risks, stated:</b> density can exclude a first-time reader — mitigated by
+<span class="mono">HELP</span>, the font-size toggle, and the fixed reading order; amber-on-black
+can read as "retro" rather than "professional" — mitigated by keeping the approved
+obsidian/surface/text tokens and using amber only functionally; keyboard-first
+navigation can strand touch users — mitigated by the always-visible command bar and
+44px targets on mobile. If the founder judges these risks too high, the direction
+fails cleanly: it is a proposal, and §9's conflicts are the decision points.</p>
+
+<!-- ================= 9. CONFLICTS ================= -->
+<h2><span class="no">09 —</span> Conflicts with approved tokens / D-31 — explicit note</h2>
+<p>Approved tokens are dark obsidian + lime (<span class="mono">docs/FRONTEND_DESIGN_BRIEF.md</span>
+§2.1–2.3; D-31 point 2: "substantial redesign, keep palette/tokens"). This direction
+<b>proposes changes</b> in the table below. Nothing here is a decision: the founder's
+selection resolves every conflict. Nothing was changed silently.</p>
+<div class="tblwrap"><table>
+<tr><th style="width:24%">Item</th><th>Approved (brief / D-31)</th><th>This direction proposes</th><th>Status</th></tr>
+<tr><td><b>C1 — Accent colour</b></td><td>Electric lime <span class="mono">#B8F36A</span> is the brand accent; lime = primary action, measurable-pool mark, EXACT qualifier (per the Dossier direction's usage rules, consistent with the brief).</td><td>Functional amber <span class="mono">#FFA028</span> takes lime's roles: command input/caret, &lt;GO&gt;, active function code, measurable-pool mark, EXACT qualifier. Lime appears <b>nowhere</b> in this direction.</td><td><span class="tag err">CONFLICT — founder decision required</span></td></tr>
+<tr><td><b>C2 — Teal secondary accent</b></td><td>Electric teal <span class="mono">#63D7C4</span> is the secondary accent (assistant presence, "current/live" markers in the Dossier direction).</td><td>Teal is <b>not used</b>. The assistant is identified by its function code <span class="mono">ASK</span> and its provider tag, not by a colour. Amber is the only accent.</td><td><span class="tag err">CONFLICT — founder decision required</span></td></tr>
+<tr><td><b>C3 — Gradients</b></td><td>Brief §2.3: brand gradient (lime→teal), ambient hero gradient, teal ambient, dark surface gradient, chart-area gradient — disciplined use permitted.</td><td><b>All gradients declined.</b> No brand, ambient, surface or chart gradient anywhere in this direction. Terminal panels are flat black/obsidian.</td><td><span class="tag err">CONFLICT — founder decision required</span></td></tr>
+<tr><td><b>C4 — Panel black</b></td><td>Ground <span class="mono">#080B10</span>, surfaces <span class="mono">#0B1017 / #101720 / #151F2B / #1B2735</span>.</td><td>Terminal panels use pure black <span class="mono">#000000</span> inside the approved obsidian page ground. Surfaces <span class="mono">#0B1017 / #101720</span> kept for chrome (command bar, status bar, panel headers).</td><td><span class="tag warn">MINOR DEVIATION — founder to confirm</span></td></tr>
+<tr><td><b>C5 — Blue / violet data accents</b></td><td>Cool blue <span class="mono">#79AFFF</span>, violet <span class="mono">#A78BFA</span> — data accents, selective use.</td><td>Kept, narrowly: blue for links/info and the OBSERVED tag; violet reserved for data-only use (INFERRED tag). Neither is used as UI chrome.</td><td><span class="tag ok">COMPLIES</span></td></tr>
+<tr><td><b>C6 — Semantic colours</b></td><td>Success <span class="mono">#54D69A</span>, warning <span class="mono">#F2B85B</span>, error <span class="mono">#F17878</span>, info <span class="mono">#79AFFF</span>, unknown <span class="mono">#8793A3</span>; colours describe information states, never token safety.</td><td>Kept verbatim, same hex, same rule. Warning marks PARTIAL/cap; unknown-grey marks UNKNOWN (never red — fixes G16). No up/down red/green anywhere.</td><td><span class="tag ok">COMPLIES</span></td></tr>
+<tr><td><b>C7 — Ground / text tokens</b></td><td>Ground <span class="mono">#080B10</span>, text <span class="mono">#F3F6FA / #A6B2C2 / #778596 / #536170</span>, borders <span class="mono">#202C39 / #293746 / #394B5D</span>.</td><td>Kept verbatim. Borders used as hairlines between panels/rows, not boxes around every element — consistent with the brief's "borders should be restrained".</td><td><span class="tag ok">COMPLIES</span></td></tr>
+<tr><td><b>C8 — Typography</b></td><td>Brief prefers Geist Sans / Geist Mono; paid fonts forbidden.</td><td>System mono stack + system sans (no webfonts, no paid fonts, renders offline). Geist is not bundled here only because this is a self-contained direction file; a built implementation would use Geist Mono/Sans per the brief with these stacks as fallback.</td><td><span class="tag ok">COMPLIES (with fallback noted)</span></td></tr>
+<tr><td><b>C9 — D-31 (2): keep palette/tokens</b></td><td>D-31: "substantial redesign, keep palette/tokens, rethink composition/hierarchy/navigation/workspace/report/visualisation/responsive".</td><td>Composition, hierarchy, navigation, workspace, report and responsive are all rethought per D-31. Palette is <b>partially</b> kept (C5–C8) and <b>deliberately departed from</b> on the accent (C1–C3). The departure is the direction's core bet — terminal-functional amber instead of brand lime — and is flagged here rather than smuggled in.</td><td><span class="tag err">PARTIAL CONFLICT — founder decision required</span></td></tr>
+<tr><td><b>C10 — D-31 (3): no decorative charts</b></td><td>Visualisations must be real retrieved data with time ranges and incompleteness disclosed.</td><td>Complies: coverage bar + composition strip only, both real retrieved data, cap marked, caption verbatim.</td><td><span class="tag ok">COMPLIES</span></td></tr>
+<tr><td><b>C11 — D-31 (4): overview first</b></td><td>Identity / market / liquidity / findings before decimals, duration, API counts.</td><td>Complies: quote strip (identity, liquidity, volume, trades, pools) then findings, then detail. Duration and API counts live only in the status bar.</td><td><span class="tag ok">COMPLIES</span></td></tr>
+<tr><td><b>C12 — D-31 (5): evidence alongside findings</b></td><td>Evidence alongside findings, no tab-hunt.</td><td>Complies: findings rows link to EVID in place; EVID is a tile in the same grid, not a tab; linked selection ties pool → liquidity → evidence.</td><td><span class="tag ok">COMPLIES</span></td></tr>
+<tr><td><b>C13 — D-31 (7): evidence + frozen Signal A</b></td><td>Preserve classifications + frozen Signal A; no unsupported safety/validated claims; JOB facts intact.</td><td>Complies: VERIFIED/OBSERVED/INFERRED/UNKNOWN and EXACT/PARTIAL/CURRENT/UNKNOWN throughout; R 7.257 shown with "no flag", Signal A INCONCLUSIVE/unvalidated; all JOB facts verbatim from the brief.</td><td><span class="tag ok">COMPLIES</span></td></tr>
+<tr><td><b>C14 — Six settled decisions</b></td><td>"measurement scope"; "discovery complete"; "Boundary liquidity" label with T in sub-line; mobile assistant as third standalone phone; D1 hash truncations; D2 caption verbatim.</td><td>All six honoured: scope wording §4.2; "discovery complete" §5.1; "Boundary liquidity" label with T in the sub-line (§4 quote strip + LIQ tile); mobile assistant as third standalone phone (§7); D1 truncations with full SHA-256 in check-job.json (§5.2); D2 caption verbatim in §4 and §7.</td><td><span class="tag ok">COMPLIES</span></td></tr>
+<tr><td><b>C15 — Pending segment-colour mapping</b></td><td>Still pending founder approval; must not be treated as approved or silently locked in.</td><td>Not applied. Composition strip is monochrome graphite + amber measurable mark until the mapping is approved.</td><td><span class="tag ok">COMPLIES — not locked in</span></td></tr>
+</table></div>
+<p><b>The decision this direction asks the founder to make:</b> is the terminal's
+functional amber (C1–C3) worth departing from the approved lime/teal/gradient system,
+or should the terminal structure be kept and re-skinned in lime? The structure
+(command line, tiles, monitor tables, provenance-beside-figures) does not depend on
+amber — a lime-skinned terminal is a coherent fallback if C1 is rejected. What cannot
+be kept under a lime re-skin is the Bloomberg lineage claim: amber <i>is</i> the
+terminal signal. That trade-off is the founder's, not this file's.</p>
+
+<hr class="sep">
+<h3>Data-integrity note — what this file did and did not do</h3>
+<ul>
+<li><b>Real JOB facts used, verbatim:</b> token JOB; mint <span class="mono">9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump</span>; pool <span class="mono">HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8</span> (PumpSwap), created 2026-10-27T19:13:28Z; 17 pools (pump.fun 9, manifest 3, Meteora DAMM v2 2, PumpSwap measurable 1, Orca 1, Meteora 1); boundary liquidity $131,859.82 EXACT; market 999 trades PARTIAL $53,796.66; identity MEDIUM; R = 7.257, no flag, no validated Signal A outcome; T = creation+24h = 2026-10-28T19:13:28Z (arithmetic from the given creation time); caption "Coverage beyond the cap is unknown, not zero." verbatim; investigation id <span class="mono">aa440eb7c9ec487884b20011717af3f9</span> (JOB, completed, from the record cited in memory).</li>
+<li><b>Derived, labelled as derived:</b> T date (creation + 24h); percentage shares of the pool counts (9/17 = 52.9% etc.); the assistant's example answer in §6, which paraphrases the documented relationship between the EXACT boundary measurement and the PARTIAL volume retrieval — presented as a direction mock, not as an engine output.</li>
+<li><b>Not invented:</b> no current price, no FDV, no walk-checklist counts, no LP-event counts, no boundary-transaction signature, no evidence-file hashes or filenames, no second investigation, no OHLCV values. Where the product would show such a value, this file shows "from engine record" or Unknown and says why.</li>
+<li><b>No live requests:</b> no CoinGecko calls, no Gemini calls, no Framer, no commits. No files outside <span class="mono">design/directions-v2/</span> were modified; <span class="mono">web/</span>, <span class="mono">backend/</span>, <span class="mono">src/</span>, <span class="mono">docs/</span>, <span class="mono">design/refined/</span> untouched; no reverted <span class="mono">18d424f</span> / <span class="mono">redesign/frontend-v2</span> work reused.</li>
+<li><b>How this differs from the other directions:</b> vs "The Dossier" (editorial — serif display, margin rail, narrative document, lime/teal, gradients): this direction is a workstation, not a document — command line instead of cover, tiles instead of a single scroll, mono instead of editorial type, amber instead of lime. Vs a restrained-software (Linear/GitHub-style) direction: this one is denser and more tabular (11–13px mono data, 5-cell quote strip, monitor tables with column menus), keyboard-addressed (function codes + F-keys) rather than mouse-navigated, and provenance sits in the row rather than in a tooltip or secondary page.</li>
+</ul>
+<p class="small">TAILPROOF — Analytical Terminal · Direction 1 of 3 · Proposal · 3 Dec 2026 · Branch redesign/product-ux, HEAD e6a2478 · Companion notes: terminal.md</p>
+</body>
+</html>

@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tailproof — Design Direction 2 of 3: Editorial Report</title>
+<style>
+  /* ============================================================
+     TAILPROOF — DIRECTION 2 OF 3: "EDITORIAL REPORT"
+     Proposal file. Not a decision. Light paper direction that
+     CONFLICTS with the approved dark obsidian + lime tokens
+     (docs/FRONTEND_DESIGN_BRIEF.md, D-31). See §9.
+     Self-contained: system font stacks only, no external
+     dependencies, no JavaScript. Renders offline.
+     ============================================================ */
+  :root{
+    --paper:#fbf9f3; --paper-2:#f6f2e7; --paper-3:#fffdf8;
+    --ink:#1c1a17; --ink-2:#4c483f; --muted:#8a8474; --faint:#b3ac9a;
+    --rule:#ddd5c2; --rule-strong:#1c1a17;
+    --accent:#8f2d23; --accent-soft:#f3e3df;
+    --blue:#2f5d8a; --violet:#6b5ca5; --amber:#8a6d1b; --teal:#0f766e; --grey:#6b675e;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif;
+    --sans:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:#efece3;color:var(--ink);font-family:var(--serif);font-size:17px;line-height:1.65;}
+  a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+  a:hover{color:#6d1f17}
+  .page{max-width:1060px;margin:0 auto;background:var(--paper);padding:0 0 80px;border-left:1px solid var(--rule);border-right:1px solid var(--rule)}
+  .inner{max-width:720px;margin:0 auto;padding:0 24px}
+  .wide{max-width:960px;margin:0 auto;padding:0 24px}
+
+  /* ---- masthead ---- */
+  .masthead{border-bottom:3px double var(--ink);padding:26px 24px 18px;text-align:center}
+  .masthead .kicker{font-family:var(--sans);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);font-weight:700}
+  .masthead h1{font-size:44px;line-height:1.05;margin:10px 0 6px;font-weight:600;letter-spacing:-.01em}
+  .masthead .standfirst{font-style:italic;font-size:18px;color:var(--ink-2);max-width:560px;margin:0 auto}
+  .masthead .dateline{font-family:var(--sans);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-top:14px}
+  .masthead .dateline b{color:var(--ink-2)}
+
+  /* ---- status / proposal box ---- */
+  .status{border:1px solid var(--ink);background:var(--paper-3);padding:16px 20px;margin:28px 0 8px;font-family:var(--sans);font-size:13.5px;line-height:1.55}
+  .status b{letter-spacing:.06em}
+  .status .conflict{color:var(--accent);font-weight:700}
+  .status p{margin:6px 0}
+
+  /* ---- contents ---- */
+  .contents{border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:18px 0;margin:26px 0 8px;font-family:var(--sans);font-size:13.5px}
+  .contents h2{font-family:var(--sans);font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
+  .contents ol{margin:0;padding:0;list-style:none;columns:2;column-gap:40px}
+  .contents li{padding:3px 0;border-bottom:1px dotted var(--rule)}
+  .contents li span{float:right;color:var(--muted);font-family:var(--mono);font-size:12px}
+  .contents a{color:var(--ink);text-decoration:none}
+  .contents a:hover{color:var(--accent);text-decoration:underline}
+
+  /* ---- sections ---- */
+  section{margin-top:56px}
+  .folio{font-family:var(--sans);font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--accent);font-weight:700;margin:0 0 6px}
+  h2.sec{font-size:29px;line-height:1.2;margin:0 0 6px;font-weight:600;letter-spacing:-.01em}
+  .sec-sub{font-style:italic;color:var(--ink-2);margin:0 0 18px;font-size:17px}
+  h3{font-size:20px;margin:28px 0 8px;font-weight:600}
+  h4{font-family:var(--sans);font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-2);margin:24px 0 8px}
+  p{margin:0 0 14px}
+  .lede{font-size:19px;line-height:1.6}
+  .small{font-size:14.5px}
+  .sans{font-family:var(--sans)}
+  .mono{font-family:var(--mono);font-size:.86em}
+  .muted{color:var(--muted)}
+  .caption{font-family:var(--sans);font-size:12.5px;line-height:1.5;color:var(--muted);margin:8px 0 0}
+  .caption b{color:var(--ink-2)}
+  sup.fn{font-family:var(--sans);font-size:11px;color:var(--accent);font-weight:700;line-height:0}
+  .rule{border:0;border-top:1px solid var(--rule);margin:28px 0}
+  .rule-strong{border:0;border-top:2px solid var(--ink);margin:28px 0}
+  ul.tight,ol.tight{margin:0 0 14px;padding-left:22px}
+  ul.tight li,ol.tight li{margin-bottom:6px}
+  .keyline{border-top:1px solid var(--ink);padding-top:10px}
+
+  /* ---- classification chips: text + mark, never filled pills ---- */
+  .cls{font-family:var(--sans);font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;white-space:nowrap}
+  .cls.verified{color:var(--ink)} .cls.observed{color:var(--blue)} .cls.inferred{color:var(--violet)} .cls.unknown{color:var(--grey)}
+  .cls.exact{color:var(--ink)} .cls.approx{color:var(--violet)} .cls.partial{color:var(--amber)} .cls.current{color:var(--teal)} .cls.unavail{color:var(--grey)}
+  .cls .mark{font-size:10px}
+
+  /* ---- specimen frames ---- */
+  .specimen{border:1px solid var(--ink);background:var(--paper-3);margin:22px 0 8px}
+  .specimen > .spec-label{display:flex;justify-content:space-between;gap:12px;background:var(--ink);color:#f5f1e6;font-family:var(--sans);font-size:11px;letter-spacing:.14em;text-transform:uppercase;padding:8px 14px}
+  .specimen > .spec-label span:last-child{letter-spacing:.02em;text-transform:none;color:#cfc8b8}
+  .specimen > .spec-body{padding:22px 24px 26px}
+  .specimen .note{font-family:var(--sans);font-size:12.5px;color:var(--muted);padding:0 24px 16px;line-height:1.5}
+  .specimen .note b{color:var(--ink-2)}
+
+  /* ---- report mock (desktop) ---- */
+  .report-mast{border-bottom:1px solid var(--ink);padding-bottom:14px;margin-bottom:0}
+  .report-mast .rk{font-family:var(--sans);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);font-weight:700}
+  .report-mast h3{font-size:34px;line-height:1.12;margin:8px 0 6px}
+  .report-mast .deck{font-style:italic;font-size:17px;color:var(--ink-2);margin:0}
+  .report-mast .meta{font-family:var(--sans);font-size:12px;color:var(--muted);margin-top:12px;line-height:1.7}
+  .report-mast .meta b{color:var(--ink-2)}
+  .report-cols{display:grid;grid-template-columns:1fr 190px;gap:28px;margin-top:0}
+  .report-cols .margin-note{border-left:2px solid var(--accent);padding:2px 0 2px 12px;margin-top:6px;font-family:var(--sans);font-size:12.5px;line-height:1.55;color:var(--ink-2)}
+  .report-cols .margin-note b{display:block;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin-bottom:4px}
+  .report-cols .margin-note a{font-weight:600}
+  .report-cols .margin-note .q{font-style:italic;font-family:var(--serif);font-size:13.5px;color:var(--ink)}
+  .finding{display:grid;grid-template-columns:44px 1fr;gap:14px;padding:16px 0;border-top:1px solid var(--rule)}
+  .finding:first-of-type{border-top:0}
+  .finding .num{font-size:30px;line-height:1;color:var(--accent);font-weight:600}
+  .finding h4{font-family:var(--serif);font-size:18px;letter-spacing:0;text-transform:none;color:var(--ink);margin:0 0 4px;font-weight:600}
+  .finding p{font-size:15.5px;line-height:1.6;margin:0 0 6px}
+  .finding .ev{font-family:var(--sans);font-size:12px;color:var(--muted);line-height:1.6}
+  .finding .ev b{color:var(--ink-2)}
+  .figline{font-family:var(--sans);font-size:13px;line-height:1.6}
+
+  /* ---- tables set in running text ---- */
+  table{width:100%;border-collapse:collapse;font-family:var(--sans);font-size:13.5px;line-height:1.5;margin:14px 0 6px}
+  caption{caption-side:top;text-align:left;font-family:var(--sans);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-2);font-weight:700;padding:0 0 8px;border-bottom:2px solid var(--ink)}
+  th{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);text-align:left;font-weight:700;padding:8px 10px 8px 0;border-bottom:1px solid var(--ink);vertical-align:bottom}
+  td{padding:9px 10px 9px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  tr:last-child td{border-bottom:1px solid var(--ink)}
+  tbody tr:hover td{background:#f6f1e4}
+  td .sub{display:block;font-size:12px;color:var(--muted)}
+  .ticked{color:var(--ink);font-weight:700}
+  .dash{color:var(--muted)}
+  details{border-top:1px solid var(--rule)}
+  details summary{cursor:pointer;font-family:var(--sans);font-size:13px;font-weight:700;color:var(--accent);padding:10px 0;list-style:none}
+  details summary::-webkit-details-marker{display:none}
+  details summary::before{content:"＋ ";font-weight:400}
+  details[open ] summary::before{content:"－ "}
+  details .detail{font-family:var(--sans);font-size:13px;line-height:1.6;padding:0 0 14px;color:var(--ink-2)}
+  details .detail code{font-family:var(--mono);font-size:12px;word-break:break-all}
+
+  /* ---- footnotes / endnotes ---- */
+  .footnotes{border-top:1px solid var(--ink);margin-top:26px;padding-top:12px;font-family:var(--sans);font-size:12.5px;line-height:1.6;color:var(--ink-2)}
+  .footnotes ol{margin:0;padding-left:18px}
+  .footnotes li{margin-bottom:8px}
+  .footnotes li::marker{color:var(--accent);font-weight:700}
+  .footnotes code{font-family:var(--mono);font-size:11.5px;word-break:break-all}
+
+  /* ---- key figures: a ruled table, not metric cards ---- */
+  .keyfig td:first-child{font-weight:700}
+  .keyfig .fig{font-family:var(--serif);font-size:21px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+  /* ---- home mock ---- */
+  .home-mast{text-align:left;border-bottom:1px solid var(--ink);padding-bottom:16px}
+  .home-mast .rk{font-family:var(--sans);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);font-weight:700}
+  .home-mast h3{font-size:36px;line-height:1.1;margin:10px 0 8px}
+  .home-mast p{font-style:italic;color:var(--ink-2);margin:0;font-size:17px}
+  .mintline{display:flex;gap:0;margin:20px 0 6px;border:1px solid var(--ink);background:#fff}
+  .mintline input{flex:1;border:0;background:transparent;font-family:var(--mono);font-size:13px;padding:14px;color:var(--ink);min-width:0}
+  .mintline input:focus{outline:2px solid var(--accent);outline-offset:-2px}
+  .mintline button{border:0;border-left:1px solid var(--ink);background:var(--ink);color:#f5f1e6;font-family:var(--sans);font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:0 22px;cursor:pointer}
+  .askline{font-family:var(--sans);font-size:13px;color:var(--ink-2);margin:10px 0 4px}
+  .askline a{margin-right:16px}
+  .recent{list-style:none;margin:14px 0 0;padding:0;font-family:var(--sans);font-size:13.5px}
+  .recent li{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-top:1px solid var(--rule)}
+  .recent li:last-child{border-bottom:1px solid var(--ink)}
+  .recent .mono{font-size:12px}
+  .recent .rmeta{color:var(--muted);font-size:12px;white-space:nowrap}
+
+  /* ---- type scale specimen ---- */
+  .typespec{border-top:1px solid var(--ink)}
+  .typespec .row{display:grid;grid-template-columns:170px 1fr;gap:16px;padding:12px 0;border-bottom:1px solid var(--rule);align-items:baseline}
+  .typespec .lbl{font-family:var(--sans);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+  .typespec .lbl code{display:block;letter-spacing:0;text-transform:none;color:var(--ink-2);font-size:11px;margin-top:2px}
+
+  /* ---- token swatches ---- */
+  .swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;font-family:var(--sans);font-size:12px;margin:14px 0}
+  .sw{border:1px solid var(--rule);background:#fff}
+  .sw i{display:block;height:44px;border-bottom:1px solid var(--rule)}
+  .sw span{display:block;padding:7px 9px;line-height:1.45}
+  .sw b{display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+  .sw code{font-family:var(--mono);font-size:11px;color:var(--muted)}
+
+  /* ---- phone frames ---- */
+  .phones{display:flex;gap:28px;flex-wrap:wrap;justify-content:center;margin:22px 0 8px}
+  .phone-wrap{width:360px;flex:0 0 auto}
+  .phone-wrap .plabel{font-family:var(--sans);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-2);font-weight:700;margin:0 0 8px;text-align:center}
+  .phone-wrap .plabel span{color:var(--accent)}
+  .phone{width:360px;border:2px solid var(--ink);background:var(--paper-3);font-family:var(--serif);font-size:15px;line-height:1.6;overflow:hidden}
+  .phone .p-top{border-bottom:3px double var(--ink);padding:12px 16px 10px;text-align:center}
+  .phone .p-top .k{font-family:var(--sans);font-size:9.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--accent);font-weight:700}
+  .phone .p-top .t{font-size:19px;font-weight:600;margin:3px 0 0;line-height:1.2}
+  .phone .p-body{padding:14px 16px 18px}
+  .phone .p-body h5{font-size:17px;margin:0 0 4px;font-weight:600}
+  .phone .p-body p{font-size:14.5px;margin:0 0 10px}
+  .phone .p-kicker{font-family:var(--sans);font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--accent);font-weight:700;margin:0 0 4px}
+  .phone .p-meta{font-family:var(--sans);font-size:11px;color:var(--muted);line-height:1.6;margin:0 0 10px}
+  .phone .p-rule{border:0;border-top:1px solid var(--rule);margin:12px 0}
+  .phone .p-finding{display:grid;grid-template-columns:26px 1fr;gap:10px;padding:10px 0;border-top:1px solid var(--rule)}
+  .phone .p-finding .n{font-size:20px;color:var(--accent);font-weight:600;line-height:1.1}
+  .phone .p-finding h6{font-size:15px;margin:0 0 2px;font-weight:600}
+  .phone .p-finding p{font-size:13.5px;margin:0}
+  .phone .p-row{font-family:var(--sans);font-size:13px;padding:10px 0;border-top:1px solid var(--rule)}
+  .phone .p-row b{display:block;font-size:13px}
+  .phone .p-row .sub{color:var(--muted);font-size:12px}
+  .phone .p-row .fig{font-family:var(--serif);font-size:19px;font-weight:600;font-variant-numeric:tabular-nums}
+  .phone .p-ask{border:1px solid var(--ink);background:var(--accent-soft);padding:12px 14px;font-family:var(--sans);font-size:13px;line-height:1.55;margin:12px 0}
+  .phone .p-ask b{display:block;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);margin-bottom:5px}
+  .phone .p-nav{display:flex;border-top:2px solid var(--ink);font-family:var(--sans);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+  .phone .p-nav span{flex:1;text-align:center;padding:11px 0;border-right:1px solid var(--rule)}
+  .phone .p-nav span:last-child{border-right:0}
+  .phone .p-nav .on{color:var(--accent)}
+  .phone .chat{font-family:var(--sans);font-size:13.5px;line-height:1.6}
+  .phone .msg{margin:0 0 12px}
+  .phone .msg .who{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:var(--muted);margin-bottom:3px}
+  .phone .msg.user .who{color:var(--accent)}
+  .phone .msg .bubble{border:1px solid var(--rule);background:#fff;padding:10px 12px}
+  .phone .msg.assistant .bubble{border-left:2px solid var(--accent);background:var(--paper-2)}
+  .phone .msg .evline{font-size:11.5px;color:var(--muted);margin-top:5px}
+  .phone .msg .evline b{color:var(--ink-2)}
+  .phone .composer{display:flex;border:1px solid var(--ink);background:#fff;margin-top:4px}
+  .phone .composer input{flex:1;border:0;padding:11px 12px;font-family:var(--sans);font-size:13px;min-width:0}
+  .phone .composer button{border:0;border-left:1px solid var(--ink);background:var(--ink);color:#f5f1e6;font-family:var(--sans);font-size:12px;font-weight:700;padding:0 16px}
+  .phone .chips{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+  .phone .chips span{border:1px solid var(--ink);font-family:var(--sans);font-size:12px;padding:7px 10px;background:#fff}
+
+  /* ---- conflict table ---- */
+  .conflict-box{border:2px solid var(--accent);background:#fdf6f3;padding:18px 20px;margin:20px 0;font-family:var(--sans);font-size:13.5px;line-height:1.6}
+  .conflict-box h3{font-family:var(--sans);font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--accent);margin:0 0 10px}
+  .conflict-box p{margin:0 0 10px}
+  .conflict-box ul{margin:0 0 10px;padding-left:20px}
+  .conflict-box li{margin-bottom:6px}
+  .conflict-box code{font-family:var(--mono);font-size:12px}
+
+  .callout{border-left:3px solid var(--ink);padding:4px 0 4px 16px;margin:18px 0;font-style:italic;color:var(--ink-2)}
+  .checklist{list-style:none;padding:0;margin:0 0 14px;font-family:var(--sans);font-size:13.5px;line-height:1.6}
+  .checklist li{padding:5px 0 5px 26px;position:relative}
+  .checklist li::before{content:"—";position:absolute;left:0;color:var(--accent);font-weight:700}
+  footer.colophon{border-top:3px double var(--ink);margin-top:64px;padding-top:16px;font-family:var(--sans);font-size:12px;color:var(--muted);line-height:1.7}
+  footer.colophon b{color:var(--ink-2)}
+  @media (max-width:760px){
+    .masthead h1{font-size:32px}
+    .report-cols{grid-template-columns:1fr}
+    .report-cols .margin-note{margin:0 0 18px}
+    .contents ol{columns:1}
+    .swatches{grid-template-columns:repeat(2,1fr)}
+    .typespec .row{grid-template-columns:1fr;gap:2px}
+    .phone-wrap{width:100%;max-width:360px}
+    .phone{width:100%}
+    .specimen > .spec-body{padding:18px 16px 22px}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ======================= MASTHEAD ======================= -->
+  <header class="masthead">
+    <div class="kicker">Tailproof &nbsp;·&nbsp; Design Direction 2 of 3</div>
+    <h1>The Editorial Report</h1>
+    <p class="standfirst">A token investigation set like a piece of financial research: paper, ink, numbered findings, tables in running text, and evidence you can check — not a dashboard that happens to have words on it.</p>
+    <div class="dateline">Proposal &nbsp;·&nbsp; 3 December 2026 &nbsp;·&nbsp; <b>Not a decision</b> &nbsp;·&nbsp; Direction file — no production code</div>
+  </header>
+
+  <div class="inner">
+    <div class="status" role="note">
+      <p><b>STATUS — READ FIRST.</b> This is a <b>proposal</b>. The founder selects the direction; selection resolves conflicts. Nothing in this file changes an approved token, a decision, or the engine.</p>
+      <p><span class="conflict">CONFLICT, STATED PLAINLY:</span> this direction is deliberately <b>light</b> — paper background, ink text, one oxide-red accent. The approved tokens (<i>docs/FRONTEND_DESIGN_BRIEF.md</i> §2, D-31) are <b>dark obsidian + electric lime</b>. The two cannot both be true. If the founder selects this direction, the tokens would need <b>re-approval</b> — see §9 for exactly what changes and what survives regardless.</p>
+      <p><b>DATA.</b> Every figure in the specimens below is a documented JOB fact (see Appendix). Nothing is invented. Where this file does not know something — JOB&rsquo;s recorded verdict, the boundary transaction hash, evidence filenames — it says so instead of filling the gap.</p>
+    </div>
+
+    <nav class="contents" aria-label="Contents">
+      <h2>Contents</h2>
+      <ol>
+        <li><a href="#s1">1 &nbsp;References examined — and what could not be read</a> <span>§1</span></li>
+        <li><a href="#s2">2 &nbsp;Typography &amp; colour</a> <span>§2</span></li>
+        <li><a href="#s3">3 &nbsp;Navigation &amp; page structure</a> <span>§3</span></li>
+        <li><a href="#s4">4 &nbsp;The investigation report</a> <span>§4</span></li>
+        <li><a href="#s5">5 &nbsp;Pools &amp; evidence, as tables</a> <span>§5</span></li>
+        <li><a href="#s6">6 &nbsp;The assistant, as marginalia</a> <span>§6</span></li>
+        <li><a href="#s7">7 &nbsp;Desktop &amp; mobile behaviour</a> <span>§7</span></li>
+        <li><a href="#s8">8 &nbsp;Why this direction fits Tailproof</a> <span>§8</span></li>
+        <li><a href="#s9">9 &nbsp;Conflicts with approved tokens / D-31</a> <span>§9</span></li>
+        <li><a href="#appx">Appendix &nbsp;Data provenance</a> <span>A</span></li>
+      </ol>
+    </nav>
+  </div>
+
+  <!-- ======================= §1 REFERENCES ======================= -->
+  <div class="inner">
+  <section id="s1">
+    <p class="folio">§1 — Sources</p>
+    <h2 class="sec">References examined — and what could not be read</h2>
+    <p class="sec-sub">Four real publications, examined on 3 December 2026. What follows is what was actually read, not what the publications are reputed to look like.</p>
+
+    <h3>1. Financial Times &amp; FT Alphaville</h3>
+    <p><b>Examined:</b> the live FT Alphaville Substack About page (<span class="mono">ftav.substack.com/about</span> — opened and read in full); a complete Alphaville article, &ldquo;The quality of quantity at Netflix&rdquo; by Jamie Powell, 19 October 2018, as reproduced on Scribd; and four independent design-system measurements of ft.com (webdesignhot, getappdesign, design.withfudge, designbycurio), all agreeing on the same facts.</p>
+    <p><b>What was established:</b> salmon-pink paper (<span class="mono">#fff1e5</span>, in print since 1893) as the single most identifying brand asset; Financier Display serif for headlines with a separate Financier Text serif for body copy, Metric sans for interface text; claret (<span class="mono">#990f3d</span>) and teal (<span class="mono">#0d7680</span>) used sparingly; hairline rules instead of boxes — stories are separated by headline size and thin rules, never cards; the Alphaville article structure itself: section label, headline, dateline, byline, one-sentence standfirst (&ldquo;Only one metric seems to matter to Netflix investors: subscriber numbers&rdquo;), short sub-headed sections, a numbered method written out in prose (take average revenue → multiply by gross margin → divide by churn), and a &ldquo;Related Links&rdquo; block at the foot.</p>
+    <p><b>What could NOT be read:</b> no live ft.com article page — <span class="mono">ft.com</span> is blocked for text fetch in this environment, and FT articles are paywalled. The typography and colour facts above come from the design-system measurements and the reproduced Alphaville article, not from a live article page. Nothing is claimed from a page that was not opened.</p>
+
+    <h3>2. The Economist</h3>
+    <p><b>Examined:</b> The Economist Brand Guidelines (January 2017, via docslib); a full typography guide to the Economist&rsquo;s type system; a 2014 brand book (FlipHTML5); and an Economist-style editorial HTML specification. All agree: Econ Sans for headlines and navigation, Econ Serif (based on Plantin) for body text; one accent, Economist Red (<span class="mono">#E3120B</span>), &ldquo;used as a scalpel, not a paintbrush&rdquo;; flat surfaces — zero shadows, zero rounded corners, &ldquo;pure print DNA&rdquo;; strong horizontal rules replacing card shadows as dividers; unsigned articles speaking in one collective voice; section eyebrows in red capitals; drop caps on feature opens; editorial density higher than typical web design.</p>
+    <p><b>What could NOT be read:</b> no live economist.com article — paywalled, and not opened. The patterns below are drawn from the brand guidelines and typography documentation, not from a live article.</p>
+
+    <h3>3. BIS Quarterly Review (Bank for International Settlements)</h3>
+    <p><b>Examined:</b> the text of the June 2024, March 2024, September 2022 and June 2026 issues (<span class="mono">bis.org</span> PDFs, publicly available, read via text extraction).</p>
+    <p><b>What was established:</b> the purest research-report structure in this set. A contents page with dotted leaders and page numbers; chapters in a fixed order (market developments first, then special features, then technical annex, references, endnotes, appendix); &ldquo;Box A / Box B / Box C&rdquo; side-explanations set inside the running text; a standing &ldquo;Notations used in this Review&rdquo; page that defines missing data in print — &ldquo;&hellip; not available&rdquo;, &ldquo;. not applicable&rdquo;, &ldquo;– nil or negligible&rdquo;, &ldquo;Differences in totals are due to rounding&rdquo; — i.e. incompleteness is a defined, typeset convention, not an apology; graphs and tables each carry their own source line; a technical annex explains every graph and table at the end of the chapter.</p>
+
+    <h3>4. Messari research reports (crypto research notes)</h3>
+    <p><b>Examined:</b> the Messari Livepeer Q4 2023 Brief (public PDF, via Blockworks) and the Messari OmiseGO profile (public PDF, 2018), plus a description of Messari&rsquo;s diligence-report methodology.</p>
+    <p><b>What was established:</b> the closest existing analogue to what a Tailproof report is. Title page with analyst byline and date; &ldquo;Key Insights&rdquo; as a short bulleted summary up front; a contents page with page numbers; a Primer; a Key Metrics table; Performance Analysis and Qualitative Analysis as numbered sections; a Closing Summary; and a disclosure footer on page one (&ldquo;This report was commissioned by Livepeer, Inc. All content was produced independently&hellip; This report is meant for informational purposes only. It is not meant to serve as investment advice&rdquo;). Definitions are consistent across reports and published, so a reader can disagree with a choice and see exactly what was chosen. The OmiseGO profile pairs a two-column &ldquo;Project Overview / Token Overview&rdquo; fact table with running text — the fact table beside the prose, not instead of it.</p>
+
+    <h3>Patterns taken — specific, not atmospheric</h3>
+    <ul class="tight">
+      <li><b>Serif display + serif body, sans only for apparatus.</b> FT (Financier Display + Financier Text) and the Economist (Econ Serif body) both set the words you read in serif; the sans is reserved for labels, metadata and tables. Tailproof&rsquo;s report should read the same way: the argument in serif, the apparatus in sans.</li>
+      <li><b>Rules, not boxes.</b> FT, Economist and BIS all separate content with hairlines and type size. Nothing in this direction is a rounded card. A section is a rule and a heading.</li>
+      <li><b>One accent, used as a scalpel.</b> Economist Red appears only where attention must go; FT claret only punctuates. This direction&rsquo;s single oxide-red accent marks kickers, section numerals and the assistant&rsquo;s marginalia — nowhere else.</li>
+      <li><b>Structure that earns trust: observation → interpretation → evidence → limitation.</b> Alphaville&rsquo;s Netflix piece states the observation, shows the method in numbered prose, then argues the limit. BIS puts the limit in a defined notation. Messari puts Key Insights first and the method in the open. The Tailproof finding below follows that exact shape.</li>
+      <li><b>Evidence as footnotes and endnotes, numbered, checkable.</b> BIS endnotes and references; Messari&rsquo;s source lines under tables. In this direction a claim carries a superscript number; the proof lives at the foot of the section (§4) and the full evidence record at the foot of the report (§5). Evidence is never a separate room you have to visit, and never a collapsed widget you have to hunt for.</li>
+      <li><b>Tables set in running text, with the source line attached.</b> BIS tables carry their source beneath them; Messari&rsquo;s Key Metrics table sits inside the argument. Pool and evidence tables in §5 are introduced by a sentence, followed by a source line — never a dashboard grid.</li>
+      <li><b>Uncertainty written as a convention, not a warning.</b> BIS&rsquo;s notations page (&ldquo;&hellip; not available&rdquo;) and Messari&rsquo;s published definitions are the model for Tailproof&rsquo;s UNKNOWN / PARTIAL / UNAVAILABLE: a defined vocabulary, typeset in place, attached to the figure it qualifies.</li>
+      <li><b>A contents page and a technical annex.</b> BIS and Messari both open with contents and close with method. Tailproof&rsquo;s report opens with numbered findings and closes with &ldquo;How this was measured&rdquo; — the method, the rules version, the window, the cap — so a later reader can re-check the work.</li>
+    </ul>
+    <p class="small muted">Deliberately <b>not</b> taken: the FT&rsquo;s salmon ground (too identifying — it would read as the FT, not Tailproof); the Economist&rsquo;s red block masthead (a brand device, not a pattern); BIS&rsquo;s institutional density (a quarterly review is read at a desk, Tailproof is read on a phone too); Messari&rsquo;s commissioned-report framing (Tailproof investigations are not commissioned and carry no sponsor disclosure).</p>
+  </section>
+  </div>
+
+  <!-- ======================= §2 TYPE & COLOUR ======================= -->
+  <div class="inner">
+  <section id="s2">
+    <p class="folio">§2 — Tokens (proposed)</p>
+    <h2 class="sec">Typography &amp; colour</h2>
+    <p class="sec-sub">Paper, ink, one accent. Type does the hierarchy; colour does almost nothing.</p>
+
+    <h3>Colour — light paper tokens</h3>
+    <p>These tokens <b>replace</b> the approved dark tokens if — and only if — the founder selects this direction (§9). They are shown here so the conflict is visible, not decided.</p>
+    <div class="swatches">
+      <div class="sw"><i style="background:#fbf9f3"></i><span><b>Paper</b><code>#FBF9F3</code><br>page ground</span></div>
+      <div class="sw"><i style="background:#fffdf8"></i><span><b>Paper raised</b><code>#FFFDF8</code><br>specimens, inputs</span></div>
+      <div class="sw"><i style="background:#1c1a17"></i><span><b>Ink</b><code>#1C1A17</code><br>headlines, rules</span></div>
+      <div class="sw"><i style="background:#8f2d23"></i><span><b>Oxide red</b><code>#8F2D23</code><br>sole accent</span></div>
+      <div class="sw"><i style="background:#4c483f"></i><span><b>Ink secondary</b><code>#4C483F</code><br>body-adjacent text</span></div>
+      <div class="sw"><i style="background:#8a8474"></i><span><b>Muted</b><code>#8A8474</code><br>captions, meta</span></div>
+      <div class="sw"><i style="background:#ddd5c2"></i><span><b>Hairline</b><code>#DDD5C2</code><br>rules, row separators</span></div>
+      <div class="sw"><i style="background:#f6f2e7"></i><span><b>Paper deep</b><code>#F6F2E7</code><br>margin notes, tables hover</span></div>
+    </div>
+    <p><b>Classification colours (light mode, text + mark only — never filled pills, never a coloured background):</b>
+    <span class="cls verified">● Verified</span> ink &nbsp;·&nbsp;
+    <span class="cls observed">● Observed</span> <span style="color:var(--blue)">#2F5D8A</span> &nbsp;·&nbsp;
+    <span class="cls inferred">◐ Inferred</span> <span style="color:var(--violet)">#6B5CA5</span> &nbsp;·&nbsp;
+    <span class="cls unknown">○ Unknown</span> grey. &nbsp;
+    <b>Data states:</b> <span class="cls exact">Exact</span> ink bold &nbsp;·&nbsp;
+    <span class="cls approx">Approximate</span> violet &nbsp;·&nbsp;
+    <span class="cls partial">Partial</span> <span style="color:var(--amber)">#8A6D1B</span> &nbsp;·&nbsp;
+    <span class="cls current">Current</span> <span style="color:var(--teal)">#0F766E</span> &nbsp;·&nbsp;
+    <span class="cls unavail">Unavailable</span> grey. UNKNOWN is grey with an open circle — it must never wear the error colour (cf. UX_GAPS G16: the current UI maps UNKNOWN to red). Colour never carries meaning alone: every state is also a word.</p>
+    <p class="small"><b>No gradients, no glow, no shadows, no rounded corners.</b> The FT and the Economist both prove that authority on paper comes from type and rules, not effects. The banned pattern (dark backgrounds, neon accents, glowing gradients, oversized hero headings, rounded cards, floating chat) is absent by construction: there is nothing here for it to attach to.</p>
+
+    <h3>Type scale — the editorial move</h3>
+    <p>System font stacks only, so the file renders offline and the production build needs no font download. Free licensed alternatives (Source Serif 4, Newsreader, Spectral) could replace Georgia later; the stacks below are the fallback either way.</p>
+    <div class="typespec">
+      <div class="row"><div class="lbl">Masthead / report title<code>Serif 34–44px · 600 · −0.01em</code></div><div style="font-size:34px;line-height:1.15;font-weight:600">JOB — Investigation Report</div></div>
+      <div class="row"><div class="lbl">Section heading<code>Serif 29px · 600</code></div><div style="font-size:29px;font-weight:600;line-height:1.2">Findings, in the order they were established</div></div>
+      <div class="row"><div class="lbl">Standfirst / deck<code>Serif italic 17–18px</code></div><div style="font-style:italic;font-size:17px;color:var(--ink-2)">Seventeen pools were found. One could be measured. The boundary liquidity is exact; the trading volume is not complete.</div></div>
+      <div class="row"><div class="lbl">Body / argument<code>Serif 17px · 1.65 · max ~68ch</code></div><div>Boundary liquidity was measured at T, the point 24 hours after the pool was created. The measurement is classified EXACT under rules v2026-12-03.3, which means the walk over the vaults completed and no deposit was detected after the boundary.</div></div>
+      <div class="row"><div class="lbl">Kicker / folio<code>Sans 11px · 700 · 0.2em · uppercase</code></div><div class="sans" style="font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--accent);font-weight:700">§4 — Pools &nbsp;·&nbsp; Tailproof</div></div>
+      <div class="row"><div class="lbl">Tables, labels, meta<code>Sans 12–13.5px · tabular-nums</code></div><div class="sans" style="font-size:13.5px">Boundary liquidity <b style="font-variant-numeric:tabular-nums">$131,859.82</b> &nbsp;<span class="cls exact">Exact</span> &nbsp;·&nbsp; 999 trades &nbsp;<span class="cls partial">Partial</span></div></div>
+      <div class="row"><div class="lbl">Identifiers<code>Mono 12–13px · break-all · copy</code></div><div class="mono" style="font-size:13px">9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump</div></div>
+      <div class="row"><div class="lbl">Caption / provenance<code>Sans 12.5px · muted</code></div><div class="sans" style="font-size:12.5px;color:var(--muted)">Source: CoinGecko trades/range, pool HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8. Coverage beyond the cap is unknown, not zero.</div></div>
+    </div>
+    <p class="caption"><b>Rule:</b> serif for the argument, sans for the apparatus, mono for identifiers. Uppercase is reserved for kickers, folios and classification chips only. Figures use tabular numerals so columns of prices stay aligned.</p>
+  </section>
+  </div>
+
+  <!-- ======================= §3 NAV & STRUCTURE ======================= -->
+  <div class="inner">
+  <section id="s3">
+    <p class="folio">§3 — Structure</p>
+    <h2 class="sec">Navigation &amp; page structure</h2>
+    <p class="sec-sub">A report has a masthead, a contents page and numbered sections. It does not have a sidebar, a tab bar, or a dashboard grid.</p>
+    <h3>The whole product, in three printed forms</h3>
+    <ul class="tight">
+      <li><b>Home — the front page.</b> Masthead, one headline, one standfirst, the mint form as the lead story, example questions as text links, recent investigations as a ruled list, and a &ldquo;How to read a report&rdquo; disclosure at the foot. No statistics, no decorative cards, no explainer grid. See the specimen in §4.</li>
+      <li><b>Investigation — the report.</b> Fixed order, desktop and mobile alike: masthead → verdict → key figures (a ruled table, §4) → 01 Findings → 02 Identity → 03 Market → 04 Pools → 05 Liquidity → 06 Evidence → 07 Unknowns &amp; limitations → How this was measured (method annex). The order never changes; layout adapts, order does not.</li>
+      <li><b>History — the index.</b> A ruled index of past investigations: token, mint (truncated, copy), date, verdict line, duration in the footer only. Search and filter as plain ruled controls at the top; pagination as &ldquo;Earlier investigations →&rdquo; at the foot. No cards.</li>
+    </ul>
+    <h3>Navigation is the document</h3>
+    <p>There is no sidebar. The top masthead carries four items — <b>Tailproof</b> (wordmark), <b>Investigate</b>, <b>Recent</b>, <b>About</b> — plus a disabled-but-visible <b>Compare — Soon</b> entry (P1, route not built; shown honestly as unavailable, never as working). Inside a report, navigation is a <b>contents list</b> at the top and a slim folio line under the masthead (&ldquo;01 Findings · 02 Identity · 03 Market · 04 Pools · 05 Liquidity · 06 Evidence&rdquo;) that jumps within the page and marks the section in view. A &ldquo;Back to contents ↑&rdquo; link closes every section. This answers UX_GAPS G23 (no navigation for the long single scroll) with the document&rsquo;s own apparatus, not with app chrome.</p>
+    <p><b>Running state.</b> While an investigation runs, the page is a report with its headline unwritten: the masthead reads &ldquo;Investigation in progress — identity not yet established&rdquo; (never &ldquo;Unknown token&rdquo;, cf. G18), and the stages — Identity → Market → Liquidity → Classification — are printed as a contents list with each stage ticked as it completes (cf. G21). The reader watches the report being written, in its own order.</p>
+    <p><b>Data sources, named where they fail.</b> No standing provider-status line — backend health is internal operational detail, not customer-facing content, so G20 is deliberately not implemented. The colophon under the masthead lists the data sources the report draws on (CoinGecko market data; Solana on-chain evidence). If a source fails, it is named at the figure its failure leaves unavailable — an evidence limitation in place, never silently degraded and never a status dashboard. This is the BIS notations page applied to the live product: missing data is defined, not hidden.</p>
+  </section>
+  </div>
+
+  <!-- ======================= §4 REPORT ======================= -->
+  <div class="wide">
+  <section id="s4">
+    <div class="inner">
+    <p class="folio">§4 — The report</p>
+    <h2 class="sec">How the investigation report would look</h2>
+    <p class="sec-sub">Desktop specimen, set in the direction. Every figure below is a documented JOB fact; the specimen is the direction, the facts are the product&rsquo;s. Read the notes under each specimen — they are part of the direction.</p>
+    </div>
+
+    <!-- HOME SPECIMEN -->
+    <div class="specimen">
+      <div class="spec-label"><span>Desktop · 1280px — Home / front page</span><span>Specimen A</span></div>
+      <div class="spec-body">
+        <div class="home-mast">
+          <div class="rk">Tailproof &nbsp;·&nbsp; Solana token intelligence</div>
+          <h3>Investigate a token.<br>See the evidence, not just a verdict.</h3>
+          <p>The engine measures what can be measured, labels what it cannot, and shows its work. No scores. No validated-signal claims. No safety verdicts.</p>
+        </div>
+        <div class="mintline">
+          <input type="text" value="9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump" readonly aria-label="Token mint (specimen)">
+          <button type="button">Investigate</button>
+        </div>
+        <p class="askline">Ask a question with it — <a href="#s6">What do we know about this token?</a> <a href="#s6">What is happening with its liquidity?</a> <a href="#s6">Which pools matter most?</a></p>
+        <h4>Recent investigations</h4>
+        <ul class="recent">
+          <li><span><b>JOB</b> &nbsp;<span class="mono">9Pq7aL…ypump</span></span><span class="rmeta">3 Dec 2026 · completed · see report ↓</span></li>
+        </ul>
+        <p class="caption" style="margin-top:14px"><b>Note on this specimen:</b> the mint above is the real JOB mint, filled in as the demo. The verdict line is deliberately absent from the recent row — JOB&rsquo;s recorded verdict was not stated in the direction brief, and this file does not invent one. In production the verdict renders verbatim from the engine record.</p>
+      </div>
+      <p class="note"><b>Home, as a front page:</b> the mint input is the lead story — large, ruled, full-width, with the action attached. Example questions are text links that start an investigation and open the assistant with that question (one tap, not two — cf. UX_GAPS MintForm note). Recent investigations are rows, not cards. The &ldquo;How to read a report&rdquo; disclosure sits at the foot of the page, in full, once — not scattered as disclaimers.</p>
+    </div>
+
+    <!-- REPORT SPECIMEN -->
+    <div class="specimen">
+      <div class="spec-label"><span>Desktop · 1280px — Investigation report (JOB)</span><span>Specimen B</span></div>
+      <div class="spec-body">
+        <div class="report-mast">
+          <div class="rk">Tailproof Investigation Report</div>
+          <h3>JOB</h3>
+          <p class="deck">Seventeen pools were found. One could be measured. The boundary liquidity is exact; the trading volume is not complete.</p>
+          <p class="meta"><b>Mint</b> <span class="mono">9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump</span> &nbsp;·&nbsp; <b>Pool measured</b> <span class="mono">HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8</span> (PumpSwap) &nbsp;·&nbsp; <b>Pool created</b> 27 Oct 2026, 19:13:28 UTC &nbsp;·&nbsp; <b>Investigation</b> 3 Dec 2026</p>
+          <p class="meta"><b>Verdict — engine record:</b> <i>[rendered verbatim from the engine record in production — not stated in this direction brief and not filled in here.]</i></p>
+        </div>
+
+        <table class="keyfig">
+          <caption>Key figures — at a glance</caption>
+          <tr><th scope="col">Measure</th><th scope="col" class="num">Figure</th><th scope="col">State</th><th scope="col">What it means</th></tr>
+          <tr><td>Boundary liquidity</td><td class="num"><span class="fig">$131,859.82</span></td><td><span class="cls exact">● Exact</span></td><td>USD value of the pool at T (creation + 24h), rules v2026-12-03.3</td></tr>
+          <tr><td>Trades, first 24h (retrieved)</td><td class="num"><span class="fig">999</span></td><td><span class="cls partial">● Partial</span></td><td>Page-capped retrieval; volume is a lower bound</td></tr>
+          <tr><td>Volume, first 24h (retrieved)</td><td class="num"><span class="fig">$53,796.66</span></td><td><span class="cls partial">● Partial</span></td><td>Lower bound — more trades may exist beyond the cap</td></tr>
+          <tr><td>Pools discovered</td><td class="num"><span class="fig">17</span></td><td><span class="cls observed">● Observed</span></td><td>Discovery complete; 1 of 17 measurable</td></tr>
+          <tr><td>Identity confidence</td><td class="num"><span class="fig">Medium</span></td><td><span class="cls observed">● Observed</span></td><td>Resolver-only record; no creation signature</td></tr>
+          <tr><td>R (volume ÷ liquidity at T)</td><td class="num"><span class="fig">7.257</span></td><td><span class="cls observed">● Observed</span></td><td>Below the flag threshold of 50 — no flag. Signal A is unvalidated; this is not a validated outcome.</td></tr>
+        </table>
+        <p class="caption"><b>How to read this table:</b> every figure carries its state in the same row, at the same size as its label. A figure without a qualifier is a bug. &ldquo;Partial&rdquo; means the retrieval stopped at the page cap; it does not mean the figure is wrong, and it does not mean the missing part is zero.</p>
+
+        <hr class="rule-strong">
+        <p class="folio">01 — Findings</p>
+        <div class="report-cols">
+          <div>
+            <div class="finding">
+              <div class="num">1</div>
+              <div>
+                <h4>Identity is established at medium confidence. <span class="cls observed">● Observed</span></h4>
+                <p><b>Observation.</b> The token resolves through CoinGecko, and the resolver-only record caps confidence at MEDIUM. <b>Interpretation.</b> The token is identified well enough to investigate, but the record carries no creation signature. <b>Evidence.</b> Identity section, ref 1.<sup class="fn">1</sup> <b>Limitation.</b> LaunchLab lineage is UNKNOWN; a failed token lookup with successful pool discovery would be stated here, not hidden.<sup class="fn">2</sup></p>
+                <p class="ev"><b>Evidence:</b> identity record, CoinGecko token lookup · <b>Ref 1</b></p>
+              </div>
+            </div>
+            <div class="finding">
+              <div class="num">2</div>
+              <div>
+                <h4>Seventeen pools exist; one can be measured. <span class="cls verified">● Verified</span></h4>
+                <p><b>Observation.</b> Pool discovery is complete: 17 pools across six programs — pump.fun 9, manifest 3, Meteora DAMM v2 2, PumpSwap 1, Orca 1, Meteora 1. <b>Interpretation.</b> The measurable pool is the PumpSwap pool HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8, created 27 Oct 2026, 19:13:28 UTC. The other sixteen are outside the measurement scope for this investigation. <b>Evidence.</b> Pool table, §5.<sup class="fn">3</sup> <b>Limitation.</b> &ldquo;Not measured&rdquo; is not &ldquo;does not exist&rdquo; — the scope rule is printed with the table (§5).</p>
+                <p class="ev"><b>Evidence:</b> discovery record, 17 pools · <b>Ref 3</b></p>
+              </div>
+            </div>
+            <div class="finding">
+              <div class="num">3</div>
+              <div>
+                <h4>Boundary liquidity is $131,859.82, classified EXACT. <span class="cls verified">● Verified</span></h4>
+                <p><b>Observation.</b> Route C measured the pool&rsquo;s USD liquidity at T (creation + 24h) as $131,859.82. <b>Interpretation.</b> The measurement is EXACT under rules v2026-12-03.3: the vault walk completed and no deposit was detected after the boundary. <b>Evidence.</b> On-chain boundary transaction and walk record.<sup class="fn">4</sup> <b>Limitation.</b> EXACT describes this measurement, at this T, under these rules — it is not a statement about the pool today.</p>
+                <p class="ev"><b>Evidence:</b> boundary transaction (Solscan) + walk record · <b>Ref 4</b></p>
+              </div>
+            </div>
+            <div class="finding">
+              <div class="num">4</div>
+              <div>
+                <h4>First-24-hour trading is only partly retrieved. <span class="cls observed">● Observed</span></h4>
+                <p><b>Observation.</b> 999 trades and $53,796.66 of volume were retrieved for the window from creation to creation + 24h. <b>Interpretation.</b> The retrieval hit the page cap, so both figures are lower bounds. <b>Evidence.</b> Market window record.<sup class="fn">5</sup> <b>Limitation.</b> Coverage beyond the cap is unknown, not zero.<sup class="fn">5</sup></p>
+                <p class="ev"><b>Evidence:</b> CoinGecko trades/range, retrieved window · <b>Ref 5</b></p>
+              </div>
+            </div>
+            <div class="finding">
+              <div class="num">5</div>
+              <div>
+                <h4>R is 7.257. No flag. No validated outcome. <span class="cls observed">● Observed</span></h4>
+                <p><b>Observation.</b> R — trailing-24h volume divided by liquidity at T — is 7.257, below the flag threshold of 50. <b>Interpretation.</b> No flag is raised. <b>Limitation.</b> Signal A is unvalidated and its experiment verdict is INCONCLUSIVE; an R below the threshold is not a validated safety outcome and is not presented as one.<sup class="fn">6</sup></p>
+                <p class="ev"><b>Evidence:</b> R computed from findings 3 and 4 · <b>Ref 6</b></p>
+              </div>
+            </div>
+            <div class="finding">
+              <div class="num">6</div>
+              <div>
+                <h4>What remains unknown. <span class="cls unknown">○ Unknown</span></h4>
+                <p>Whether more trades exist beyond the page cap; what the pool&rsquo;s liquidity is now (this investigation measures T, not today); and anything about pools outside the measurement scope. Each is listed in §07 Unknowns &amp; limitations, with the reason it cannot be established.</p>
+                <p class="ev"><b>Evidence:</b> none retrieved — stated as unknown, not filled in.</p>
+              </div>
+            </div>
+          </div>
+          <aside class="margin-note" aria-label="Assistant marginalia">
+            <b>Ask about this section</b>
+            <p class="q">&ldquo;Why is the boundary liquidity EXACT?&rdquo;</p>
+            <p>The assistant answers from this report, in the margin of the section under discussion — see §6. It never presents itself as the report.</p>
+            <p><a href="#s6">Open the assistant ↓</a></p>
+          </aside>
+        </div>
+
+        <div class="footnotes">
+          <ol>
+            <li><b>Ref 1 — Identity.</b> CoinGecko token lookup; resolver-only record caps confidence at MEDIUM. LaunchLab lineage UNKNOWN.</li>
+            <li><b>Ref 2 — Lookup failures.</b> A failed token lookup with successful pool discovery is stated in the Identity section with its reason; it is never rendered as &ldquo;Unknown token&rdquo; without explanation (cf. UX_GAPS G24).</li>
+            <li><b>Ref 3 — Discovery.</b> 17 pools discovered; discovery complete. Breakdown: pump.fun 9, manifest 3, Meteora DAMM v2 2, PumpSwap 1, Orca 1, Meteora 1. Full table in §5.</li>
+            <li><b>Ref 4 — Boundary liquidity.</b> Route C measurement at T; classification EXACT, rules v2026-12-03.3. Boundary transaction: Solscan link in the evidence record (§5). <i>The transaction hash is not stated in this direction brief and is not reproduced here.</i></li>
+            <li><b>Ref 5 — Market window.</b> CoinGecko trades/range, window creation → creation + 24h; 999 trades retrieved, page-capped; volume $53,796.66, PARTIAL (lower bound). Coverage beyond the cap is unknown, not zero.</li>
+            <li><b>Ref 6 — Signal A.</b> Definition frozen: R = trailing-24h USD volume / USD liquidity at T = creation + 24h; flag R &gt; 50. Signal A is UNVALIDATED; experiment verdict INCONCLUSIVE. R = 7.257 raises no flag and validates nothing.</li>
+          </ol>
+        </div>
+        <p class="caption"><b>Finding wording in production</b> comes from the engine&rsquo;s structured findings (backend need N1, UX_GAPS §5) — the statements above use only documented JOB facts and follow the observation → interpretation → evidence → limitation shape. The frontend must stop synthesising findings (cf. G10). A finding with no evidence says so in place: &ldquo;No on-chain evidence retrieved for this finding.&rdquo;</p>
+      </div>
+      <p class="note"><b>Report, as a document:</b> masthead → deck → key figures as a ruled table (not metric cards) → numbered findings with evidence refs as superscript numbers and a footnote block at the foot of the section → sections 02–07 in the same shape. The window-coverage bar and pool-composition strip survive as <i>figures inside the text</i> (a ruled bar with its cap marked and its caption beneath — see §5), not as dashboard widgets. Nothing is a card; nothing glows; the largest type on the page is the report title, and it is 34px, not a hero.</p>
+    </div>
+  </section>
+  </div>
+
+  <!-- ======================= §5 POOLS & EVIDENCE ======================= -->
+  <div class="inner">
+  <section id="s5">
+    <p class="folio">§5 — Tables</p>
+    <h2 class="sec">Pools &amp; evidence, as tables set in running text</h2>
+    <p class="sec-sub">BIS sets its tables inside the argument, with the source line attached. Tailproof&rsquo;s pools and evidence are tables, not cards and not a separate room.</p>
+
+    <h3>Pool discovery — the composition table</h3>
+    <p>Discovery is complete: 17 pools were found across six programs. One — the PumpSwap pool — falls inside the measurement scope and was measured; the rest are outside the measurement scope for this investigation. &ldquo;Outside the scope&rdquo; is a scope statement, not a judgement on the pool, and the per-pool reason comes from the engine&rsquo;s <span class="mono">not_measured_reason</span> field.</p>
+    <table>
+      <caption>Table 1 — Pools discovered, by program</caption>
+      <tr><th scope="col">Program</th><th scope="col" class="num">Pools</th><th scope="col">Measurement scope</th><th scope="col">Measured</th></tr>
+      <tr><td>pump.fun</td><td class="num">9</td><td>Outside measurement scope</td><td><span class="dash">— not measured</span></td></tr>
+      <tr><td>manifest</td><td class="num">3</td><td>Outside measurement scope</td><td><span class="dash">— not measured</span></td></tr>
+      <tr><td>Meteora DAMM v2</td><td class="num">2</td><td>Outside measurement scope</td><td><span class="dash">— not measured</span></td></tr>
+      <tr><td>PumpSwap</td><td class="num">1</td><td>Inside scope — earliest-created measurable candidate</td><td><span class="ticked">✓ Measured (Route C)</span></td></tr>
+      <tr><td>Orca</td><td class="num">1</td><td>Outside measurement scope</td><td><span class="dash">— not measured</span></td></tr>
+      <tr><td>Meteora</td><td class="num">1</td><td>Outside measurement scope</td><td><span class="dash">— not measured</span></td></tr>
+      <tr><td><b>Total</b></td><td class="num"><b>17</b></td><td>Discovery complete</td><td><b>1 of 17 measurable</b></td></tr>
+    </table>
+    <p class="caption"><b>Source:</b> engine pool discovery, JOB investigation, 3 Dec 2026. <b>Coverage matrix, in words:</b> every pool is discovered (17/17); one pool reports market data and boundary liquidity (1/17); sixteen report discovery only. A dash means &ldquo;not measured&rdquo; — never &ldquo;zero&rdquo;, never &ldquo;does not exist&rdquo;.</p>
+
+    <h3>The measurable pool — one row, expanded in place</h3>
+    <p>The measurable pool is a single row that expands to its market and liquidity detail without navigating away (the expandable-row pattern: the list stays scannable, the detail is one click away).</p>
+    <table>
+      <caption>Table 2 — Measurable pool</caption>
+      <tr><th scope="col">Pool</th><th scope="col">Program</th><th scope="col">Created (UTC)</th><th scope="col" class="num">Boundary liquidity</th><th scope="col">Classification</th></tr>
+      <tr><td><span class="mono">HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8</span><span class="sub">PumpSwap · SOL quote · base side</span></td><td>PumpSwap</td><td><span class="mono">2026-10-27T19:13:28Z</span></td><td class="num"><b>$131,859.82</b></td><td><span class="cls exact">● Exact</span></td></tr>
+    </table>
+    <details>
+      <summary>Expand — market &amp; liquidity detail for this pool</summary>
+      <div class="detail">
+        <b>Market, first 24h (creation → creation + 24h).</b> 999 trades retrieved, page-capped; volume $53,796.66, PARTIAL — a lower bound. Coverage beyond the cap is unknown, not zero.<br>
+        <b>Liquidity, Route C at T (creation + 24h).</b> Boundary liquidity $131,859.82, EXACT, rules v2026-12-03.3. Walk complete; deposit detection verified; boundary verified on-chain last. Boundary transaction: Solscan link in the evidence record.<br>
+        <b>Price history.</b> Not stated in this direction brief. The production report renders the engine&rsquo;s OHLCV record (or its absence) instead of a fixed &ldquo;not available&rdquo; sentence (cf. UX_GAPS G13).
+      </div>
+    </details>
+
+    <h3>Window coverage — drawn, not just written</h3>
+    <p>The retrieved window is one ruled bar. The fill stops at the page cap; the cap is marked with a hatch; the caption says what the shape means. (This corrects the current bar, which reads ~100% full at the cap and implies completeness — cf. G12.)</p>
+    <div class="specimen">
+      <div class="spec-label"><span>Figure 1 — Window coverage, JOB market window</span><span>Real data</span></div>
+      <div class="spec-body">
+        <p class="sans" style="font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 8px"><b style="color:var(--ink-2)">Trades retrieved, creation → creation + 24h</b></p>
+        <div style="border:1px solid var(--ink);height:22px;position:relative;background:#fff">
+          <div style="position:absolute;left:0;top:0;bottom:0;width:99.9%;background:var(--ink)"></div>
+          <div style="position:absolute;right:0;top:-4px;bottom:-4px;width:10px;background:repeating-linear-gradient(45deg,var(--accent) 0 2px,transparent 2px 6px)"></div>
+        </div>
+        <p class="sans" style="font-size:12.5px;margin:10px 0 0;display:flex;justify-content:space-between"><span><b>999 trades</b> retrieved · page-capped · volume <b>$53,796.66</b> — lower bound</span><span style="color:var(--accent);font-weight:700">▲ cap</span></p>
+        <p class="caption">Coverage beyond the cap is unknown, not zero.</p>
+      </div>
+      <p class="note"><b>Reading the figure:</b> the bar is full because the retrieval reached the cap — the hatch at the right edge is the cap, and the caption is the truth. A full bar here means &ldquo;stopped at the limit&rdquo;, not &ldquo;complete&rdquo;. When a window completes below the cap, the bar stops short and the caption reads &ldquo;complete&rdquo;.</p>
+    </div>
+
+    <h3>Evidence — endnotes, with hashes you can check</h3>
+    <p>Evidence is the report&rsquo;s endnotes: one numbered list at the foot of the report, each entry carrying filename, source, timestamp and hash. Display truncates hashes (D1 — filenames, sizes and timestamps preserved; full SHA-256 in the record); the full hash is one click away, and the production build must let a reader verify a hash against the stored file (cf. G17 — today hashes are shown but not verifiable in the browser).</p>
+    <table>
+      <caption>Table 3 — Evidence record (form shown; entries from the engine record)</caption>
+      <tr><th scope="col">Ref</th><th scope="col">Evidence</th><th scope="col">Source</th><th scope="col">Identifier (truncated, D1)</th></tr>
+      <tr><td>1</td><td>Identity record</td><td>CoinGecko token lookup</td><td><span class="mono">9Pq7aL…ypump</span><span class="sub">mint — full value on copy</span></td></tr>
+      <tr><td>3</td><td>Pool discovery record</td><td>CoinGecko token pools</td><td><span class="mono">HAUVBm…cx4C8</span><span class="sub">measured pool — full value on copy</span></td></tr>
+      <tr><td>4</td><td>Boundary transaction</td><td>Solana RPC · Solscan link</td><td><span class="dash">— hash in the evidence record</span><span class="sub">not stated in this direction brief</span></td></tr>
+      <tr><td>5</td><td>Market window pages</td><td>CoinGecko trades/range</td><td><span class="dash">— page files in the evidence record</span><span class="sub">hashes in the record, truncated in display</span></td></tr>
+    </table>
+    <p class="caption"><b>Honesty rule carried from §1:</b> a hash that cannot be verified against a stored file is presented as &ldquo;recorded, verification pending&rdquo; — never as proof. The evidence explorer links each entry back to the finding it supports; a walk-page file is linked to the walk-checklist item it supports (cf. G28).</p>
+    <hr class="rule">
+    <h3>Unknowns &amp; limitations — a section, not a footnote</h3>
+    <p>Section 07 of every report, in the same type as the findings, with the same numbering: what could not be established, why, and what would establish it. For JOB: trades beyond the page cap; the pool&rsquo;s current liquidity (this investigation measures T, not today); pools outside the measurement scope; any second-window or change-over-time view (the engine covers one window — cf. G26 — and the report says so rather than implying a trend). Missing data is written as the word &ldquo;Unknown&rdquo;, never as a dash that reads as zero, never as a red error.</p>
+  </section>
+  </div>
+
+  <!-- ======================= §6 ASSISTANT ======================= -->
+  <div class="inner">
+  <section id="s6">
+    <p class="folio">§6 — The assistant</p>
+    <h2 class="sec">The assistant, as marginalia</h2>
+    <p class="sec-sub">In a research publication, the margin is where a reader argues with the text. Tailproof&rsquo;s AI investigator is that margin — it talks, it cites, and it never outranks the report.</p>
+    <p>On desktop the assistant lives as a <b>margin note attached to the section under discussion</b> (§4, Specimen B): a ruled note in the margin — &ldquo;Ask about this section&rdquo; — with one suggested question drawn from that section, not three static strings (cf. G5). Opening it expands the note into a narrow column beside the section, never a floating chat window, never a full-screen takeover. The conversation is about <i>this section of this report</i>; its context is the investigation already open, and its answers are structured the way the report is — claim, figures used, evidence refs — with the cited figure or table embedded in the answer (the Loky pattern: the answer points at what is on screen).</p>
+    <p><b>What an answer looks like in this direction:</b></p>
+    <div class="specimen">
+      <div class="spec-label"><span>Desktop · margin note, expanded — §01 Finding 3</span><span>Specimen C</span></div>
+      <div class="spec-body">
+        <p class="sans" style="font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);font-weight:700;margin:0 0 8px">Ask about this section — Finding 3 · Boundary liquidity</p>
+        <p class="sans" style="font-size:13.5px;margin:0 0 10px"><b>You:</b> Why is the boundary liquidity EXACT?</p>
+        <p style="font-size:15.5px;margin:0 0 8px"><b>Assistant:</b> Because the Route C measurement completed under rules v2026-12-03.3: the vault walk completed, and no deposit was detected after the boundary. The figure is $131,859.82 at T (creation + 24h). EXACT describes this measurement — it is not a statement about the pool today.</p>
+        <p class="sans" style="font-size:12px;color:var(--muted);margin:0"><b>Checked:</b> liquidity observation · <b>Evidence:</b> boundary transaction (Solscan) · walk record · <b>Ref 4</b> &nbsp;·&nbsp; <span class="cls current">● Gemini</span> <span style="color:var(--muted)">— provider tag as designed; live Gemini verification (D-32) still open, see note</span></p>
+        <p class="sans" style="font-size:12.5px;margin:12px 0 0"><b>Follow up:</b> <a href="#s6">What would make it APPROXIMATE instead?</a> &nbsp;·&nbsp; <a href="#s6">What is T, exactly?</a></p>
+      </div>
+      <p class="note"><b>Design rules visible here:</b> the answer cites the evidence it used (Ref 4) and names the tool work in plain language (&ldquo;Checked: liquidity observation&rdquo; — raw function names never shown). A live-model answer carries a provider tag (cf. G1); a deterministic fallback answer carries a &ldquo;deterministic quote&rdquo; label instead, and the two are never visually identical. A follow-up the report cannot answer gets &ldquo;I don&rsquo;t have that evidence&rdquo; — never a guess. Follow-ups are generated from the section and the last answer, not static. A second token cannot be investigated from inside this conversation — the note says so and sends the reader to the front page (cf. G2); comparison has no conversational path until the tool-offering rule is fixed.</p>
+    </div>
+    <p><b>What the assistant is not, in this direction:</b> not a floating button, not a bottom sheet that covers the report, not a chatbot with the report attached. There is one assistant instance across breakpoints (as today); on mobile it is a third standalone phone view (§7), not a sheet over the report. On a failed investigation the assistant does not invite questions it cannot answer — the margin note reads &ldquo;No report was produced for this investigation&rdquo; with a Retry action (cf. G6).</p>
+  </section>
+  </div>
+
+  <!-- ======================= §7 DESKTOP & MOBILE ======================= -->
+  <div class="wide">
+  <section id="s7">
+    <div class="inner">
+    <p class="folio">§7 — Behaviour</p>
+    <h2 class="sec">Desktop &amp; mobile behaviour</h2>
+    <p class="sec-sub">One report, three widths. The order of sections never changes; the apparatus moves. Desktop is labelled desktop, mobile is labelled mobile — the phone frames below are 360&nbsp;px wide, as specified.</p>
+    <ul class="tight">
+      <li><b>Desktop ≥1280px:</b> reading column ~640px measure (≤68 characters), margin notes beside the section under discussion, folio line under the masthead, key figures as a full ruled table, pool table with all columns. The assistant is a margin note that expands beside its section.</li>
+      <li><b>Laptop 1024–1279px:</b> same two columns, narrower margin (~220px). The report column is never squeezed to ~308px — if the margin cannot fit, it drops below the section instead (cf. G7).</li>
+      <li><b>Tablet 768–1023px:</b> single column. Margin notes become &ldquo;Ask about this section&rdquo; disclosures at the foot of each section, open by default on Findings only. Tables keep all columns; the pool address truncates with copy.</li>
+      <li><b>Mobile 360–767px:</b> single column, 44px minimum touch targets, no hover-only affordance, no horizontal overflow. Tables become one-row-per-entry stacked lists with the same fields in the same order (the Loky pattern). Evidence appears inline beneath its claim as a compact source line. The assistant is a third standalone phone view — not a sheet, not an overlay (settled decision).</li>
+    </ul>
+    </div>
+
+    <div class="phones">
+      <!-- PHONE 1: report -->
+      <div class="phone-wrap">
+        <p class="plabel"><span>Mobile — 360 px</span> · Phone 1 of 3 · Report</p>
+        <div class="phone">
+          <div class="p-top"><div class="k">Tailproof Investigation Report</div><div class="t">JOB</div></div>
+          <div class="p-body">
+            <p class="p-kicker">§01 — Findings</p>
+            <p style="font-style:italic">Seventeen pools were found. One could be measured. The boundary liquidity is exact; the trading volume is not complete.</p>
+            <p class="p-meta">Mint <span class="mono">9Pq7aL…ypump</span> · Pool created 27 Oct 2026, 19:13:28 UTC · Boundary liquidity <b>$131,859.82</b> <span class="cls exact">● Exact</span></p>
+            <hr class="p-rule">
+            <div class="p-finding"><div class="n">1</div><div><h6>Identity — medium confidence <span class="cls observed">● Observed</span></h6><p>Resolver-only record; no creation signature. LaunchLab lineage UNKNOWN.</p></div></div>
+            <div class="p-finding"><div class="n">3</div><div><h6>Boundary liquidity $131,859.82 <span class="cls exact">● Exact</span></h6><p>Route C at T, rules v2026-12-03.3. Evidence: boundary transaction · Ref 4.</p></div></div>
+            <div class="p-finding"><div class="n">4</div><div><h6>Volume $53,796.66 — lower bound <span class="cls partial">● Partial</span></h6><p>999 trades retrieved, page-capped. Coverage beyond the cap is unknown, not zero.</p></div></div>
+            <div class="p-ask"><b>Ask about this section</b>Why is the boundary liquidity EXACT? — <a href="#s7">Ask ↓</a></div>
+            <p class="p-meta">Verdict — engine record · Key figures · 02 Identity · 03 Market · 04 Pools · 05 Liquidity · 06 Evidence · 07 Unknowns ↓</p>
+          </div>
+          <div class="p-nav"><span class="on">Report</span><span>Pools</span><span>Evidence</span><span>Ask</span></div>
+        </div>
+      </div>
+      <!-- PHONE 2: pools -->
+      <div class="phone-wrap">
+        <p class="plabel"><span>Mobile — 360 px</span> · Phone 2 of 3 · Pools &amp; evidence</p>
+        <div class="phone">
+          <div class="p-top"><div class="k">Tailproof · §04 Pools</div><div class="t">17 pools · 1 measurable</div></div>
+          <div class="p-body">
+            <p class="p-kicker">Table 1 — Pools discovered</p>
+            <div class="p-row"><b>PumpSwap — 1 pool</b><span class="fig">$131,859.82</span> <span class="cls exact">● Exact</span><span class="sub">HAUVBm…cx4C8 · created 27 Oct 2026, 19:13:28 UTC · Measured (Route C)</span></div>
+            <div class="p-row"><b>pump.fun — 9 pools</b><span class="sub">Outside measurement scope — not measured</span></div>
+            <div class="p-row"><b>manifest — 3 pools</b><span class="sub">Outside measurement scope — not measured</span></div>
+            <div class="p-row"><b>Meteora DAMM v2 — 2 pools</b><span class="sub">Outside measurement scope — not measured</span></div>
+            <div class="p-row"><b>Orca — 1 pool</b><span class="sub">Outside measurement scope — not measured</span></div>
+            <div class="p-row"><b>Meteora — 1 pool</b><span class="sub">Outside measurement scope — not measured</span></div>
+            <hr class="p-rule">
+            <p class="p-kicker">Evidence — Ref 4</p>
+            <p style="font-size:13.5px">Boundary transaction — Solscan link in the evidence record. Hash recorded; verification pending in the browser (cf. G17).</p>
+            <p class="p-meta">Discovery complete · Coverage beyond the cap is unknown, not zero.</p>
+          </div>
+          <div class="p-nav"><span>Report</span><span class="on">Pools</span><span>Evidence</span><span>Ask</span></div>
+        </div>
+      </div>
+      <!-- PHONE 3: assistant -->
+      <div class="phone-wrap">
+        <p class="plabel"><span>Mobile — 360 px</span> · Phone 3 of 3 · Assistant (standalone)</p>
+        <div class="phone">
+          <div class="p-top"><div class="k">Tailproof · Ask about JOB</div><div class="t">Assistant</div></div>
+          <div class="p-body">
+            <div class="chat">
+              <div class="msg user"><div class="who">You · about Finding 3</div><div class="bubble">Why is the boundary liquidity EXACT?</div></div>
+              <div class="msg assistant"><div class="who">Assistant · <span style="color:var(--teal)">Gemini</span> · provider tag as designed</div><div class="bubble">Because the Route C measurement completed under rules v2026-12-03.3: the vault walk completed, and no deposit was detected after the boundary. The figure is $131,859.82 at T (creation + 24h). EXACT describes this measurement — not the pool today.</div><div class="evline"><b>Checked:</b> liquidity observation · <b>Evidence:</b> Ref 4 — boundary transaction, walk record</div></div>
+              <div class="chips"><span>What would make it APPROXIMATE?</span><span>What is T, exactly?</span></div>
+              <div class="composer"><input type="text" value="" placeholder="Ask about this report…" aria-label="Ask about this report"><button type="button">Ask</button></div>
+              <p class="p-meta" style="margin-top:10px">A standalone view, not a sheet over the report. Transcript restores on reload; follow-ups come from this section and the last answer. Live Gemini verification (D-32) is still open — the provider tag above is the design, not a verified live call.</p>
+            </div>
+          </div>
+          <div class="p-nav"><span>Report</span><span>Pools</span><span>Evidence</span><span class="on">Ask</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="inner">
+      <p class="caption"><b>Mobile, stated plainly:</b> the phone frames are the mobile direction — a deliberately designed application, not a compressed desktop page. The bottom nav is Report / Pools / Evidence / Ask: four jumps within one report, not four destinations. The assistant is the third phone because the settled decision says the mobile assistant is a third standalone phone; it is drawn that way here, and the desktop margin note (§6) is the same assistant in its desktop form — one instance, two presentations.</p>
+    </div>
+  </section>
+  </div>
+
+  <!-- ======================= §8 WHY ======================= -->
+  <div class="inner">
+  <section id="s8">
+    <p class="folio">§8 — Fit</p>
+    <h2 class="sec">Why this direction is appropriate for Tailproof</h2>
+    <p class="sec-sub">Tailproof&rsquo;s job is not to monitor a market. It is to let a reader check a claim. Publications exist for exactly that job, and this direction borrows their machinery.</p>
+    <ul class="checklist">
+      <li><b>Trust comes from structure, not decoration.</b> A reader who can see the finding, the figure, the state, the evidence ref and the limitation — in that order, every time — does not need a lime accent to believe the product. The FT, the Economist, BIS and Messari all earn authority the same way: fixed order, defined vocabulary, sources attached.</li>
+      <li><b>The evidence standard survives the redesign.</b> VERIFIED / OBSERVED / INFERRED / UNKNOWN and EXACT / APPROXIMATE / UNAVAILABLE / PARTIAL / CURRENT / UNKNOWN are typeset in place, attached to the figure they qualify, in a vocabulary a reader can learn once and apply everywhere. UNKNOWN is grey, never red.</li>
+      <li><b>Uncertainty is a first-class citizen.</b> &ldquo;Coverage beyond the cap is unknown, not zero&rdquo; is a caption under a figure, not a disclaimer in a footer. A PARTIAL volume is a lower bound in the same row as the number. The unknowns have their own numbered section.</li>
+      <li><b>The workflow is the document&rsquo;s order.</b> Enter token → Understand token → Examine market → Investigate pools → Examine liquidity → Verify evidence → Ask deeper questions maps exactly onto masthead → Findings → Identity → Market → Pools → Liquidity → Evidence → margin-note assistant. The reader never has to learn a navigation model; they read top to bottom.</li>
+      <li><b>It is distinct.</b> No Solana product looks like a research publication. Jupiter and Meteora are dark, dense, terminal-like; a light editorial report is unmistakably a different product, and its difference is its argument: this is intelligence you read, not a market you watch.</li>
+      <li><b>It scales down honestly.</b> A report reflows to a phone by stacking its tables and inlining its evidence. A dashboard reflows by hiding things. On mobile, nothing in this direction is hidden — it is re-set.</li>
+    </ul>
+    <div class="callout">&ldquo;A stranger opening an investigation should be able to say, within ten seconds: what this token is, what the engine found, what is still unknown, and where the proof for each claim lives — without clicking anything.&rdquo; — the one-sentence test this direction is built to pass.</div>
+  </section>
+  </div>
+
+  <!-- ======================= §9 CONFLICTS ======================= -->
+  <div class="inner">
+  <section id="s9">
+    <p class="folio">§9 — Conflicts</p>
+    <h2 class="sec">Conflicts with approved tokens / D-31</h2>
+    <p class="sec-sub">Flagged, not decided. The founder&rsquo;s selection resolves conflicts; this file is a proposal.</p>
+    <div class="conflict-box">
+      <h3>⚠ &nbsp;Direct conflict — light vs dark</h3>
+      <p><b>The approved tokens are dark obsidian + electric lime</b> (<i>docs/FRONTEND_DESIGN_BRIEF.md</i> §2.1–§2.3; D-31 point 2: &ldquo;substantial redesign, keep palette/tokens&rdquo;). Ground <code>#080B10</code>, surfaces <code>#0B1017 / #101720 / #151F2B / #1B2735</code>, lime <code>#B8F36A</code>, teal <code>#63D7C4</code>, blue <code>#79AFFF</code>, violet <code>#A78BFA</code>, with brand and ambient gradients.</p>
+      <p><b>This direction is light paper + ink + one oxide-red accent</b> (paper <code>#FBF9F3</code>, ink <code>#1C1A17</code>, accent <code>#8F2D23</code>, no gradients, no glow). It conflicts with the approved tokens in every role: ground, surfaces, text, brand accent, secondary accent, and gradients (this direction uses none).</p>
+      <p><b>What would change if the founder selected it:</b> the token set would need <b>re-approval</b> — a new light token table replacing §2.1–§2.3 for this product, including new semantic colours (success / warning / error / info / unknown re-specified for light ground), new classification-chip colours, and the removal of the brand/ambient gradients from the identity. The dark tokens would not survive as an alternative theme unless the founder explicitly approves a dual theme; this direction does not propose one. D-31 point 2 (&ldquo;keep palette/tokens&rdquo;) would need an explicit exception recorded in <code>docs/DECISIONS.md</code>.</p>
+      <p><b>What survives regardless of the token decision:</b> the evidence structure (numbered findings, evidence refs, footnotes/endnotes), the classification and data-state vocabularies, the workflow order, the table-first presentation of pools and evidence, the coverage figure with its verbatim caption, the six settled decisions, and the assistant-as-marginalia relationship. All of those are token-independent and could be re-skinned dark without changing their meaning. The light ground is the conflict; the report structure is not.</p>
+      <p><b>Also flagged:</b> (a) the approved brief prefers Geist Sans / Geist Mono; this direction proposes a serif display + serif body register, which is a typography change to be approved alongside the tokens — system serif stacks are used here so no paid font is introduced either way; (b) the brief&rsquo;s §2.2 rule that semantic colours describe information states, not token safety, is kept and strengthened here (UNKNOWN is grey, never red); (c) nothing in this file overrides D-31&rsquo;s other points — no decorative charts, overview first, evidence alongside findings, no unsupported safety or validated-signal claims, $0, no paid templates, engine untouched.</p>
+      <p style="margin-bottom:0"><b>Related conflict, already on record:</b> the brief&rsquo;s tokens and the implemented <code>web/app/globals.css</code> already disagree (brief ground <code>#080B10</code> / lime <code>#B8F36A</code> vs code ground <code>#0a0a0b</code> / lime <code>#a3e635</code> — see DIRECTION_RESEARCH.md §0). This direction adds a third position (light) to a conflict that already has two. The founder&rsquo;s selection should settle all three at once, not one at a time.</p>
+    </div>
+    <h3>How this direction differs — visibly</h3>
+    <p><b>From a dense terminal direction (Direction 1, Obsidian Lime / terminal-style):</b> dark ground vs paper; numbers-first panels and widget density vs one narrative column you read top to bottom; live monitoring chrome (tickers, heatmaps, dockable panes) vs a finished report with a contents page; lime as the identity vs ink and rules as the identity. A terminal is a desk you live in; this is a document you read and check.</p>
+    <p><b>From a restrained-software direction (Linear / GitHub-style):</b> a software UI organises features — sidebar, tabs, cards, empty states with illustrations. This direction organises an argument — masthead, deck, numbered findings, tables in running text, footnotes, method annex. The sans in this direction is apparatus, not the voice; the voice is serif. A Linear-style direction would still look like an app with good taste; this looks like a publication, and a reader treats it accordingly: they read it, they check it, they cite it.</p>
+    <p><b>From &ldquo;The Dossier&rdquo; (DIRECTION_RESEARCH.md §3):</b> that direction is also editorial, but it is dark-token and its signature move is the <b>margin rail</b> — evidence living in a sticky rail beside each claim. This direction is light-token and its evidence lives in <b>footnotes and endnotes</b> — numbered, at the foot of the section and the foot of the report, in the BIS/Messari manner. Same evidence standard, different apparatus; the two must not be confused when the founder compares directions.</p>
+  </section>
+  </div>
+
+  <!-- ======================= APPENDIX ======================= -->
+  <div class="inner">
+  <section id="appx">
+    <p class="folio">Appendix — Provenance</p>
+    <h2 class="sec">Data provenance — what is real, what is not shown</h2>
+    <p class="sec-sub">Every figure in the specimens above, and the source it came from.</p>
+    <table>
+      <caption>Table A — JOB facts used in this file</caption>
+      <tr><th scope="col">Fact used</th><th scope="col">Value</th><th scope="col">Source</th></tr>
+      <tr><td>Token</td><td>JOB</td><td>Direction brief</td></tr>
+      <tr><td>Mint</td><td><span class="mono">9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump</span></td><td>Direction brief</td></tr>
+      <tr><td>Measured pool</td><td><span class="mono">HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8</span> (PumpSwap)</td><td>Direction brief</td></tr>
+      <tr><td>Pool created</td><td><span class="mono">2026-10-27T19:13:28Z</span></td><td>Direction brief</td></tr>
+      <tr><td>Pools discovered</td><td>17 — pump.fun 9, manifest 3, Meteora DAMM v2 2, PumpSwap 1, Orca 1, Meteora 1</td><td>Direction brief</td></tr>
+      <tr><td>Boundary liquidity</td><td>$131,859.82 — EXACT</td><td>Direction brief</td></tr>
+      <tr><td>Market, first 24h</td><td>999 trades, $53,796.66 — PARTIAL (lower bound, page-capped)</td><td>Direction brief; cap detail UX_GAPS.md G12</td></tr>
+      <tr><td>Identity confidence</td><td>MEDIUM (resolver-only record)</td><td>Direction brief; UX_GAPS.md §2</td></tr>
+      <tr><td>R</td><td>7.257 — below flag threshold 50; no flag; Signal A unvalidated</td><td>Direction brief; DECISIONS.md D-02</td></tr>
+      <tr><td>Coverage caption</td><td>&ldquo;Coverage beyond the cap is unknown, not zero.&rdquo; (verbatim)</td><td>Settled decision D2</td></tr>
+      <tr><td>Classification rules</td><td>v2026-12-03.3</td><td>UX_GAPS.md §1 (D-15/D-20/D-21)</td></tr>
+      <tr><td>T</td><td>Creation + 24h (derived from pool_created_at; arithmetic, not a new fact)</td><td>DECISIONS.md D-02</td></tr>
+    </table>
+    <p class="caption"><b>Not shown, deliberately:</b> JOB&rsquo;s recorded verdict (not stated in the brief — the specimen marks the slot instead of filling it); the boundary transaction hash (not stated — cited as &ldquo;in the evidence record&rdquo;); evidence filenames and SHA-256 values (not stated — the table shows the form, not invented entries); current price, FDV, decimals, token name beyond the symbol (not stated — shown as unknown or omitted, never filled in); OHLCV candles (not stated — the expandable detail says the production report renders the engine record). No live CoinGecko or Gemini requests were made for this file. No Framer. No commits.</p>
+    <p class="caption"><b>References examined, 3 Dec 2026:</b> FT Alphaville Substack About page (opened); Alphaville, &ldquo;The quality of quantity at Netflix&rdquo;, Jamie Powell, 19 Oct 2018 (reproduced text, Scribd); ft.com design-system measurements (webdesignhot, getappdesign, design.withfudge, designbycurio); The Economist Brand Guidelines Jan 2017 (docslib) and Economist typography guide; BIS Quarterly Review June 2024 / March 2024 / September 2022 / June 2026 (bis.org PDFs, public); Messari Livepeer Q4 2023 Brief and OmiseGO profile (public PDFs). <b>Could not be accessed:</b> any live ft.com article page (domain blocked for text fetch here; FT articles paywalled) and any live economist.com article (paywalled, not opened). Nothing in this file claims a reading of a page that was not opened.</p>
+  </section>
+
+  <footer class="colophon">
+    <p><b>TAILPROOF — DESIGN DIRECTION 2 OF 3: EDITORIAL REPORT.</b> Proposal file, 3 December 2026. Work in <span class="mono">~/workspace/tailproof-product-ux</span>, branch <span class="mono">redesign/product-ux</span>, HEAD <span class="mono">e6a2478</span>. No commits made by this file&rsquo;s author; the coordinator commits. No production code touched. No live CoinGecko or Gemini requests. Self-contained HTML — system fonts only, no JavaScript, renders offline.</p>
+    <p>Companion notes: <span class="mono">design/directions-v2/editorial.md</span>. Earlier research: <span class="mono">design/research/DIRECTION_RESEARCH.md</span>. Product truth: <span class="mono">design/inspection/UX_GAPS.md</span>. Approved tokens: <span class="mono">docs/FRONTEND_DESIGN_BRIEF.md</span> §2 (dark obsidian + lime) — this direction conflicts with them; see §9.</p>
+  </footer>
+  </div>
+
+</div>
+</body>
+</html>
