@@ -650,8 +650,14 @@ function InvestigationPageInner({
                     walkthrough ?? (
                       <>
                         <WalkthroughCard />
-                        <WalkthroughDemoLink />
-                        <WalkthroughReentryLink />
+                        {/* The two text links share one row: the demo
+                            link and the re-entry link are inline
+                            buttons, so without a gap they run together
+                            ("...2026-12-03How to investigate"). */}
+                        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                          <WalkthroughDemoLink />
+                          <WalkthroughReentryLink />
+                        </div>
                       </>
                     )
                   }

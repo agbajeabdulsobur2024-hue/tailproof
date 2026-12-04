@@ -5,9 +5,11 @@ import { cn } from "@/lib/utils";
 
 /**
  * Terminal buttons: square, no shadows, amber focus ring. The
- * primary action is the amber <GO> / Investigate key (terminal.html
- * §2: amber is the action colour). Press feedback is a 0.98 scale on
- * :active (emil-design-eng) — instant, no enter/exit animation.
+ * primary action is the amber "Start investigation →" key
+ * (home-desktop.html: amber is the action colour; the key itself
+ * carries the rounded 18px + primary glow via className). Press
+ * feedback is a 0.98 scale on :active (emil-design-eng) — instant,
+ * no enter/exit animation.
  */
 const buttonVariants = cva(
   "inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 min-h-11 px-4 py-2 touch-manipulation active:scale-[0.98]",
