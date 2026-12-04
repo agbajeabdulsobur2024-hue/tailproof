@@ -936,7 +936,7 @@ export function ReportView({
   ) ?? null;
   const generatedAt = report.generated_at_utc;
   const measuredPoolAddresses = new Set(
-    measuredPair ? [measuredPair.pool.address] : [],
+    measuredPair?.pool ? [measuredPair.pool.address] : [],
   );
   const identifiedOnlyCount = pools.filter(
     (pool) => !measuredPoolAddresses.has(pool.address),
