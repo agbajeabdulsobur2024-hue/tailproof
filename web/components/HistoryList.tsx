@@ -196,14 +196,14 @@ export function HistoryList({ items }: { items: InvestigationSummary[] }) {
                   href={`/investigations/${inv.investigation_id}`}
                   className="group flex min-w-0 flex-1 flex-col gap-1 py-3 transition-colors hover:bg-surface-2/50 sm:flex-row sm:items-center sm:gap-4 sm:px-2"
                 >
-                  <span className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="flex min-w-0 shrink-0 flex-wrap items-center gap-2">
                     <span className="min-w-0 break-all font-mono text-sm group-hover:underline group-hover:underline-offset-4">
                       {shortAddress(inv.mint, 8, 8)}
                     </span>
                     {verdictBadge(inv)}
                   </span>
-                  <span className="flex items-center gap-3 text-xs text-fg-faint sm:ml-auto">
-                    <span className="tabular-nums">
+                  <span className="flex shrink-0 items-center gap-3 text-xs text-fg-faint sm:ml-auto">
+                    <span className="tabular-nums whitespace-nowrap">
                       {formatGeneratedAt(inv.created_at)}
                     </span>
                     {inv.duration_s !== null && inv.duration_s !== undefined && (
@@ -215,7 +215,7 @@ export function HistoryList({ items }: { items: InvestigationSummary[] }) {
                     </span>
                   </span>
                   {inv.verdict_reason && (
-                    <span className="line-clamp-1 text-sm text-fg-muted">
+                    <span className="line-clamp-1 min-w-0 text-sm text-fg-muted">
                       {inv.verdict_reason}
                     </span>
                   )}
