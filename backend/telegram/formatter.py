@@ -195,6 +195,74 @@ def format_investigation_summary(
     return messages
 
 
+def request_attribution(sender: dict, source_label: str) -> str:
+    """One-line attribution for a published investigation.
+
+    ``sender`` is the Telegram ``from`` object of the requesting
+    message (``username`` / ``first_name``); ``source_label`` is
+    the requesting chat's title (group) or the channel's title
+    (channel post). A request with no identifiable sender is
+    attributed to the place, not a person — attribution is never
+    invented: when there is no sender, no name appears.
+    """
+    username = sender.get("username")
+    first_name = sender.get("first_name")
+    if isinstance(username, str) and username:
+        who = f"@{username}"
+    elif isinstance(first_name, str) and first_name:
+        who = first_name
+    else:
+        who = ""
+    if who:
+        return f"Requested by {who} in {source_label}"
+    return f"Requested in {source_label}"
+
+
+def format_channel_publication(
+    record: dict, frontend_origin: str, *, attribution: str
+) -> list[str]:
+    """Render a completed investigation for publication in a channel.
+
+    Same evidence-led summary as :func:`format_investigation_summary`
+    (same verdict, same links, same honesty about failed / running
+    records), plus the attribution footer naming who requested it
+    and where. The channel is an audience, not a conversation:
+    the publication carries the result, not a prompt for replies.
+    """
+    messages = format_investigation_summary(record, frontend_origin)
+    if not messages:
+        return messages
+    first = messages[0].rstrip()
+    if attribution and attribution not in first:
+        first = f"{first}\n\n{attribution}"
+    published = split_text(first) + messages[1:]
+    return published
+
+
+def format_group_publish_notice(
+    *,
+    mint: str,
+    verdict: str,
+    frontend_origin: str,
+    investigation_id: str,
+) -> str:
+    """Short confirmation for a discussion group whose request was
+    published to its linked channel.
+
+    Names the destination (the linked channel) and the headline
+    (mint + verdict) and links the canonical web report. It does
+    not repeat the full summary — the channel post carries that.
+    """
+    lines = [
+        "Published to the linked channel.",
+        "",
+        f"{mint} — {verdict}",
+        "",
+        f"Full report: {web_report_url(frontend_origin, investigation_id)}",
+    ]
+    return "\n".join(lines)
+
+
 def format_assistant_reply(reply: str) -> list[str]:
     """Split an assistant reply into ≤4096-char Telegram messages."""
     return split_text(strip_markdown(reply))
