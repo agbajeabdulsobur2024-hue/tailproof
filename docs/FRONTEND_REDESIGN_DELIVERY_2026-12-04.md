@@ -68,7 +68,7 @@ Evidence index is not a badge wall. It is the route from each claim to source, m
 | Guided investigation | Implemented in `Walkthrough.tsx` and `walkthroughSteps.tsx`; derives stages from the current report, supports first-run, demo and re-entry. | Validate actual first-run and mobile sheet behavior against each report status. |
 | Evidence-connected findings | Implemented through inline evidence refs, `EvidenceIndex`, `DetailPanel`, stored records and explorer links. | Audit every material claim for an evidence target and verify source joins / timestamps. |
 | Solana liquidity intelligence | Implemented in report pool comparison, boundary measurement, pool deep-dive and evidence records. | Current backend provides one selected measurement in the JOB example; multi-pool coverage and historical liquidity remain data work. |
-| Cross-view evidence consistency | Corrected across report header, A–F workspace rail, walkthrough, evidence index, evidence detail and liquidity charts: pool observations are joined by address; candidate selection is not treated as a successful measurement; classification labels reflect the actual observation. | Automated regression coverage and browser acceptance are still required; backend still supplies a bounded data set. |
+| Cross-view evidence consistency | Corrected across report header, A–F workspace rail, walkthrough, evidence index, evidence detail and liquidity charts: pool observations are joined by address; candidate selection is not treated as a successful measurement; classification labels reflect the actual observation. | TypeScript, ESLint and production build pass in CI; browser acceptance and dedicated regression tests remain required; backend still supplies a bounded data set. |
 | Wallet relationship investigation | Current UI correctly states that relationships are not established; `WalletFlowsDemo` is explicitly future-only. | A real graph is not implemented. Requires transfer ingestion, trace schema, graph traversal, edge-to-signature drilldown and attribution provenance. |
 | Investigative learning / assistant | Four-stage walkthrough plus contextual investigation assistant are integrated. | Assistant answer quality and source citation behavior require backend/LLM validation; do not treat the assistant as an independent source. |
 
@@ -176,10 +176,21 @@ The eight entries below are eight distinct product states to review at both desk
 
 ## Validation and release gates
 
-This prototype and specification are not a production release. Before merge/deploy:
-1. Run TypeScript type-check, ESLint and Next.js production build on this exact branch.
-2. Run the existing browser acceptance script.
-3. Verify all eight responsive screen states at desktop and mobile widths.
-4. Test mode switching preserves area, scroll, selected record and verdict.
-5. Test all evidence links and copied identifiers against stored records.
-6. Verify all JOB-specific values are derived from the seeded report, not copied into a parallel mock.
+This prototype and specification are not a production release.
+
+### Completed validation
+- GitHub Actions `Frontend validation` run 47376286979: **SUCCESS**.
+- `npm ci`: PASS.
+- `npx tsc --noEmit`: PASS.
+- `npm run lint`: PASS.
+- `npm run build`: PASS.
+- The branch is reconciled with the latest `main` commit; it is no longer behind `main`.
+
+### Remaining release acceptance
+1. Inspect all eight responsive product states at desktop and mobile widths in a real browser. No browser/e2e harness is checked into this repository, so this was not automated in CI.
+2. Confirm Understand / Verify switching preserves the current section, scroll, selected record and exact engine verdict.
+3. Exercise every evidence link and copied identifier against the stored report.
+4. Confirm all JOB-specific values are derived from the seeded report, not copied into a parallel mock.
+5. Capture the agreed desktop/mobile renders before merge or deployment.
+
+The PR remains a draft and must not be merged or deployed until the remaining browser acceptance is completed.
