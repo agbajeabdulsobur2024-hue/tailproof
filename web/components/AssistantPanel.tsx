@@ -686,8 +686,18 @@ export function AssistantPanel({
                   Deterministic quote
                 </span>
               )}
+              {m.fallback && m.fallbackReason === "provider_failed" && (
+                <span className="font-mono">— model unavailable</span>
+              )}
+              {m.fallback && m.fallbackReason === "not_configured" && (
+                <span className="font-mono">— no model configured</span>
+              )}
               {m.role === "assistant" && m.provider && (
-                <span className="font-mono">Provider: {m.provider}</span>
+                <span className="font-mono">
+                  {!m.fallback && m.provider === "groq"
+                    ? "Live · Groq"
+                    : `Provider: ${m.provider}`}
+                </span>
               )}
               <span className="ml-auto tabular-nums">
                 {formatTime(m.ts)}
