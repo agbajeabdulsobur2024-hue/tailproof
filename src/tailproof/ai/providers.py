@@ -65,6 +65,12 @@ __all__ = [
 
 _TIMEOUT_SECONDS = 60
 
+# Descriptive User-Agent sent on every outbound LLM request.
+# Without one, urllib sends its default "Python-urllib/3.x", which
+# Cloudflare's edge (Groq's front door) has rejected with HTTP 403
+# error 1010 before the request reached Groq's API.
+_USER_AGENT = "Tailproof/1.0"
+
 # Provider-specific key env vars, in resolution order per provider.
 # The provider-specific name is tried first; LLM_API_KEY is the
 # generic fallback. The live Railway configuration sets
@@ -116,9 +122,12 @@ def _post_json(url: str, payload: dict, headers: dict, *, provider: str) -> dict
     """POST JSON and return the parsed response dict.
 
     Raises LLMError (never including any credential) on transport
-    failure, non-2xx status, or a non-JSON response.
+    failure, non-2xx status, or a non-JSON response. A descriptive
+    ``User-Agent`` is always sent (a caller-supplied one wins);
+    the urllib default is never exposed on the wire.
     """
     body = json.dumps(payload).encode("utf-8")
+    headers = {"User-Agent": _USER_AGENT, **headers}
     request = urllib.request.Request(
         url, data=body, headers=headers, method="POST"
     )

@@ -165,6 +165,27 @@ def test_openrouter_parses_reply_and_identifies_app(monkeypatch, no_keys):
     assert request.get_header("Authorization") == f"Bearer {FAKE_KEY}"
 
 
+def test_all_providers_send_descriptive_user_agent(monkeypatch, no_keys):
+    """Regression: the inconclusive Groq evaluation (4 Dec 2026).
+
+    The single authorised Groq call died at Cloudflare's edge
+    (HTTP 403, error 1010) before reaching Groq's API, with only
+    Authorization + Content-Type set — so urllib sent its default
+    "Python-urllib/3.x". Every outbound LLM request must carry the
+    descriptive Tailproof User-Agent instead. (urllib capitalises
+    header names, so "User-Agent" is stored as "User-agent".)
+    """
+    for cls, reply in (
+        (GroqProvider, GROQ_REPLY),
+        (GeminiProvider, GEMINI_REPLY),
+        (OpenRouterProvider, GROQ_REPLY),
+    ):
+        recorder = _install(monkeypatch, reply)
+        cls(api_key=FAKE_KEY).complete([{"role": "user", "content": "hi"}])
+        request = recorder.requests[0]
+        assert request.get_header("User-agent") == "Tailproof/1.0"
+
+
 def test_gemini_parses_text_and_function_call(monkeypatch, no_keys):
     recorder = _install(monkeypatch, GEMINI_REPLY)
     reply = GeminiProvider(api_key=FAKE_KEY).complete(
