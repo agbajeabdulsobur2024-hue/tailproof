@@ -94,11 +94,36 @@ export function InvestigationWorkspace({
      are the fallback shape only). */
   const sections = useMemo(() => {
     const pools = report?.identity.pools ?? [];
-    const measurable = pools.filter((p) => p.measurable_candidate).length;
-    const market = report?.market[0] ?? null;
+    const measuredPairs = (report?.liquidity_observations ?? [])
+      .map((observation) => ({
+        observation,
+        pool: pools.find(
+          (pool) =>
+            pool.address === observation.pool && pool.measurable_candidate,
+        ) ?? null,
+      }))
+      .filter(
+        ({ observation, pool }) =>
+          pool !== null &&
+          !observation.error &&
+          Boolean(observation.classification) &&
+          observation.classification !== "UNAVAILABLE" &&
+          observation.boundary_liquidity_usd !== null,
+      );
+    const measuredAddresses = new Set(
+      measuredPairs.map(({ pool }) => pool!.address),
+    );
+    const measured = measuredAddresses.size;
+    const selectedCandidate =
+      measuredPairs[0]?.pool ??
+      pools.find((pool) => pool.measurable_candidate) ??
+      null;
+    const market = report?.market.find((item) =>
+      selectedCandidate ? item.pool === selectedCandidate.address : false,
+    ) ?? null;
     return SPINE_SECTIONS.map((s) => {
       if (s.id === "liquidity")
-        return { ...s, note: `${measurable} of ${pools.length} measured` };
+        return { ...s, note: `${measured} of ${pools.length} measured` };
       if (s.id === "trading")
         return {
           ...s,

@@ -3,11 +3,11 @@
  * the engine's structured JSON report. No logic is re-derived and no
  * figure is invented; missing fields render "Unknown", never zero.
  *
- * Spine order (DESIGN_INVENTORY.md §2): A Overview → B Liquidity
- * and pools → D Trading activity → C Holders and distribution → E
- * Wallet relationships, with F Evidence and verification as the
- * persistent layer + index at the foot. The section rail (not a tab
- * bar) governs navigation.
+ * Investigation order: A Overview → B Liquidity and pools → C
+ * Holders and distribution → D Trading activity → E Wallet
+ * relationships → F Evidence and verification. The section rail
+ * governs navigation without splitting one investigation into
+ * disconnected pages.
  *
  * Source separation (founder, CoinGecko centrality, 4 Dec 2026):
  * market observations (pool discovery, identity metadata, trading
@@ -38,7 +38,6 @@ import { CopyButton } from "@/components/CopyButton";
 import {
   HolderDistributionChart,
   LiquidityPointChart,
-  MeasuredPeriodChart,
   PoolComparisonChart,
   PriceHistoryChart,
   WalletFlowsDemo,
@@ -597,11 +596,32 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
 
   const identity = report.identity;
   const pools = identity.pools ?? [];
-  const measurable = pools.filter((p) => p.measurable_candidate);
+  const measurableCandidates = pools.filter((pool) => pool.measurable_candidate);
+  // Select a pool only when its own candidate has a usable, classified
+  // observation. Candidate order is not evidence and array position
+  // must never attach a measurement to a different pool.
+  const measuredPair = report.liquidity_observations
+    .map((observation) => ({
+      observation,
+      pool: pools.find(
+        (pool) =>
+          pool.address === observation.pool && pool.measurable_candidate,
+      ) ?? null,
+    }))
+    .find(
+      ({ observation, pool }) =>
+        pool !== null &&
+        !observation.error &&
+        Boolean(observation.classification) &&
+        observation.classification !== "UNAVAILABLE" &&
+        observation.boundary_liquidity_usd !== null,
+    );
+  const selectedPool = measuredPair?.pool ?? pools.find((pool) => pool.measurable_candidate) ?? null;
   const generatedAt = report.generated_at_utc;
-  const market = report.market[0] ?? null;
-  const liquidity = report.liquidity_observations[0] ?? null;
-
+  const market = report.market.find((item) =>
+    selectedPool ? item.pool === selectedPool.address : false,
+  ) ?? null;
+  const liquidity = measuredPair?.observation ?? null;
   const overviewParts: React.ReactNode[] = [
     <>
       Identity{" "}
@@ -609,7 +629,13 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
         {identity.confidence ?? "Unknown"}
       </strong>
     </>,
-    liquidity?.boundary_liquidity_usd != null ? (
+    liquidity?.classification === "UNAVAILABLE" || liquidity?.error ? (
+      <>
+        Boundary liquidity{" "}
+        <strong className="font-semibold text-fg">No usable measurement</strong>
+        {" "}at T
+      </>
+    ) : liquidity?.boundary_liquidity_usd != null ? (
       <>
         Boundary liquidity{" "}
         <strong className="font-semibold text-fg tabular-nums">
@@ -618,9 +644,7 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
             liquidity.classification,
           )}
         </strong>{" "}
-        {liquidity.classification === "UNAVAILABLE"
-          ? "no usable measurement at T"
-          : `${liquidity.classification ?? "unclassified"} at T`}
+        {liquidity.classification ?? "unclassified"} at T
       </>
     ) : (
       <>
@@ -659,7 +683,7 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
       <strong className="font-semibold text-fg tabular-nums">
         {formatInt(pools.length)}
       </strong>{" "}
-      pools, {measurable.length} measurable
+      pools, {measurableCandidates.length} candidates for measurement
     </>,
   ];
 
@@ -712,6 +736,17 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
  *  finding, cached-ness stated. Current price / FDV / reserve are
  *  NOT shown — they describe the pool at check time, not history,
  *  and reserve is verified unreliable (see §F). */
+function formatObservedPrice(value: string | null): string {
+  if (value === null || value === "") return "Unknown";
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "Unknown";
+  if (n === 0) return "$0";
+  if (Math.abs(n) < 0.0001) return `${n.toExponential(2)}`;
+  return `${n.toLocaleString("en-US", {
+    maximumFractionDigits: n < 1 ? 8 : 4,
+  })}`;
+}
+
 function MarketSummaryView({
   m,
   pools,
@@ -758,6 +793,23 @@ function MarketSummaryView({
           ) : (
             "Unknown"
           )}
+        </Rowline>
+        <Rowline label="Price at check">
+          <span className="inline-flex flex-wrap items-center justify-end gap-2">
+            <span className="font-mono tabular-nums">{formatObservedPrice(m.current_price_usd)}</span>
+            <Badge variant="info">OBSERVED</Badge>
+          </span>
+        </Rowline>
+        <Rowline label="FDV at check">
+          <span className="inline-flex flex-wrap items-center justify-end gap-2">
+            <span className="font-mono tabular-nums">
+              {m.current_fdv_usd === null ? "Unknown" : formatUsd(m.current_fdv_usd)}
+            </span>
+            {m.current_fdv_usd !== null ? <Badge variant="info">OBSERVED</Badge> : null}
+          </span>
+        </Rowline>
+        <Rowline label="Snapshot time">
+          {m.current_as_of ? formatUtcShort(m.current_as_of) : "Unknown"}
         </Rowline>
         <Rowline label="Window">
           <span title={`${formatUtc(m.from_iso)} → ${formatUtc(m.to_iso)}`}>
@@ -810,9 +862,9 @@ function MarketSummaryView({
         </Rowline>
       </dl>
       <p className="text-xs leading-relaxed text-fg-faint">
-        Source: CoinGecko trade page — cached data from the stored
-        report, not live. Current price / FDV are not shown: they
-        describe the pool at check time, not history.
+        Source: CoinGecko market observation — cached data from the
+        stored report, not live. Price and FDV are snapshots at the
+        timestamp above; they are not price history or current live quotes.
       </p>
       {m.error ? (
         <p className="text-sm text-danger">
@@ -826,8 +878,8 @@ function MarketSummaryView({
 
 /**
  * Screen B — the investigation spine, rendered from the engine's
- * structured JSON report: A Overview, B Liquidity and pools, D
- * Trading activity, C Holders and distribution, E Wallet
+ * structured JSON report: A Overview, B Liquidity and pools, C
+ * Holders and distribution, D Trading activity, E Wallet
  * relationships, F Evidence and verification. Findings are
  * synthesised from the engine report by the existing logic — the
  * frontend never re-derives them and never invents a figure.
@@ -858,16 +910,45 @@ export function ReportView({
 
   const identity = report.identity;
   const pools = identity.pools ?? [];
-  const measurable = pools.filter((p) => p.measurable_candidate);
-  const measuredPool = measurable[0] ?? null;
-  const measuredObs =
-    report.liquidity_observations.find(
-      (o) => measuredPool && o.pool === measuredPool.address,
-    ) ?? report.liquidity_observations[0] ?? null;
-  const market = report.market[0] ?? null;
+  const measurableCandidates = pools.filter((pool) => pool.measurable_candidate);
+  // Candidate selection is not a successful measurement. Use a valid
+  // observation joined to its exact pool address for all downstream
+  // liquidity and market rendering.
+  const measuredPair = report.liquidity_observations
+    .map((observation) => ({
+      observation,
+      pool: pools.find(
+        (pool) =>
+          pool.address === observation.pool && pool.measurable_candidate,
+      ) ?? null,
+    }))
+    .find(
+      ({ observation, pool }) =>
+        pool !== null &&
+        !observation.error &&
+        Boolean(observation.classification) &&
+        observation.classification !== "UNAVAILABLE" &&
+        observation.boundary_liquidity_usd !== null,
+    );
+  const measuredPool = measuredPair?.pool ?? null;
+  const measuredObs = measuredPair?.observation ?? null;
+  const hasUsableMeasurement = measuredPair !== undefined;
+  const selectedCandidate = measuredPool ?? pools.find((pool) => pool.measurable_candidate) ?? null;
+  const selectedCandidateObservation = selectedCandidate
+    ? (measuredPair?.pool?.address === selectedCandidate.address
+        ? measuredPair.observation
+        : report.liquidity_observations.find((observation) => observation.pool === selectedCandidate.address) ?? null)
+    : null;
+  const market = report.market.find((item) =>
+    selectedCandidate ? item.pool === selectedCandidate.address : false,
+  ) ?? null;
   const generatedAt = report.generated_at_utc;
-  const identifiedOnlyCount = pools.length - measurable.length;
-
+  const selectedCandidateAddresses = new Set(
+    selectedCandidate ? [selectedCandidate.address] : [],
+  );
+  const identifiedOnlyCount = pools.filter(
+    (pool) => !selectedCandidateAddresses.has(pool.address),
+  ).length;
   /* Findings, synthesised from the engine report (existing logic,
      unchanged in substance): identity, pool set, then one row per
      liquidity observation. */
@@ -929,7 +1010,7 @@ export function ReportView({
     findings.push({
       level: "OBSERVED",
       title: "Pool set",
-      body: `${pools.length} pool(s) discovered, of which ${measurable.length} are measurable candidates. The search covers the sources Tailproof can reach; an incomplete search is not proof no other pools exist.`,
+      body: `${pools.length} pool(s) discovered; ${measurableCandidates.length} selected as measurable candidate(s). The search covers the sources Tailproof can reach; an incomplete search is not proof no other pools exist.`,
       evidence: (
         <a
           href="#liquidity"
@@ -1021,8 +1102,8 @@ export function ReportView({
   if (market && market.trade_count !== null && market.volume_usd !== null) {
     findings.push({
       level: "OBSERVED",
-      title: "Trading activity — first 24 hours, measured pool",
-      body: `On the measured pool, in its first 24 hours (${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}): ${formatInt(market.trade_count)} trades, ${formatUsd(market.volume_usd)}, classified PARTIAL. This is a CoinGecko market observation — what the provider returned at check time — not an on-chain measurement, and not a live feed. The trade page was capped at ${formatInt(market.pages_fetched ?? 0)} pages × 100 trades, so the figures are a lower bound. ${COVERAGE_CAPTION}`,
+      title: `Trading activity — first 24 hours, ${measuredPool ? "measured pool" : "selected pool candidate"}`,
+      body: `On the ${measuredPool ? "measured pool" : "selected pool candidate"}, in its first 24 hours (${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}): ${formatInt(market.trade_count)} trades, ${formatUsd(market.volume_usd)}. ${market.volume_complete ? "The provider reports the window as complete." : `The trade page was capped at ${formatInt(market.pages_fetched ?? 0)} pages × 100 trades, so the figures are a lower bound. ${COVERAGE_CAPTION}`} This is a CoinGecko market observation — what the provider returned at check time — not an on-chain measurement, and not a live feed.`,
       evidence: (
         <>
           <a
@@ -1043,7 +1124,7 @@ export function ReportView({
   } else {
     findings.push({
       level: "UNKNOWN",
-      title: "Trading activity — first 24 hours, measured pool",
+      title: `Trading activity — first 24 hours, ${measuredPool ? "measured pool" : "selected pool candidate"}`,
       body: "No market summary was produced for this check, so trading activity is UNKNOWN — missing data is never zero.",
       evidence: (
         <a
@@ -1110,7 +1191,7 @@ export function ReportView({
               {identity.decimals ?? "Unknown"}
             </Rowline>
             <Rowline label="Pools discovered">
-              {pools.length} ({measurable.length} measurable)
+              {pools.length} ({measurableCandidates.length} candidates)
             </Rowline>
             <Rowline label="Discovery">
               {identity.pools_complete
@@ -1153,7 +1234,7 @@ export function ReportView({
           <p className="text-sm leading-relaxed text-fg-muted">
             Where {identity.symbol ?? "this token"} trades (pool
             discovery, CoinGecko), how much liquidity was measured in
-            the one measurable pool (verified on-chain, Route C), and
+            the selected pool&apos;s boundary-liquidity measurement (verified on-chain, Route C), when a usable result exists, and
             what trading was measured in that pool&apos;s first 24
             hours (CoinGecko trade page). Signal A: INCONCLUSIVE — no
             validated outcome.
@@ -1231,7 +1312,7 @@ export function ReportView({
         walkthrough="explore"
         state={
           <span className="font-mono text-xs text-fg-muted">
-            {measurable.length} of {pools.length} measured
+            {hasUsableMeasurement ? 1 : 0} of {pools.length} measured
           </span>
         }
       >
@@ -1255,14 +1336,14 @@ export function ReportView({
         </p>
 
         <LiquidityPointChart
-          obs={measuredObs}
+          obs={measuredObs && !measuredObs.error ? measuredObs : null}
           poolCreatedAt={measuredPool?.pool_created_at ?? null}
         />
 
         <PoolComparisonChart
           pools={pools}
-          measured={measuredPool}
-          measuredObs={measuredObs}
+          measured={selectedCandidate}
+          measuredObs={selectedCandidateObservation}
           generatedAt={generatedAt}
           onSelectPool={onSelectPool}
         />
@@ -1270,9 +1351,27 @@ export function ReportView({
 
         {measuredObs ? (
           <LiquidityObservationView obs={measuredObs} mode={mode} />
+        ) : selectedCandidateObservation ? (
+          <div className="space-y-2 border-y border-line py-3">
+            <p className="text-sm leading-relaxed text-fg-muted">
+              {selectedCandidateObservation.error
+                ? "The selected pool measurement attempt returned an error."
+                : selectedCandidateObservation.classification === "UNAVAILABLE"
+                  ? "The selected pool has an observation classified UNAVAILABLE."
+                  : "An observation exists for the selected pool, but it does not contain a usable classified boundary-liquidity figure."}
+              {" "}No liquidity amount is reported; missing or unusable evidence is not zero.
+            </p>
+            {selectedCandidateObservation.limitation ? (
+              <p className="text-xs leading-relaxed text-fg-faint">
+                {selectedCandidateObservation.limitation}
+              </p>
+            ) : null}
+          </div>
         ) : (
           <p className="text-sm text-fg-muted">
-            No liquidity measurement was performed in this check.
+            {selectedCandidate
+              ? "No liquidity observation was returned for the selected pool candidate."
+              : "No pool was selected for a liquidity measurement in this check."}
           </p>
         )}
 
@@ -1291,6 +1390,29 @@ export function ReportView({
         </div>
       </SpineSection>
 
+      {/* C — Holders and distribution: explicit unpopulated text
+          state. No empty chart, no zeros, no "coming soon". */}
+      <SpineSection
+        id="holders"
+        letter="C"
+        title="Holders and distribution"
+        state={<Badge variant="muted">Not yet established</Badge>}
+      >
+        <p className="text-sm leading-relaxed text-fg-muted">
+          This question cannot be answered for this investigation. No
+          holder census was retrieved — no distribution, no top
+          holders, no seniority breakdown. The reason is stated
+          plainly: no holder retrieval runs in the current engine, and
+          no holder method exists in the data source.
+        </p>
+        <HolderDistributionChart />
+        <p className="text-xs leading-relaxed text-fg-faint">
+          This section is text, not a visualisation, until the engine
+          can populate it. No empty chart, no zero-holder figure, no
+          &lsquo;coming soon&rsquo;.
+        </p>
+      </SpineSection>
+
       {/* D — Trading activity. */}
       <SpineSection
         id="trading"
@@ -1306,7 +1428,7 @@ export function ReportView({
         {market ? (
           <>
             <p className="text-sm leading-relaxed text-fg-muted">
-              On the measured pool, in its first 24 hours (
+              {measuredPool ? "On the measured pool" : "On the selected pool candidate"}, in its first 24 hours (
               <span title={`${formatUtc(market.from_iso)} → ${formatUtc(market.to_iso)}`}>
                 {formatUtcShort(market.from_iso)} →{" "}
                 {formatUtcShort(market.to_iso)}
@@ -1349,44 +1471,25 @@ export function ReportView({
                 </>
               )}
             </p>
-
-            <MeasuredPeriodChart
-              id="C2"
-              title="Volume history — one measured period"
-              question="How much trading was measured in the pool's first 24 hours?"
-              valueLabel={
-                market.volume_usd !== null
-                  ? formatUsd(market.volume_usd)
-                  : "Unknown"
-              }
-              barLabel={`First-24h volume on the measured pool${market.volume_complete ? "" : " (lower bound)"}`}
-              windowLabel={`${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}`}
-              partial={!market.volume_complete}
-              pagesFetched={market.pages_fetched}
-              tradeCount={market.trade_count}
-              generatedAt={generatedAt}
-              onSelect={() => onSelectEvidence("E5")}
-            />
-
-            <MeasuredPeriodChart
-              id="C6"
-              title="Activity over time — one measured period"
-              question="How many trades were observed in the pool's first 24 hours?"
-              valueLabel={
-                market.trade_count !== null
-                  ? `${formatInt(market.trade_count)} trades`
-                  : "Unknown"
-              }
-              barLabel={`First-24h trades on the measured pool${market.volume_complete ? "" : " (lower bound)"}`}
-              windowLabel={`${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}`}
-              partial={!market.volume_complete}
-              pagesFetched={market.pages_fetched}
-              tradeCount={market.trade_count}
-              generatedAt={generatedAt}
-              onSelect={() => onSelectEvidence("E5")}
-            />
-
-            <MarketSummaryView m={market} pools={pools} mode={mode} />
+            <div className="border-y border-line py-3">
+              <p className="text-sm font-semibold tracking-tight text-fg">
+                Aggregate measurement only
+              </p>
+              <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+                The stored report contains one first-24-hour aggregate for this
+                pool, not a price series or time-bucket breakdown. Tailproof
+                therefore shows the measured totals and their coverage below
+                instead of drawing a time-series chart from invented buckets.
+              </p>
+              <button
+                type="button"
+                onClick={() => onSelectEvidence("E5")}
+                className="mt-2 min-h-11 touch-manipulation text-sm font-medium text-accent underline-offset-4 hover:underline"
+              >
+                Inspect the E5 market evidence →
+              </button>
+            </div>
+<MarketSummaryView m={market} pools={pools} mode={mode} />
             <WindowCoverage m={market} generatedAt={generatedAt} />
 
             <div>
@@ -1452,29 +1555,6 @@ export function ReportView({
             No market summary was produced for this check.
           </p>
         )}
-      </SpineSection>
-
-      {/* C — Holders and distribution: explicit unpopulated text
-          state. No empty chart, no zeros, no "coming soon". */}
-      <SpineSection
-        id="holders"
-        letter="C"
-        title="Holders and distribution"
-        state={<Badge variant="muted">Not yet established</Badge>}
-      >
-        <p className="text-sm leading-relaxed text-fg-muted">
-          This question cannot be answered for this investigation. No
-          holder census was retrieved — no distribution, no top
-          holders, no seniority breakdown. The reason is stated
-          plainly: no holder retrieval runs in the current engine, and
-          no holder method exists in the data source.
-        </p>
-        <HolderDistributionChart />
-        <p className="text-xs leading-relaxed text-fg-faint">
-          This section is text, not a visualisation, until the engine
-          can populate it. No empty chart, no zero-holder figure, no
-          &lsquo;coming soon&rsquo;.
-        </p>
       </SpineSection>
 
       {/* E — Wallet relationships: explicit unpopulated state + the

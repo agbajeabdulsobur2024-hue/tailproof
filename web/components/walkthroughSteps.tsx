@@ -37,9 +37,6 @@ import { asUtcIso, COVERAGE_CAPTION } from "@/components/UnderstandVerify";
  * as the default content (§1.4).
  */
 
-/** Seeded JOB investigation id (API_CONTRACT §1). */
-export const JOB_INVESTIGATION_ID = "aa440eb7c9ec487884b20011717af3f9";
-
 /** Seeded JOB report timestamp (API_CONTRACT §1). */
 export const JOB_GENERATED_AT = "2026-12-03T08:29:11Z";
 
@@ -93,7 +90,8 @@ export interface WalkthroughData {
   mint: string;
   identityConfidence: string | null;
   poolsDiscovered: number;
-  poolsMeasurable: number;
+  poolsSelectedForMeasurement: number;
+  poolsMeasured: number;
   poolsIdentifiedOnly: number;
   poolsComplete: boolean;
   measuredPool: MeasuredPoolData | null;
@@ -116,11 +114,30 @@ export function deriveWalkthroughData(
   if (!report) return null;
   const identity = report.identity;
   const pools = identity.pools ?? [];
-  const measurable = pools.filter((p) => p.measurable_candidate);
-  const obs = report.liquidity_observations[0] ?? null;
-  const market = report.market[0] ?? null;
-  const measuredPoolRecord =
-    (obs && pools.find((p) => p.address === obs.pool)) ?? measurable[0] ?? null;
+  const measuredPair = report.liquidity_observations
+    .map((observation) => ({
+      observation,
+      pool: pools.find(
+        (pool) =>
+          pool.address === observation.pool && pool.measurable_candidate,
+      ) ?? null,
+    }))
+    .find(
+      ({ observation, pool }) =>
+        pool !== null &&
+        !observation.error &&
+        Boolean(observation.classification) &&
+        observation.classification !== "UNAVAILABLE" &&
+        observation.boundary_liquidity_usd !== null,
+    );
+  const measuredPoolRecord = measuredPair?.pool ?? null;
+  const obs = measuredPair?.observation ?? null;
+  const selectedCandidate = measuredPoolRecord ?? pools.find((pool) => pool.measurable_candidate) ?? null;
+  const market = report.market.find((item) =>
+    selectedCandidate ? item.pool === selectedCandidate.address : false,
+  ) ?? null;
+  const selectedCount = selectedCandidate ? 1 : 0;
+  const measuredCount = measuredPair ? 1 : 0;
 
   return {
     tokenName: identity.name ?? "Unknown token",
@@ -128,11 +145,17 @@ export function deriveWalkthroughData(
     mint: report.mint,
     identityConfidence: identity.confidence,
     poolsDiscovered: pools.length,
-    poolsMeasurable: measurable.length,
-    poolsIdentifiedOnly: pools.length - measurable.length,
+    poolsSelectedForMeasurement: selectedCount,
+    poolsMeasured: measuredCount,
+    poolsIdentifiedOnly: pools.length - selectedCount,
     poolsComplete: identity.pools_complete,
     measuredPool:
-      measuredPoolRecord && obs && !obs.error
+      measuredPoolRecord &&
+      obs &&
+      !obs.error &&
+      Boolean(obs.classification) &&
+      obs.classification !== "UNAVAILABLE" &&
+      obs.boundary_liquidity_usd !== null
         ? {
             address: measuredPoolRecord.address,
             venue: measuredPoolRecord.program,
@@ -172,7 +195,8 @@ export const JOB_WORKED_EXAMPLE_DATA: WalkthroughData = {
   mint: "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
   identityConfidence: "MEDIUM",
   poolsDiscovered: 17,
-  poolsMeasurable: 1,
+  poolsSelectedForMeasurement: 1,
+  poolsMeasured: 1,
   poolsIdentifiedOnly: 16,
   poolsComplete: true,
   measuredPool: {
@@ -232,7 +256,7 @@ function Tag({
   tone,
   children,
 }: {
-  tone: "exact" | "partial" | "unknown";
+  tone: "exact" | "partial" | "approximate" | "unknown";
   children: ReactNode;
 }) {
   return (
@@ -242,7 +266,9 @@ function Tag({
           ? "font-mono text-xs font-semibold text-accent"
           : tone === "partial"
             ? "font-mono text-xs font-semibold text-warn"
-            : "font-mono text-xs font-semibold text-fg-faint"
+            : tone === "approximate"
+              ? "font-mono text-xs font-semibold text-fg-muted"
+              : "font-mono text-xs font-semibold text-fg-faint"
       }
     >
       {children}
@@ -283,10 +309,18 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
     measured && measured.liquidityUsd
       ? formatBoundaryLiquidity(measured.liquidityUsd, measured.classification)
       : null;
+  const liquidityTone =
+    measured?.classification === "EXACT"
+      ? "exact"
+      : measured?.classification === "PARTIAL"
+        ? "partial"
+        : measured?.classification === "APPROXIMATE"
+          ? "approximate"
+          : "unknown";
 
   const scopeParts: string[] = ["where the token trades"];
   if (data.tradeCount !== null) scopeParts.push("how much trading was measured");
-  if (measured) scopeParts.push("how much liquidity was measured in the one measurable pool");
+  if (measured) scopeParts.push("the selected pool’s boundary-liquidity measurement");
   const scope =
     scopeParts.length > 1
       ? `${scopeParts.slice(0, -1).join(", ")} and ${scopeParts[scopeParts.length - 1]}`
@@ -359,9 +393,12 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
       ),
       concrete: (
         <>
-          {formatInt(data.poolsDiscovered)} trading places were
-          identified. Liquidity — the amount available to trade — was
-          measurable for {formatInt(data.poolsMeasurable)} of them
+          {formatInt(data.poolsDiscovered)} trading places were identified.
+          {" "}{formatInt(data.poolsSelectedForMeasurement)} pool
+          {data.poolsSelectedForMeasurement === 1 ? " was" : "s were"}
+          selected for a measurement attempt. A usable boundary-liquidity
+          measurement was completed for {formatInt(data.poolsMeasured)}
+          of them
           {measured && liquidityFigure ? (
             <>
               : the {venueLabel(measured.venue)} pool
@@ -369,26 +406,30 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
                 ? ` created ${formatUtcShort(asUtcIso(measured.createdAt))}`
                 : ""}{" "}
               at <Mono>{liquidityFigure}</Mono>{" "}
-              <Tag tone="exact">{measured.classification ?? "EXACT"}</Tag>
+              <Tag tone={liquidityTone}>{measured.classification ?? "Unknown"}</Tag>
             </>
+          ) : data.poolsSelectedForMeasurement > 0 ? (
+            ": the selected candidate did not produce a usable classified figure — liquidity is unknown, not zero"
           ) : (
-            ": no pool was measured in this investigation — liquidity is unknown, not zero"
+            ": no pool was selected for measurement — liquidity is unknown, not zero"
           )}
-          . The other {formatInt(data.poolsIdentifiedOnly)} places are
-          named, not measured — no figures are shown for them, because
-          none were retrieved.
+          . {data.poolsIdentifiedOnly > 0 ? (
+            <>
+              The other {formatInt(data.poolsIdentifiedOnly)} pools were
+              identified only; no liquidity figures were retrieved for them.
+            </>
+          ) : null}
           {data.tradeCount !== null && data.volumeUsd !== null ? (
             <>
               {" "}
-              On the measured pool, {formatInt(data.tradeCount)} trades
-              worth <Mono>{formatUsd(data.volumeUsd)}</Mono> were
-              recorded in its first 24 hours, marked{" "}
-              <Tag tone="partial">PARTIAL</Tag>: the record stopped at
-              a page limit, so it is a lower bound, not a complete
-              total. Those trading figures are a CoinGecko market
-              observation, checked{" "}
-              {formatUtcShort(asUtcIso(data.generatedAt))} — a cached
-              record, not live market data.
+              On the {measured ? "measured pool" : "selected pool candidate"},
+              {formatInt(data.tradeCount)} trades worth{" "}
+              <Mono>{formatUsd(data.volumeUsd)}</Mono> were recorded in its
+              first 24 hours, marked <Tag tone="partial">PARTIAL</Tag>: the
+              record stopped at a page limit, so it is a lower bound, not a
+              complete total. Those trading figures are a CoinGecko market
+              observation, checked {formatUtcShort(asUtcIso(data.generatedAt))}
+              — a cached record, not live market data.
             </>
           ) : null}
         </>
@@ -402,7 +443,8 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
       demoFact: (
         <>
           {formatInt(data.poolsDiscovered)} pools identified ·{" "}
-          {formatInt(data.poolsMeasurable)} measured ·{" "}
+          {formatInt(data.poolsSelectedForMeasurement)} selected ·{" "}
+          {formatInt(data.poolsMeasured)} measured ·{" "}
           {data.tradeCount !== null && data.volumeUsd !== null ? (
             <>
               {formatInt(data.tradeCount)} trades /{" "}
@@ -421,9 +463,9 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
         <>
           This is Tailproof&apos;s plain-language reading of the
           investigation. Every claim carries a label showing how solid
-          it is: EXACT means the figure passed the checks; PARTIAL
-          means it is a lower bound, not a complete total; UNKNOWN
-          means it was not established at all.
+          it is: EXACT means the figure passed the stated checks; PARTIAL
+          means the result is incomplete; APPROXIMATE means it is an
+          estimate; UNKNOWN means it was not established at all.
         </>
       ),
       whatDoes: (
@@ -438,7 +480,7 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
           {measured && liquidityFigure ? (
             <>
               Boundary liquidity is <Mono>{liquidityFigure}</Mono>,
-              marked <Tag tone="exact">{measured.classification ?? "EXACT"}</Tag>{" "}
+              marked <Tag tone={liquidityTone}>{measured.classification ?? "Unknown"}</Tag>{" "}
               (under rules {measured.rulesVersion ?? "unknown"}).{" "}
             </>
           ) : (
@@ -472,7 +514,7 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
           {measured && liquidityFigure ? (
             <>
               <Mono>{liquidityFigure}</Mono>{" "}
-              <Tag tone="exact">{measured.classification ?? "EXACT"}</Tag>{" "}
+              <Tag tone={liquidityTone}>{measured.classification ?? "Unknown"}</Tag>{" "}
               (on-chain) · verdict: no risk conclusion drawn
             </>
           ) : (

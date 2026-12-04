@@ -39,6 +39,9 @@ export interface EvidenceRef {
   claim: string;
   classification: string;
   classificationVariant: "accent" | "info" | "warn" | "muted" | "outline";
+  /** Coverage is separate from epistemic classification (OBSERVED / UNKNOWN). */
+  coverage?: string;
+  coverageVariant?: "warn" | "outline" | "muted";
   storage: string;
   stored: boolean;
   reportSection: string;
@@ -47,15 +50,44 @@ export interface EvidenceRef {
   doesNotEstablish: string;
 }
 
+function selectMeasuredPoolPair(report: CheckReport) {
+  const pools = report.identity.pools ?? [];
+  return report.liquidity_observations
+    .map((observation) => ({
+      observation,
+      pool: pools.find(
+        (pool) =>
+          pool.address === observation.pool && pool.measurable_candidate,
+      ) ?? null,
+    }))
+    .find(
+      ({ observation, pool }) =>
+        pool !== null &&
+        !observation.error &&
+        Boolean(observation.classification) &&
+        observation.classification !== "UNAVAILABLE" &&
+        observation.boundary_liquidity_usd !== null,
+    ) ?? null;
+}
 /** Build the E1–E5 refs from the report JSON. No JOB hardcoding:
  *  every figure comes from the record in front of the reader. */
 export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
   const identity = report.identity;
   const pools = identity.pools ?? [];
-  const measurable = pools.filter((p) => p.measurable_candidate);
-  const measuredPool = measurable[0] ?? null;
-  const obs = report.liquidity_observations[0] ?? null;
-  const market = report.market[0] ?? null;
+  // A candidate is not a successful measurement. Resolve the
+  // evidence pair by pool address; array order is not a join key.
+  const measuredPair = selectMeasuredPoolPair(report);
+  const measuredPool = measuredPair?.pool ?? null;
+  const obs = measuredPair?.observation ?? null;
+  const selectedCandidate = measuredPool ?? pools.find((pool) => pool.measurable_candidate) ?? null;
+  const selectedCandidateObservation = selectedCandidate
+    ? (measuredPair?.pool?.address === selectedCandidate.address
+        ? measuredPair.observation
+        : report.liquidity_observations.find((observation) => observation.pool === selectedCandidate.address) ?? null)
+    : null;
+  const market = report.market.find((item) =>
+    selectedCandidate ? item.pool === selectedCandidate.address : false,
+  ) ?? null;
   const name = identity.name ?? "Unknown token";
   const symbol = identity.symbol ? ` / ${identity.symbol}` : "";
   const checkedAt = formatGeneratedAt(report.generated_at_utc);
@@ -87,42 +119,56 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
       sectionAnchor: "liquidity",
       detail: `CoinGecko's pool discovery returned ${pools.length} pools for this mint (${pools.filter((p) => p.is_base_side).length} base-side, ${pools.filter((p) => !p.is_base_side).length} quote-side). Discovery is provider-bounded: an incomplete search is not proof no other pools exist.`,
       doesNotEstablish:
-        "Does not establish that no other pools exist. Venue and creation time were retrieved for all 17 pools; only liquidity figures were not retrieved for the identified-only pools.",
+        `Does not establish that no other pools exist. Venue and creation time were retrieved for the ${pools.length} discovered pools; liquidity figures were not retrieved for the identified-only pools.`,
     },
     {
       id: "E3",
       claim: measuredPool
-        ? `Measured pool — ${measuredPool.program ?? "unknown venue"}, created ${measuredPool.pool_created_at ? formatUtcShort(measuredPool.pool_created_at) : "unknown"}`
-        : "No pool measured",
-      classification: "OBSERVED",
-      classificationVariant: "info",
+        ? `Successfully measured pool — ${measuredPool.program ?? "unknown venue"}, created ${measuredPool.pool_created_at ? formatUtcShort(measuredPool.pool_created_at) : "unknown"}`
+        : selectedCandidate
+          ? `Pool selected for measurement — ${selectedCandidate.program ?? "unknown venue"}, created ${selectedCandidate.pool_created_at ? formatUtcShort(selectedCandidate.pool_created_at) : "unknown"}`
+          : "No pool selected for measurement",
+      classification: measuredPool || selectedCandidate ? "OBSERVED" : "UNKNOWN",
+      classificationVariant: measuredPool || selectedCandidate ? "info" : "muted",
       storage: coingeckoNotStored,
       stored: false,
       reportSection: "§3 Market activity",
       sectionAnchor: "liquidity",
       detail: measuredPool
-        ? `The measured pool is ${measuredPool.name ?? "an unnamed pool"} (${measuredPool.program ?? "unknown venue"}), created ${measuredPool.pool_created_at ? formatUtc(measuredPool.pool_created_at) : "at an unknown time"}. Its creation time is CoinGecko metadata — no classification badge.`
-        : "No pool in this investigation was measurable, so there is no measured-pool record.",
+        ? `A usable boundary-liquidity observation is joined to ${measuredPool.name ?? "an unnamed pool"} (${measuredPool.program ?? "unknown venue"}) by its exact address. Pool creation time is CoinGecko metadata; the liquidity classification applies only to the boundary measurement.`
+        : selectedCandidate
+          ? `CoinGecko selected ${selectedCandidate.name ?? "an unnamed pool"} (${selectedCandidate.program ?? "unknown venue"}) for a measurement attempt. ${selectedCandidateObservation?.error ? "The attempt returned an error." : selectedCandidateObservation?.classification === "UNAVAILABLE" ? "The observation is classified UNAVAILABLE." : "No usable classified boundary-liquidity figure was returned."} Selection is not proof of a successful measurement.`
+          : "No pool was selected for a measurement attempt in this investigation.",
       doesNotEstablish:
         "Does not establish anything about the pool beyond its identity and creation time. The pool's creation time carries no badge: it is metadata, not a classified measurement.",
     },
     {
       id: "E4",
-      claim:
-        obs && obs.classification !== "UNAVAILABLE"
-          ? `Boundary liquidity ${formatUsd(obs.boundary_liquidity_usd)}`
-          : "Boundary liquidity — no usable measurement",
+      claim: obs
+        ? `Boundary liquidity ${formatUsd(obs.boundary_liquidity_usd)}`
+        : "Boundary liquidity — no usable measurement",
       classification: obs?.classification ?? "UNKNOWN",
       classificationVariant:
-        obs?.classification === "EXACT" ? "accent" : "muted",
-      storage: `Stored evidence files (${report.evidence_entries.length}): 1 boundary trade + ${Math.max(0, report.evidence_entries.length - 1)} walk pages, write-once, sha256`,
-      stored: true,
+        obs?.classification === "EXACT"
+          ? "accent"
+          : obs?.classification === "APPROXIMATE"
+            ? "outline"
+            : obs?.classification === "PARTIAL"
+              ? "warn"
+              : "muted",
+      storage: obs && report.evidence_entries.length
+        ? `Stored evidence files (${report.evidence_entries.length}), write-once, sha256`
+        : report.evidence_entries.length
+          ? "Stored evidence exists, but no usable pool-matched measurement is established"
+          : "No stored evidence files",
+      stored: Boolean(obs && report.evidence_entries.length > 0),
       reportSection: "§4 Liquidity observations",
       sectionAnchor: "liquidity",
-      detail:
-        "The boundary-liquidity measurement is the one finding with stored evidence behind it: the boundary-trade file and the vault-walk pages, written once with sha256 hashes. EXACT classifies only this measurement — not the pool, not its creation time, not the token.",
+      detail: obs
+        ? `The boundary-liquidity observation is ${obs.classification ?? "unclassified"} and is joined to the selected pool by its exact address. ${report.evidence_entries.length ? "Stored boundary-trade and vault-walk files are listed below with sha256 hashes." : "No supporting evidence file was stored in this report."} The classification applies only to this measurement — not the pool, its creation time, or the token.`
+        : "No usable, pool-matched boundary-liquidity observation exists in this report. A candidate selection or an observation for another pool cannot be used as a substitute.",
       doesNotEstablish:
-        "Does not establish a safety or risk conclusion, and does not say anything about liquidity in any other pool — it is never summed across pools.",
+        "Does not establish a safety or risk conclusion, current live liquidity, or liquidity in any other pool — it is never summed across pools.",
     },
     {
       id: "E5",
@@ -130,24 +176,28 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
         market && market.trade_count !== null
           ? `${formatInt(market.trade_count)} trades, ${market.volume_usd !== null ? formatUsd(market.volume_usd) : "unknown volume"}, first 24h`
           : "First-24h trading — no figures retrieved",
-      classification: market
+      classification: market ? "OBSERVED" : "UNKNOWN",
+      classificationVariant: market ? "info" : "muted",
+      coverage: market
         ? market.volume_complete
-          ? "Complete"
-          : "PARTIAL"
-        : "UNKNOWN",
-      classificationVariant: market
+          ? "Complete window"
+          : "PARTIAL · lower bound"
+        : undefined,
+      coverageVariant: market
         ? market.volume_complete
           ? "outline"
           : "warn"
         : "muted",
-      storage: `CoinGecko trade page at check time (${checkedAt}) — not stored; page-capped`,
+      storage: market
+        ? `CoinGecko trade page at check time (${checkedAt}) — not stored; ${market.volume_complete ? "window complete" : "page-capped"}`
+        : `CoinGecko trade page at check time (${checkedAt}) — not stored`,
       stored: false,
       reportSection: "§5 Relevant on-chain evidence",
       sectionAnchor: "trading",
       detail:
         market && market.trade_count !== null
-          ? `On the measured pool, in its first 24 hours (${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}): ${formatInt(market.trade_count)} trades, ${market.volume_usd !== null ? formatUsd(market.volume_usd) : "unknown volume"}. ${market.volume_complete ? "The window was fully retrieved." : `The trade page was capped at ${market.pages_fetched ?? 10} pages × 100 trades, so the figures are a lower bound. Coverage beyond the cap is unknown, not zero.`}`
-          : "No trade figures were retrieved for the measured pool's first 24 hours.",
+          ? `On the ${measuredPool ? "measured pool" : "selected pool candidate"}, in its first 24 hours (${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}): ${formatInt(market.trade_count)} trades, ${market.volume_usd !== null ? formatUsd(market.volume_usd) : "unknown volume"}. ${market.volume_complete ? "The window was fully retrieved." : `The trade page was capped at ${market.pages_fetched ?? 10} pages × 100 trades, so the figures are a lower bound. Coverage beyond the cap is unknown, not zero.`}`
+          : "No trade figures were retrieved for the selected pool candidate's first 24 hours.",
       doesNotEstablish:
         "Does not establish any individual trade — the count is an aggregate from the capped trade page, not a list of records — and no buy/sell split is surfaced in this report.",
     },
@@ -213,6 +263,11 @@ export function EvidenceIndex({
               <Badge variant={ref.classificationVariant}>
                 {ref.classification}
               </Badge>
+              {ref.coverage ? (
+                <Badge variant={ref.coverageVariant ?? "muted"}>
+                  {ref.coverage}
+                </Badge>
+              ) : null}
             </p>
             <p className="mt-1.5 text-sm leading-relaxed text-fg-muted">
               {ref.detail}
@@ -355,7 +410,7 @@ export function EvidenceRefDetail({
       </p>
     );
   }
-  const obs = report.liquidity_observations[0] ?? null;
+  const obs = selectMeasuredPoolPair(report)?.observation ?? null;
   return (
     <div className="space-y-4">
       <p className="font-mono text-xs text-fg-faint">
@@ -367,6 +422,11 @@ export function EvidenceRefDetail({
           <Badge variant={ref.classificationVariant}>
             {ref.classification}
           </Badge>
+          {ref.coverage ? (
+            <Badge variant={ref.coverageVariant ?? "muted"}>
+              {ref.coverage}
+            </Badge>
+          ) : null}
         </p>
         <p className="mt-2 text-sm leading-relaxed text-fg-muted">
           {ref.detail}
@@ -418,7 +478,7 @@ export function EvidenceRefDetail({
       {refId === "E3" && obs ? (
         <div className="border-t border-line pt-3">
           <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
-            Measured pool
+            Selected measured pool
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-1 font-mono text-xs break-all">
             <a
