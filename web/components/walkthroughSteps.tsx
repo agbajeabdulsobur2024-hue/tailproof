@@ -116,14 +116,28 @@ export function deriveWalkthroughData(
   if (!report) return null;
   const identity = report.identity;
   const pools = identity.pools ?? [];
-  const measurable = pools.filter((p) => p.measurable_candidate);
-  const measuredPoolRecord = measurable[0] ?? null;
-  // Join by pool address. A positional first-observation fallback can
-  // silently attach another pool's liquidity to this walkthrough.
-  const obs = measuredPoolRecord
-    ? report.liquidity_observations.find((o) => o.pool === measuredPoolRecord.address) ?? null
-    : null;
-  const market = report.market[0] ?? null;
+  const measuredPair = report.liquidity_observations
+    .map((observation) => ({
+      observation,
+      pool: pools.find(
+        (pool) =>
+          pool.address === observation.pool && pool.measurable_candidate,
+      ) ?? null,
+    }))
+    .find(
+      ({ observation, pool }) =>
+        pool !== null &&
+        !observation.error &&
+        Boolean(observation.classification) &&
+        observation.classification !== "UNAVAILABLE" &&
+        observation.boundary_liquidity_usd !== null,
+    );
+  const measuredPoolRecord = measuredPair?.pool ?? null;
+  const obs = measuredPair?.observation ?? null;
+  const market = report.market.find((item) =>
+    measuredPoolRecord ? item.pool === measuredPoolRecord.address : false,
+  ) ?? null;
+  const measuredCount = measuredPair ? 1 : 0;
 
   return {
     tokenName: identity.name ?? "Unknown token",
@@ -131,8 +145,8 @@ export function deriveWalkthroughData(
     mint: report.mint,
     identityConfidence: identity.confidence,
     poolsDiscovered: pools.length,
-    poolsMeasurable: measurable.length,
-    poolsIdentifiedOnly: pools.length - measurable.length,
+    poolsMeasurable: measuredCount,
+    poolsIdentifiedOnly: pools.length - measuredCount,
     poolsComplete: identity.pools_complete,
     measuredPool:
       measuredPoolRecord &&
