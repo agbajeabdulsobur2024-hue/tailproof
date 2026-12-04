@@ -24,20 +24,25 @@ Contract (the Telegram worker codes against exactly this):
   window (1 hour). ``retry_after_s`` is 0 when allowed, else the
   seconds until the oldest call in the window expires.
 
-Wiring status (Tier 1 + breaker wiring, 4 Dec 2026): the breaker is
-used to REPORT budget status in the comparison endpoints' ``meta``
-and to ENFORCE it in ``start_investigation``
-(``backend/main.py``) — every investigation start (the
-``POST /api/investigate`` endpoint and the assistant's
-``investigate_token`` tool, which share that starter) passes
-through :func:`enforce_coingecko_budget` first. A refusal raises
-:class:`BudgetRefused` before any record is created and before
-any CoinGecko call is made; the refusal is honest (the breaker
-reason), never an invented result. The Telegram worker gates
-first via ``backend/telegram/budget.py`` (which consults the
-API's /health for the cached usage — the worker's own process
-has no live usage source) and the API enforces again as the
-backstop.
+Wiring status (Tier 1 + breaker wiring, 4 Dec 2026; reconciled
+BRK-2026-12-04-02): the breaker is used to REPORT budget status
+in the comparison endpoints' ``meta`` and to ENFORCE it in
+``start_investigation`` (``backend/main.py``) — every
+investigation start (the ``POST /api/investigate`` endpoint and
+the assistant's ``investigate_token`` tool, which share that
+starter) passes through :func:`enforce_coingecko_budget`
+immediately before the engine is invoked. A refusal raises
+:class:`BudgetRefused` before the engine runs and before any
+CoinGecko call is made; the investigation record is still
+created and reaches a terminal ``failed`` state carrying the
+breaker reason — the breaker refuses the CoinGecko SPEND, not
+the investigation (founder nuance 4 Dec 2026: an unknown budget
+must not make the whole product unusable). The refusal is
+honest (the breaker reason), never an invented result. The
+Telegram worker gates first via ``backend/telegram/budget.py``
+(which consults the API's /health for the cached usage — the
+worker's own process has no live usage source) and the API
+enforces again as the backstop.
 """
 
 from __future__ import annotations
@@ -155,7 +160,9 @@ def enforce_coingecko_budget(config) -> dict:
     enforcement entry point for investigation starts: every
     caller that can spend CoinGecko calls goes through it, so
     no entry point can bypass the breaker by calling the engine
-    starter directly.
+    starter directly. Callers that start investigations record
+    the refusal as the run's terminal state (see
+    ``backend/main.py``); the spend stays refused.
     """
     result = check_coingecko_budget(config)
     if not result["allowed"]:
