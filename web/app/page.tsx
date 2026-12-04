@@ -25,7 +25,7 @@ async function RecentSection() {
  * second line in amber, freeze/replay notice, rounded mint card,
  * four numbered step cards in a 2x2 grid, three central experiences,
  * worked example (JOB, labelled), capability table, "not shown
- * anywhere", recent investigations, identity strip, "How to read"
+ * anywhere", recent investigations, "How to read"
  * disclosure. No hero KPI/stat strip, no fabricated figures. Figures
  * appear only with their classification and window from the backend
  * record (or, in the labelled worked example, from the seeded JOB
@@ -338,65 +338,6 @@ export default function Home() {
         >
           <RecentSection />
         </Suspense>
-      </section>
-
-      <section
-        aria-label="Identity strip"
-        className="border-b border-line pb-8 md:pb-10"
-      >
-        <p className="font-mono text-label uppercase tracking-[0.2em] text-accent-dim">
-          Identity strip — D-33
-        </p>
-        <h2 className="mt-3 text-[22px] font-extrabold leading-[1.25] tracking-[-0.01em] text-fg sm:text-[28px]">
-          Obsidian ground, one amber accent.
-        </h2>
-        <p className="mt-3 max-w-2xl text-[17px] leading-relaxed text-fg-muted">
-          Black and obsidian, functional amber #FFA028 as the single
-          accent. No green, no gradients, no hero metric strip.
-        </p>
-        <ul className="mt-5 flex flex-wrap gap-2">
-          {[
-            { swatch: "#000000", label: "Black · Ground" },
-            { swatch: "#0B0B0D", label: "Obsidian · Panels" },
-            { swatch: "#F4F4F2", label: "Ink · Text" },
-            { swatch: "#FFA028", label: "Amber · The single accent" },
-            { swatch: "#7FB3D9", label: "Observed blue · OBSERVED" },
-            { swatch: "#A78BFA", label: "Inferred violet · INFERRED" },
-            { swatch: "#8A9A92", label: "Unknown grey · UNKNOWN, never red" },
-          ].map((item) => (
-            <li
-              key={item.label}
-              className="flex items-center gap-2 border border-line px-2 py-1.5"
-            >
-              <span
-                aria-hidden
-                className="h-4 w-4 shrink-0 border border-line"
-                style={{ backgroundColor: item.swatch }}
-              />
-              <span className="font-mono text-[11px] text-fg-muted">
-                {item.label}
-              </span>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-7 border-t border-line pt-5">
-          <p className="text-sm text-fg-muted">
-            Type — large plain-language sans for words; mono for data
-            only.
-          </p>
-          <p className="mt-2 text-[28px] font-extrabold leading-tight text-fg">
-            Aa — Check a token before you trust it.
-          </p>
-          <span className="mt-1.5 block font-mono text-sm break-all text-fg-muted">
-            9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump · $131,859.82 ·
-            aa440eb7c9ec487884b20011717af3f9
-          </span>
-        </div>
-        <p className="mt-5 border-t border-line pt-4 font-mono text-[11px] leading-relaxed text-fg-faint">
-          grid 56px · 0.032 · glass 3.5% fill / 7% border / blur 14px ·
-          radius 0.75rem · glow 0 8px 28px amber 28%, primary action only ·
-          film grain ~3.5% · orbs restrained 4–9%
-        </p>
       </section>
 
       <section id="about" aria-label="About Tailproof" className="scroll-mt-20">
