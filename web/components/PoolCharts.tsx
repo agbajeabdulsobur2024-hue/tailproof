@@ -64,6 +64,18 @@ function programLabel(program: string | null): string {
 /** Verbatim coverage caption (C4 F7): the D2 caption. */
 export const COVERAGE_CAPTION =
   "Coverage beyond the cap is unknown, not zero.";
+function LiquidityClassificationBadge({
+  classification,
+}: {
+  classification: string | null | undefined;
+}) {
+  if (classification === "EXACT") return <Badge variant="accent">EXACT</Badge>;
+  if (classification === "PARTIAL") return <Badge variant="warn">PARTIAL</Badge>;
+  if (classification === "APPROXIMATE") return <Badge variant="outline">APPROXIMATE</Badge>;
+  if (classification === "UNAVAILABLE") return <Badge variant="muted">UNAVAILABLE</Badge>;
+  return <Badge variant="muted">UNKNOWN</Badge>;
+}
+
 
 /** Small chart header: the chart's question as its title. */
 function ChartTitle({
@@ -165,25 +177,22 @@ export function LiquidityPointChart({
   obs: LiquidityObservation | null;
   poolCreatedAt: string | null;
 }) {
-  const figure =
-    obs && obs.classification !== "UNAVAILABLE"
-      ? formatBoundaryLiquidity(
-          obs.boundary_liquidity_usd,
-          obs.classification,
-        )
-      : null;
+  const usable = Boolean(
+    obs &&
+      !obs.error &&
+      obs.classification &&
+      obs.classification !== "UNAVAILABLE" &&
+      obs.boundary_liquidity_usd !== null,
+  );
+  const figure = usable && obs
+    ? formatBoundaryLiquidity(obs.boundary_liquidity_usd, obs.classification)
+    : null;
   return (
     <figure aria-label="Liquidity history — one measured point">
       <ChartTitle
         id="C3"
         title="Liquidity history — one measured point"
-        tag={
-          obs?.classification === "EXACT" ? (
-            <Badge variant="accent">EXACT</Badge>
-          ) : (
-            <Badge variant="muted">UNKNOWN</Badge>
-          )
-        }
+        tag={<LiquidityClassificationBadge classification={obs?.classification} />}
       >
         How much liquidity was measured, and when? One measurement at
         one moment — a single point, never a line.
@@ -199,7 +208,7 @@ export function LiquidityPointChart({
           <div
             className="relative border border-line bg-surface-2 px-3 pt-8 pb-3 sm:px-4"
             role="img"
-            aria-label={`One measured point: boundary liquidity ${figure}, EXACT under rules ${obs.classification_version ?? "unknown"}, at T = ${formatUtc(obs.horizon_iso)} (creation+24h).`}
+            aria-label={`One measured point: boundary liquidity ${figure}, ${obs.classification} under rules ${obs.classification_version ?? "unknown"}, at T = ${formatUtc(obs.horizon_iso)} (creation+24h).`}
           >
             {/* Window axis: creation → T. The point sits at T. */}
             <div className="relative mx-2 h-px bg-line-strong">
@@ -226,7 +235,7 @@ export function LiquidityPointChart({
               <span className="font-mono text-xl font-semibold text-fg tabular-nums">
                 {figure}
               </span>{" "}
-              <Badge variant="accent">EXACT</Badge>
+              <LiquidityClassificationBadge classification={obs.classification} />
             </p>
             <p className="mt-1 text-center text-xs text-fg-muted">
               Boundary liquidity at T = creation+24h · Route C · rules{" "}
@@ -239,7 +248,7 @@ export function LiquidityPointChart({
             </p>
           </div>
           <figcaption className="mt-2 text-xs leading-relaxed text-fg-muted">
-            EXACT classifies only this boundary-liquidity measurement
+            {obs.classification} classifies only this boundary-liquidity measurement
             — not the pool, not its creation time, not the token.
             Source: on-chain — the boundary transaction and the vault
             walk (E4), independently verified. Not a CoinGecko figure.
@@ -420,7 +429,7 @@ function MeasuredDonut({
       <div>
         <p className="font-mono text-xl font-semibold text-fg tabular-nums">
           {measured} of {total}{" "}
-          <Badge variant="accent">EXACT</Badge>
+          <Badge variant="info">OBSERVED</Badge>
         </p>
         <p className="mt-1 text-sm leading-relaxed text-fg-muted">
           <strong className="font-semibold text-fg">One pool measured</strong>{" "}
