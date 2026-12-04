@@ -13,8 +13,10 @@
 import type {
   AssistantResponse,
   Comparison,
+  ComparisonList,
   Investigation,
   InvestigationSummary,
+  TranscriptResponse,
 } from "./types";
 
 export const API_INTERNAL_URL =
@@ -117,6 +119,43 @@ export async function createComparison(
   return unwrapComparison(await json<unknown>(res));
 }
 
+/** Retrieve a stored comparison by id. Restored at the F1/F4 merge:
+ *  F1's D9 removal dropped this with zero callers, but compare deep
+ *  links (GET /api/comparisons/{id}) need it — it is the only
+ *  D9 removal reverted. */
+export async function fetchComparison(id: string): Promise<Comparison> {
+  const res = await fetch(`/api/comparisons/${encodeURIComponent(id)}`, {
+    cache: "no-store",
+  });
+  return unwrapComparison(await json<unknown>(res));
+}
+
+/**
+ * Tier 1: recent stored comparisons, newest first (default limit
+ * 20). Envelope-unwrapped like fetchComparison; a bare array is
+ * also accepted. Stored reports only — no live calls, no
+ * re-investigation.
+ */
+export async function listComparisons(limit = 20): Promise<ComparisonList> {
+  const res = await fetch(`/api/comparisons?limit=${limit}`, {
+    cache: "no-store",
+  });
+  return unwrapComparisonList(await json<unknown>(res));
+}
+
+function unwrapComparisonList(body: unknown): ComparisonList {
+  if (
+    body !== null &&
+    typeof body === "object" &&
+    "data" in body &&
+    Array.isArray((body as { data: unknown }).data)
+  ) {
+    return (body as { data: ComparisonList }).data;
+  }
+  if (Array.isArray(body)) return body as ComparisonList;
+  return [];
+}
+
 function unwrapComparison(body: unknown): Comparison {
   if (
     body !== null &&
@@ -135,6 +174,10 @@ export async function sendAssistantMessage(body: {
   message: string;
   mint?: string | null;
   investigation_id?: string | null;
+  /** D7 only: re-ask the previous question — the backend supersedes
+   *  the old assistant entry instead of appending a duplicate user
+   *  entry. Silently ignored on a backend without D7. */
+  retry?: boolean;
 }): Promise<AssistantResponse> {
   const res = await fetch("/api/assistant", {
     method: "POST",
@@ -142,6 +185,23 @@ export async function sendAssistantMessage(body: {
     body: JSON.stringify(body),
   });
   return json<AssistantResponse>(res);
+}
+
+/**
+ * D7 transcript restore: the stored turns for one investigation, in
+ * server seq order (see lib/types.ts). 404 means the backend has no
+ * D7 endpoint (or an unknown id) — the caller keeps the localStorage
+ * transcript as fallback instead of treating it as an error.
+ * `entries: []` is an honest empty state, not an error.
+ */
+export async function fetchTranscript(
+  investigationId: string,
+): Promise<TranscriptResponse> {
+  const res = await fetch(
+    `/api/investigations/${encodeURIComponent(investigationId)}/transcript`,
+    { cache: "no-store" },
+  );
+  return json<TranscriptResponse>(res);
 }
 
 /** Server-side only: absolute backend base for server components. */
