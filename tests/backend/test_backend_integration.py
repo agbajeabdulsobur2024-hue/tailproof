@@ -220,14 +220,18 @@ def test_plain_investigation_error_maps_frozen_to_plain_language():
     )
 
 
-def test_api_frozen_investigation_marks_failed_with_plain_message(
-    tmp_path, monkeypatch
-):
+def test_api_frozen_investigation_marks_failed_with_plain_message(tmp_path):
     """A frozen run fails the record with plain language, no raw text."""
-    monkeypatch.setattr(
-        "backend.main.get_coingecko_usage_live",
-        lambda config: {"used": 4723, "limit": 500000},
-    )
+    # Seed a known usage (BRK-2026-12-04-01/02): the budget gate
+    # reads the usage cache only, so the gate must pass here for
+    # the stub runner's freeze error to reach the record. The live
+    # read this test used to monkeypatch cannot pass the gate —
+    # the reconciled breaker never performs a live read in this
+    # path. Seeding mirrors test_api.py / test_assistant.py;
+    # conftest clears the cache after the test.
+    with engine_mod._key_cache_lock:
+        engine_mod._key_cache["value"] = {"used": 4723, "limit": 500000}
+        engine_mod._key_cache["at"] = time.monotonic()
 
     def _frozen_runner(mint, pool):
         raise CoinGeckoFrozenError(COINGECKO_FROZEN_MESSAGE)
