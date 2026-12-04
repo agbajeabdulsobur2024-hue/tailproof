@@ -481,7 +481,17 @@ def test_queue_stats_counts_oldest_and_expired():
     assert stats["pending"] == 1
     assert stats["claimed"] == 1
     assert stats["expired_leases"] == 1
-    assert stats["oldest_pending_at"] == second["created_at"]
+    # oldest_pending_at is the created_at of the oldest pending
+    # delivery. Read it from the stored delivery row, not from the
+    # task record: the two are stamped independently in real time
+    # (task at creation, delivery at enqueue) and only agree when
+    # no second boundary falls between them — comparing them made
+    # this test flaky. The invariant under test is unchanged and
+    # unweakened: queue_stats reports the oldest pending
+    # delivery's own creation time, exactly.
+    assert stats["oldest_pending_at"] == store.get_delivery(
+        second["task_id"]
+    )["created_at"]
     assert stats["dead"] == 0
     assert stats["done"] == 0
     assert stats["cancelled"] == 0
