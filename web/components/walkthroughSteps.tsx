@@ -134,8 +134,9 @@ export function deriveWalkthroughData(
     );
   const measuredPoolRecord = measuredPair?.pool ?? null;
   const obs = measuredPair?.observation ?? null;
+  const selectedCandidate = measuredPoolRecord ?? pools.find((pool) => pool.measurable_candidate) ?? null;
   const market = report.market.find((item) =>
-    measuredPoolRecord ? item.pool === measuredPoolRecord.address : false,
+    selectedCandidate ? item.pool === selectedCandidate.address : false,
   ) ?? null;
   const measuredCount = measuredPair ? 1 : 0;
 
