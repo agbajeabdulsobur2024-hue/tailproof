@@ -94,7 +94,7 @@ export interface WalkthroughData {
   identityConfidence: string | null;
   poolsDiscovered: number;
   poolsSelectedForMeasurement: number;
-  poolsMeasurable: number;
+  poolsMeasured: number;
   poolsIdentifiedOnly: number;
   poolsComplete: boolean;
   measuredPool: MeasuredPoolData | null;
@@ -149,7 +149,7 @@ export function deriveWalkthroughData(
     identityConfidence: identity.confidence,
     poolsDiscovered: pools.length,
     poolsSelectedForMeasurement: selectedCount,
-    poolsMeasurable: measuredCount,
+    poolsMeasured: measuredCount,
     poolsIdentifiedOnly: pools.length - selectedCount,
     poolsComplete: identity.pools_complete,
     measuredPool:
@@ -199,7 +199,7 @@ export const JOB_WORKED_EXAMPLE_DATA: WalkthroughData = {
   identityConfidence: "MEDIUM",
   poolsDiscovered: 17,
   poolsSelectedForMeasurement: 1,
-  poolsMeasurable: 1,
+  poolsMeasured: 1,
   poolsIdentifiedOnly: 16,
   poolsComplete: true,
   measuredPool: {
@@ -390,7 +390,7 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
           {" "}{formatInt(data.poolsSelectedForMeasurement)} pool
           {data.poolsSelectedForMeasurement === 1 ? " was" : "s were"}
           selected for a measurement attempt. A usable boundary-liquidity
-          measurement was completed for {formatInt(data.poolsMeasurable)}
+          measurement was completed for {formatInt(data.poolsMeasured)}
           of them
           {measured && liquidityFigure ? (
             <>
@@ -437,7 +437,7 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
         <>
           {formatInt(data.poolsDiscovered)} pools identified ·{" "}
           {formatInt(data.poolsSelectedForMeasurement)} selected ·{" "}
-          {formatInt(data.poolsMeasurable)} measured ·{" "}
+          {formatInt(data.poolsMeasured)} measured ·{" "}
           {data.tradeCount !== null && data.volumeUsd !== null ? (
             <>
               {formatInt(data.tradeCount)} trades /{" "}
