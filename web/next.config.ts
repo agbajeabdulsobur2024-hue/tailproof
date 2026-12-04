@@ -51,6 +51,14 @@ const nextConfig: NextConfig = {
         source: "/api/investigations/:id",
         destination: `${API_INTERNAL_URL}/api/investigations/:id`,
       },
+      // D7 transcript restore: per-investigation stored turns.
+      // Must sit before nothing in particular — `:id` is a single
+      // segment and cannot match this two-segment path — but it is
+      // listed with the investigation rewrites it belongs to.
+      {
+        source: "/api/investigations/:id/transcript",
+        destination: `${API_INTERNAL_URL}/api/investigations/:id/transcript`,
+      },
       {
         source: "/api/assistant",
         destination: `${API_INTERNAL_URL}/api/assistant`,

@@ -155,6 +155,51 @@ export interface AssistantResponse {
 
 export const INSUFFICIENT_EVIDENCE = "INSUFFICIENT EVIDENCE";
 
+/* ------------------------------------------------------------------ */
+/* D7 transcript restore + comparison list (Tier 1).                   */
+/*                                                                     */
+/* The contract below is the specified backend contract                */
+/* (GET /api/investigations/{id}/transcript on the D7 branch,          */
+/* GET /api/comparisons on the Tier 1 branch). Fields the backend      */
+/* does not return are optional here so the UI renders defensively     */
+/* — never invented, never zero-filled.                                */
+/* ------------------------------------------------------------------ */
+
+/** One stored transcript entry (D7). Entries are ordered by server
+ *  `seq`, never by `ts` (`ts` is server ms at append time; `seq` is
+ *  the monotonic per-investigation order). Assistant entries carry
+ *  the same display fields as a live AssistantResponse; user entries
+ *  carry only role/content/ts. `superseded` entries are excluded by
+ *  the endpoint and never reach the UI. */
+export interface TranscriptEntry {
+  seq: number;
+  role: "user" | "assistant";
+  content: string;
+  ts: number;
+  tool_calls?: AssistantToolCall[];
+  evidence_refs?: string[];
+  provider?: string;
+  fallback?: boolean;
+  fallback_reason?: "not_configured" | "provider_failed" | null;
+  superseded?: boolean;
+}
+
+/** D7 transcript response. `entries: []` is an honest empty state
+ *  (no stored turns — including all pre-D7 turns, which were never
+ *  stored), not an error. `truncated` is true when the 10-turn cap
+ *  dropped older turns (first returned entry has seq > 1). */
+export interface TranscriptResponse {
+  investigation_id: string;
+  entries: TranscriptEntry[];
+  truncated: boolean;
+}
+
+/** Stored-comparison list (Tier 1: GET /api/comparisons). The
+ *  endpoint returns the same Comparison records as the single
+ *  endpoints, newest first; the envelope is unwrapped in lib/api.ts,
+ *  so the caller only ever sees the record array. */
+export type ComparisonList = Comparison[];
+
 /** True when the report verdict is the plain-language summary. */
 export function isPlainLanguageSummary(report: CheckReport | null): boolean {
   return report !== null && report.verdict !== INSUFFICIENT_EVIDENCE;

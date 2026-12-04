@@ -5,9 +5,9 @@ import { Check, Copy, Loader2, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Markdown } from "@/lib/markdown";
-import { isStoreUnavailableError, sendAssistantMessage } from "@/lib/api";
-import type { AssistantToolCall } from "@/lib/types";
-import { shortAddress, solscanTxUrl } from "@/lib/format";
+import { isStoreUnavailableError, fetchInvestigation, fetchTranscript, sendAssistantMessage } from "@/lib/api";
+import type { AssistantToolCall, TranscriptEntry } from "@/lib/types";
+import { formatGeneratedAt, shortAddress, solscanTxUrl } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 interface ChatMessage {
@@ -36,20 +36,72 @@ const AUTOSENT_KEY = (investigationId: string) =>
  * The label stays as provenance — what the assistant did — but the
  * raw function name is internal wiring, not customer-facing text.
  * Unknown tools fall back to a generic label rather than the name.
+ *
+ * Tier 1: `compare_tokens` names its slots — slot A is "the first
+ * one", slot B "the second one" — by investigation id when the call
+ * carried them. An unqualified "its liquidity" / "its volume" inside
+ * a comparison is ambiguous: the backend asks which token is meant,
+ * and that clarification renders as the reply text — the frontend
+ * never guesses a slot.
+ *
+ * CoinGecko centrality (founder, 4 Dec 2026): a tool result's
+ * provenance survives into its label — market observations are
+ * CoinGecko data from the stored report (never live), liquidity
+ * observations are independently verified on-chain evidence. The
+ * two sources are never blurred into one undifferentiated figure.
  */
-function toolLabel(name: string): string {
-  switch (name) {
+function toolLabel(call: AssistantToolCall): string {
+  switch (call.name) {
     case "investigate_token":
       return "Started an investigation";
     case "get_market_overview":
-      return "Checked market data";
+      return "Checked market data — CoinGecko (stored report, not live)";
     case "get_liquidity_observations":
-      return "Checked liquidity";
+      return "Checked liquidity — on-chain evidence";
     case "get_evidence":
-      return "Looked up evidence";
+      return "Looked up stored evidence";
+    case "compare_tokens": {
+      const args = call.arguments ?? {};
+      const a =
+        typeof args.investigation_a_id === "string"
+          ? args.investigation_a_id
+          : null;
+      const b =
+        typeof args.investigation_b_id === "string"
+          ? args.investigation_b_id
+          : null;
+      if (a && b) {
+        return `Compared two tokens — A ${shortAddress(a, 6, 4)} vs B ${shortAddress(b, 6, 4)} (stored reports)`;
+      }
+      return "Compared two tokens (stored reports)";
+    }
     default:
       return "Checked the report";
   }
+}
+
+/** Map one stored D7 transcript entry onto a panel message. The
+ *  server `seq` becomes the local id (unique per investigation);
+ *  the caller keeps the id counter ahead of restored entries. */
+function transcriptEntryToMessage(entry: TranscriptEntry): ChatMessage | null {
+  if (
+    !entry ||
+    typeof entry.content !== "string" ||
+    (entry.role !== "user" && entry.role !== "assistant")
+  ) {
+    return null;
+  }
+  return {
+    id: entry.seq,
+    role: entry.role,
+    content: entry.content,
+    ts: typeof entry.ts === "number" ? entry.ts : Date.now(),
+    toolCalls: entry.tool_calls ?? [],
+    evidenceRefs: entry.evidence_refs ?? [],
+    provider: entry.provider,
+    fallback: entry.fallback,
+    fallbackReason: entry.fallback_reason ?? null,
+  };
 }
 
 /** Read the persisted transcript (empty array when absent/unreadable). */
@@ -201,16 +253,17 @@ export function AssistantPanel({
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Lazy initializer: restore the fallback banner reason if any
-  // stored reply was a deterministic quote. Transcripts written
-  // before the reason field existed default to "not_configured".
+  // Lazy initializer: restore the fallback banner reason from the
+  // LATEST stored assistant reply (the banner tracks the latest
+  // answer — see send()). Transcripts written before the reason
+  // field existed default to "not_configured".
   const [fallbackReason, setFallbackReason] = useState<
     "not_configured" | "provider_failed" | null
   >(() => {
-    const stored = readTranscript(investigationId).find(
-      (m) => m.role === "assistant" && m.fallback,
-    );
-    if (!stored) return null;
+    const stored = [...readTranscript(investigationId)]
+      .reverse()
+      .find((m) => m.role === "assistant");
+    if (!stored || !stored.fallback) return null;
     return stored.fallbackReason === "provider_failed"
       ? "provider_failed"
       : "not_configured";
@@ -231,6 +284,30 @@ export function AssistantPanel({
   const externalAskRef = useRef<{ text: string; nonce: number } | null>(null);
   const idRef = useRef(0);
   const messagesRef = useRef(messages);
+  // D7 transcript restore: the messages present when the restore
+  // started, and which investigation it ran for. A message sent
+  // while the fetch was in flight is newer than the snapshot — the
+  // restore must not clobber it.
+  const restoreSnapshotRef = useRef<ChatMessage[] | null>(null);
+  const restoreInFlightRef = useRef<string | null>(null);
+  const restoredForRef = useRef<string | null>(null);
+  /** True once the server transcript was fetched and came back
+   *  empty — an honest empty state, not an error. */
+  const [serverTranscriptEmpty, setServerTranscriptEmpty] = useState(false);
+  /** True when the 10-turn cap dropped older turns (D7). */
+  const [transcriptTruncated, setTranscriptTruncated] = useState(false);
+  /** True when a stored session id came back as a different id:
+   *  the backend silently started a fresh session, so earlier
+   *  context was lost. Not an error — but said honestly. */
+  const [sessionReset, setSessionReset] = useState(false);
+  /** The stored report's observation time (`generated_at_utc`),
+   *  for the provenance line below. Null when it could not be
+   *  read — the line then states cached-ness without a date,
+   *  never an invented timestamp. */
+  const [reportGeneratedAt, setReportGeneratedAt] = useState<string | null>(
+    null,
+  );
+  const generatedAtForRef = useRef<string | null>(null);
 
   // Keep the id counter ahead of any restored messages.
   useEffect(() => {
@@ -248,15 +325,105 @@ export function AssistantPanel({
     }
   }, [messages, investigationId]);
 
+  // D7 transcript restore: the server transcript is the durable
+  // conversation view — restore it in server seq order on open,
+  // replacing the localStorage copy (which stays as the fallback).
+  // A 404 means the backend has no D7 endpoint: the localStorage
+  // transcript already loaded stays in place. Any other failure
+  // does the same. `entries: []` is an honest empty state, not an
+  // error. The restore is skipped if the user already sent a
+  // message while the fetch was in flight (local is newer).
+  useEffect(() => {
+    if (restoredForRef.current === investigationId) return;
+    if (restoreInFlightRef.current === investigationId) return;
+    restoreInFlightRef.current = investigationId;
+    restoreSnapshotRef.current = messagesRef.current;
+    let cancelled = false;
+    void fetchTranscript(investigationId)
+      .then((res) => {
+        if (cancelled) return;
+        if (messagesRef.current !== restoreSnapshotRef.current) return;
+        const restored = [...(res.entries ?? [])]
+          .sort((a, b) => a.seq - b.seq)
+          .map(transcriptEntryToMessage)
+          .filter((m): m is ChatMessage => m !== null);
+        if (restored.length > 0) {
+          const maxId = restored.reduce((acc, m) => Math.max(acc, m.id), 0);
+          if (maxId > idRef.current) idRef.current = maxId;
+        }
+        setTranscriptTruncated(res.truncated === true);
+        setServerTranscriptEmpty(restored.length === 0);
+        setMessages(restored);
+        // The banner tracks the latest answer: sync it from the
+        // latest restored assistant reply.
+        const latestAssistant = [...restored]
+          .reverse()
+          .find((m) => m.role === "assistant");
+        setFallbackReason(
+          latestAssistant?.fallback
+            ? latestAssistant.fallbackReason === "provider_failed"
+              ? "provider_failed"
+              : "not_configured"
+            : null,
+        );
+        restoredForRef.current = investigationId;
+      })
+      .catch(() => {
+        if (cancelled) return;
+        // 404 (backend without D7) or any other failure: keep the
+        // localStorage transcript already loaded. Best-effort —
+        // never an error state for the panel. Do not refetch.
+        restoredForRef.current = investigationId;
+      })
+      .finally(() => {
+        if (restoreInFlightRef.current === investigationId) {
+          restoreInFlightRef.current = null;
+        }
+      });
+    return () => {
+      cancelled = true;
+      if (restoreInFlightRef.current === investigationId) {
+        restoreInFlightRef.current = null;
+      }
+    };
+    // Runs once per investigation; the snapshot guard above, not
+    // the dependency list, owns the race with sends.
+  }, [investigationId]);
+
   // Instant scroll, never smooth: sending is a keyboard action and
   // the animate skill's gate forbids animating it.
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
   }, [messages, sending]);
 
+  // Provenance timestamp (CoinGecko centrality): the stored
+  // report's observation time, for the provenance line. Read once
+  // per investigation when it is ready; a failed read leaves the
+  // line dateless rather than inventing a timestamp.
+  useEffect(() => {
+    if (!ready || generatedAtForRef.current === investigationId) return;
+    generatedAtForRef.current = investigationId;
+    let cancelled = false;
+    void fetchInvestigation(investigationId)
+      .then((inv) => {
+        if (cancelled) return;
+        const ts = inv.report?.generated_at_utc ?? null;
+        if (typeof ts === "string" && ts) setReportGeneratedAt(ts);
+      })
+      .catch(() => {
+        // Best-effort: the provenance line renders without a date.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, investigationId]);
+
   const askDisabled = sending || !ready || askDisabledReason != null;
 
-  async function send(text: string, opts?: { appendUser?: boolean }) {
+  async function send(
+    text: string,
+    opts?: { appendUser?: boolean; retry?: boolean },
+  ) {
     const trimmed = text.trim();
     if (!trimmed || sending || askDisabledReason != null) return;
     setError(null);
@@ -274,22 +441,37 @@ export function AssistantPanel({
       setMessages((m) => [...m, userMsg]);
     }
     setInput("");
+    // The session id sent, for the reset check below: the backend
+    // owns sessions, and an unknown id silently starts a fresh one.
+    const sentSessionId = sessionId;
     try {
       const res = await sendAssistantMessage({
         session_id: sessionId,
         message: trimmed,
         mint,
         investigation_id: investigationId,
+        retry: opts?.retry ?? false,
       });
+      // A changed id is not an error, but context was lost — say
+      // so honestly instead of pretending the follow-up carried
+      // the earlier conversation over.
+      if (sentSessionId && res.session_id !== sentSessionId) {
+        setSessionReset(true);
+      }
       setSessionId(res.session_id);
       try {
         localStorage.setItem(SESSION_KEY(investigationId), res.session_id);
       } catch {
         // Non-fatal.
       }
-      if (res.fallback) {
-        setFallbackReason(res.fallback_reason ?? "not_configured");
-      }
+      // The banner tracks the LATEST reply, not any reply: with a
+      // live provider (Groq) a fallback turn and a live turn can
+      // sit in one transcript, and each answer is labelled on its
+      // own message ("Deterministic quote" tag). A live reply
+      // clears a banner left by an earlier fallback turn.
+      setFallbackReason(
+        res.fallback ? (res.fallback_reason ?? "not_configured") : null,
+      );
       setMessages((m) => [
         ...m,
         {
@@ -355,10 +537,15 @@ export function AssistantPanel({
     }
     if (!user) return;
     setError(null);
+    // D7: `retry: true` only supersedes the old assistant entry
+    // when this is the latest pair — the backend matches on its
+    // last stored user message. Re-asking an older reply is a
+    // plain re-ask (retry: false), not a supersede.
+    const isLatestPair = idx === current.length - 1;
     setMessages(current.slice(0, idx));
     // send() appends nothing when appendUser is false; the original
     // user message stays in place.
-    void send(user.content, { appendUser: false });
+    void send(user.content, { appendUser: false, retry: isLatestPair });
   }
 
   // First turn from the home screen's question box, sent once the
@@ -421,11 +608,26 @@ export function AssistantPanel({
         <p className="mt-1 text-xs leading-relaxed text-fg-faint">
           Ask follow-up questions — the investigation stays in context.
         </p>
+        <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+          Answers quote the stored report. Market figures are
+          CoinGecko data
+          {reportGeneratedAt
+            ? ` as of ${formatGeneratedAt(reportGeneratedAt)}`
+            : " from when this investigation ran"}
+          {" — "}not live. Liquidity figures are verified on-chain
+          evidence.
+        </p>
         {fallbackReason !== null && (
           <p className="mt-2 border-l-2 border-line-strong pl-3 text-xs leading-relaxed text-fg-muted">
             {fallbackReason === "provider_failed"
               ? "The language model is unavailable — answers are quoted from the stored report, not generated."
               : "No language model is configured — answers are quoted from the stored report, not generated."}
+          </p>
+        )}
+        {sessionReset && (
+          <p className="mt-2 border-l-2 border-line-strong pl-3 text-xs leading-relaxed text-fg-muted">
+            Previous conversation context was reset — starting a fresh
+            conversation. Earlier context was not carried over.
           </p>
         )}
       </div>
@@ -434,8 +636,20 @@ export function AssistantPanel({
         className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto py-4 pr-1"
         aria-live="polite"
       >
+        {transcriptTruncated && messages.length > 0 && (
+          <p className="text-xs leading-relaxed text-fg-faint">
+            Earlier turns in this conversation were dropped — only the
+            last 10 turns are kept.
+          </p>
+        )}
         {messages.length === 0 && !sending && (
           <div className="space-y-2 text-sm text-fg-muted">
+            {serverTranscriptEmpty && (
+              <p className="text-xs leading-relaxed text-fg-faint">
+                No stored conversation for this investigation yet —
+                earlier turns were not saved.
+              </p>
+            )}
             <p>Try asking:</p>
             <ul className="divide-y divide-line border-y border-line">
               {[
@@ -489,7 +703,7 @@ export function AssistantPanel({
             {m.toolCalls && m.toolCalls.length > 0 && (
               <p className="mt-2 text-xs leading-relaxed text-fg-muted">
                 Tools —{" "}
-                {m.toolCalls.map((t) => toolLabel(t.name)).join(" · ")}
+                {m.toolCalls.map((t) => toolLabel(t)).join(" · ")}
               </p>
             )}
             {m.evidenceRefs && m.evidenceRefs.length > 0 && (
