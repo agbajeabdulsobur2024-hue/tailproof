@@ -75,7 +75,7 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
   const obs = measuredPair?.observation ?? null;
   const market = report.market.find((item) =>
     measuredPool ? item.pool === measuredPool.address : false,
-  ) ?? report.market[0] ?? null;
+  ) ?? null;
   const name = identity.name ?? "Unknown token";
   const symbol = identity.symbol ? ` / ${identity.symbol}` : "";
   const checkedAt = formatGeneratedAt(report.generated_at_utc);
@@ -99,8 +99,8 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
     {
       id: "E2",
       claim: `${pools.length} pools identified`,
-      classification: "OBSERVED",
-      classificationVariant: "info",
+      classification: measuredPool ? "OBSERVED" : "UNKNOWN",
+      classificationVariant: measuredPool ? "info" : "muted",
       storage: coingeckoNotStored,
       stored: false,
       reportSection: "§2 Pool overview",
@@ -140,10 +140,12 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
             : obs?.classification === "PARTIAL"
               ? "warn"
               : "muted",
-      storage: report.evidence_entries.length
+      storage: obs && report.evidence_entries.length
         ? `Stored evidence files (${report.evidence_entries.length}), write-once, sha256`
-        : "No stored evidence files",
-      stored: report.evidence_entries.length > 0,
+        : report.evidence_entries.length
+          ? "Stored evidence exists, but no usable pool-matched measurement is established"
+          : "No stored evidence files",
+      stored: Boolean(obs && report.evidence_entries.length > 0),
       reportSection: "§4 Liquidity observations",
       sectionAnchor: "liquidity",
       detail: obs
