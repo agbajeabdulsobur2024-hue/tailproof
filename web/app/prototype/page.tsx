@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ArrowUpRight, ChevronRight, CircleHelp, Copy, ExternalLink, Eye, FileCheck2, GitBranch, Layers3, Menu, Search, ShieldCheck, Sparkles, Wallet, X } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+import { ArrowUpRight, ChevronRight, Copy, ExternalLink, GitBranch, Sparkles, Wallet, X } from "lucide-react";
 
 type Area = "overview" | "liquidity" | "holders" | "trading" | "wallets" | "evidence";
 type Mode = "understand" | "verify";
@@ -18,7 +18,7 @@ const mint = "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump";
 const pool = "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8";
 const tx = "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp";
 
-function Tag({ children, tone = "muted" }: { children: React.ReactNode; tone?: "muted" | "amber" | "blue" | "violet" }) {
+function Tag({ children, tone = "muted" }: { children: ReactNode; tone?: "muted" | "amber" | "blue" | "violet" }) {
   return <span className={`tp-tag tp-${tone}`}>{children}</span>;
 }
 function Metric({ label, value, note, tag }: { label: string; value: string; note: string; tag?: string }) {
