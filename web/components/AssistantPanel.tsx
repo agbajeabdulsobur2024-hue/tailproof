@@ -5,8 +5,8 @@ import { Check, Copy, Loader2, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Markdown } from "@/lib/markdown";
-import { isStoreUnavailableError, sendAssistantMessage } from "@/lib/api";
-import type { AssistantToolCall } from "@/lib/types";
+import { fetchTranscript, isStoreUnavailableError, sendAssistantMessage } from "@/lib/api";
+import type { AssistantToolCall, TranscriptEntry } from "@/lib/types";
 import { shortAddress, solscanTxUrl } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -162,6 +162,16 @@ function CopyButton({ text, label }: { text: string; label: string }) {
  * reports: "not_configured" (no LLM set up) and "provider_failed"
  * (a configured model failed this turn).
  *
+ * Cross-device restore (D7): when the local transcript is empty on
+ * mount, the panel fetches the server-stored per-investigation
+ * transcript and adopts it — but only if the local transcript is
+ * still empty when the fetch resolves (a message typed during a
+ * pending restore must not be clobbered), or if the local entries
+ * are a prefix of the server entries. A non-empty local transcript
+ * is never overwritten. The autosend initial-question effect waits
+ * until the restore resolves, so a new device does not re-ask a
+ * question already in the restored transcript.
+ *
  * Motion: none. Asking is a keyboard action used repeatedly, so per
  * the animate skill's gate it must not animate — view switches and
  * scrolling after a send are instant, never smooth.
@@ -231,6 +241,16 @@ export function AssistantPanel({
   const externalAskRef = useRef<{ text: string; nonce: number } | null>(null);
   const idRef = useRef(0);
   const messagesRef = useRef(messages);
+  // Server-restore state (D7): the autosend effect waits until the
+  // restore resolves; `restoredFromServer` drives the quiet note.
+  // No fetch is needed when a local transcript already exists, so
+  // the restore starts resolved in that case.
+  const [restoreDone, setRestoreDone] = useState(
+    () => readTranscript(investigationId).length > 0,
+  );
+  const [restoredFromServer, setRestoredFromServer] = useState<{
+    truncated: boolean;
+  } | null>(null);
 
   // Keep the id counter ahead of any restored messages.
   useEffect(() => {
@@ -248,6 +268,80 @@ export function AssistantPanel({
     }
   }, [messages, investigationId]);
 
+  // Server restore (D7): on mount, when the local transcript is
+  // empty, fetch the server-stored transcript for this
+  // investigation. Emptiness is checked AGAIN at apply time: a
+  // message typed while the fetch was pending must not be
+  // clobbered — the server log is adopted only when the local
+  // transcript is still empty, or when the local entries are a
+  // prefix of the server entries by (role, content). A fetch
+  // failure (unknown investigation, store down) leaves the empty
+  // panel usable; the restore simply resolves without a note.
+  // Restored entries are hydrated with advancing ids and the
+  // fallback reason, then saved to localStorage by the messages
+  // effect above, as usual.
+  useEffect(() => {
+    if (messagesRef.current.length > 0) {
+      setRestoreDone(true);
+      return;
+    }
+    let cancelled = false;
+    void fetchTranscript(investigationId)
+      .then((res) => {
+        if (cancelled) return;
+        const server: TranscriptEntry[] = (res.entries ?? []).filter(
+          (e) =>
+            e &&
+            typeof e.content === "string" &&
+            (e.role === "user" || e.role === "assistant"),
+        );
+        if (server.length === 0) return;
+        const current = messagesRef.current;
+        const isPrefix =
+          current.length > 0 &&
+          current.length <= server.length &&
+          current.every(
+            (m, i) =>
+              m.role === server[i].role && m.content === server[i].content,
+          );
+        if (current.length > 0 && !isPrefix) return;
+        const hydrated: ChatMessage[] = server.map((e) => ({
+          id: ++idRef.current,
+          role: e.role,
+          content: e.content,
+          ts: typeof e.ts === "number" ? e.ts : Date.now(),
+          toolCalls: e.tool_calls ?? [],
+          evidenceRefs: e.evidence_refs ?? [],
+          provider: e.provider,
+          fallback: e.fallback ?? false,
+          fallbackReason: e.fallback_reason ?? null,
+        }));
+        setMessages(hydrated);
+        const lastFallback = [...hydrated]
+          .reverse()
+          .find((m) => m.role === "assistant" && m.fallback);
+        if (lastFallback) {
+          setFallbackReason(
+            lastFallback.fallbackReason === "provider_failed"
+              ? "provider_failed"
+              : "not_configured",
+          );
+        }
+        setRestoredFromServer({ truncated: res.truncated });
+      })
+      .catch(() => {
+        // Best-effort restore: an empty panel stays usable.
+      })
+      .finally(() => {
+        if (!cancelled) setRestoreDone(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Mount-only: the restore answers the initial local state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Instant scroll, never smooth: sending is a keyboard action and
   // the animate skill's gate forbids animating it.
   useEffect(() => {
@@ -256,7 +350,10 @@ export function AssistantPanel({
 
   const askDisabled = sending || !ready || askDisabledReason != null;
 
-  async function send(text: string, opts?: { appendUser?: boolean }) {
+  async function send(
+    text: string,
+    opts?: { appendUser?: boolean; retry?: boolean },
+  ) {
     const trimmed = text.trim();
     if (!trimmed || sending || askDisabledReason != null) return;
     setError(null);
@@ -280,6 +377,10 @@ export function AssistantPanel({
         message: trimmed,
         mint,
         investigation_id: investigationId,
+        // A retry re-asks the previous question: the backend
+        // supersedes the old assistant entry instead of appending
+        // a duplicate user entry (D7).
+        retry: opts?.retry ?? false,
       });
       setSessionId(res.session_id);
       try {
@@ -357,15 +458,40 @@ export function AssistantPanel({
     setError(null);
     setMessages(current.slice(0, idx));
     // send() appends nothing when appendUser is false; the original
-    // user message stays in place.
-    void send(user.content, { appendUser: false });
+    // user message stays in place. retry:true tells the backend to
+    // supersede the old assistant entry (D7).
+    void send(user.content, { appendUser: false, retry: true });
+  }
+
+  /** Start fresh (D7): clear the local transcript, the stored
+   *  session id, and the autosent flag, so the next turn starts a
+   *  new conversation. The server transcript is untouched; the
+   *  restore effect has already run, so it is not re-fetched. */
+  function startFresh() {
+    if (sending) return;
+    autoSentRef.current = false;
+    setMessages([]);
+    setSessionId(null);
+    setFallbackReason(null);
+    setRestoredFromServer(null);
+    try {
+      localStorage.removeItem(TRANSCRIPT_KEY(investigationId));
+      localStorage.removeItem(SESSION_KEY(investigationId));
+      localStorage.removeItem(AUTOSENT_KEY(investigationId));
+    } catch {
+      // Non-fatal.
+    }
   }
 
   // First turn from the home screen's question box, sent once the
   // investigation has finished so the assistant can quote the report.
   // The autosent flag survives reload, so a restored transcript is
-  // never re-asked.
+  // never re-asked. The effect also waits until the server restore
+  // resolves (D7): on a new device the autosent flag is unset, and
+  // sending before the restore would re-ask a question already in
+  // the restored transcript.
   useEffect(() => {
+    if (!restoreDone) return;
     if (!ready || !initialQuestion || autoSentRef.current) return;
     let alreadySent = false;
     try {
@@ -387,8 +513,10 @@ export function AssistantPanel({
       // Non-fatal.
     }
     void send(initialQuestion);
+    // restoreDone gates the first run until the server restore
+    // resolves; send is intentionally not a dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, initialQuestion]);
+  }, [ready, initialQuestion, restoreDone]);
 
   const lastMessage = messages[messages.length - 1];
   const showFollowUps =
@@ -427,6 +555,25 @@ export function AssistantPanel({
               ? "The language model is unavailable — answers are quoted from the stored report, not generated."
               : "No language model is configured — answers are quoted from the stored report, not generated."}
           </p>
+        )}
+        {restoredFromServer !== null && (
+          <p className="mt-2 text-xs leading-relaxed text-fg-muted">
+            Restored from server
+            {restoredFromServer.truncated
+              ? " — showing the most recent 10 turns"
+              : ""}
+            .
+          </p>
+        )}
+        {messages.length > 0 && (
+          <button
+            type="button"
+            onClick={startFresh}
+            disabled={sending}
+            className="mt-2 text-xs text-fg-faint hover:text-fg disabled:opacity-50"
+          >
+            Start fresh
+          </button>
         )}
       </div>
 

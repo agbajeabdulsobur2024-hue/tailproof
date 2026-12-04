@@ -15,6 +15,7 @@ import type {
   HealthResponse,
   Investigation,
   InvestigationSummary,
+  TranscriptResponse,
 } from "./types";
 
 export const API_INTERNAL_URL =
@@ -110,6 +111,10 @@ export async function sendAssistantMessage(body: {
   message: string;
   mint?: string | null;
   investigation_id?: string | null;
+  /** True when re-asking the previous question: the backend
+   *  supersedes the old assistant entry instead of duplicating
+   *  the user entry (D7). */
+  retry?: boolean;
 }): Promise<AssistantResponse> {
   const res = await fetch("/api/assistant", {
     method: "POST",
@@ -117,6 +122,19 @@ export async function sendAssistantMessage(body: {
     body: JSON.stringify(body),
   });
   return json<AssistantResponse>(res);
+}
+
+/** Server-stored per-investigation transcript (D7). 404 when the
+ *  investigation is unknown; ``entries: []`` when it has no turns
+ *  yet (including turns from before this endpoint shipped). */
+export async function fetchTranscript(
+  investigationId: string,
+): Promise<TranscriptResponse> {
+  const res = await fetch(
+    `/api/investigations/${encodeURIComponent(investigationId)}/transcript`,
+    { cache: "no-store" },
+  );
+  return json<TranscriptResponse>(res);
 }
 
 /** Server-side only: absolute backend base for server components. */

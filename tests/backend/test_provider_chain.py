@@ -1,14 +1,16 @@
 """Provider chain tests (mocked only — no live LLM calls).
 
 Covers: provider-specific env var resolution
-(``GEMINI_API_KEY`` / ``GROQ_API_KEY`` with ``LLM_API_KEY`` as
-generic fallback, and the live Railway case — ``GEMINI_API_KEY``
-alone resolves to Gemini); the Gemini → Groq → deterministic
-chain at the assistant endpoint (Gemini failure retries with
-Groq when no tool has executed; a failure after a tool executed
-never retries, so no tool runs twice; both failing degrades to
-the honest deterministic fallback). No key value is real: all
-keys here are fake strings, and no value is ever logged.
+(``GROQ_API_KEY`` with ``LLM_API_KEY`` as generic fallback, and
+the live Railway case — ``GEMINI_API_KEY`` alone now resolves to
+nothing: Gemini is STOPPED by the founder's 4 Dec 2026 decision,
+so no Gemini call is made even when its key is set); the Groq →
+deterministic chain at the assistant endpoint (provider failure
+retries with the next configured provider when no tool has
+executed; a failure after a tool executed never retries, so no
+tool runs twice; both failing degrades to the honest
+deterministic fallback). No key value is real: all keys here are
+fake strings, and no value is ever logged.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ from backend.config import BackendConfig
 from backend.main import create_app
 from backend.store import MemoryStore
 from tailproof.ai import DeterministicFallback, get_provider, get_provider_chain
-from tailproof.ai.providers import GeminiProvider, GroqProvider
+from tailproof.ai.providers import GroqProvider
 from test_api import JOB_MINT, _fake_runner, _poll_completed, _test_config
 from test_assistant import _completed_investigation
 
@@ -58,14 +60,17 @@ def client(tmp_path, monkeypatch):
 
 # -- env resolution ----------------------------------------------------------
 
-def test_gemini_api_key_alone_resolves_to_gemini(monkeypatch):
-    """Live Railway case: only GEMINI_API_KEY is set (D-32)."""
+def test_gemini_api_key_alone_resolves_to_nothing(monkeypatch):
+    """GEMINI STOP (founder, 4 Dec 2026): the live Railway case.
+
+    Only GEMINI_API_KEY is set (D-32), and Gemini is excluded
+    from the chain — no Gemini call is made while the stop
+    stands, even with its key present. The assistant degrades to
+    the deterministic fallback until a live provider is configured.
+    """
     monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
-    chain = get_provider_chain()
-    assert [p.name for p in chain] == ["gemini"]
-    assert isinstance(chain[0], GeminiProvider)
-    assert chain[0].model == "gemini-3.8-flash"
-    assert isinstance(get_provider(), GeminiProvider)
+    assert get_provider_chain() == []
+    assert isinstance(get_provider(), DeterministicFallback)
 
 
 def test_groq_api_key_alone_resolves_to_groq(monkeypatch):
@@ -75,12 +80,13 @@ def test_groq_api_key_alone_resolves_to_groq(monkeypatch):
     assert isinstance(chain[0], GroqProvider)
 
 
-def test_both_specific_keys_chain_gemini_then_groq(monkeypatch):
+def test_both_specific_keys_chain_groq_only(monkeypatch):
+    """Gemini stopped: both keys set still yields Groq alone."""
     monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
     monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
     chain = get_provider_chain()
-    assert [p.name for p in chain] == ["gemini", "groq"]
-    assert isinstance(get_provider(), GeminiProvider)
+    assert [p.name for p in chain] == ["groq"]
+    assert isinstance(get_provider(), GroqProvider)
 
 
 def test_bare_llm_api_key_without_provider_selects_nothing(monkeypatch):
@@ -91,20 +97,22 @@ def test_bare_llm_api_key_without_provider_selects_nothing(monkeypatch):
 
 
 def test_llm_provider_with_generic_key_selects_it(monkeypatch):
+    # Gemini is stopped: selecting it joins nothing, even with a
+    # generic key. Groq selects itself.
     monkeypatch.setenv("LLM_PROVIDER", "gemini")
     monkeypatch.setenv("LLM_API_KEY", "fake-generic-key")
-    chain = get_provider_chain()
-    assert [p.name for p in chain] == ["gemini"]
+    assert get_provider_chain() == []
     monkeypatch.setenv("LLM_PROVIDER", "groq")
     chain = get_provider_chain()
     assert [p.name for p in chain] == ["groq"]
 
 
-def test_llm_provider_gemini_adds_groq_fallback_on_its_own_key(monkeypatch):
+def test_llm_provider_gemini_stopped_groq_key_still_joins(monkeypatch):
+    """LLM_PROVIDER=gemini + a Groq key: Gemini skipped, Groq joins."""
     monkeypatch.setenv("LLM_PROVIDER", "gemini")
     monkeypatch.setenv("LLM_API_KEY", "fake-generic-key")
     monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
-    assert [p.name for p in get_provider_chain()] == ["gemini", "groq"]
+    assert [p.name for p in get_provider_chain()] == ["groq"]
 
 
 def test_unknown_provider_selects_nothing(monkeypatch):
@@ -115,11 +123,11 @@ def test_unknown_provider_selects_nothing(monkeypatch):
 
 
 def test_specific_key_beats_generic_key_for_the_same_provider(monkeypatch):
-    monkeypatch.setenv("LLM_PROVIDER", "gemini")
-    monkeypatch.setenv("GEMINI_API_KEY", "fake-specific-key")
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "fake-specific-key")
     monkeypatch.setenv("LLM_API_KEY", "fake-generic-key")
     provider = get_provider()
-    assert isinstance(provider, GeminiProvider)
+    assert isinstance(provider, GroqProvider)
     # The specific key is the one sent in the header.
     assert provider._api_key == "fake-specific-key"
 

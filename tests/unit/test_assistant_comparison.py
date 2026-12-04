@@ -18,7 +18,6 @@ from backend.assistant import (
     _comparison_ambiguous,
     _comparison_context_note,
     _comparison_referent,
-    _deterministic_reply,
     handle_assistant,
 )
 from backend.store import MemoryStore, new_session, set_comparison_slots
@@ -127,34 +126,43 @@ def test_unqualified_its_liquidity_is_ambiguous(store):
     assert not _comparison_ambiguous(store, plain, "What is its liquidity?")
 
 
-def test_deterministic_reply_clarifies_instead_of_guessing(store):
+def test_deterministic_path_clarifies_instead_of_guessing(store, tools):
     session = _session_with_slots()
-    text, refs = _deterministic_reply(store, session, "What is its liquidity?")
-    assert "does not say which one" in text
-    assert "first one (slot A)" in text
-    assert refs == []
-
-
-def test_deterministic_reply_compares_when_slots_set(store):
-    session = _session_with_slots()
-    text, refs = _deterministic_reply(
-        store, session, "Compare these two tokens"
+    response = handle_assistant(
+        store, tools, session, "What is its liquidity?", None, None
     )
-    assert "Identity confidence" in text
-    assert "Liquidity measurement" in text
-    assert "no ranking" in text
-    assert "cannot compare tokens from a single report" not in text
-    assert refs  # evidence refs from both reports
+    assert "does not say which one" in response["reply"]
+    assert "first one (slot A)" in response["reply"]
+    assert response["evidence_refs"] == []
 
 
-def test_deterministic_reply_without_slots_keeps_single_report_note(store):
+def test_deterministic_path_compares_when_slots_set(store, tools):
+    session = _session_with_slots()
+    response = handle_assistant(
+        store, tools, session, "Compare these two tokens", None, None
+    )
+    reply = response["reply"]
+    assert "Identity confidence" in reply
+    # Field rows render under their dotted field names
+    # (interpreter quotes the comparator's field_comparisons).
+    assert "liquidity.measurement_classification" in reply
+    assert "no ranking" in reply
+    assert "cannot compare tokens from a single report" not in reply
+    # Evidence refs attached (primary report's full set — see the
+    # merge note: the old path cited both reports' refs).
+    assert response["evidence_refs"]
+
+
+def test_deterministic_path_without_slots_keeps_single_report_note(
+    store, tools
+):
     session = new_session()
     session["current_mint"] = MINT_A
     session["current_investigation_id"] = "aaa"
-    text, _ = _deterministic_reply(
-        store, session, "Compare these two tokens"
+    response = handle_assistant(
+        store, tools, session, "Compare these two tokens", None, None
     )
-    assert "cannot compare tokens from a single report" in text
+    assert "cannot be made from a single report" in response["reply"]
 
 
 class ScriptedProvider:

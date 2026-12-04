@@ -76,6 +76,16 @@ def load_backend_config() -> BackendConfig:
             f"invalid TAILPROOF_ENV {environment!r}: expected one of "
             f"{', '.join(_ENVIRONMENTS)}"
         )
+    # Provider fields derive from the actual provider chain, not
+    # from env presence alone — the startup log must name the
+    # provider that will serve, and whether one is configured.
+    # (GEMINI_API_KEY alone no longer counts: Gemini is excluded
+    # from the chain by the founder's 4 Dec 2026 stop, so the
+    # live Railway configuration — GEMINI_API_KEY only — has no
+    # live LLM and the log says so.)
+    from tailproof.ai.providers import get_provider_chain
+
+    _chain = get_provider_chain()
     return BackendConfig(
         frontend_origin=os.environ.get(
             "FRONTEND_ORIGIN", "http://localhost:3000"
@@ -90,23 +100,8 @@ def load_backend_config() -> BackendConfig:
             Path(evidence) if evidence else _REPO_ROOT / "evidence" / "checks"
         ),
         coingecko_key_configured="COINGECKO_API_KEY" in os.environ,
-        # Provider-specific keys count too: the live Railway config
-        # sets GEMINI_API_KEY only. Resolution order lives in
-        # tailproof.ai.providers.get_provider_chain; this flag is
-        # the startup-logging signal (name + boolean, never a key).
-        # A bare LLM_API_KEY with no LLM_PROVIDER and no
-        # provider-specific key configures nothing (it selects no
-        # provider), matching get_provider_chain.
-        llm_provider_configured=bool(
-            os.environ.get("GEMINI_API_KEY")
-            or os.environ.get("GROQ_API_KEY")
-            or os.environ.get("OPENROUTER_API_KEY")
-            or (
-                os.environ.get("LLM_PROVIDER")
-                and os.environ.get("LLM_API_KEY")
-            )
-        ),
-        llm_provider=os.environ.get("LLM_PROVIDER", "").strip().lower(),
+        llm_provider_configured=bool(_chain),
+        llm_provider=_chain[0].name if _chain else "",
         environment=environment,
         health_live_usage=os.environ.get("TAILPROOF_HEALTH_LIVE_USAGE") == "1",
     )

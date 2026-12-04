@@ -116,7 +116,7 @@ def test_providers_raise_not_configured_without_keys(no_keys):
 
 def test_providers_read_key_from_env(monkeypatch, no_keys):
     monkeypatch.setenv("LLM_API_KEY", FAKE_KEY)
-    assert GroqProvider().model == "openai/gpt-oss-20b"
+    assert GroqProvider().model == "openai/gpt-oss-120b"
     assert GeminiProvider().model == "gemini-3.8-flash"
     assert OpenRouterProvider().model == "openrouter/free"
 
@@ -494,3 +494,81 @@ def test_complete_with_tools_stops_after_max_rounds():
     # 2 tool rounds + 1 final complete = 3 calls, then it stops.
     assert provider.calls == 3
     assert reply.tool_calls  # last reply still wants tools; loop ended anyway
+
+
+# -- HTTP 429 retry (live Groq, 4 Dec 2026) ----------------------------------
+# A tool-calling turn sends two large rounds; round 2 routinely
+# 429s on the 8,000 TPM free tier even in isolation (round 1 used
+# 1,955 tokens, round 2 requested 6,537). The provider retries
+# once after Retry-After; a second 429 raises as before.
+
+def _rate_limited(retry_after: str | None):
+    headers = {"Retry-After": retry_after} if retry_after else {}
+    raise urllib.error.HTTPError(
+        "https://api.groq.com/openai/v1/chat/completions",
+        429,
+        "Too Many Requests",
+        headers,
+        io.BytesIO(b'{"error": {"message": "Rate limit reached"}}'),
+    )
+
+
+def test_429_retries_once_after_retry_after(monkeypatch, no_keys):
+    calls = {"n": 0, "slept": []}
+
+    def fake_urlopen(request, timeout=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            _rate_limited("0")
+        return _FakeResponse(GROQ_REPLY)
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        "tailproof.ai.providers.time.sleep",
+        lambda seconds: calls["slept"].append(seconds),
+    )
+    reply = GroqProvider(api_key="fake-key").complete(
+        [{"role": "user", "content": "Is the volume unusual?"}]
+    )
+    assert reply.text == "The volume looks high."
+    assert calls["n"] == 2
+    assert calls["slept"] == [2.0]  # Retry-After 0 + 2s margin
+
+
+def test_429_without_retry_after_uses_default_wait(monkeypatch, no_keys):
+    calls = {"n": 0, "slept": []}
+
+    def fake_urlopen(request, timeout=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            _rate_limited(None)
+        return _FakeResponse(GROQ_REPLY)
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        "tailproof.ai.providers.time.sleep",
+        lambda seconds: calls["slept"].append(seconds),
+    )
+    reply = GroqProvider(api_key="fake-key").complete(
+        [{"role": "user", "content": "Is the volume unusual?"}]
+    )
+    assert reply.text == "The volume looks high."
+    assert calls["slept"] == [12.0]  # default 10s + 2s margin
+
+
+def test_429_twice_raises_after_one_retry(monkeypatch, no_keys):
+    from tailproof.ai import LLMError
+
+    calls = {"n": 0}
+
+    def fake_urlopen(request, timeout=None):
+        calls["n"] += 1
+        _rate_limited("0")
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("tailproof.ai.providers.time.sleep", lambda s: None)
+    with pytest.raises(LLMError, match="HTTP 429"):
+        GroqProvider(api_key="fake-key").complete(
+            [{"role": "user", "content": "Is the volume unusual?"}]
+        )
+    assert calls["n"] == 2  # initial + exactly one retry

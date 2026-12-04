@@ -37,18 +37,25 @@ API keys — provider-specific env vars, generic fallback, selection
 - OpenRouter reads ``OPENROUTER_API_KEY`` first, then ``LLM_API_KEY``.
 - ``LLM_PROVIDER`` (``gemini`` | ``groq`` | ``openrouter``) selects
   one provider explicitly. When it is unset, a provider-specific
-  key implies its provider (``GEMINI_API_KEY`` present on its own
-  resolves to Gemini — that is the live Railway configuration).
-  A bare ``LLM_API_KEY`` with no ``LLM_PROVIDER`` and no
-  provider-specific key implies NO provider (it is a generic key,
-  not a selector). Keys are never logged; only their presence
-  (boolean) is ever reported.
+  key implies its provider. A bare ``LLM_API_KEY`` with no
+  ``LLM_PROVIDER`` and no provider-specific key implies NO provider
+  (it is a generic key, not a selector). Keys are never logged;
+  only their presence (boolean) is ever reported.
+
+GEMINI STOP (founder decision, 4 Dec 2026): Gemini is excluded
+from :func:`get_provider_chain` — no Gemini call is made while
+the stop stands, even when ``GEMINI_API_KEY`` is set (the live
+Railway configuration sets it) or ``LLM_PROVIDER=gemini``. The
+class remains for explicit construction and tests; a future
+founder decision to revisit removes the gate in
+``get_provider_chain``, not a rewrite.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 
@@ -128,27 +135,96 @@ def _post_json(url: str, payload: dict, headers: dict, *, provider: str) -> dict
     failure, non-2xx status, or a non-JSON response. A descriptive
     ``User-Agent`` is always sent (a caller-supplied one wins);
     the urllib default is never exposed on the wire.
+
+    Rate limits (HTTP 429) are retried ONCE after the server's
+    Retry-After (default 10s, capped at 30s): the Groq free tier
+    allows 8,000 tokens/min, and a tool-calling turn sends two
+    large rounds back-to-back, so round 2 routinely 429s even in
+    isolation (observed live 4 Dec 2026: round 1 used 1,955
+    tokens, round 2 requested 6,537 — over the minute budget).
+    Without the retry the investigator could never complete a
+    tool-calling turn live on the free tier; with it, the turn
+    costs a few seconds of latency. A second 429 raises as before
+    and the caller degrades to the deterministic fallback.
     """
     body = json.dumps(payload).encode("utf-8")
     headers = {"User-Agent": _USER_AGENT, **headers}
-    request = urllib.request.Request(
-        url, data=body, headers=headers, method="POST"
-    )
+
+    def _build_request() -> urllib.request.Request:
+        # A fresh Request per attempt: re-sending the same Request
+        # object after an HTTPError failed live twice in a row
+        # (remote end closed the connection without a response on
+        # the retried request, 4 Dec 2026) — a fresh object removes
+        # reuse as a suspect.
+        return urllib.request.Request(
+            url, data=body, headers=headers, method="POST"
+        )
+
     try:
-        with urllib.request.urlopen(request, timeout=_TIMEOUT_SECONDS) as resp:
+        with urllib.request.urlopen(
+            _build_request(), timeout=_TIMEOUT_SECONDS
+        ) as resp:
             raw = resp.read()
     except urllib.error.HTTPError as exc:
-        detail = ""
-        try:
-            detail = exc.read().decode("utf-8", "replace")[:500]
-        except Exception:
-            detail = ""
-        raise LLMError(
-            f"{provider} request failed with HTTP {exc.code}"
-            + (f": {detail}" if detail else "")
-        ) from exc
+        if exc.code == 429:
+            wait = _retry_after_seconds(exc)
+            if wait is not None:
+                time.sleep(wait)
+                try:
+                    with urllib.request.urlopen(
+                        _build_request(), timeout=_TIMEOUT_SECONDS
+                    ) as resp:
+                        raw = resp.read()
+                except urllib.error.HTTPError as exc2:
+                    raise _http_error(exc2, provider) from exc2
+                except (urllib.error.URLError, TimeoutError, OSError) as exc2:
+                    raise LLMError(
+                        f"{provider} request failed: {exc2}"
+                    ) from exc2
+                return _parse_json_response(raw, provider)
+            raise _http_error(exc, provider) from exc
+        raise _http_error(exc, provider) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise LLMError(f"{provider} request failed: {exc}") from exc
+    return _parse_json_response(raw, provider)
+
+
+def _retry_after_seconds(exc: urllib.error.HTTPError) -> float | None:
+    """Seconds to wait for a 429, from Retry-After (capped at 30s).
+
+    A 2s margin is added: Groq's retry-after is a lower bound
+    computed from its token-bucket refill, and a retry landing
+    exactly on it 429d again live twice (4 Dec 2026, Q1/Q3 —
+    210ms and 585ms waits). +2s buys ~266 tokens of headroom
+    at the 8,000/min refill rate.
+    """
+    raw = None
+    try:
+        raw = exc.headers.get("Retry-After") if exc.headers else None
+    except Exception:  # noqa: BLE001 - a malformed header means default
+        raw = None
+    try:
+        wait = float(raw) if raw is not None else 10.0
+    except (TypeError, ValueError):
+        wait = 10.0
+    if wait < 0:
+        wait = 10.0
+    return min(wait + 2.0, 30.0)
+
+
+def _http_error(exc: urllib.error.HTTPError, provider: str) -> LLMError:
+    detail = ""
+    try:
+        detail = exc.read().decode("utf-8", "replace")[:500]
+    except Exception:
+        detail = ""
+    return LLMError(
+        f"{provider} request failed with HTTP {exc.code}"
+        + (f": {detail}" if detail else "")
+    )
+
+
+def _parse_json_response(raw: bytes, provider: str) -> dict:
     try:
         parsed = json.loads(raw.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
@@ -173,7 +249,11 @@ def _parse_openai_tool_call(raw: dict) -> ToolCall | None:
             arguments = {}
     if not isinstance(arguments, dict):
         arguments = {}
-    return ToolCall(name=str(name), arguments=arguments)
+    return ToolCall(
+        name=str(name),
+        arguments=arguments,
+        id=str(raw.get("id") or ""),
+    )
 
 
 def _parse_openai_reply(data: dict, *, provider: str) -> AssistantReply:
@@ -243,13 +323,14 @@ class _OpenAICompatibleProvider:
 class GroqProvider(_OpenAICompatibleProvider):
     """Groq Cloud chat completions (OpenAI-compatible).
 
-    Free-tier model default: ``openai/gpt-oss-20b``. Endpoint:
-    ``https://api.groq.com/openai/v1/chat/completions``.
+    Free-tier model default: ``openai/gpt-oss-120b`` — the
+    founder-approved live model (4 Dec 2026; the tested model).
+    Endpoint: ``https://api.groq.com/openai/v1/chat/completions``.
     """
 
     name = "groq"
     _base_url = "https://api.groq.com/openai/v1"
-    _default_model = "openai/gpt-oss-20b"
+    _default_model = "openai/gpt-oss-120b"
     _key_envs = _PROVIDER_KEY_ENVS["groq"]
 
 
@@ -512,34 +593,50 @@ class GeminiProvider:
 
 # Provider name (LLM_PROVIDER) -> (provider class, default model).
 # Defaults are the free-tier models named in
-# docs/LLM_PROVIDER_EVALUATION.md; override with LLM_MODEL.
+# docs/LLM_PROVIDER_EVALUATION.md, except Groq: the founder's
+# 4 Dec 2026 authorisation names ``openai/gpt-oss-120b`` (the
+# tested model) as the live model, so the Groq default is 120b,
+# not the eval doc's 20b. Override with LLM_MODEL.
 # Canonical home of get_provider (D-27 synthesis fix): the backend
 # brief's import path is `tailproof.ai.providers.get_provider`;
 # `tailproof.ai.get_provider` re-exports it. Defined here, after the
 # provider classes, because the mapping references them.
 _PROVIDER_DEFAULTS: dict[str, tuple[type, str]] = {
     "gemini": (GeminiProvider, "gemini-3.8-flash"),
-    "groq": (GroqProvider, "openai/gpt-oss-20b"),
+    "groq": (GroqProvider, "openai/gpt-oss-120b"),
     "openrouter": (OpenRouterProvider, "openrouter/free"),
 }
 
 
 def get_provider_chain() -> list:
-    """Configured real providers, in try order: Gemini, then Groq.
+    """Configured real providers, in try order: Groq (then OpenRouter
+    only when explicitly selected).
 
-    Resolution order (D-25: Gemini primary, Groq fallback):
+    GEMINI STOP (founder decision, 4 Dec 2026): Gemini is EXCLUDED
+    from the chain — after five consecutive deployed failures the
+    founder stopped Gemini, and no more Gemini calls are made
+    until a separate decision revisits it. The exclusion is
+    absolute here: neither ``GEMINI_API_KEY`` alone nor an
+    explicit ``LLM_PROVIDER=gemini`` puts Gemini in the chain.
+    The ``GeminiProvider`` class itself remains (explicit
+    construction and unit tests still work) so a future founder
+    decision to revisit needs only this gate removed, not a
+    rewrite. This supersedes D-25's "Gemini primary, Groq
+    fallback" order for Gemini; the conflict is named here
+    deliberately.
 
-    - ``LLM_PROVIDER`` names one provider explicitly: that provider
-      joins when its key resolves (provider-specific key first,
-      ``LLM_API_KEY`` as generic fallback). When it names
-      ``gemini``, Groq also joins on ``GROQ_API_KEY`` alone as the
-      designated fallback. ``groq`` / ``openrouter`` select only
-      themselves. An unknown name joins nothing.
+    Resolution order with Gemini stopped:
+
+    - ``LLM_PROVIDER`` names one provider explicitly: that
+      provider joins when its key resolves (provider-specific key
+      first, ``LLM_API_KEY`` as generic fallback). ``gemini``
+      selects nothing while stopped. ``groq`` / ``openrouter``
+      select only themselves. An unknown name joins nothing.
     - ``LLM_PROVIDER`` unset: a provider-specific key implies its
-      provider — ``GEMINI_API_KEY`` present resolves to Gemini,
-      ``GROQ_API_KEY`` present to Groq (Gemini first). OpenRouter
-      is never auto-selected (D-25 rules it out as a primary
-      dependency).
+      provider — ``GROQ_API_KEY`` present resolves to Groq.
+      ``GEMINI_API_KEY`` alone resolves to nothing while Gemini
+      is stopped. OpenRouter is never auto-selected (D-25 rules
+      it out as a primary dependency).
     - A bare ``LLM_API_KEY`` with no ``LLM_PROVIDER`` and no
       provider-specific key implies NO provider: it is a generic
       key, not a selector. A missing key for a provider skips it
@@ -551,6 +648,9 @@ def get_provider_chain() -> list:
     chain: list = []
 
     def _add(name: str, *, generic_ok: bool) -> None:
+        # Founder stop (4 Dec 2026): Gemini never joins the chain.
+        if name == "gemini":
+            return
         entry = _PROVIDER_DEFAULTS.get(name)
         if entry is None:
             return
@@ -584,9 +684,10 @@ def get_provider_chain() -> list:
 def get_provider() -> LLMProvider:
     """Return the first configured provider, or the deterministic fallback.
 
-    The first entry of :func:`get_provider_chain` (Gemini when its
-    key resolves, else Groq, else OpenRouter when explicitly
-    selected). Anything else — no env vars, an unknown name, a
+    The first entry of :func:`get_provider_chain` (Groq when its
+    key resolves, else OpenRouter when explicitly selected).
+    Gemini never joins the chain while the founder's 4 Dec 2026
+    stop stands. Anything else — no env vars, an unknown name, a
     missing key — returns :class:`DeterministicFallback`. This
     function never raises for a missing key: an unconfigured LLM
     is a normal state, and the deterministic engine still returns
