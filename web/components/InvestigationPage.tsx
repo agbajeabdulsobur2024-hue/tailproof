@@ -1,21 +1,48 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { AssistantPanel } from "@/components/AssistantPanel";
-import { ReportHeader, ReportView } from "@/components/ReportView";
+import { DetailPanel, type WorkspaceSelection } from "@/components/DetailPanel";
+import { InvestigationWorkspace } from "@/components/InvestigationWorkspace";
 import { ShareInvestigation } from "@/components/ShareInvestigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { EvidenceRefId } from "@/components/EvidenceIndex";
+import type { WorkspaceMode } from "@/components/ReportView";
 import { fetchInvestigation, isStoreUnavailableError, startInvestigation } from "@/lib/api";
-import type { Investigation } from "@/lib/types";
+import type { EvidenceEntry, Investigation } from "@/lib/types";
 import { formatUtc, shortAddress } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const POLL_MS = 2500;
+
+/**
+ * Polling contract (API_CONTRACT.md §1 + acceptance defect D6).
+ *
+ * POST /api/investigate → 202 → poll GET /api/investigations/{id}
+ * every 2.5s until the record reaches completed/failed. The engine
+ * run takes ~25s live and has a 600s hard timeout, after which the
+ * record becomes failed (a record left running at backend startup
+ * is reconciled to failed) — so this page also stops polling after
+ * 600s from the run's start and says so, instead of polling forever.
+ *
+ * D6 — transient fetch failures must never end the investigation
+ * silently. A failed poll attempt is retried with exponential
+ * backoff (2.5s → 5s → 10s → 20s → 30s cap), attempts unbounded
+ * inside the 600s hard timeout, and the retry state is surfaced
+ * honestly ("Connection interrupted — retrying, attempt N") while
+ * the last-known record stays on screen. The poll loop only runs
+ * once a record has loaded with status "running", so a failure
+ * there is transient by construction (the record existed moments
+ * ago); a failure on the very first load is a terminal load error
+ * with a manual "Try loading again".
+ */
+const POLL_HARD_TIMEOUT_MS = 600_000;
+const POLL_MAX_BACKOFF_MS = 30_000;
 
 const RUNNING_NOTE =
   "A live investigation takes about 25 seconds. The engine works through identity, market, liquidity, and classification; this page updates automatically when the report lands.";
@@ -26,35 +53,61 @@ const RUNNING_NOTE =
 const EXAMPLE_QUESTION =
   "Why is the boundary liquidity EXACT but the volume only PARTIAL?";
 
-/** Mobile views (terminal.html §7): three standalone phones —
- *  report, pools + evidence, assistant. The switcher below lg is
- *  the only navigation between them; AppShell's bottom nav stays
- *  top-level only. One AssistantPanel and one ReportView instance
- *  serve all views, so the transcript and session survive switching. */
-type MobileView = "report" | "pools" | "ask";
-
-const MOBILE_VIEWS: { id: MobileView; label: string }[] = [
-  { id: "report", label: "Report" },
-  { id: "pools", label: "Pools" },
-  { id: "ask", label: "Ask" },
-];
-
 /**
- * Screen B — token investigation report — with Screen C (assistant)
+ * Screen B — the investigation workspace — with Screen C (assistant)
  * as the ASK function (terminal.html §6).
  *
  * No floating button: a floating chatbot is banned. The assistant
  * is reached through the ASK docked strip at the foot of the page
- * (md+, where the strip is docked) and through the mobile
- * phone-switcher (Report / Pools / Ask) below lg. The panel is
- * docked beside the report at lg+ and the third standalone phone
- * below lg — never a sheet, never a bubble.
+ * (md+, where the strip is docked) and through the "Ask about this
+ * investigation" entry below lg. The panel is docked beside the
+ * workspace at lg+ — never a sheet, never a bubble. The detail
+ * panel (pool deep-dive / evidence detail / stored record) shares
+ * the right-hand zone with the assistant at lg+: opening a
+ * deep-dive swaps the zone to the panel, closing it returns to the
+ * assistant with its transcript intact (one AssistantPanel
+ * instance, kept mounted). Below lg the detail panel is a bottom
+ * sheet and the assistant sits in flow after the spine.
  *
  * Motion: none. View switching and scrolling after an ASK are
  * instant state changes — asking is a keyboard action and the
  * animate skill's gate forbids animating it.
+ *
+ * Understand/Verify + walkthrough mount points (integration
+ * contract — the sibling modules are wired by the integration
+ * agent, not built here):
+ * - `mode` / `onModeChange`: the current mode, default
+ *   'understand'. Controlled when `mode` is supplied; otherwise
+ *   this page owns the state, defaulting to 'understand' on every
+ *   investigation, every visit. Switching never scrolls, never
+ *   closes the detail panel, never clears a selection.
+ * - `modeToggle`: the sibling toggle component, rendered in the
+ *   workspace header zone — either as a node, or as a render
+ *   function receiving `{ mode, onModeChange }` so the toggle works
+ *   identically in the controlled and uncontrolled paths. Until it
+ *   is supplied, the header states the mode in plain text.
+ * - `walkthrough`: the sibling walkthrough node, rendered in the
+ *   workspace header area. Spine sections carry
+ *   data-walkthrough="identify|explore|interpret|verify" anchors.
  */
-export default function InvestigationPage({ id }: { id: string }) {
+export default function InvestigationPage({
+  id,
+  mode: controlledMode,
+  onModeChange,
+  modeToggle,
+  walkthrough,
+}: {
+  id: string;
+  mode?: WorkspaceMode;
+  onModeChange?: (mode: WorkspaceMode) => void;
+  modeToggle?:
+    | React.ReactNode
+    | ((props: {
+        mode: WorkspaceMode;
+        onModeChange: (mode: WorkspaceMode) => void;
+      }) => React.ReactNode);
+  walkthrough?: React.ReactNode;
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialQuestion = searchParams.get("q");
@@ -62,12 +115,10 @@ export default function InvestigationPage({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   // Dismissed at lg+: the close control in the panel header hides
   // the panel at desktop widths too. The resting state is panel
-  // VISIBLE at lg (CSS) and the Ask phone reached via the switcher
-  // below lg, so a single boolean cannot express "closed the panel
-  // at lg" without also changing the resting state. Reopening (ASK
-  // strip submit, or the Ask tab) clears the flag.
+  // VISIBLE at lg (CSS), so a single boolean cannot express "closed
+  // the panel at lg" without also changing the resting state.
+  // Reopening (ASK strip submit, or the Ask entry) clears the flag.
   const [panelDismissed, setPanelDismissed] = useState(false);
-  const [mobileView, setMobileView] = useState<MobileView>("report");
   const [stripInput, setStripInput] = useState("");
   /** A question handed to the panel by the ASK strip, once per nonce. */
   const [askRequest, setAskRequest] = useState<{
@@ -75,46 +126,123 @@ export default function InvestigationPage({ id }: { id: string }) {
     nonce: number;
   } | null>(null);
   const [retrying, setRetrying] = useState(false);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  /** Deep-dive / evidence-detail selection (the detail panel). */
+  const [selection, setSelection] = useState<WorkspaceSelection | null>(null);
 
-  const load = useCallback(async (investigationId: string) => {
-    try {
-      const record = await fetchInvestigation(investigationId);
-      setInv(record);
-      setError(null);
-      return record.status;
-    } catch (err) {
-      // Plain language only (audit A7): no backend detail or HTTP
-      // status reaches the user; the load error is one fixed
-      // sentence — except a 503, whose backend detail is itself the
-      // plain-language outage message (see lib/api.ts).
-      setError(
-        isStoreUnavailableError(err)
-          ? err.message
-          : "That investigation couldn't be loaded. The link may be wrong, or the investigation may no longer be available. Try again, or start a new investigation.",
-      );
-      return "error";
-    }
+  /* ---- Understand/Verify mode: controlled when the parent passes
+     `mode`, otherwise owned here (default 'understand'). The sibling
+     toggle (when wired by the integration agent) changes the mode
+     through `onModeChange`; this page funnels every mode change
+     through handleModeChange so the controlled and uncontrolled
+     paths behave identically. ---- */
+  const [internalMode, setInternalMode] = useState<WorkspaceMode>("understand");
+  const mode: WorkspaceMode = controlledMode ?? internalMode;
+  const handleModeChange = useCallback(
+    (next: WorkspaceMode) => {
+      if (onModeChange) onModeChange(next);
+      else setInternalMode(next);
+    },
+    [onModeChange],
+  );
+
+  /* ---- Polling state (D6 + 600s hard timeout). ---- */
+  /** Consecutive failed poll attempts (resets on any success). */
+  const [pollFailures, setPollFailures] = useState(0);
+  /** A poll attempt failed and the loop is backing off. */
+  const [reconnecting, setReconnecting] = useState(false);
+  /** Seconds until the next poll attempt, while reconnecting. */
+  const [nextRetryIn, setNextRetryIn] = useState<number | null>(null);
+  /** The 600s hard timeout was reached while still running. */
+  const [timedOut, setTimedOut] = useState(false);
+  /** Bumps to restart the poll loop (the timeout panel's
+   *  "Check again"). */
+  const [pollEpoch, setPollEpoch] = useState(0);
+
+  /** Fetch the record and store it. Throws on any fetch failure —
+   *  callers decide whether the failure is terminal or transient. */
+  const fetchRecord = useCallback(async (investigationId: string) => {
+    const record = await fetchInvestigation(investigationId);
+    setInv(record);
+    setError(null);
+    return record;
   }, []);
 
   useEffect(() => {
     let stopped = false;
-    async function startPolling() {
-      const status = await load(id);
-      if (stopped || status !== "running") return;
-      pollRef.current = setInterval(async () => {
-        const s = await load(id);
-        if (s !== "running" && pollRef.current) {
-          clearInterval(pollRef.current);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let failures = 0;
+    /** Hard deadline: the run's start + 600s (the engine's hard
+     *  limit). Falls back to first observation + 600s when the
+     *  record carries no start time. */
+    let deadline = 0;
+
+    async function tick() {
+      if (stopped) return;
+      if (Date.now() > deadline) {
+        setTimedOut(true);
+        setReconnecting(false);
+        setNextRetryIn(null);
+        return;
+      }
+      try {
+        const record = await fetchRecord(id);
+        if (stopped) return;
+        failures = 0;
+        setPollFailures(0);
+        setReconnecting(false);
+        setNextRetryIn(null);
+        if (record.status === "running") {
+          timer = setTimeout(tick, POLL_MS);
         }
-      }, POLL_MS);
+        // completed / failed are terminal: the loop ends.
+      } catch {
+        if (stopped) return;
+        // D6: transient failure — retry with backoff, never end the
+        // investigation silently. The last-known record stays on
+        // screen; the retry state is shown, not hidden.
+        failures += 1;
+        setPollFailures(failures);
+        setReconnecting(true);
+        const delay = Math.min(
+          POLL_MS * 2 ** (failures - 1),
+          POLL_MAX_BACKOFF_MS,
+        );
+        setNextRetryIn(Math.round(delay / 1000));
+        timer = setTimeout(tick, delay);
+      }
     }
-    startPolling();
+
+    async function start() {
+      try {
+        const record = await fetchRecord(id);
+        if (stopped) return;
+        if (record.status === "running") {
+          const startedAt = record.created_at
+            ? Date.parse(record.created_at)
+            : NaN;
+          deadline = Number.isFinite(startedAt)
+            ? startedAt + POLL_HARD_TIMEOUT_MS
+            : Date.now() + POLL_HARD_TIMEOUT_MS;
+          timer = setTimeout(tick, POLL_MS);
+        }
+      } catch (err) {
+        // First load only: a failure here is a terminal load error
+        // (unknown id, store down) with a manual retry — the record
+        // never loaded, so there is nothing to keep polling.
+        if (stopped) return;
+        setError(
+          isStoreUnavailableError(err)
+            ? err.message
+            : "That investigation couldn't be loaded. The link may be wrong, or the investigation may no longer be available. Try again, or start a new investigation.",
+        );
+      }
+    }
+    start();
     return () => {
       stopped = true;
-      if (pollRef.current) clearInterval(pollRef.current);
+      if (timer) clearTimeout(timer);
     };
-  }, [id, load]);
+  }, [id, fetchRecord, pollEpoch]);
 
   const ready = inv?.status === "completed" || inv?.status === "failed";
   const identity = inv?.report?.identity;
@@ -136,39 +264,13 @@ export default function InvestigationPage({ id }: { id: string }) {
   const rulesVersion =
     inv?.report?.liquidity_observations?.[0]?.classification_version ?? null;
 
-  /** Switch mobile phones. Instant, no animation; the new phone's
-   *  top is brought into view (closing the Ask phone back to the
-   *  report deliberately does not scroll — the reader returns to
-   *  the report exactly where they left it). */
-  function switchMobileView(view: MobileView) {
-    setMobileView(view);
-    if (view === "ask") {
-      setPanelDismissed(false);
-      setTimeout(() => {
-        document
-          .getElementById("ask")
-          ?.scrollIntoView({ behavior: "auto", block: "start" });
-      }, 0);
-    } else {
-      setTimeout(() => {
-        document
-          .getElementById("investigation-report")
-          ?.scrollIntoView({ behavior: "auto", block: "nearest" });
-      }, 0);
-    }
-  }
-
   /** The ASK strip: hand the question to the panel, reopen it if
-   *  dismissed, and bring it into view. Instant, no animation.
-   *  R-31: the strip also switches to the Ask phone below lg —
-   *  without it, at tablet widths the question was sent but the
-   *  user saw nothing (#ask hidden unless mobileView === "ask"). */
+   *  dismissed, and bring it into view. Instant, no animation. */
   function submitStrip(e: React.FormEvent) {
     e.preventDefault();
     const question = stripInput.trim();
     if (!question || askDisabledReason) return;
     setPanelDismissed(false);
-    setMobileView("ask");
     setStripInput("");
     setAskRequest({ text: question, nonce: Date.now() });
     document
@@ -216,6 +318,50 @@ export default function InvestigationPage({ id }: { id: string }) {
     }
   }
 
+  /** Manual retry for a failed first load (terminal load error). */
+  function retryLoad() {
+    setError(null);
+    setTimedOut(false);
+    setReconnecting(false);
+    setPollFailures(0);
+    setNextRetryIn(null);
+    setPollEpoch((e) => e + 1);
+  }
+
+  /** The timeout panel's "Check again": resume polling once. */
+  function resumePolling() {
+    setTimedOut(false);
+    setReconnecting(false);
+    setPollFailures(0);
+    setNextRetryIn(null);
+    setPollEpoch((e) => e + 1);
+  }
+
+  const selectPool = useCallback((poolAddress: string) => {
+    setSelection({ kind: "pool", poolAddress });
+    setPanelDismissed(false);
+  }, []);
+  const selectEvidence = useCallback((ref: EvidenceRefId) => {
+    setSelection({ kind: "evidence", ref });
+    setPanelDismissed(false);
+  }, []);
+  const selectRecord = useCallback((entry: EvidenceEntry) => {
+    setSelection({ kind: "record", entry });
+    setPanelDismissed(false);
+  }, []);
+  const closeSelection = useCallback(() => setSelection(null), []);
+  const backToSection = useCallback((sectionId: string) => {
+    document
+      .getElementById(sectionId)
+      ?.scrollIntoView({ behavior: "auto", block: "start" });
+  }, []);
+  const backToAsk = useCallback(() => {
+    setPanelDismissed(false);
+    document
+      .getElementById("ask")
+      ?.scrollIntoView({ behavior: "auto", block: "start" });
+  }, []);
+
   return (
     <div className="space-y-4">
       <Link
@@ -232,6 +378,9 @@ export default function InvestigationPage({ id }: { id: string }) {
             Could not load this investigation
           </p>
           <p className="mt-1 text-sm text-fg-muted">{error}</p>
+          <Button type="button" onClick={retryLoad} className="mt-3">
+            Try loading again
+          </Button>
         </div>
       ) : !inv ? (
         <div className="space-y-3" aria-label="Loading investigation">
@@ -243,53 +392,27 @@ export default function InvestigationPage({ id }: { id: string }) {
         </div>
       ) : (
         <div className="space-y-8">
-          <div className={cn(mobileView !== "report" && "hidden lg:block")}>
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-              {tokenName}
-              {tokenSymbol ? (
-                <span className="text-fg-muted"> / {tokenSymbol}</span>
-              ) : null}
-            </h1>
-            <p className="mt-1 font-mono text-xs text-fg-faint break-all">
-              {inv.mint}
-            </p>
-            <p className="mt-1 text-xs text-fg-faint">
-              Started {formatUtc(inv.created_at)}
-            </p>
-          </div>
+          {/* Non-completed identity line: the workspace header owns
+              identity once the report lands; while running or
+              failed only the mint is known. */}
+          {inv.status !== "completed" && (
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+                {tokenName}
+                {tokenSymbol ? (
+                  <span className="text-fg-muted"> / {tokenSymbol}</span>
+                ) : null}
+              </h1>
+              <p className="mt-1 font-mono text-xs text-fg-faint break-all">
+                {inv.mint}
+              </p>
+              <p className="mt-1 text-xs text-fg-faint">
+                Started {formatUtc(inv.created_at)}
+              </p>
+            </div>
+          )}
 
-          {/* Mobile phone-switcher (C owns): Report / Pools / Ask.
-              Below lg only; AppShell's bottom nav stays top-level.
-              R-30: it sits directly under the token identity block,
-              so at 360/768px the reader reaches it without scrolling
-              past the overview + verdict. Touch targets are min-h-11;
-              the active phone's code wears the accent. No animation
-              on switch. */}
-          <div
-            role="tablist"
-            aria-label="Investigation views"
-            className="grid grid-cols-3 border-y border-line lg:hidden"
-          >
-            {MOBILE_VIEWS.map((view) => (
-              <button
-                key={view.id}
-                type="button"
-                role="tab"
-                aria-selected={mobileView === view.id}
-                onClick={() => switchMobileView(view.id)}
-                className={cn(
-                  "min-h-11 touch-manipulation border-b-2 px-2 py-2 font-mono text-xs font-semibold uppercase tracking-widest select-none",
-                  mobileView === view.id
-                    ? "border-accent text-accent"
-                    : "border-transparent text-fg-muted",
-                )}
-              >
-                {view.label}
-              </button>
-            ))}
-          </div>
-
-          {inv.status === "running" && (
+          {inv.status === "running" && !timedOut && (
             <div className="py-2">
               <p className="flex items-center gap-2 text-sm font-medium">
                 <Loader2 className="size-4 animate-spin text-accent" aria-hidden />
@@ -298,6 +421,24 @@ export default function InvestigationPage({ id }: { id: string }) {
               <p className="mt-2 text-sm leading-relaxed text-fg-muted">
                 {RUNNING_NOTE}
               </p>
+              {/* D6: the retry state is surfaced, not hidden. The
+                  last-known record stays on screen; the run
+                  continues on the server. */}
+              {reconnecting && (
+                <p
+                  role="status"
+                  className="mt-2 text-sm leading-relaxed text-warn"
+                >
+                  Connection interrupted while checking for the report
+                  — retrying (attempt {pollFailures}
+                  {nextRetryIn !== null
+                    ? `, next check in ${nextRetryIn}s`
+                    : ""}
+                  ). The investigation keeps running on the server;
+                  nothing was lost, and this page will update when the
+                  report lands.
+                </p>
+              )}
               {/* Skeletons shaped like the report that will land
                   (R-34): overview line + DES rows, so the layout
                   does not jump when the report arrives. */}
@@ -306,6 +447,38 @@ export default function InvestigationPage({ id }: { id: string }) {
                 <Skeleton className="h-4 w-11/12" />
                 <Skeleton className="h-4 w-2/3" />
                 <Skeleton className="h-4 w-3/4" />
+              </div>
+            </div>
+          )}
+
+          {inv.status === "running" && timedOut && (
+            <div className="border border-warn/50 p-4 sm:p-5">
+              <p className="text-sm font-medium text-fg">
+                This investigation has been running for more than 10
+                minutes
+              </p>
+              <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+                The engine&apos;s hard limit is 10 minutes: a run that
+                has not finished by then is marked failed on the
+                server. The page stopped checking so it would not poll
+                forever. Check again to resume, or retry as a new
+                investigation.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button type="button" onClick={resumePolling}>
+                  Check again
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void retryInvestigation()}
+                  disabled={retrying}
+                >
+                  {retrying ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden />
+                  ) : null}
+                  Retry as a new investigation
+                </Button>
               </div>
             </div>
           )}
@@ -335,30 +508,17 @@ export default function InvestigationPage({ id }: { id: string }) {
           )}
 
           {inv.status === "completed" && (
-            /* Verdict + KPI strip, full content width: the spec's
-               five-column strip cannot fit in the narrow report
-               column beside the assistant panel. */
-            <div
-              className={cn(mobileView !== "report" && "hidden lg:block")}
-            >
-              <ReportHeader investigation={inv} />
-            </div>
-          )}
-
-          {inv.status === "completed" && (
             /* Screen D entry (Phase E): the comparison needs a
                second completed investigation, and history selection
                is a follow-up gated on the tracked history files
                landing — so this entry lands on /compare with this
                report as slot A and a picker for slot B. The share
                action sits beside it: stable link + plain-text
-               summary (the Blinks alternative). */
-            <div
-              className={cn(
-                "space-y-3",
-                mobileView !== "report" && "hidden lg:block",
-              )}
-            >
+               summary (the Blinks alternative). Below lg, the Ask
+               entry sits here too — the mobile Report/Pools/Ask
+               tab bar is gone (the rail governs), so the assistant
+               is reached by scrolling to it. */
+            <div className="space-y-3">
               <Link
                 href={`/compare?a=${inv.investigation_id}`}
                 className="inline-flex min-h-11 touch-manipulation items-center border border-line-strong px-3 py-2 text-sm text-fg hover:border-accent hover:text-accent"
@@ -366,71 +526,94 @@ export default function InvestigationPage({ id }: { id: string }) {
                 Compare with another token
               </Link>
               <ShareInvestigation investigation={inv} />
+              <div className="lg:hidden">
+                <button
+                  type="button"
+                  onClick={backToAsk}
+                  disabled={askDisabledReason !== null}
+                  className="inline-flex min-h-11 touch-manipulation items-center border border-line-strong px-3 py-2 text-sm text-fg hover:border-accent hover:text-accent disabled:opacity-50"
+                >
+                  Ask about this investigation ↓
+                </button>
+                {askDisabledReason && (
+                  <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+                    {askDisabledReason}
+                  </p>
+                )}
+              </div>
             </div>
           )}
 
           {/* One assistant instance in all states, in the same tree
               position, so its state survives the running → completed
-              transition, view switches, and breakpoint changes alike. */}
+              transition, view switches, and breakpoint changes alike.
+              At lg+ the right-hand zone shows the detail panel while
+              a deep-dive is open and the assistant otherwise; the
+              assistant stays mounted (hidden) so its transcript
+              survives the swap. Below lg the detail panel is a
+              bottom sheet and the assistant sits in flow after the
+              spine. */}
           <div
             className={
-              panelDismissed
+              panelDismissed && !selection
                 ? undefined
                 : "lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8"
             }
           >
             <div
               id="investigation-report"
-              className={cn(
-                "min-w-0 scroll-mt-24",
-                mobileView === "ask" && "hidden lg:block",
-                mobileView === "pools" && "investigation-pools-only",
-              )}
+              className="min-w-0 scroll-mt-24"
             >
-              {mobileView === "pools" && (
-                /* Child combinators only: the filter must hide just the
-                   top-level report sections (direct children of
-                   ReportView's root div, plus MKT/LIQ inside its grid
-                   wrapper div). A descendant selector also hid the
-                   nested sections inside #evid (EvidenceExplorer's
-                   "On-chain references" / "Stored evidence files"),
-                   leaving only the evidence header visible. */
-                <style>{`@media (max-width: 1023px){.investigation-pools-only>div>section:not(#pools):not(#evid){display:none}.investigation-pools-only>div>div>section:not(#pools):not(#evid){display:none}.investigation-pools-only>div>p:last-child{display:none}}`}</style>
-              )}
               {inv.status === "completed" && (
-                <ReportView investigation={inv} />
+                <InvestigationWorkspace
+                  investigation={inv}
+                  mode={mode}
+                  onModeChange={handleModeChange}
+                  modeToggle={modeToggle}
+                  walkthrough={walkthrough}
+                  onSelectPool={selectPool}
+                  onSelectEvidence={selectEvidence}
+                  onSelectRecord={selectRecord}
+                />
               )}
             </div>
 
-            {/* Docked panel at lg+ (sticky, 380px column); the third
-                standalone phone below lg, shown when the Ask tab is
-                selected. The header close control sets
-                panelDismissed, which hides it at lg too; the ASK
-                strip or the Ask tab reopens it. Anchor #ask: the
-                command bar's ASK function code links here. */}
-            <div
-              id="ask"
-              className={cn(
-                "min-w-0 scroll-mt-24",
-                mobileView === "ask" ? "flex flex-col" : "hidden",
-                panelDismissed
-                  ? "lg:hidden"
-                  : "lg:sticky lg:top-8 lg:flex lg:flex-col",
-              )}
-            >
-              <AssistantPanel
-                mint={inv.mint}
-                investigationId={inv.investigation_id}
-                ready={ready}
-                initialQuestion={initialQuestion}
-                contextLabel={tokenSymbol}
-                externalAsk={askRequest}
-                askDisabledReason={askDisabledReason}
-                onClose={() => {
-                  setPanelDismissed(true);
-                  setMobileView("report");
-                }}
-              />
+            <div id="ask" className="min-w-0 scroll-mt-24">
+              {selection && inv.report ? (
+                <DetailPanel
+                  report={inv.report}
+                  selection={selection}
+                  tokenLabel={`${tokenName}${tokenSymbol ? ` / ${tokenSymbol}` : ""} · Identity ${identity?.confidence ?? "Unknown"}`}
+                  onClose={closeSelection}
+                  onSelectEvidence={selectEvidence}
+                  onBackToSection={backToSection}
+                  backToAskLabel="Back to Ask"
+                  onBackToAsk={backToAsk}
+                />
+              ) : null}
+              <div
+                className={cn(
+                  "flex-col",
+                  selection
+                    ? "hidden"
+                    : panelDismissed
+                      ? "hidden lg:hidden"
+                      : "flex lg:sticky lg:top-8 lg:flex",
+                )}
+              >
+                <AssistantPanel
+                  mint={inv.mint}
+                  investigationId={inv.investigation_id}
+                  ready={ready}
+                  initialQuestion={initialQuestion}
+                  contextLabel={tokenSymbol}
+                  externalAsk={askRequest}
+                  askDisabledReason={askDisabledReason}
+                  onClose={() => {
+                    setPanelDismissed(true);
+                  }}
+                />
+              </div>
             </div>
           </div>
 
@@ -443,7 +626,7 @@ export default function InvestigationPage({ id }: { id: string }) {
               the panel is dismissed. Shown at md+; below md the Ask
               phone's own input is the question entry. */}
           <div className="border-t border-line pt-3 max-md:hidden">
-            {!panelDismissed ? (
+            {!panelDismissed && !selection ? (
               <div className="hidden lg:block">
                 <button
                   type="button"
@@ -471,7 +654,7 @@ export default function InvestigationPage({ id }: { id: string }) {
               onSubmit={submitStrip}
               className={cn(
                 "flex flex-wrap items-center gap-2",
-                !panelDismissed && "lg:hidden",
+                !panelDismissed && !selection && "lg:hidden",
               )}
             >
               <span
@@ -499,7 +682,7 @@ export default function InvestigationPage({ id }: { id: string }) {
                 ASK
               </Button>
             </form>
-            <p className={cn("mt-2 text-xs text-fg-muted", !panelDismissed && "lg:hidden")}>
+            <p className={cn("mt-2 text-xs text-fg-muted", !panelDismissed && !selection && "lg:hidden")}>
               <button
                 type="button"
                 onClick={() => setStripInput(EXAMPLE_QUESTION)}
