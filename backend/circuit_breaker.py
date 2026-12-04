@@ -13,10 +13,12 @@ Contract (the Telegram worker codes against exactly this):
   ``backend.main._cached_coingecko_usage`` (fresh cache entry or
   None). It NEVER triggers a live ``/key`` call and never changes
   the cache. When no fresh cached value exists, usage is
-  UNKNOWN and the breaker allows (it reports, it does not
-  invent a number and it does not block on ignorance). When a
-  cached value exists and usage is at or above 90% of the
-  monthly allowance, the breaker refuses.
+  UNKNOWN and the breaker REFUSES new spend (founder decision
+  4 Dec 2026: refuse when usage is unknown — the safer behaviour,
+  consistent across Tier 1 and Telegram; the previous allow-on-
+  unknown policy is superseded). When a cached value exists and
+  usage is at or above 90% of the monthly allowance, the breaker
+  refuses.
 - ``check_caller_rate(caller_key, limit_per_hour)`` → ``{"allowed":
   bool, "retry_after_s": int}``. In-memory per-caller sliding
   window (1 hour). ``retry_after_s`` is 0 when allowed, else the
@@ -61,6 +63,8 @@ def check_coingecko_budget(config) -> dict:
     existence is needed today — the limit comes from the cached
     usage value when present, else ``COINGECKO_MONTHLY_LIMIT``).
     Never a live ``/key`` call: the no-live-cost rule (E2) holds.
+    Unknown usage REFUSES new spend (founder decision 4 Dec 2026):
+    an unknown budget must not become an open tap.
     """
     from backend.engine import (
         _KEY_CACHE_TTL_S,
@@ -79,24 +83,26 @@ def check_coingecko_budget(config) -> dict:
             usage = None
     if usage is None:
         return {
-            "allowed": True,
+            "allowed": False,
             "used": None,
             "limit": COINGECKO_MONTHLY_LIMIT,
             "reason": (
                 "CoinGecko usage unknown: no fresh cached value "
-                "exists and no live read was performed."
+                "exists and no live read was performed. New spend "
+                "is refused until usage is known."
             ),
         }
     used = usage.get("used")
     limit = usage.get("limit") or COINGECKO_MONTHLY_LIMIT
     if used is None:
         return {
-            "allowed": True,
+            "allowed": False,
             "used": None,
             "limit": limit,
             "reason": (
                 "CoinGecko usage unknown: the cached value carries "
-                "no usable total and no live read was performed."
+                "no usable total and no live read was performed. "
+                "New spend is refused until usage is known."
             ),
         }
     if used >= BUDGET_REFUSE_FRACTION * limit:

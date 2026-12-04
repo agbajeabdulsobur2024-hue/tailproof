@@ -1,8 +1,9 @@
 """Circuit-breaker + per-caller rate limits (Phase E Tier 1, 1.2).
 
 Covers: cached-only CoinGecko budget check (never a live /key
-call), the 90%-of-allowance refusal, unknown usage allowing with
-an honest reason, and the in-memory per-caller sliding window.
+call), the 90%-of-allowance refusal, unknown usage refusing with
+an honest reason (founder decision 4 Dec 2026: refuse when usage
+is unknown), and the in-memory per-caller sliding window.
 """
 
 from __future__ import annotations
@@ -39,10 +40,12 @@ def _clean_rate_limits():
 
 
 def test_budget_unknown_when_no_fresh_cache(monkeypatch):
-    """No cached usage → allowed, used None, honest reason.
+    """No cached usage → refused, used None, honest reason.
 
     The check must not invent a number and must not call live:
     patch the live reader to raise so any live call fails loudly.
+    Unknown usage refuses (founder decision 4 Dec 2026) — an
+    unknown budget must not become an open tap.
     """
     monkeypatch.setattr(
         "backend.engine.get_coingecko_usage_live",
@@ -58,14 +61,39 @@ def test_budget_unknown_when_no_fresh_cache(monkeypatch):
         _key_cache["at"] = 0.0
     result = check_coingecko_budget(_config())
     assert result == {
-        "allowed": True,
+        "allowed": False,
         "used": None,
         "limit": 500000,
         "reason": (
             "CoinGecko usage unknown: no fresh cached value "
-            "exists and no live read was performed."
+            "exists and no live read was performed. New spend "
+            "is refused until usage is known."
         ),
     }
+
+
+def test_budget_unknown_when_cached_value_has_no_total():
+    """A cached value with no usable total is unknown → refused.
+
+    Same policy as no cache at all (founder decision 4 Dec 2026):
+    the breaker must not spend against a total it cannot see.
+    """
+    from backend.engine import _key_cache, _key_cache_lock
+    import time
+
+    with _key_cache_lock:
+        _key_cache["value"] = {"used": None, "limit": 500000}
+        _key_cache["at"] = time.monotonic()
+    try:
+        result = check_coingecko_budget(_config())
+    finally:
+        with _key_cache_lock:
+            _key_cache["value"] = None
+            _key_cache["at"] = 0.0
+    assert result["allowed"] is False
+    assert result["used"] is None
+    assert result["limit"] == 500000
+    assert "unknown" in result["reason"].lower()
 
 
 def test_budget_allowed_below_ninety_percent(monkeypatch):

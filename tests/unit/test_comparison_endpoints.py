@@ -76,7 +76,10 @@ def test_create_comparison_returns_envelope(seeded):
     meta = body["meta"]
     assert meta["coverage"]
     assert meta["limitations"] == data["comparability_warnings"]
-    assert meta["coingecko_budget"]["allowed"] is True
+    # Unknown usage refuses (founder decision 4 Dec 2026): the
+    # fresh-process cache is empty here, so the meta reports
+    # refused, not allowed.
+    assert meta["coingecko_budget"]["allowed"] is False
     assert meta["coingecko_budget"]["used"] is None
     assert meta["coingecko_budget"]["limit"] == 500000
 
@@ -109,7 +112,8 @@ def test_get_and_list_comparisons(seeded):
     got = seeded.get(f"/api/comparisons/{comparison_id}")
     assert got.status_code == 200
     assert got.json()["data"]["comparison_id"] == comparison_id
-    assert got.json()["meta"]["coingecko_budget"]["allowed"] is True
+    # Unknown usage refuses (founder decision 4 Dec 2026).
+    assert got.json()["meta"]["coingecko_budget"]["allowed"] is False
 
     assert seeded.get("/api/comparisons/nope").status_code == 404
 
