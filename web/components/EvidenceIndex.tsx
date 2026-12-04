@@ -99,8 +99,8 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
     {
       id: "E2",
       claim: `${pools.length} pools identified`,
-      classification: measuredPool ? "OBSERVED" : "UNKNOWN",
-      classificationVariant: measuredPool ? "info" : "muted",
+      classification: "OBSERVED",
+      classificationVariant: "info",
       storage: coingeckoNotStored,
       stored: false,
       reportSection: "§2 Pool overview",
@@ -114,8 +114,8 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
       claim: measuredPool
         ? `Selected measured pool — ${measuredPool.program ?? "unknown venue"}, created ${measuredPool.pool_created_at ? formatUtcShort(measuredPool.pool_created_at) : "unknown"}`
         : "No successfully measured pool",
-      classification: "OBSERVED",
-      classificationVariant: "info",
+      classification: measuredPool ? "OBSERVED" : "UNKNOWN",
+      classificationVariant: measuredPool ? "info" : "muted",
       storage: coingeckoNotStored,
       stored: false,
       reportSection: "§3 Market activity",
