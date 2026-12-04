@@ -108,6 +108,7 @@ from backend.engine import (
     _KEY_CACHE_TTL_S,
     _key_cache,
     _key_cache_lock,
+    CoinGeckoFrozenError,
     get_coingecko_usage_live,
     run_investigation,
 )
@@ -254,6 +255,15 @@ def _plain_investigation_error(exc: BaseException) -> str:
             f"{exc} Past investigations and their reports are "
             "still available."
         )
+    if isinstance(exc, CoinGeckoFrozenError):
+        # Freeze refusal (BEI-2026-12-04-01): the investigation was
+        # refused before any live call, not failed mid-run. The
+        # message names the standing state and what still works.
+        return (
+            "Live investigations are paused while CoinGecko access "
+            "is frozen. Past investigations and their reports are "
+            "still available."
+        )
     if "not a discovered base-side pool" in message:
         return (
             "That pool wasn't found among this token's discovered "
@@ -345,11 +355,32 @@ def create_app(
     # raises here and the app fails startup instead of silently
     # falling back to MemoryStore. An explicitly injected store is a
     # deliberate choice (local dev, tests) and bypasses the guard.
+    _injected_store = store is not None
     store = (
         store
         if store is not None
         else create_store(config.database_url, require_postgres=config.require_postgres)
     )
+    # D-28.7 accounting enforcement (BEI-2026-12-04-01): in production
+    # the CoinGecko usage ledger must persist across restarts — without
+    # TAILPROOF_ACCOUNTING_PATH the count lives only in memory and is
+    # silently lost on every restart, so the budget is undercounted.
+    # The live Railway deploy sets /app/evidence/accounting.json, so
+    # this binds only a misconfigured deploy. It runs after the D-30
+    # store guard, so a missing database still reports DATABASE_URL
+    # first. An explicitly injected store (tests, local dev) bypasses
+    # it, mirroring the D-30 guard.
+    if (
+        not _injected_store
+        and config.require_postgres
+        and config.accounting_path is None
+    ):
+        raise RuntimeError(
+            "TAILPROOF_ACCOUNTING_PATH is required in production: "
+            "without it CoinGecko usage is counted in memory only and "
+            "lost on every restart. Set it to a durable path "
+            "(Railway: /app/evidence/accounting.json)."
+        )
     # Startup reconciliation: any record still "running" is orphaned
     # by construction (a fresh process has no background threads).
     # See _reconcile_running_investigations.

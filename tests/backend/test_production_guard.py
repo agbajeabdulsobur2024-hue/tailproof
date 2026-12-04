@@ -66,13 +66,14 @@ class _GuardFakeConnection:
 
 # -- helpers -----------------------------------------------------------------
 
-def _config(tmp_path, *, environment="development", database_url=None):
+def _config(tmp_path, *, environment="development", database_url=None,
+              accounting_path=None):
     return BackendConfig(
         frontend_origin="http://localhost:3000",
         port=8000,
         database_url=database_url,
         solana_rpc_url="https://api.mainnet-beta.solana.com",
-        accounting_path=None,
+        accounting_path=accounting_path,
         evidence_dir=tmp_path / "evidence",
         coingecko_key_configured=False,
         llm_provider_configured=False,
@@ -157,6 +158,10 @@ def test_production_postgres_startup_succeeds_and_health_names_it(
         tmp_path,
         environment="production",
         database_url="postgresql://user:pass@localhost:5432/tailproof",
+        # D-28.7 accounting enforcement (BEI-2026-12-04-01):
+        # production requires a durable accounting path, mirroring
+        # the live deploy (/app/evidence/accounting.json).
+        accounting_path=tmp_path / "accounting.json",
     )
     app = create_app(config=config, engine_runner=lambda m, p: {})
     # Schema was verified at startup, before traffic.

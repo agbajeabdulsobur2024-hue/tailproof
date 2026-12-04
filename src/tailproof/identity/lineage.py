@@ -40,10 +40,41 @@ __all__ = [
     "TokenRecord",
     "assess_confidence",
     "require_resolved",
+    "validate_mint_address",
     "INSUFFICIENT_EVIDENCE",
 ]
 
 INSUFFICIENT_EVIDENCE = "INSUFFICIENT_EVIDENCE"
+
+_B58 = set("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
+
+
+def validate_mint_address(mint: object) -> str:
+    """Validate a mint address; return the stripped address.
+
+    Raises ValueError naming the mint problem. A mint is a base58
+    Solana address (32–44 characters); anything else is a usage
+    error, never fuzzy-matched and never investigated. Lives here
+    (the leaf identity module) so both the engine
+    (:mod:`tailproof.service`) and the resolver
+    (:mod:`tailproof.identity.resolve`) can validate without a
+    circular import; ``tailproof.service`` re-exports it.
+    """
+    if not isinstance(mint, str) or not mint.strip():
+        raise ValueError("mint address is empty; a mint address is required")
+    text = mint.strip()
+    if len(text) < 32 or len(text) > 44:
+        raise ValueError(
+            f"mint address {text!r} has {len(text)} characters; a mint "
+            "address is a base58 Solana address of 32–44 characters"
+        )
+    bad = sorted({c for c in text if c not in _B58})
+    if bad:
+        raise ValueError(
+            f"mint address {text!r} contains non-base58 character(s) "
+            f"{bad}; a mint address uses only base58 characters"
+        )
+    return text
 
 
 class Confidence(str, Enum):

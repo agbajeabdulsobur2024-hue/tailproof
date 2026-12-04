@@ -37,6 +37,7 @@ from pathlib import Path
 
 from .experiments.eligibility import save_boundary_trade
 from .experiments.evidence import EvidenceStore
+from .identity.lineage import validate_mint_address
 from .identity.resolve import TokenResolution, resolve_token
 from .liquidity.classifications import attach_classification
 from .liquidity.route_c import (
@@ -69,35 +70,10 @@ LIQUIDITY_MEASUREMENT_FAILED = (
     "Liquidity measurement failed for this pool"
 )
 
-_B58 = set("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
 _PROGRAM_NAMES = {
     RAYDIUM_AMM_V4_PROGRAM_ID: "raydium_amm_v4",
     PUMPSWAP_PROGRAM_ID: "pumpswap",
 }
-
-
-def validate_mint_address(mint: object) -> str:
-    """Validate a mint address; return the stripped address.
-
-    Raises ValueError naming the mint problem. A mint is a base58
-    Solana address (32–44 characters); anything else is a usage
-    error, never fuzzy-matched and never investigated.
-    """
-    if not isinstance(mint, str) or not mint.strip():
-        raise ValueError("mint address is empty; a mint address is required")
-    text = mint.strip()
-    if len(text) < 32 or len(text) > 44:
-        raise ValueError(
-            f"mint address {text!r} has {len(text)} characters; a mint "
-            "address is a base58 Solana address of 32–44 characters"
-        )
-    bad = sorted({c for c in text if c not in _B58})
-    if bad:
-        raise ValueError(
-            f"mint address {text!r} contains non-base58 character(s) "
-            f"{bad}; a mint address uses only base58 characters"
-        )
-    return text
 
 
 def _parse_iso(value: str) -> datetime:
@@ -471,6 +447,13 @@ def check_mint(
                 walk.boundary_verified_onchain_last if walk else None),
             lp_event_count=walk.lp_event_count if walk else None,
             unknown_event_count=walk.unknown_count if walk else None,
+            # On-chain locators (BEI-2026-12-04-01): carried into
+            # the report JSON so the UI/AI can show and link them
+            # instead of digging them out of the raw-tx file.
+            boundary_slot=result.slot,
+            boundary_block_time=result.block_time,
+            sol_vault=result.sol_vault.address,
+            token_vault=result.token_vault.address,
             evidence_refs=[
                 f"boundary tx {result.boundary_tx_hash}",
                 f"pool {selected.address}",
