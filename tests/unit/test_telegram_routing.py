@@ -13,7 +13,7 @@ import pytest
 
 from backend.store import MemoryStore
 from backend.telegram.bot_api import BotApi
-from backend.telegram.worker import BackendClient, TelegramWorker, main
+from backend.telegram.worker import BackendClient, BackendError, TelegramWorker, main
 
 MINT = "So11111111111111111111111111111111111111112"
 ORIGIN = "https://tailproof.example"
@@ -283,3 +283,150 @@ def test_main_fails_loudly_when_backend_unreachable(monkeypatch):
     monkeypatch.setenv("TAILPROOF_API_BASE_URL", "http://127.0.0.1:1")
     with pytest.raises(SystemExit, match="not reachable"):
         main([])
+
+
+# -- comparison slots + Tier 1 response contract (TEL-2026-12-04-03) -------
+
+JOB_MINT = "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump"
+
+
+class CompareBackend(FakeBackend):
+    """Fake backend with the comparisons API available."""
+
+    def __init__(self):
+        super().__init__()
+        self.compared: tuple[str, str] | None = None
+
+    def compare_supported(self):
+        return True
+
+    def create_comparison(self, a, b):
+        self.compared = (a, b)
+        return {
+            "difference_summary": "A has exact liquidity; B is approximate.",
+            "comparability_warnings": ["B was measured 30h ago."],
+            "staleness": {
+                "note": "Slot B is stale (>24h); the comparison is partial."
+            },
+        }
+
+
+@pytest.fixture
+def compare_env(breaker):
+    transport = FakeTransport()
+    bot = BotApi("fake-token", request_fn=transport)
+    backend = CompareBackend()
+    store = MemoryStore()
+    worker = TelegramWorker(
+        bot,
+        backend,
+        store,
+        frontend_origin=ORIGIN,
+        config=None,
+        compare_available=True,
+        bot_username="tailproof_test_bot",
+    )
+    return worker, transport, backend, store
+
+
+def test_investigate_fills_comparison_slots_most_recent_two(worker_env):
+    worker, _, _, store = worker_env
+    worker.handle_update(_message(111, f"/investigate {MINT}"))
+    worker.handle_update(_message(111, f"/investigate {JOB_MINT}"))
+    session = store.get_session("tg-111")
+    assert session["comparison"]["slot_a"] == "inv1"
+    assert session["comparison"]["slot_b"] == "inv2"
+    # A third investigation shifts the window: the oldest drops out.
+    worker.handle_update(_message(111, f"/investigate {MINT}"))
+    session = store.get_session("tg-111")
+    assert session["comparison"]["slot_a"] == "inv2"
+    assert session["comparison"]["slot_b"] == "inv3"
+    # The primary slot is untouched by the comparison bookkeeping.
+    assert session["current_investigation_id"] == "inv3"
+
+
+def test_investigate_failed_does_not_fill_slots(worker_env, monkeypatch):
+    worker, _, backend, store = worker_env
+    monkeypatch.setattr(
+        backend,
+        "wait_for_investigation",
+        lambda *a, **k: {
+            "investigation_id": "inv1",
+            "status": "failed",
+            "mint": MINT,
+            "error": "boom",
+        },
+    )
+    worker.handle_update(_message(111, f"/investigate {MINT}"))
+    session = store.get_session("tg-111")
+    assert session["comparison"]["slot_a"] is None
+    assert session["comparison"]["slot_b"] is None
+
+
+def test_record_completed_investigation_same_id_does_not_shift():
+    from backend.telegram.session import (
+        new_telegram_session,
+        record_completed_investigation,
+    )
+
+    session = new_telegram_session(7)
+    record_completed_investigation(session, "aaa")
+    assert session["comparison"] == {
+        "slot_a": None,
+        "slot_b": "aaa",
+        "created_at": session["comparison"]["created_at"],
+        "basis": "stored-reports",
+    }
+    record_completed_investigation(session, "aaa")
+    assert session["comparison"]["slot_a"] is None
+    assert session["comparison"]["slot_b"] == "aaa"
+    record_completed_investigation(session, "bbb")
+    assert session["comparison"]["slot_a"] == "aaa"
+    assert session["comparison"]["slot_b"] == "bbb"
+
+
+def test_create_comparison_accepts_201_envelope():
+    client = BackendClient(
+        "https://api.example",
+        request_fn=lambda m, p, pl: (
+            201,
+            {
+                "data": {"difference_summary": "real summary"},
+                "meta": {"coverage": "stored reports"},
+            },
+        ),
+    )
+    assert client.create_comparison("aaa", "bbb") == {
+        "difference_summary": "real summary"
+    }
+
+
+def test_create_comparison_rejects_non_201():
+    client = BackendClient(
+        "https://api.example",
+        request_fn=lambda m, p, pl: (200, {"difference_summary": "x"}),
+    )
+    with pytest.raises(BackendError, match="/api/comparisons returned 200"):
+        client.create_comparison("aaa", "bbb")
+
+
+def test_compare_renders_summary_warnings_and_staleness(compare_env):
+    worker, transport, backend, _ = compare_env
+    worker.handle_update(_message(111, f"/investigate {MINT}"))
+    worker.handle_update(_message(111, f"/investigate {JOB_MINT}"))
+    transport.sent.clear()
+    worker.handle_update(_message(111, "/compare"))
+    assert backend.compared == ("inv1", "inv2")
+    sent = "\n".join(transport.sent)
+    assert "A has exact liquidity; B is approximate." in sent
+    assert "B was measured 30h ago." in sent
+    assert "Slot B is stale" in sent
+
+
+def test_help_reflects_compare_availability(compare_env, worker_env):
+    compare_worker, transport, _, _ = compare_env
+    compare_worker.handle_update(_message(111, "/help"))
+    assert "Comparison is available" in transport.sent[0]
+    worker, transport, _, _ = worker_env
+    worker.handle_update(_message(111, "/help"))
+    assert "not available yet" in transport.sent[0]

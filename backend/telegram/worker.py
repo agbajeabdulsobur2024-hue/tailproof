@@ -45,8 +45,13 @@ from backend.telegram.formatter import (
     format_assistant_reply,
     format_evidence_links,
     format_investigation_summary,
+    split_text,
 )
-from backend.telegram.session import GROUP_CHAT_TYPES, get_or_create_session
+from backend.telegram.session import (
+    GROUP_CHAT_TYPES,
+    get_or_create_session,
+    record_completed_investigation,
+)
 from tailproof.service import validate_mint_address
 
 logger = logging.getLogger("tailproof.telegram")
@@ -231,6 +236,14 @@ class BackendClient:
     def create_comparison(
         self, investigation_a_id: str, investigation_b_id: str
     ) -> dict:
+        """Create a comparison from two stored investigations.
+
+        The Tier 1 contract is ``POST /api/comparisons`` → **201**
+        with an enveloped body ``{"data": <record>, "meta": ...}``
+        (response contract, ``backend/response_contract.py``).
+        The record is returned unwrapped; the caller renders
+        ``difference_summary`` plus the comparability warnings.
+        """
         status, payload = self._request(
             "POST",
             "/api/comparisons",
@@ -239,8 +252,12 @@ class BackendClient:
                 "investigation_b_id": investigation_b_id,
             },
         )
-        if status != 200:
+        if status != 201:
             raise BackendError(f"/api/comparisons returned {status}")
+        if isinstance(payload, dict) and isinstance(
+            payload.get("data"), dict
+        ):
+            return payload["data"]
         return payload
 
 
@@ -290,6 +307,30 @@ class TelegramWorker:
         self._bot_username = bot_username
 
     # -- sending ------------------------------------------------------------
+
+    def _help_text(self) -> str:
+        """Help text reflecting what this deployment can actually do.
+
+        The module-level HELP_TEXT is the unavailable variant; once
+        the backend exposes the comparisons API the worker says so
+        instead of claiming comparison is unavailable.
+        """
+        if not self._compare_available:
+            return HELP_TEXT
+        return HELP_TEXT.replace(
+            "Comparison and monitoring are not available yet.",
+            "Comparison is available: investigate two tokens, then "
+            "/compare. Monitoring is not available yet.",
+        )
+
+    def _start_text(self) -> str:
+        if not self._compare_available:
+            return START_TEXT
+        return START_TEXT.replace(
+            "Comparison and monitoring are not available yet.",
+            "Comparison is available: investigate two tokens, then "
+            "/compare. Monitoring is not available yet.",
+        )
 
     def _send(self, chat_id: int, text: str, *, reply_markup=None) -> None:
         try:
@@ -343,9 +384,9 @@ class TelegramWorker:
         elif data == "compare":
             self._handle_compare(chat_id, chat.get("type", "private"))
         elif data == "help":
-            self._send(chat_id, HELP_TEXT)
+            self._send(chat_id, self._help_text())
         else:
-            self._send(chat_id, HELP_TEXT)
+            self._send(chat_id, self._help_text())
 
     def _handle_message(self, message: dict) -> None:
         chat = message.get("chat") or {}
@@ -381,9 +422,9 @@ class TelegramWorker:
         command = parts[0].lstrip("/").split("@")[0].lower()
         arg = parts[1].strip() if len(parts) > 1 else ""
         if command == "start":
-            self._send(chat_id, START_TEXT)
+            self._send(chat_id, self._start_text())
         elif command == "help":
-            self._send(chat_id, HELP_TEXT)
+            self._send(chat_id, self._help_text())
         elif command == "investigate":
             self._handle_investigate(chat_id, chat_type, arg)
         elif command == "compare":
@@ -395,7 +436,7 @@ class TelegramWorker:
         else:
             self._send(
                 chat_id,
-                "I don't know that command.\n\n" + HELP_TEXT,
+                "I don't know that command.\n\n" + self._help_text(),
             )
 
     def _handle_investigate(self, chat_id: int, chat_type: str, arg: str) -> None:
@@ -456,6 +497,13 @@ class TelegramWorker:
                 "open the web report once it completes.",
             )
             return
+        if record.get("status") == "completed":
+            # Record the completed investigation in the comparison
+            # slots (most-recent-two) so /compare works after two
+            # investigations in this chat. Additive only; the
+            # primary slot is never rebound for comparison.
+            record_completed_investigation(session, investigation_id)
+            self._store.save_session(session)
         self._send_many(
             chat_id,
             format_investigation_summary(record, self._frontend_origin),
@@ -492,7 +540,19 @@ class TelegramWorker:
         summary = result.get("difference_summary") or (
             "Comparison built, but no difference summary was returned."
         )
-        self._send(chat_id, f"Comparison\n\n{summary}")
+        lines = ["Comparison", "", summary]
+        warnings = result.get("comparability_warnings") or []
+        if warnings:
+            lines.append("")
+            lines.append("Coverage notes:")
+            for warning in warnings:
+                lines.append(f"- {warning}")
+        staleness = result.get("staleness") or {}
+        note = staleness.get("note") if isinstance(staleness, dict) else ""
+        if note:
+            lines.append("")
+            lines.append(str(note))
+        self._send_many(chat_id, split_text("\n".join(lines)))
 
     def _handle_evidence(self, chat_id: int, chat_type: str) -> None:
         session = get_or_create_session(

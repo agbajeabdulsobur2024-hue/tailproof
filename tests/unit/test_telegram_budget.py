@@ -186,8 +186,13 @@ def test_gate_refuses_plainly_when_rate_exceeded(monkeypatch):
 def test_adapter_delegates_to_real_circuit_breaker(monkeypatch):
     # No loader patching: the real Tier 1 module present in the
     # tree. A unique chat id keeps the shared in-memory rate state
-    # from leaking between tests.
+    # from leaking between tests. Branch-self-contained: on a tree
+    # without the Tier 1 module (this branch alone) the delegation
+    # cannot be exercised here — it is covered by the combined-tree
+    # conformance test instead.
     import uuid
+
+    pytest.importorskip("backend.circuit_breaker")
 
     from backend import circuit_breaker
 

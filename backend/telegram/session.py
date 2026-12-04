@@ -98,8 +98,11 @@ def set_comparison_slot(
     """Fill (or clear) one comparison slot with an investigation id.
 
     Slots hold investigation ids, not mints: a comparison compares
-    stored reports. A slot is filled explicitly, never implicitly
-    from the most recent investigation.
+    stored reports. A slot is filled explicitly — by the assistant's
+    ``compare_tokens`` tool, or by
+    :func:`record_completed_investigation` when an investigation
+    completes in this chat — never by inference, and never by
+    rebinding the primary slot (the D7 invariant).
     """
     if slot not in ("slot_a", "slot_b"):
         raise ValueError(f"unknown comparison slot {slot!r}")
@@ -113,4 +116,39 @@ def set_comparison_slot(
         },
     )
     comparison[slot] = investigation_id
+    return session
+
+
+def record_completed_investigation(
+    session: dict, investigation_id: str
+) -> dict:
+    """Record a completed investigation in the comparison slots.
+
+    Most-recent-two rule: the just-completed investigation becomes
+    ``slot_b``; the previous ``slot_b`` shifts to ``slot_a``. A
+    re-investigation of the same token does not shift the slots.
+    This is what makes ``/compare`` work after two investigations
+    in a chat ("the two most recent ones in this chat") without
+    the user naming ids — Telegram has no picker UI like the
+    web's ``/compare?a=…&b=…`` route. It is an explicit record of
+    the user's own completed investigations in this chat, not an
+    inference, and it never touches the primary slot
+    (``current_mint`` / ``current_investigation_id``). Failed or
+    still-running investigations are never recorded here — the
+    caller only passes completed ids.
+    """
+    comparison = session.setdefault(
+        "comparison",
+        {
+            "slot_a": None,
+            "slot_b": None,
+            "created_at": _now_iso(),
+            "basis": COMPARISON_BASIS_STORED_REPORTS,
+        },
+    )
+    if comparison.get("slot_b") is None:
+        comparison["slot_b"] = investigation_id
+    elif comparison.get("slot_b") != investigation_id:
+        comparison["slot_a"] = comparison.get("slot_b")
+        comparison["slot_b"] = investigation_id
     return session
