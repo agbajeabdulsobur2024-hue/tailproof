@@ -400,6 +400,42 @@ class TaskService:
                 }))
         return delivery, dead
 
+    def park_task(
+        self, task_id: str, worker_id: str, new_state: str,
+        result: dict | None = None,
+    ) -> dict:
+        """WS2 — park a claimed task in a non-terminal waiting
+        state (``needs_user_input`` / ``waiting_for_schedule`` /
+        ``waiting_for_event``) and finish its delivery, so the
+        task waits instead of being re-queued as work. The task
+        resumes when a caller transitions it back (e.g.
+        ``needs_user_input`` -> ``planning``) and re-enqueues it.
+        Requires the lease; the transition must be legal from
+        the task's current state."""
+        if new_state not in (
+            "needs_user_input",
+            "waiting_for_schedule",
+            "waiting_for_event",
+        ):
+            raise TaskValidationError(
+                f"cannot park a task in {new_state!r}"
+            )
+        self._require_lease(task_id, worker_id)
+        updates: dict = {}
+        if result is not None:
+            updates["result"] = result
+        task = self.get_task(task_id)
+        moved = self.store.transition_task(
+            task_id, [task["state"]], new_state, **updates
+        )
+        if moved is None:
+            raise InvalidTransitionError(
+                f"task {task_id} is {task['state']}; cannot move to "
+                f"{new_state!r}"
+            )
+        self.store.finish_delivery(task_id, worker_id, "done", now=self._now())
+        return moved
+
     def cancel_task(self, task_id: str, owner: str | None = None) -> dict:
         """Cancel a task (step 7, D32). Any non-terminal state
         may be cancelled; terminal tasks cannot be. The delivery

@@ -13,6 +13,10 @@ Tools (names adapted from blueprint §6 to the repository):
   the background and returns the investigation id + status
   immediately; it never blocks and never returns fake instant
   results. Callers poll the investigation record for the report.
+- ``await_investigation(investigation_id)`` (WS2, §6.4) — check
+  whether a background investigation finished and, when it has,
+  return a summary of its report. The agent runtime's await loop
+  is the poll loop, bounded by the task's tool-call budget.
 - ``get_market_overview(investigation_id)`` — market + identity
   sections of a stored report.
 - ``get_liquidity_observations(investigation_id)`` — the stored
@@ -38,12 +42,28 @@ from dataclasses import dataclass, field
 
 @dataclass
 class Tool:
-    """One registered tool: JSON schema + server-side callable."""
+    """One registered tool: JSON schema + server-side callable.
+
+    WS2 §6.2 metadata (all defaulted, so existing constructions
+    keep working): stable version, cost category, provider /
+    source dependency, timeout, retry policy, read-only flag,
+    evidence types it may produce, and whether it starts
+    asynchronous work. The policy validator and executor read
+    this metadata; the model never sets it.
+    """
 
     name: str
     description: str
     parameters: dict
     function: object = field(repr=False)
+    version: str = "1"
+    cost_category: str = "local"
+    provider: str = "tailproof"
+    timeout_s: int = 60
+    retryable: bool = False
+    read_only: bool = True
+    evidence_types: tuple = ()
+    async_op: bool = False
 
     def schema(self) -> dict:
         """LLM tool schema (OpenAI-style function definition)."""
@@ -191,6 +211,61 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
             "staleness": computed["staleness"],
         }
 
+    def await_investigation(investigation_id: str) -> dict:
+        """WS2 (§6.4) — await a background investigation.
+
+        Read-only and store-backed: no live calls. Returns the
+        investigation status; when completed, a summary of the
+        report (verdict, pools, market/liquidity counts, evidence
+        refs) so the agent can evaluate it. When still running
+        the caller polls again — the runtime's await loop is the
+        poll loop, bounded by the task's tool-call budget.
+        """
+        record = store.get_investigation(investigation_id)
+        if record is None:
+            return {"error": f"unknown investigation: {investigation_id}"}
+        status = record.get("status")
+        if status == "running":
+            return {
+                "investigation_id": investigation_id,
+                "status": "running",
+                "note": (
+                    "Investigation is still running; poll again "
+                    "until it completes."
+                ),
+            }
+        if status == "failed":
+            return {
+                "investigation_id": investigation_id,
+                "status": "failed",
+                "error": record.get("error") or "unknown error",
+            }
+        report = record.get("report") or {}
+        identity = report.get("identity") or {}
+        refs: list[str] = []
+        for obs in report.get("liquidity_observations") or []:
+            if isinstance(obs, dict):
+                if obs.get("boundary_tx_hash"):
+                    refs.append(str(obs["boundary_tx_hash"]))
+                refs.extend(str(r) for r in obs.get("evidence_refs") or [])
+        for entry in record.get("evidence_entries") or []:
+            if isinstance(entry, dict) and entry.get("filename"):
+                refs.append(str(entry["filename"]))
+        return {
+            "investigation_id": investigation_id,
+            "status": "completed",
+            "mint": report.get("mint") or record.get("mint"),
+            "verdict": report.get("verdict"),
+            "verdict_reason": report.get("verdict_reason"),
+            "attribution": report.get("attribution"),
+            "pools_discovered": len(identity.get("pools") or []),
+            "market_sections": len(report.get("market") or []),
+            "liquidity_observations": len(
+                report.get("liquidity_observations") or []
+            ),
+            "evidence_refs": list(dict.fromkeys(refs)),
+        }
+
     def get_evidence(investigation_id: str, ref: str) -> dict:
         record = store.get_investigation(investigation_id)
         if record is None:
@@ -203,11 +278,28 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
                 matches.append(entry)
         report = record.get("report") or {}
         for obs in report.get("liquidity_observations") or []:
+            if not isinstance(obs, dict):
+                continue
             for ref_text in obs.get("evidence_refs") or []:
                 if needle in ref_text.lower() and ref_text not in [
                     m for m in matches if isinstance(m, str)
                 ]:
                     matches.append(ref_text)
+            # WS2: the tool's documented inputs are transaction
+            # signatures, pool addresses and evidence filename
+            # fragments. The boundary transaction hash and pool
+            # address live on the observation itself, so a lookup
+            # by either must match the observation — otherwise a
+            # reference the agent legitimately discovered could
+            # never be retrieved.
+            for field in ("boundary_tx_hash", "pool"):
+                value = obs.get(field)
+                if (
+                    isinstance(value, str) and value
+                    and needle in value.lower()
+                    and obs not in matches
+                ):
+                    matches.append(obs)
         if not matches:
             return {
                 "found": False,
@@ -246,6 +338,34 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
                 "additionalProperties": False,
             },
             function=investigate_token,
+            cost_category="engine",
+            provider="tailproof-engine",
+            timeout_s=600,
+            retryable=True,
+            read_only=False,
+            evidence_types=("investigation",),
+            async_op=True,
+        ),
+        Tool(
+            name="await_investigation",
+            description=(
+                "Check whether a background investigation finished "
+                "and, when it has, return a summary of its report "
+                "(verdict, pools, market/liquidity counts, evidence "
+                "refs). Returns status running while it is in flight."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "investigation_id": {"type": "string"},
+                },
+                "required": ["investigation_id"],
+                "additionalProperties": False,
+            },
+            function=await_investigation,
+            cost_category="local",
+            provider="store",
+            evidence_types=("investigation",),
         ),
         Tool(
             name="get_market_overview",
@@ -262,6 +382,9 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
                 "additionalProperties": False,
             },
             function=get_market_overview,
+            cost_category="local",
+            provider="store",
+            evidence_types=("market", "identity"),
         ),
         Tool(
             name="get_liquidity_observations",
@@ -279,6 +402,9 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
                 "additionalProperties": False,
             },
             function=get_liquidity_observations,
+            cost_category="local",
+            provider="store",
+            evidence_types=("liquidity",),
         ),
         Tool(
             name="compare_tokens",
@@ -299,6 +425,9 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
                 "additionalProperties": False,
             },
             function=compare_tokens,
+            cost_category="local",
+            provider="store",
+            evidence_types=("comparison",),
         ),
         Tool(
             name="get_evidence",
@@ -320,6 +449,9 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
                 "additionalProperties": False,
             },
             function=get_evidence,
+            cost_category="local",
+            provider="store",
+            evidence_types=("evidence",),
         ),
     ]
     return {tool.name: tool for tool in tools}

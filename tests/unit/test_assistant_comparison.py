@@ -76,8 +76,10 @@ def test_compare_tokens_tool_rejects_unknown_id(store, tools):
 
 
 def test_five_tools_registered(tools):
+    # WS2 added await_investigation as the sixth registered tool.
     assert set(tools) == {
         "investigate_token",
+        "await_investigation",
         "get_market_overview",
         "get_liquidity_observations",
         "get_evidence",
