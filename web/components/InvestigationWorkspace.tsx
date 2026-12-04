@@ -29,7 +29,6 @@
 
 import { useMemo } from "react";
 import { ReportHeader, ReportView, type WorkspaceMode } from "@/components/ReportView";
-import { ModeFindingsList } from "@/components/UnderstandVerify";
 import {
   SPINE_SECTIONS,
   SpineRail,
@@ -184,19 +183,6 @@ export function InvestigationWorkspace({
           onNavigate={scrollToSpineSection}
         />
         <div className="min-w-0">
-          {/* Mode-aware findings list (FE merge, 4 Dec 2026):
-              standalone — it does NOT replace ReportView. It sits
-              in the spine column directly above the spine, where
-              the spine's findings live (section A), so the toggle
-              in the header controls one findings list in place and
-              the "Evidence ↓" links resolve to the spine sections
-              below. Same findings, classifications, coverage and
-              verdict in both modes; Verify only adds detail. */}
-          {report ? (
-            <div className="mb-12 sm:mb-14">
-              <ModeFindingsList report={report} />
-            </div>
-          ) : null}
           <ReportView
             investigation={investigation}
             mode={mode}

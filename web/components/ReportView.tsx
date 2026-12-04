@@ -903,6 +903,28 @@ export function ReportView({
       ),
     });
   }
+  /* Originality (merged from ModeFindingsList, FE-2026-12-04-01):
+     UNKNOWN, never collapsed into the identity finding above.
+     Deployer, creator and authority are not established; LaunchLab
+     lineage is UNKNOWN; no originality claim is made. */
+  findings.push({
+    level: "UNKNOWN",
+    title: "Whether this mint is the original token or a copycat",
+    body: "Whether this mint is the original token or a copycat is UNKNOWN. Deployer, creator and authority are not established by this investigation — all three are UNKNOWN — and LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because no creation signature was available, so originality cannot be verified from the available evidence.",
+    evidence: (
+      <>
+        <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
+          Mint on Solscan
+        </EvidenceAnchor>
+        <a
+          href="#evidence"
+          className="text-accent underline-offset-4 hover:underline"
+        >
+          Evidence E1 ↓
+        </a>
+      </>
+    ),
+  });
   if (pools.length > 0) {
     findings.push({
       level: "OBSERVED",
@@ -991,6 +1013,47 @@ export function ReportView({
         ),
       });
     }
+  }
+  /* Trading activity (merged from ModeFindingsList,
+     FE-2026-12-04-01): PARTIAL lower bound, never a total. The
+     figures are a CoinGecko market observation — what the provider
+     returned at check time — not an on-chain measurement. */
+  if (market && market.trade_count !== null && market.volume_usd !== null) {
+    findings.push({
+      level: "OBSERVED",
+      title: "Trading activity — first 24 hours, measured pool",
+      body: `On the measured pool, in its first 24 hours (${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}): ${formatInt(market.trade_count)} trades, ${formatUsd(market.volume_usd)}, classified PARTIAL. This is a CoinGecko market observation — what the provider returned at check time — not an on-chain measurement, and not a live feed. The trade page was capped at ${formatInt(market.pages_fetched ?? 0)} pages × 100 trades, so the figures are a lower bound. ${COVERAGE_CAPTION}`,
+      evidence: (
+        <>
+          <a
+            href="#trading"
+            className="text-accent underline-offset-4 hover:underline"
+          >
+            Trading details ↓
+          </a>
+          <a
+            href="#evidence"
+            className="text-accent underline-offset-4 hover:underline"
+          >
+            Evidence E5 ↓
+          </a>
+        </>
+      ),
+    });
+  } else {
+    findings.push({
+      level: "UNKNOWN",
+      title: "Trading activity — first 24 hours, measured pool",
+      body: "No market summary was produced for this check, so trading activity is UNKNOWN — missing data is never zero.",
+      evidence: (
+        <a
+          href="#evidence"
+          className="text-accent underline-offset-4 hover:underline"
+        >
+          Evidence E5 ↓
+        </a>
+      ),
+    });
   }
 
   const boundaryTradeEntry = report.evidence_entries.find((e) =>
@@ -1113,7 +1176,9 @@ export function ReportView({
             Each finding is labelled VERIFIED, OBSERVED, INFERRED or
             UNKNOWN, and links to its evidence in the index below —
             the link is the finding&apos;s row, not a separate
-            tab-hunt.
+            tab-hunt. VERIFIED means the evidence was checked against
+            its stated source and methodology; it does not guarantee
+            the broader conclusion is true.
           </p>
         </div>
 
@@ -1133,6 +1198,10 @@ export function ReportView({
             </li>
             <li>Who holds {identity.symbol ?? "this token"}.</li>
             <li>How wallets relate.</li>
+            <li>
+              No price series, holder census, or wallet-relationship
+              records were retrieved for this investigation.
+            </li>
             <li>
               Whether {identity.symbol ?? "this token"} is safe or
               risky — that conclusion is not drawn.
