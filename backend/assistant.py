@@ -96,6 +96,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 
 logger = logging.getLogger("tailproof.backend")
@@ -1059,9 +1060,103 @@ def _deterministic_reply(
     return _attach_evidence_refs(record, report, primary, text)
 
 
+# -- per-investigation transcript (D7, 4 Dec 2026) ---------------------------
+#
+# The session's ``messages`` are a mutable, bounded LLM context, not
+# a transcript: restoring "the latest session for investigation B"
+# could return a conversation mostly about token A. The transcript
+# is therefore stored per investigation (``store.append_transcript``)
+# and written once per turn, at the END of handle_assistant, after
+# the reply is computed: one (user, assistant) pair per turn — NOT
+# user-at-start + assistant-at-end, which would orphan a user entry
+# when the turn fails. Order inside the turn: save_session FIRST,
+# transcript append SECOND, best-effort (a transcript-append failure
+# must NOT fail the turn; a session-save failure still 503s with
+# zero transcript entries). No transaction spans the session and
+# transcript tables, so the two writes are non-atomic by design: a
+# crash between them leaves a saved session with no transcript
+# entry for that turn, never a transcript entry with no session.
+
+def _truncate_history(messages: list[dict]) -> list[dict]:
+    """Bound session history to MAX_HISTORY_MESSAGES, by whole pairs.
+
+    The plain ``[-20:]`` slice can strand an assistant entry at the
+    front (its user entry dropped); dropping one more entry when
+    the first remaining entry is an assistant entry keeps the
+    history pair-aligned for the LLM context.
+    """
+    kept = messages[-MAX_HISTORY_MESSAGES:]
+    if len(kept) == MAX_HISTORY_MESSAGES and kept[0].get("role") == "assistant":
+        kept = kept[1:]
+    return kept
+
+
+def _seed_messages_from_transcript(store, investigation_id: str) -> list[dict]:
+    """Seed LLM context from an investigation's transcript.
+
+    Last 20 entries, non-superseded only, projected to
+    ``{role, content}`` only — the projection prevents display
+    fields (tool calls, evidence refs, provider, fallback) leaking
+    into the LLM context. Best-effort: a store failure returns []
+    and is logged, so a transcript read can never fail the turn.
+    """
+    try:
+        record = store.get_transcript(investigation_id)
+    except Exception as exc:  # noqa: BLE001 - seeding must not fail a turn
+        logger.warning(json.dumps({
+            "event": "transcript_seed_failed",
+            "investigation_id": investigation_id,
+            "error": str(exc) or exc.__class__.__name__,
+        }))
+        return []
+    if not record:
+        return []
+    entries = [
+        e for e in record.get("entries", []) if not e.get("superseded")
+    ][-MAX_HISTORY_MESSAGES:]
+    return [
+        {"role": e["role"], "content": e["content"]} for e in entries
+    ]
+
+
+def _append_transcript_best_effort(
+    store, investigation_id: str, entries: list[dict], *,
+    supersede_last_assistant: bool,
+) -> None:
+    """Append transcript entries; never fail the turn for it.
+
+    Retried once (like ``_save_terminal`` in backend/main.py),
+    then logged loudly with the investigation id. The reply has
+    already been computed and the session already saved at this
+    point, so a failure here loses only this turn's transcript
+    entries — the user still gets their answer.
+    """
+    try:
+        store.append_transcript(
+            investigation_id, entries,
+            supersede_last_assistant=supersede_last_assistant,
+        )
+        return
+    except Exception:  # noqa: BLE001 - retry once, then log loudly
+        pass
+    try:
+        store.append_transcript(
+            investigation_id, entries,
+            supersede_last_assistant=supersede_last_assistant,
+        )
+        return
+    except Exception as exc:  # noqa: BLE001 - best-effort: log, don't raise
+        logger.error(json.dumps({
+            "event": "transcript_append_failed",
+            "investigation_id": investigation_id,
+            "error": str(exc) or exc.__class__.__name__,
+        }))
+
+
 # -- main handler ------------------------------------------------------------
 
-def handle_assistant(store, tools, session, message, mint, investigation_id):
+def handle_assistant(store, tools, session, message, mint, investigation_id,
+                     retry: bool = False):
     """Handle one assistant turn. Returns the API response dict.
 
     ``session`` is the stored session record (already resolved by
@@ -1071,8 +1166,21 @@ def handle_assistant(store, tools, session, message, mint, investigation_id):
     session's context + bounded message history via ``store``.
     Response shape is unchanged: ``session_id``, ``reply``,
     ``tool_calls``, ``evidence_refs``, ``provider``, ``fallback``.
+
+    ``retry`` is True when the frontend re-asks the previous
+    question: when the last stored pair's user content equals this
+    message, the old assistant entry is marked superseded and only
+    the new assistant entry is appended (no duplicate user entry).
     """
     # -- resolve context from the request/session ----------------------
+    # The rebind rule (D7 §6a) compares against the session's
+    # current investigation BEFORE this turn's resolution: a
+    # request naming a different investigation than the one the
+    # session already holds clears the session's LLM history, so a
+    # follow-up about token B never inherits token A's context. A
+    # None -> new-id rebind mid-turn (via investigate_token) is NOT
+    # a clear — there was no prior context to pollute.
+    previous_investigation_id = session.get("current_investigation_id")
     if investigation_id:
         record = store.get_investigation(investigation_id)
         if record is not None:
@@ -1084,13 +1192,30 @@ def handle_assistant(store, tools, session, message, mint, investigation_id):
         found = _extract_mint(message)
         if found:
             session["current_mint"] = found
+    # Rebind clear (D7 §6a): only when the request actually rebinds
+    # the session to a different investigation it already held.
+    if (
+        investigation_id
+        and previous_investigation_id is not None
+        and investigation_id != previous_investigation_id
+        and session.get("current_investigation_id") == investigation_id
+    ):
+        session["messages"] = []
     # A mint in the message with no investigation yet starts one so
     # the follow-up has something to ask about — but only via the
     # tool path below (the provider) or the deterministic reply's
     # guidance; the deterministic path never invents a report.
     session.setdefault("messages", [])
+    # Transcript seeding (D7 §6b): an empty history with an
+    # investigation in context (a fresh session, or a restored one)
+    # is seeded from that investigation's transcript, so a restored
+    # transcript is actually usable for follow-ups.
+    if not session["messages"] and session.get("current_investigation_id"):
+        session["messages"] = _seed_messages_from_transcript(
+            store, session["current_investigation_id"]
+        )
     session["messages"].append({"role": "user", "content": message})
-    session["messages"] = session["messages"][-MAX_HISTORY_MESSAGES:]
+    session["messages"] = _truncate_history(session["messages"])
 
     provider = _load_provider()
     tool_calls_executed: list[dict] = []
@@ -1276,9 +1401,12 @@ def handle_assistant(store, tools, session, message, mint, investigation_id):
             fallback_reason = "provider_failed"
 
     session["messages"].append({"role": "assistant", "content": reply_text})
-    session["messages"] = session["messages"][-MAX_HISTORY_MESSAGES:]
+    session["messages"] = _truncate_history(session["messages"])
+    # Session save FIRST: if this raises, the caller 503s and ZERO
+    # transcript entries are written for this turn (the append below
+    # never runs). Transcript append SECOND, best-effort.
     store.save_session(session)
-    return {
+    response = {
         "session_id": session["session_id"],
         "reply": reply_text,
         "tool_calls": tool_calls_executed,
@@ -1287,3 +1415,64 @@ def handle_assistant(store, tools, session, message, mint, investigation_id):
         "fallback": fallback,
         "fallback_reason": fallback_reason,
     }
+    # -- per-investigation transcript append (D7 §3, §5) ---------------
+    # The pair goes to the FINAL current_investigation_id after the
+    # turn (a tool call may have rebound it via investigate_token);
+    # no investigation in context -> skip silently, never crash.
+    final_investigation_id = session.get("current_investigation_id")
+    if final_investigation_id:
+        now_ms = int(time.time() * 1000)
+        supersede = False
+        if retry:
+            try:
+                existing = store.get_transcript(final_investigation_id)
+            except Exception:  # noqa: BLE001 - retry match is best-effort
+                existing = None
+            if existing:
+                last_user = next(
+                    (
+                        e
+                        for e in reversed(existing.get("entries", []))
+                        if e.get("role") == "user"
+                    ),
+                    None,
+                )
+                supersede = (
+                    last_user is not None
+                    and last_user.get("content") == message
+                )
+        assistant_entry = {
+            "role": "assistant",
+            "content": reply_text,
+            "ts": now_ms,
+            "tool_calls": tool_calls_executed,
+            "evidence_refs": evidence_refs,
+            "provider": provider_name,
+            "fallback": fallback,
+            "fallback_reason": fallback_reason,
+        }
+        if supersede:
+            # Retry of the same question: mark the old assistant
+            # entry superseded and append ONLY the new assistant
+            # entry — no duplicate user entry. (Session-messages
+            # duplicate behaviour on retry is pre-existing and out
+            # of scope; unchanged.)
+            _append_transcript_best_effort(
+                store, final_investigation_id, [assistant_entry],
+                supersede_last_assistant=True,
+            )
+        else:
+            _append_transcript_best_effort(
+                store,
+                final_investigation_id,
+                [
+                    {
+                        "role": "user",
+                        "content": message,
+                        "ts": now_ms,
+                    },
+                    assistant_entry,
+                ],
+                supersede_last_assistant=False,
+            )
+    return response

@@ -32,10 +32,17 @@ Endpoints (the frontend builds against exactly this surface):
 - ``GET /api/investigations`` → recent investigations, newest
   first (summary fields; ``?limit=`` default 20, max 100).
 - ``POST /api/assistant`` ``{"session_id"?, "message", "mint"?,
-  "investigation_id"?}`` → ``{"session_id", "reply", "tool_calls",
+  "investigation_id"?, "retry"?}`` → ``{"session_id", "reply", "tool_calls",
   "evidence_refs", "provider", "fallback"}``. Session context
   (current mint/investigation) persists in the store, so a
-  follow-up never requires repeating the mint.
+  follow-up never requires repeating the mint. ``retry: true``
+  re-asks the previous question: the old assistant entry is
+  superseded instead of duplicating the user entry (D7).
+- ``GET /api/investigations/{id}/transcript`` → the stored
+  per-investigation transcript ``{"investigation_id", "entries",
+  "truncated"}`` (superseded entries excluded, seq ascending);
+  404 when the investigation is unknown, ``[]`` when it has no
+  turns yet (D7).
 
 Storage: :func:`backend.store.create_store` — ``MemoryStore``
 when ``DATABASE_URL`` is unset (local dev), ``PostgresStore``
@@ -154,6 +161,10 @@ class AssistantRequest(BaseModel):
     message: str
     mint: str | None = None
     investigation_id: str | None = None
+    # True when the frontend re-asks the previous question: the
+    # backend supersedes the old assistant entry instead of
+    # appending a duplicate user entry (D7 §5).
+    retry: bool = False
 
 
 # -- app factory ------------------------------------------------------------
@@ -556,10 +567,48 @@ def create_app(
         try:
             return handle_assistant(
                 store, tools, session, body.message.strip(),
-                mint, investigation_id,
+                mint, investigation_id, retry=body.retry,
             )
         except Exception as exc:  # noqa: BLE001 - store failure → 503
             raise _store_503(exc)
+
+    @app.get("/api/investigations/{investigation_id}/transcript")
+    def get_investigation_transcript(investigation_id: str):
+        """Per-investigation assistant transcript (D7).
+
+        ``{investigation_id, entries, truncated}``: entries are the
+        stored turns in seq order, superseded retry entries
+        excluded. 404 for an unknown investigation (checked first);
+        a known investigation with no turns returns ``entries: []``.
+        ``truncated`` is True when older turns were dropped by the
+        10-turn cap — visible as the first returned entry having a
+        seq above 1. Turns before this endpoint shipped have no
+        server transcript, so they also return ``[]`` (pre-ship gap).
+        """
+        try:
+            record = store.get_investigation(investigation_id)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        if record is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"unknown investigation: {investigation_id}",
+            )
+        try:
+            transcript = store.get_transcript(investigation_id)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        stored = transcript.get("entries", []) if transcript else []
+        entries = [
+            dict(e) for e in stored if not e.get("superseded")
+        ]
+        entries.sort(key=lambda e: e.get("seq", 0))
+        truncated = bool(entries) and entries[0].get("seq", 1) > 1
+        return {
+            "investigation_id": investigation_id,
+            "entries": entries,
+            "truncated": truncated,
+        }
 
     return app
 

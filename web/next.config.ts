@@ -52,6 +52,10 @@ const nextConfig: NextConfig = {
         destination: `${API_INTERNAL_URL}/api/investigations/:id`,
       },
       {
+        source: "/api/investigations/:id/transcript",
+        destination: `${API_INTERNAL_URL}/api/investigations/:id/transcript`,
+      },
+      {
         source: "/api/assistant",
         destination: `${API_INTERNAL_URL}/api/assistant`,
       },

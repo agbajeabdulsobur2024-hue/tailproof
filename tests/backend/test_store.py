@@ -54,6 +54,25 @@ class _FakeCursor:
             payload = self._conn.tables["tailproof_sessions"].get(params[0])
             self._result = [(payload,)] if payload is not None else None
             return
+        if sql.startswith(
+            "SELECT data FROM tailproof_transcripts WHERE id = %s FOR UPDATE"
+        ):
+            payload = self._conn.tables["tailproof_transcripts"].get(params[0])
+            self._result = [(payload,)] if payload is not None else None
+            return
+        if sql.startswith("SELECT data FROM tailproof_transcripts WHERE"):
+            payload = self._conn.tables["tailproof_transcripts"].get(params[0])
+            self._result = [(payload,)] if payload is not None else None
+            return
+        if sql.startswith("INSERT INTO tailproof_transcripts"):
+            record_id, payload = params[0], params[1]
+            self._conn.tables["tailproof_transcripts"][record_id] = payload
+            return
+        if sql.startswith("UPDATE tailproof_transcripts SET"):
+            payload = params[0]
+            record_id = params[2]
+            self._conn.tables["tailproof_transcripts"][record_id] = payload
+            return
         if sql.startswith("SELECT data FROM tailproof_investigations"):
             rows = sorted(
                 self._conn.tables["tailproof_investigations"].items(),
@@ -78,6 +97,7 @@ class _FakeConnection:
         self.tables = {
             "tailproof_investigations": {},
             "tailproof_sessions": {},
+            "tailproof_transcripts": {},
         }
         self.executed = []
         self.commits = 0
@@ -155,6 +175,7 @@ def test_postgres_store_creates_schema_on_first_use(pg_store):
     store.save_investigation(new_investigation("mint-a", None))
     assert any("CREATE TABLE IF NOT EXISTS tailproof_investigations" in s for s in conn.executed)
     assert any("CREATE TABLE IF NOT EXISTS tailproof_sessions" in s for s in conn.executed)
+    assert any("CREATE TABLE IF NOT EXISTS tailproof_transcripts" in s for s in conn.executed)
     assert conn.commits >= 1
     assert conn.closed
 

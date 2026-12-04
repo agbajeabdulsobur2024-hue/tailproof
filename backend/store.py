@@ -20,12 +20,15 @@ Record shapes (plain JSON-serialisable dicts, shared by both stores):
 - Session: ``session_id``, ``current_mint``,
   ``current_investigation_id``, ``messages`` (bounded list of
   ``{"role", "content"}``), ``created_at``, ``updated_at``.
+- Transcript (one row per investigation, own table): see
+  ``TRANSCRIPT_MAX_ENTRIES`` and ``_append_to_transcript_record``.
 """
 
 from __future__ import annotations
 
 import json
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Protocol
@@ -33,6 +36,114 @@ from typing import Protocol
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+# -- per-investigation transcripts (D7, 4 Dec 2026) -------------------------
+#
+# One transcript record per investigation, in its own table
+# (``tailproof_transcripts``) — NEVER a field on the investigation
+# record: whole-record terminal saves would clobber it, and
+# embedding it would bloat every investigation fetch.
+#
+# Record shape: ``{investigation_id, entries, created_at,
+# updated_at}``. Entry shapes:
+#
+# - user: ``{seq, role: "user", content, ts}``
+# - assistant: ``{seq, role: "assistant", content, ts, tool_calls,
+#   evidence_refs, provider, fallback, fallback_reason,
+#   superseded: false}``
+#
+# ``seq`` is server-assigned, monotonic per investigation, assigned
+# inside the atomic append, and keeps increasing across truncation
+# (truncation drops the oldest turns, never resets the counter).
+# Entries are never ordered by wall-clock ``ts`` — ``seq`` is the
+# order. ``ts`` is server milliseconds at append time.
+
+TRANSCRIPT_MAX_ENTRIES = 20  # 10 turns, matching MAX_HISTORY_MESSAGES
+TRANSCRIPT_MAX_TURNS = 10
+
+
+def _truncate_transcript_entries(entries: list[dict]) -> list[dict]:
+    """Cap a transcript to the last 10 turns, by whole pairs.
+
+    Drops whole oldest turns first (a user entry plus its assistant
+    entries, including any superseded retry of that turn), so no
+    orphan user or assistant entry is ever left at the front. If
+    the cap is still exceeded by superseded assistant entries
+    inside the kept turns, the oldest superseded entries go first.
+    Final guard: drop whole oldest turns until the entry cap holds.
+    """
+    entries = list(entries)
+    while True:
+        starts = [
+            i for i, e in enumerate(entries) if e.get("role") == "user"
+        ]
+        if len(starts) <= TRANSCRIPT_MAX_TURNS:
+            break
+        entries = entries[starts[1]:]
+    while len(entries) > TRANSCRIPT_MAX_ENTRIES:
+        idx = next(
+            (
+                i
+                for i, e in enumerate(entries)
+                if e.get("role") == "assistant" and e.get("superseded")
+            ),
+            None,
+        )
+        if idx is None:
+            break
+        del entries[idx]
+    while len(entries) > TRANSCRIPT_MAX_ENTRIES:
+        starts = [
+            i for i, e in enumerate(entries) if e.get("role") == "user"
+        ]
+        if len(starts) <= 1:
+            break
+        entries = entries[starts[1]:]
+    return entries
+
+
+def _append_to_transcript_record(
+    record: dict, entries: list[dict], *, supersede_last_assistant: bool
+) -> dict:
+    """Mutate ``record`` in place: assign seq/ts, supersede, truncate.
+
+    Shared by both stores so MemoryStore and PostgresStore apply
+    exactly the same semantics; the stores differ only in how the
+    record is read and written atomically. Callers pass entries
+    WITHOUT ``seq`` (assigned here) and optionally without ``ts``
+    (filled with server ms here).
+    """
+    stored = record.setdefault("entries", [])
+    if supersede_last_assistant:
+        for entry in reversed(stored):
+            if entry.get("role") == "assistant":
+                entry["superseded"] = True
+                break
+    next_seq = max((e.get("seq", 0) for e in stored), default=0) + 1
+    for entry in entries:
+        new_entry = dict(entry)
+        new_entry["seq"] = next_seq
+        next_seq += 1
+        new_entry.setdefault("ts", _now_ms())
+        if new_entry.get("role") == "assistant":
+            new_entry.setdefault("superseded", False)
+        stored.append(new_entry)
+    record["entries"] = _truncate_transcript_entries(stored)
+    record["updated_at"] = _now_iso()
+    return record
+
+
+def _copy_transcript(record: dict | None) -> dict | None:
+    if record is None:
+        return None
+    copied = dict(record)
+    copied["entries"] = [dict(e) for e in record.get("entries", [])]
+    return copied
 
 
 def new_investigation(mint: str, pool: str | None) -> dict:
@@ -77,6 +188,11 @@ class Store(Protocol):
     def list_investigations(self, limit: int = 20) -> list[dict]: ...
     def save_session(self, record: dict) -> dict: ...
     def get_session(self, session_id: str) -> dict | None: ...
+    def get_transcript(self, investigation_id: str) -> dict | None: ...
+    def append_transcript(
+        self, investigation_id: str, entries: list[dict], *,
+        supersede_last_assistant: bool = False,
+    ) -> dict: ...
 
 
 class MemoryStore:
@@ -88,6 +204,7 @@ class MemoryStore:
         self._lock = threading.Lock()
         self._investigations: dict[str, dict] = {}
         self._sessions: dict[str, dict] = {}
+        self._transcripts: dict[str, dict] = {}
 
     def save_investigation(self, record: dict) -> dict:
         record = dict(record)
@@ -122,6 +239,39 @@ class MemoryStore:
             record = self._sessions.get(session_id)
             return dict(record) if record is not None else None
 
+    def get_transcript(self, investigation_id: str) -> dict | None:
+        with self._lock:
+            return _copy_transcript(
+                self._transcripts.get(investigation_id)
+            )
+
+    def append_transcript(
+        self, investigation_id: str, entries: list[dict], *,
+        supersede_last_assistant: bool = False,
+    ) -> dict:
+        """Append entries to one investigation's transcript.
+
+        Lock-held, so concurrent appends from threads cannot lose
+        entries or reuse a seq. Creates the record on first use.
+        Returns a copy of the updated record.
+        """
+        with self._lock:
+            record = self._transcripts.get(investigation_id)
+            if record is None:
+                now = _now_iso()
+                record = {
+                    "investigation_id": investigation_id,
+                    "entries": [],
+                    "created_at": now,
+                    "updated_at": now,
+                }
+                self._transcripts[investigation_id] = record
+            _append_to_transcript_record(
+                record, entries,
+                supersede_last_assistant=supersede_last_assistant,
+            )
+            return _copy_transcript(record)
+
     def ping(self) -> bool:
         """In-process store: always available."""
         return True
@@ -142,6 +292,12 @@ CREATE TABLE IF NOT EXISTS tailproof_investigations (
     updated_at TIMESTAMPTZ NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tailproof_sessions (
+    id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tailproof_transcripts (
     id TEXT PRIMARY KEY,
     data JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
@@ -315,6 +471,82 @@ class PostgresStore:
         finally:
             conn.close()
         return self._decode(row[0]) if row else None
+
+    def get_transcript(self, investigation_id: str) -> dict | None:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_transcripts WHERE id = %s",
+                    (investigation_id,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._decode(row[0]) if row else None
+
+    def append_transcript(
+        self, investigation_id: str, entries: list[dict], *,
+        supersede_last_assistant: bool = False,
+    ) -> dict:
+        """Append entries to one investigation's transcript.
+
+        ``SELECT ... FOR UPDATE`` + ``UPDATE`` in one connection /
+        transaction, so concurrent appends serialise on the row
+        lock and cannot lose entries or reuse a seq. The row is
+        inserted on first use. One commit for the whole append.
+        """
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_transcripts"
+                    " WHERE id = %s FOR UPDATE",
+                    (investigation_id,),
+                )
+                row = cur.fetchone()
+                if row:
+                    record = self._decode(row[0])
+                    existed = True
+                else:
+                    now = _now_iso()
+                    record = {
+                        "investigation_id": investigation_id,
+                        "entries": [],
+                        "created_at": now,
+                        "updated_at": now,
+                    }
+                    existed = False
+                _append_to_transcript_record(
+                    record, entries,
+                    supersede_last_assistant=supersede_last_assistant,
+                )
+                payload = json.dumps(record)
+                if existed:
+                    cur.execute(
+                        "UPDATE tailproof_transcripts SET"
+                        " data = %s::jsonb, updated_at = %s"
+                        " WHERE id = %s",
+                        (payload, record["updated_at"], investigation_id),
+                    )
+                else:
+                    cur.execute(
+                        "INSERT INTO tailproof_transcripts"
+                        " (id, data, created_at, updated_at)"
+                        " VALUES (%s, %s::jsonb, %s, %s)",
+                        (
+                            investigation_id,
+                            payload,
+                            record["created_at"],
+                            record["updated_at"],
+                        ),
+                    )
+            conn.commit()
+        finally:
+            conn.close()
+        return _copy_transcript(record)
 
 
 def create_store(database_url: str | None, *, require_postgres: bool = False) -> Store:

@@ -153,6 +153,30 @@ export interface AssistantResponse {
   fallback_reason?: "not_configured" | "provider_failed" | null;
 }
 
+/** One stored transcript entry (backend/main.py transcript endpoint,
+ *  D7). ``seq`` is the server-assigned order — never order by ``ts``.
+ *  Assistant entries carry the display fields; ``superseded`` entries
+ *  are never returned by the endpoint. */
+export interface TranscriptEntry {
+  seq: number;
+  role: "user" | "assistant";
+  content: string;
+  ts: number;
+  tool_calls?: AssistantToolCall[];
+  evidence_refs?: string[];
+  provider?: string;
+  fallback?: boolean;
+  fallback_reason?: "not_configured" | "provider_failed" | null;
+  superseded?: boolean;
+}
+
+export interface TranscriptResponse {
+  investigation_id: string;
+  entries: TranscriptEntry[];
+  /** True when older turns were dropped by the 10-turn cap. */
+  truncated: boolean;
+}
+
 export const INSUFFICIENT_EVIDENCE = "INSUFFICIENT EVIDENCE";
 
 /** True when the report verdict is the plain-language summary. */
