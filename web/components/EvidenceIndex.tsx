@@ -107,7 +107,7 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
       sectionAnchor: "liquidity",
       detail: `CoinGecko's pool discovery returned ${pools.length} pools for this mint (${pools.filter((p) => p.is_base_side).length} base-side, ${pools.filter((p) => !p.is_base_side).length} quote-side). Discovery is provider-bounded: an incomplete search is not proof no other pools exist.`,
       doesNotEstablish:
-        "Does not establish that no other pools exist. Venue and creation time were retrieved for all 17 pools; only liquidity figures were not retrieved for the identified-only pools.",
+        `Does not establish that no other pools exist. Venue and creation time were retrieved for the ${pools.length} discovered pools; liquidity figures were not retrieved for the identified-only pools.`,
     },
     {
       id: "E3",
