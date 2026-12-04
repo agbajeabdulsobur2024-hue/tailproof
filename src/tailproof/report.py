@@ -3,6 +3,8 @@
 Sections: 1. Token identity. 2. Pool overview. 3. Market activity.
 4. Liquidity observations. 5. Relevant on-chain evidence.
 6. Findings. 7. Unknowns and limitations. 8. Evidence references.
+9. Suggested next investigations (derived deterministically from
+the report's own gaps — no new inference).
 
 Verdict rules (frozen: no signal is validated):
 
@@ -29,6 +31,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from .identity.lineage import Confidence
 from .identity.resolve import TokenResolution
@@ -40,6 +43,141 @@ INSUFFICIENT_EVIDENCE = "INSUFFICIENT EVIDENCE"
 
 # Claims this report never makes (no signal is validated).
 FORBIDDEN_VERDICTS = ("LOWER CONCERN", "CAUTION", "HIGH RISK")
+
+# C4 (report intelligibility, 4 Dec 2026): figures are shown rounded
+# for reading in the Markdown; the JSON data block keeps full
+# precision (the machine-readable record). The rounding rule is
+# stated once in the "How to read this report" block.
+
+
+def _fmt_usd(value) -> str | None:
+    """Format a USD figure for reading: $131,859.82 (2 decimals)."""
+    if value is None:
+        return None
+    try:
+        amount = Decimal(str(value))
+    except Exception:
+        return str(value)
+    return f"${amount:,.2f}"
+
+
+def _fmt_price(value) -> str | None:
+    """Format a price to 6 significant figures."""
+    if value is None:
+        return None
+    try:
+        amount = Decimal(str(value))
+    except Exception:
+        return str(value)
+    return format(amount, ".6g")
+
+
+def _fmt_pct(value) -> str | None:
+    """Format a percentage to 2 decimals (no % sign; caller adds it)."""
+    if value is None:
+        return None
+    try:
+        amount = Decimal(str(value))
+    except Exception:
+        return str(value)
+    return f"{amount:.2f}"
+
+
+def _fmt_iso_seconds(value) -> str:
+    """Normalise an ISO timestamp to seconds precision, UTC, with Z."""
+    if not value:
+        return "UNKNOWN"
+    text = str(value).strip()
+    candidate = text[:-1] + "+00:00" if text.endswith("Z") else text
+    try:
+        parsed = datetime.fromisoformat(candidate)
+    except ValueError:
+        return text
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _bool_word(value, *, true_word="yes", false_word="no") -> str:
+    """Plain-language word for a tri-state boolean (None = not recorded)."""
+    if value is True:
+        return true_word
+    if value is False:
+        return false_word
+    return "not recorded"
+
+
+def _launchpad_hint_prose(hint) -> str:
+    """Render a CoinGecko launchpad_details hint as prose, not a dict."""
+    if not hint:
+        return "no launchpad hint returned."
+    if not isinstance(hint, dict):
+        return str(hint)
+    bits: list[str] = []
+    completed = hint.get("completed")
+    if completed is True:
+        when = hint.get("completed_at")
+        bits.append(
+            "reports graduation completed"
+            + (f" at {when}" if when else "")
+        )
+    elif completed is False:
+        bits.append("reports graduation not completed")
+    dest = hint.get("migrated_destination_pool_address")
+    if dest:
+        bits.append(f"migrated destination pool `{dest}`")
+    else:
+        bits.append("no migrated destination pool")
+    if not bits:
+        return "no launchpad detail returned."
+    return "; ".join(bits) + "."
+
+
+def _one_line_abstract(
+    resolution: TokenResolution,
+    market_summaries: list[MarketSummary],
+    observations: list[LiquidityObservation],
+    verdict: str,
+) -> str:
+    """One-line abstract under the verdict, composed from the report's own data."""
+    pool_bits = f"{len(resolution.pools)} pool(s) discovered"
+    measured = [o for o in observations if o.error is None]
+    if observations:
+        pool_bits += f", {len(measured)} measured"
+        exact = [o for o in measured if o.classification == "EXACT"]
+        if exact:
+            fig = _fmt_usd(exact[0].boundary_liquidity_usd)
+            pool_bits += (
+                f" (boundary liquidity {fig}, EXACT)"
+                if fig
+                else " (boundary liquidity EXACT)"
+            )
+    if market_summaries:
+        summary = market_summaries[0]
+        if summary.trade_count is None:
+            market_bits = "market volume UNKNOWN"
+        else:
+            volume = _fmt_usd(summary.volume_usd)
+            completeness = (
+                "PARTIAL lower bound"
+                if not summary.volume_complete
+                else "complete"
+            )
+            market_bits = (
+                f"market volume {volume}, {completeness} "
+                f"({summary.trade_count} trades)"
+            )
+    else:
+        market_bits = "no market summary"
+    confidence = (
+        resolution.confidence.value if resolution.confidence else "UNKNOWN"
+    )
+    tail = (
+        "no risk conclusion drawn"
+        if verdict != INSUFFICIENT_EVIDENCE
+        else f"verdict: {INSUFFICIENT_EVIDENCE}"
+    )
+    return f"In one line: {pool_bits}; {market_bits}; identity {confidence}; {tail}."
 
 
 @dataclass
@@ -192,6 +330,52 @@ def build_report(
     lines.append("")
     lines.append(f"> {verdict_reason}")
     lines.append("")
+    # F16: one-line abstract under the verdict (verdict string unchanged).
+    lines.append(
+        _one_line_abstract(resolution, market_summaries, observations, verdict)
+    )
+    lines.append("")
+    # F12: "How to read this report" — defines every label the rest of
+    # the report uses, in one line each.
+    rules_version = next(
+        (o.classification_version for o in observations
+         if o.classification_version),
+        "current rules",
+    )
+    lines.append("**How to read this report:**")
+    lines.append("")
+    lines.append(
+        "- **EXACT / APPROXIMATE / UNAVAILABLE** are the liquidity "
+        f"classifications under rules {rules_version}: EXACT means the "
+        "boundary balance was verified by the intervening walk; "
+        "APPROXIMATE means it was measured but not verified to that "
+        "standard; UNAVAILABLE means no measurement could be made."
+    )
+    lines.append(
+        "- **PARTIAL / complete** describe market volume: PARTIAL "
+        "means the fetch hit the page cap, so the volume is a lower "
+        "bound, not the window total; complete means the whole window "
+        "was retrieved."
+    )
+    lines.append(
+        "- **MEDIUM** (identity confidence) means the mint is "
+        "identified but originality is not established — see §6."
+    )
+    lines.append(
+        "- A **measurable candidate** is a pool inside the measurement "
+        "scope: a base-side Raydium AMM V4 or PumpSwap pool quoting SOL."
+    )
+    lines.append(
+        "- The **boundary** is the last trade at or before T (the "
+        "horizon, creation + 24h); the **walk** is the check of vault "
+        "activity between the boundary trade and T."
+    )
+    lines.append(
+        "- Figures shown are rounded for reading (USD to 2 decimals, "
+        "prices to 6 significant figures, percentages to 2 decimals); "
+        "full precision is in the JSON record."
+    )
+    lines.append("")
 
     # 1. Token identity
     lines.append("## 1. Token identity")
@@ -213,7 +397,7 @@ def build_report(
         lines.append(
             "- Launchpad hint (CoinGecko `launchpad_details`, hint only — "
             "verified wrong for JOB, never lineage proof): "
-            f"{resolution.launchpad_hint}"
+            + _launchpad_hint_prose(resolution.launchpad_hint)
         )
     lines.append(f"- LaunchLab lineage: {resolution.launchpad_note}")
     lines.append(
@@ -238,15 +422,40 @@ def build_report(
             "no pools exist."
         )
     else:
+        # F3 (corrected): lead with a three-line summary, then group the
+        # rows — measured pool first, then base-side, then quote-side —
+        # so the measured pool is not buried in the middle of the list.
+        # The base/quote split was already in the headline; the defect
+        # was that the measured pool was not surfaced distinctly.
+        measured_pools = {o.pool for o in observations if o.error is None}
+        total = len(resolution.pools)
+        base_n = len(resolution.base_side_pools)
+        quote_n = len(resolution.quote_side_pools)
+        measured_n = len(
+            [p for p in resolution.pools if p.address in measured_pools]
+        )
         lines.append(
-            f"Discovered {len(resolution.pools)} pool(s) "
-            f"({len(resolution.base_side_pools)} base-side, "
-            f"{len(resolution.quote_side_pools)} quote-side)"
-            + ("" if resolution.pools_complete else " — POOL LIST MAY BE INCOMPLETE")
-            + "."
+            f"{total} pools discovered. {base_n} "
+            f"{'is a pool' if base_n == 1 else 'are pools'} *of* this token "
+            f"(base-side); {quote_n} "
+            f"{'is a pool' if quote_n == 1 else 'are pools'} where this "
+            "token is the quote asset."
+        )
+        lines.append(
+            f"{measured_n} pool(s) measured; {total - measured_n} "
+            "identified but not measured, each with its reason below."
+            + ("" if resolution.pools_complete
+               else " POOL LIST MAY BE INCOMPLETE.")
         )
         lines.append("")
-        for pool in resolution.pools:
+        ordered_pools = sorted(
+            resolution.pools,
+            key=lambda p: (
+                0 if p.address in measured_pools
+                else 1 if p.is_base_side else 2
+            ),
+        )
+        for pool in ordered_pools:
             status = (
                 "measurable candidate (D-19)"
                 if pool.measurable_candidate
@@ -267,44 +476,76 @@ def build_report(
     for summary in market_summaries:
         lines.append(f"### Pool `{summary.pool}`")
         lines.append("")
-        lines.append(f"- Window: {summary.from_iso} → {summary.to_iso}")
+        # F15: both window bounds at the same (seconds, UTC) precision.
+        lines.append(
+            f"- Window: {_fmt_iso_seconds(summary.from_iso)} → "
+            f"{_fmt_iso_seconds(summary.to_iso)}"
+        )
         if summary.error:
             lines.append(f"- ERROR: {summary.error}")
         if summary.trade_count is None:
             lines.append("- Trade count: UNKNOWN (missing data is never zero)")
             lines.append("- Window volume: UNKNOWN (missing data is never zero)")
         else:
-            completeness = (
-                "complete"
-                if summary.volume_complete
-                else "PARTIAL — page-capped fetch, volume is a lower bound, not the window total"
-            )
-            lines.append(f"- Trade count: {summary.trade_count} ({completeness})")
-            lines.append(
-                f"- Window volume (USD): {summary.volume_usd} ({completeness}; "
-                f"data quality: {summary.volume_data_quality})"
-            )
+            # F7: one completeness line with the cap stated, then a plain
+            # trade-count line without repeating PARTIAL. The fetch cap is
+            # 10 pages x 100 trades/page (market.py max_pages default).
+            if summary.volume_complete:
+                lines.append(
+                    f"- Window volume (USD): "
+                    f"{_fmt_usd(summary.volume_usd)} (complete; data "
+                    f"quality: {summary.volume_data_quality})"
+                )
+            elif summary.pages_fetched:
+                lines.append(
+                    f"- Window volume (USD): "
+                    f"{_fmt_usd(summary.volume_usd)} — PARTIAL: volume is "
+                    "a lower bound, not the window total: "
+                    f"{summary.trade_count} trades retrieved in "
+                    f"{summary.pages_fetched} page(s) (100 trades per "
+                    "page, 1,000-trade fetch cap); the true window total "
+                    "is unknown and is at least this figure. Coverage "
+                    "beyond the cap is unknown, not zero."
+                )
+            else:
+                lines.append(
+                    f"- Window volume (USD): "
+                    f"{_fmt_usd(summary.volume_usd)} — PARTIAL: volume is "
+                    "a lower bound, not the window total; the fetch was "
+                    "page-capped, so the true window total is unknown "
+                    "and is at least this figure. Coverage beyond the cap "
+                    "is unknown, not zero."
+                )
+            lines.append(f"- Trade count: {summary.trade_count}")
             if summary.skipped_missing_volume:
                 lines.append(
                     f"- Trades skipped for missing volume_in_usd: "
                     f"{summary.skipped_missing_volume} (counted, not treated as $0)"
                 )
+        # F8: CURRENT figures stamped with the generation time (the
+        # "CURRENT, pool state at check time" wording is kept verbatim).
         lines.append(
             "- Current price (USD): "
-            f"{summary.current_price_usd or 'UNKNOWN'} — CURRENT, pool state at "
-            "check time, never used as history"
+            f"{_fmt_price(summary.current_price_usd) or 'UNKNOWN'} — "
+            "CURRENT, pool state at check time, never used as history — "
+            f"as of {generated_at}"
         )
         lines.append(
             "- Current FDV (USD): "
-            f"{summary.current_fdv_usd or 'UNKNOWN'} — CURRENT, pool state at "
-            "check time, never used as history"
+            f"{_fmt_usd(summary.current_fdv_usd) or 'UNKNOWN'} — "
+            "CURRENT, pool state at check time, never used as history — "
+            f"as of {generated_at}"
         )
+        lines.append(f"- OHLCV: {summary.ohlcv_status}")
+        # F9: the provider reserve is demoted to a single footnote-style
+        # line at the end of §3 — same warning content, no longer
+        # competing with the real figures.
         if summary.current_reserve_in_usd is not None:
             lines.append(
-                f"- Current reserve_in_usd: {summary.current_reserve_in_usd} — "
+                "- Provider-reported current reserve_in_usd: "
+                f"{_fmt_usd(summary.current_reserve_in_usd)} — "
                 f"{summary.reserve_warning}"
             )
-        lines.append(f"- OHLCV: {summary.ohlcv_status}")
         lines.append("")
     lines.append("")
 
@@ -327,12 +568,59 @@ def build_report(
                 f"- Boundary transaction: `{obs.boundary_tx_hash}` "
                 f"(horizon T: {obs.horizon_iso or 'UNKNOWN'})"
             )
+            # F1: the figure label follows the classification. For EXACT
+            # the walk evidence is stated; for anything else the label
+            # carries the caution and the specific reason. The bare
+            # "NOT proven exact L(T)" phrasing belongs to the
+            # classifier's limitation for an unverified measurement
+            # (route_c.py) and must never sit above an EXACT figure.
+            if obs.classification == "EXACT":
+                if (obs.walk_complete
+                        and obs.lp_event_count is not None
+                        and obs.unknown_event_count is not None):
+                    walk_note = (
+                        "the intervening walk found no vault-affecting "
+                        "event between the boundary and T "
+                        f"({obs.lp_event_count} LP events, "
+                        f"{obs.unknown_event_count} unknown events), "
+                        "which is what EXACT means under rules "
+                        f"{obs.classification_version or 'UNKNOWN'}"
+                    )
+                else:
+                    walk_note = (
+                        "classified EXACT under rules "
+                        f"{obs.classification_version or 'UNKNOWN'}"
+                    )
+                lines.append(
+                    "- Boundary liquidity (USD): "
+                    f"{_fmt_usd(obs.boundary_liquidity_usd) or 'UNKNOWN'} — "
+                    "the balance at the boundary transaction, seconds "
+                    f"before T; {walk_note}."
+                )
+            else:
+                reasons = (
+                    "; ".join(obs.classification_reasons)
+                    if obs.classification_reasons
+                    else "no reason recorded"
+                )
+                lines.append(
+                    "- Boundary liquidity (USD): "
+                    f"{_fmt_usd(obs.boundary_liquidity_usd) or 'UNKNOWN'} — "
+                    "caution: this measurement is classified "
+                    f"{obs.classification or 'UNCLASSIFIED'} under rules "
+                    f"{obs.classification_version or 'UNKNOWN'} "
+                    f"({reasons}); it is not presented as EXACT."
+                )
+            # F6: side gap with its meaning and the EXACT limit (2% is
+            # SIDE_GAP_EXACT_MAX_PCT in liquidity/classifications.py).
+            side_gap = _fmt_pct(obs.side_gap_pct)
             lines.append(
-                "- Boundary liquidity (USD, seconds before T — NOT "
-                "proven exact L(T)): "
-                f"{obs.boundary_liquidity_usd or 'UNKNOWN'}"
+                "- Side gap: "
+                + (f"{side_gap}%" if side_gap is not None else "UNKNOWN")
+                + " (the two sides of the vault balance disagree by this "
+                "much; the EXACT limit under rules "
+                f"{obs.classification_version or 'UNKNOWN'} is 2%)"
             )
-            lines.append(f"- Side gap: {obs.side_gap_pct or 'UNKNOWN'}%")
             lines.append(f"- Data quality: {obs.data_quality or 'UNKNOWN'}")
             lines.append(
                 f"- Classification: **{obs.classification or 'UNCLASSIFIED'}** "
@@ -343,35 +631,104 @@ def build_report(
                     "- Classification reasons: "
                     + "; ".join(obs.classification_reasons)
                 )
+            # F5: the walk as a labelled checklist with a meaning line,
+            # not a boolean dump.
             lines.append(
-                f"- Walk complete: {obs.walk_complete}; "
-                f"deposit detection verified: {obs.deposit_detection_verified}; "
-                f"boundary verified on-chain-last: {obs.boundary_verified_onchain_last}; "
-                f"LP events in (boundary, T]: {obs.lp_event_count}; "
-                f"unknown events: {obs.unknown_event_count}"
+                "- Walk over (boundary, T]: "
+                + _bool_word(
+                    obs.walk_complete,
+                    true_word="complete", false_word="not complete",
+                )
+                + "; deposit detection: "
+                + _bool_word(
+                    obs.deposit_detection_verified,
+                    true_word="verified", false_word="not verified",
+                )
+                + "; boundary verified as the last on-chain balance "
+                "before T: "
+                + _bool_word(obs.boundary_verified_onchain_last)
+                + "; LP events between boundary and T: "
+                + (str(obs.lp_event_count)
+                   if obs.lp_event_count is not None else "not recorded")
+                + "; unknown events: "
+                + (str(obs.unknown_event_count)
+                   if obs.unknown_event_count is not None
+                   else "not recorded")
+                + "."
             )
+            if (obs.walk_complete and obs.lp_event_count == 0
+                    and obs.unknown_event_count == 0):
+                lines.append(
+                    "- Meaning: nothing was found that would change the "
+                    "boundary balance before T."
+                )
             if obs.limitation:
-                lines.append(f"- Limitation: {obs.limitation}")
+                limitation = obs.limitation
+                if (obs.classification == "EXACT"
+                        and "NOT proven exact" in limitation
+                        and obs.walk_complete):
+                    # A stale stored limitation (recorded before the
+                    # service-layer EXACT override existed) would
+                    # contradict the classification in the rendered
+                    # report. The builder mirrors the service.py
+                    # override for EXACT measurements with walk
+                    # evidence, so a re-render never contradicts
+                    # itself. The JSON data keeps the stored
+                    # limitation verbatim (audit trail preserved).
+                    limitation = (
+                        "Boundary-trade balance: liquidity seconds "
+                        "before T. The intervening vault walk over "
+                        "(boundary, T] is complete: "
+                        f"{obs.lp_event_count} LP events, "
+                        f"{obs.unknown_event_count} unknown events — no "
+                        "vault-affecting event was found between the "
+                        "boundary trade and T."
+                    )
+                lines.append(f"- Limitation: {limitation}")
             if obs.classification != "EXACT":
                 lines.append(
                     "- This measurement is NOT presented as EXACT. "
                     "APPROXIMATE is never presented as EXACT."
                 )
         if obs.evidence_refs:
-            lines.append("- Evidence: " + "; ".join(obs.evidence_refs))
+            # F10: the boundary transaction hash is already the §4
+            # boundary line and §5's evidence item — drop it from the
+            # Evidence line instead of repeating it a third time.
+            refs = [
+                r for r in obs.evidence_refs
+                if r != obs.boundary_tx_hash
+                and not r.startswith("boundary tx ")
+            ]
+            if refs:
+                lines.append("- Evidence: " + "; ".join(refs))
         lines.append("")
     lines.append("")
 
     # 5. Relevant on-chain evidence
     lines.append("## 5. Relevant on-chain evidence")
     lines.append("")
+    # F10: §5 earns its place — the boundary transaction with a
+    # verifiable link, plus the walk evidence files. A hash without a
+    # link is not verifiable from the page.
     for obs in observations:
         if obs.boundary_tx_hash:
             lines.append(
                 f"- Boundary transaction for `{obs.pool}`: "
-                f"`{obs.boundary_tx_hash}`"
+                f"`{obs.boundary_tx_hash}` — "
+                f"https://solscan.io/tx/{obs.boundary_tx_hash}"
             )
-    if not any(o.boundary_tx_hash for o in observations):
+    walk_files = [
+        entry.get("filename")
+        for entry in evidence_entries
+        if str(entry.get("label", "")).startswith("walk-page")
+        and entry.get("filename")
+    ]
+    if walk_files:
+        lines.append(
+            "- Walk evidence files: "
+            + ", ".join(f"`{name}`" for name in walk_files)
+        )
+    if not any(o.boundary_tx_hash for o in observations) and not walk_files:
         lines.append("No on-chain transaction evidence was produced.")
     lines.append("")
 
@@ -387,20 +744,37 @@ def build_report(
             "conclusion is possible."
         )
     else:
+        # F2: split the identity finding in two. What is VERIFIED is
+        # that the mint address is the token's identity (the mint *is*
+        # the token); what is capped at MEDIUM is the confidence that
+        # this mint is the *original* token rather than a copycat.
+        # The old single finding said both in one breath and read as
+        # a contradiction.
+        confidence = (
+            resolution.confidence.value if resolution.confidence else "UNKNOWN"
+        )
         findings.append(
             "- VERIFIED — token identity (mint): the mint address is "
-            "the token's identity, with "
+            "the token's identity (the mint is the token), with "
             f"{len(resolution.base_side_pools)} base-side pool(s) "
             "returned by CoinGecko. Evidence: token→pools response "
             "for this mint. Limitation: name/symbol matching is not "
-            "identity proof; no creation signature was available, so "
-            "confidence is at most MEDIUM."
+            "identity proof."
+        )
+        findings.append(
+            "- UNKNOWN — whether this mint is the original token or a "
+            f"copycat: confidence {confidence}; it is capped at MEDIUM "
+            "because no creation signature was available, so "
+            "originality cannot be verified from the available "
+            "evidence. No originality claim is made."
         )
     if resolution.pools:
+        measurable_n = len(resolution.measurable_candidates)
         findings.append(
             "- OBSERVED — pool set: "
             f"{len(resolution.pools)} pool(s) discovered, of which "
-            f"{len(resolution.measurable_candidates)} are D-19 "
+            f"{measurable_n} "
+            f"{'is a' if measurable_n == 1 else 'are'} D-19 "
             "measurable candidates. Evidence: pool addresses listed "
             "in §2. Limitation: the search is provider-bounded; an "
             "incomplete search is not proof no other pools exist."
@@ -415,18 +789,19 @@ def build_report(
         elif obs.classification == "EXACT":
             findings.append(
                 f"- VERIFIED — boundary liquidity for `{obs.pool}`: "
-                f"{obs.boundary_liquidity_usd} USD at the boundary "
-                f"transaction `{obs.boundary_tx_hash}`, classified "
-                f"EXACT under rules {obs.classification_version}. "
-                "Limitation: the boundary balance is the liquidity "
-                "seconds before T as verified by the intervening walk; "
-                "it is a measurement, not a safety claim."
+                f"{_fmt_usd(obs.boundary_liquidity_usd) or 'UNKNOWN'} USD "
+                f"at the boundary transaction `{obs.boundary_tx_hash}`, "
+                f"classified EXACT under rules "
+                f"{obs.classification_version}. Limitation: the boundary "
+                "balance is the liquidity seconds before T as verified "
+                "by the intervening walk; it is a measurement, not a "
+                "safety claim."
             )
         else:
             findings.append(
                 f"- OBSERVED — boundary liquidity for `{obs.pool}`: "
-                f"{obs.boundary_liquidity_usd or 'UNKNOWN'} USD at "
-                f"`{obs.boundary_tx_hash or 'no boundary trade'}`, "
+                f"{_fmt_usd(obs.boundary_liquidity_usd) or 'UNKNOWN'} USD "
+                f"at `{obs.boundary_tx_hash or 'no boundary trade'}`, "
                 f"classified {obs.classification or 'UNCLASSIFIED'}. "
                 "Limitation: a non-EXACT measurement cannot support "
                 "a conclusion beyond insufficient evidence."
@@ -438,6 +813,44 @@ def build_report(
 
     # 7. Unknowns and limitations
     lines.append("## 7. Unknowns and limitations")
+    lines.append("")
+    # F14: lead with the unknowns specific to this check, then the
+    # standing bullets. The boilerplate is correct and stays; it must
+    # not drown the report-specific unknowns.
+    lines.append("This check's unknowns:")
+    measured_n = len([o for o in observations if o.error is None])
+    unmeasured_n = len(resolution.pools) - measured_n
+    specifics: list[str] = []
+    if resolution.pools and unmeasured_n > 0:
+        specifics.append(
+            f"- {unmeasured_n} of {len(resolution.pools)} discovered "
+            "pool(s) have no measured liquidity."
+        )
+    if any(
+        not s.volume_complete and s.trade_count is not None
+        for s in market_summaries
+    ):
+        specifics.append(
+            "- Market volume is a PARTIAL lower bound (see §3); the "
+            "true window total is unknown."
+        )
+    if any(
+        "not available" in (s.ohlcv_status or "").lower()
+        for s in market_summaries
+    ):
+        specifics.append("- OHLCV was not available in this check (see §3).")
+    if resolution.confidence is Confidence.MEDIUM:
+        specifics.append(
+            "- Identity confidence is capped at MEDIUM: no creation "
+            "signature was available."
+        )
+    if specifics:
+        lines.extend(specifics)
+    else:
+        lines.append(
+            "- None specific to this check beyond the standing "
+            "limitations below."
+        )
     lines.append("")
     lines.append(
         "- LaunchLab lineage is UNKNOWN (see §1). No destination pool "
@@ -494,6 +907,61 @@ def build_report(
         )
     lines.append("")
 
+    # 9. Suggested next investigations (F13) — a deterministic mapping
+    # from the report's own gaps to named next steps. No new data, no
+    # new inference; each item states its blocker where one exists.
+    lines.append("## 9. Suggested next investigations")
+    lines.append("")
+    next_steps: list[str] = []
+    if "UNKNOWN" in (resolution.launchpad_note or ""):
+        next_steps.append(
+            "- Establish an attested migration link (slot + signature) "
+            "for the LaunchLab lineage, or confirm none exists. "
+            "Blocker: no attested-link source exists in the current check."
+        )
+    unmeasured_n = len(resolution.pools) - len(
+        [o for o in observations if o.error is None]
+    )
+    if resolution.pools and unmeasured_n > 0:
+        next_steps.append(
+            f"- Measure the next measurable pool or extend the "
+            f"measurement scope: {unmeasured_n} pool(s) were identified "
+            "but not measured in this check."
+        )
+    if any(
+        not s.volume_complete and s.trade_count is not None
+        for s in market_summaries
+    ):
+        next_steps.append(
+            "- Complete the market window (checkpoint resume across "
+            "checks) or compare with a recent window."
+        )
+    if any(
+        "not available" in (s.ohlcv_status or "").lower()
+        for s in market_summaries
+    ):
+        next_steps.append(
+            "- OHLCV was not available in this check; do not substitute "
+            "another pool's candles."
+        )
+    if resolution.confidence is Confidence.MEDIUM:
+        next_steps.append(
+            "- Obtain a creation signature to lift the identity "
+            "confidence cap."
+        )
+    elif resolution.confidence in (Confidence.LOW, Confidence.UNRESOLVED):
+        next_steps.append(
+            "- Establish the token's identity with attested pools before "
+            "drawing any conclusion."
+        )
+    if next_steps:
+        lines.extend(next_steps)
+    else:
+        lines.append(
+            "- No open investigations follow from this check's gaps."
+        )
+    lines.append("")
+
     markdown = "\n".join(lines)
     data = {
         "mint": mint,
@@ -516,6 +984,7 @@ def build_report(
             "6. Findings",
             "7. Unknowns and limitations",
             "8. Evidence references",
+            "9. Suggested next investigations",
         ],
         "identity": resolution.to_dict(),
         "market": [s.to_dict() for s in market_summaries],
