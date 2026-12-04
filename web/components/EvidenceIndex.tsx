@@ -39,6 +39,9 @@ export interface EvidenceRef {
   claim: string;
   classification: string;
   classificationVariant: "accent" | "info" | "warn" | "muted" | "outline";
+  /** Coverage is separate from epistemic classification (OBSERVED / UNKNOWN). */
+  coverage?: string;
+  coverageVariant?: "warn" | "outline" | "muted";
   storage: string;
   stored: boolean;
   reportSection: string;
@@ -171,17 +174,21 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
         market && market.trade_count !== null
           ? `${formatInt(market.trade_count)} trades, ${market.volume_usd !== null ? formatUsd(market.volume_usd) : "unknown volume"}, first 24h`
           : "First-24h trading — no figures retrieved",
-      classification: market
+      classification: market ? "OBSERVED" : "UNKNOWN",
+      classificationVariant: market ? "info" : "muted",
+      coverage: market
         ? market.volume_complete
-          ? "Complete"
-          : "PARTIAL"
-        : "UNKNOWN",
-      classificationVariant: market
+          ? "Complete window"
+          : "PARTIAL · lower bound"
+        : undefined,
+      coverageVariant: market
         ? market.volume_complete
           ? "outline"
           : "warn"
         : "muted",
-      storage: `CoinGecko trade page at check time (${checkedAt}) — not stored; page-capped`,
+      storage: market
+        ? `CoinGecko trade page at check time (${checkedAt}) — not stored; ${market.volume_complete ? "window complete" : "page-capped"}`
+        : `CoinGecko trade page at check time (${checkedAt}) — not stored`,
       stored: false,
       reportSection: "§5 Relevant on-chain evidence",
       sectionAnchor: "trading",
@@ -254,6 +261,11 @@ export function EvidenceIndex({
               <Badge variant={ref.classificationVariant}>
                 {ref.classification}
               </Badge>
+              {ref.coverage ? (
+                <Badge variant={ref.coverageVariant ?? "muted"}>
+                  {ref.coverage}
+                </Badge>
+              ) : null}
             </p>
             <p className="mt-1.5 text-sm leading-relaxed text-fg-muted">
               {ref.detail}
@@ -408,6 +420,11 @@ export function EvidenceRefDetail({
           <Badge variant={ref.classificationVariant}>
             {ref.classification}
           </Badge>
+          {ref.coverage ? (
+            <Badge variant={ref.coverageVariant ?? "muted"}>
+              {ref.coverage}
+            </Badge>
+          ) : null}
         </p>
         <p className="mt-2 text-sm leading-relaxed text-fg-muted">
           {ref.detail}
