@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from tailproof.capture.websocket_logs import (
+    CREATION_LOG_MARKERS,
     PUBLIC_WS_URL,
     TIER1_PROGRAMS,
     EventStore,
@@ -28,6 +29,7 @@ from tailproof.capture.websocket_logs import (
     Notification,
     StdlibWebSocket,
     WebSocketError,
+    classify_creation,
     parse_logs_notification,
     run_capture,
 )
@@ -398,6 +400,201 @@ def test_stdlib_websocket_loopback_text_and_ping():
 def test_public_ws_url_is_free_endpoint():
     assert PUBLIC_WS_URL == "wss://api.mainnet-beta.solana.com"
     assert set(TIER1_PROGRAMS) == {"raydium_amm_v4", "pumpswap"}
+
+
+# ---------------------------------------------------------------------------
+# Creation filter — log-line markers
+# ---------------------------------------------------------------------------
+
+PUMPSWAP_CREATE_LOGS = [
+    "Program pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA invoke [1]",
+    "Program log: Instruction: CreatePool",
+    "Program pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA consumed 12345 of 200000 compute units",
+    "Program pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA success",
+]
+
+# A Raydium log array containing a hypothetical "Instruction:
+# Initialize2" line. AMM V4 never emits this line (verified live
+# 4 Dec 2026: 0 occurrences in 5,330 Raydium notifications), so
+# it must NOT classify — such a line could only come from another
+# program in the same transaction.
+RAYDIUM_INIT2_LOGS = [
+    "Program 675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8 invoke [1]",
+    "Program log: Instruction: Initialize2",
+    "Program 675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8 success",
+]
+
+NON_CREATION_LOGS = {
+    "pumpswap": [
+        "Program pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA invoke [1]",
+        "Program log: Instruction: Buy",
+        "Program pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA success",
+    ],
+    "raydium_amm_v4": [
+        "Program 675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8 invoke [1]",
+        "Program log: Instruction: SwapBaseIn",
+        "Program 675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8 success",
+    ],
+}
+
+
+def test_creation_markers_table_is_pumpswap_only():
+    # Raydium is deliberately absent: AMM V4 never emits an
+    # instruction-name log line (verified live 4 Dec 2026), so no
+    # Raydium marker exists to match.
+    assert set(CREATION_LOG_MARKERS) == {"pumpswap"}
+    assert CREATION_LOG_MARKERS["pumpswap"][1] == "create_pool"
+
+
+def test_classify_creation_matches_pumpswap_marker():
+    assert classify_creation("pumpswap", PUMPSWAP_CREATE_LOGS) == "create_pool"
+
+
+def test_classify_creation_rejects_raydium_initialize2_line():
+    # Even a literal "Instruction: Initialize2" line in a Raydium
+    # notification must not classify: AMM V4 never emits it, so it
+    # could only come from another program in the same transaction.
+    assert classify_creation("raydium_amm_v4", RAYDIUM_INIT2_LOGS) is None
+
+
+def test_classify_creation_rejects_non_creation_logs():
+    for program, logs in NON_CREATION_LOGS.items():
+        assert classify_creation(program, logs) is None
+
+
+def test_classify_creation_rejects_empty_and_bad_input():
+    assert classify_creation("pumpswap", []) is None
+    assert classify_creation("pumpswap", None) is None
+    assert classify_creation("pumpswap", "Instruction: CreatePool") is None
+    assert classify_creation("unknown_program", PUMPSWAP_CREATE_LOGS) is None
+    # A non-string log line must not crash the scan.
+    assert classify_creation("pumpswap", [None, 42, "Program log: Instruction: CreatePool"]) == "create_pool"
+
+
+def test_classify_creation_marker_must_match_its_program():
+    # CreatePool in a Raydium notification is not a Raydium creation
+    # (and there is no Raydium marker at all).
+    assert classify_creation("raydium_amm_v4", PUMPSWAP_CREATE_LOGS) is None
+    assert classify_creation("pumpswap", RAYDIUM_INIT2_LOGS) is None
+
+
+def _logs_msg_with_logs(sub_id: int, slot: int, sig: str, logs, err=None) -> str:
+    return json.dumps({
+        "jsonrpc": "2.0",
+        "method": "logsNotification",
+        "params": {
+            "result": {
+                "context": {"slot": slot},
+                "value": {"signature": sig, "err": err, "logs": logs},
+            },
+            "subscription": sub_id,
+        },
+    })
+
+
+def test_parse_sets_creation_kind():
+    msg = json.loads(_logs_msg_with_logs(7, 400_000_001, "sigC", PUMPSWAP_CREATE_LOGS))
+    note = parse_logs_notification(msg, TIER1_PROGRAMS["pumpswap"],
+                                   "pumpswap", 7, "sess-1")
+    assert note is not None and note.creation_kind == "create_pool"
+    msg = json.loads(_logs_msg_with_logs(7, 400_000_002, "sigD", NON_CREATION_LOGS["pumpswap"]))
+    note = parse_logs_notification(msg, TIER1_PROGRAMS["pumpswap"],
+                                   "pumpswap", 7, "sess-1")
+    assert note is not None and note.creation_kind is None
+
+
+def test_parse_errored_creation_still_flagged():
+    msg = json.loads(_logs_msg_with_logs(
+        7, 400_000_003, "sigE", PUMPSWAP_CREATE_LOGS,
+        err={"InstructionError": [0, "Custom"]}))
+    note = parse_logs_notification(msg, TIER1_PROGRAMS["pumpswap"],
+                                   "pumpswap", 7, "sess-1")
+    assert note is not None
+    assert note.creation_kind == "create_pool"
+    assert note.err is not None  # downstream must exclude it; filter must not
+
+
+def test_client_creation_only_stores_creations_but_counts_everything():
+    # The Raydium "Initialize2" notification is filtered OUT: there
+    # is no Raydium marker (AMM V4 never emits the line), so only
+    # the PumpSwap creation is stored.
+    ws1 = FakeWS([_sub_confirm(1, 11), _sub_confirm(2, 12),
+                  _logs_msg_with_logs(11, 500, "sigSwap", NON_CREATION_LOGS["raydium_amm_v4"]),
+                  _logs_msg_with_logs(12, 501, "sigCreate", PUMPSWAP_CREATE_LOGS),
+                  _logs_msg_with_logs(11, 502, "sigBuy", NON_CREATION_LOGS["pumpswap"]),
+                  _logs_msg_with_logs(11, 503, "sigInit2", RAYDIUM_INIT2_LOGS)])
+    received: list[Notification] = []
+    gaps = GapTracker()
+    client = LogsSubscribeClient(
+        ws_url="wss://fake.invalid", gap_tracker=gaps,
+        ws_factory=lambda url: ws1, max_reconnects=0,
+        base_backoff_seconds=0.0, max_backoff_seconds=0.0,
+        creation_only=True,
+    )
+    stats = client.run(received.append, duration_seconds=2)
+    assert [n.signature for n in received] == ["sigCreate"]
+    assert stats.notifications_received == 4
+    assert stats.creation_matched == 1
+    assert stats.creation_by_program == {"pumpswap": 1}
+    assert stats.filtered_out == 3
+    assert stats.creation_errored == 0
+    # Gap/slot bookkeeping still saw the full stream: max slot 503,
+    # not just the last creation's slot.
+    assert gaps.report()["max_slot"] == 503
+
+
+def test_client_creation_only_counts_errored_creation():
+    ws1 = FakeWS([_sub_confirm(1, 11), _sub_confirm(2, 12),
+                  _logs_msg_with_logs(12, 501, "sigFail", PUMPSWAP_CREATE_LOGS,
+                                      err={"InstructionError": [0, "Custom"]})])
+    received: list[Notification] = []
+    client = LogsSubscribeClient(
+        ws_url="wss://fake.invalid",
+        ws_factory=lambda url: ws1, max_reconnects=0,
+        base_backoff_seconds=0.0, max_backoff_seconds=0.0,
+        creation_only=True,
+    )
+    stats = client.run(received.append, duration_seconds=2)
+    assert [n.signature for n in received] == ["sigFail"]
+    assert stats.creation_matched == 1
+    assert stats.creation_errored == 1
+
+
+def test_client_without_creation_only_passes_everything_through():
+    ws1 = FakeWS([_sub_confirm(1, 11), _sub_confirm(2, 12),
+                  _logs_msg_with_logs(11, 500, "sigSwap", NON_CREATION_LOGS["raydium_amm_v4"]),
+                  _logs_msg_with_logs(12, 501, "sigCreate", PUMPSWAP_CREATE_LOGS)])
+    received: list[Notification] = []
+    client = LogsSubscribeClient(
+        ws_url="wss://fake.invalid",
+        ws_factory=lambda url: ws1, max_reconnects=0,
+        base_backoff_seconds=0.0, max_backoff_seconds=0.0,
+    )
+    stats = client.run(received.append, duration_seconds=2)
+    assert [n.signature for n in received] == ["sigSwap", "sigCreate"]
+    assert stats.creation_matched == 1
+    assert stats.filtered_out == 0  # nothing filtered when flag is off
+
+
+def test_run_capture_creation_only_summary(tmp_path):
+    ws1 = FakeWS([_sub_confirm(1, 11), _sub_confirm(2, 12),
+                  _logs_msg_with_logs(11, 500, "sigSwap", NON_CREATION_LOGS["raydium_amm_v4"]),
+                  _logs_msg_with_logs(12, 501, "sigCreate", PUMPSWAP_CREATE_LOGS)])
+    summary = run_capture(
+        tmp_path, duration_seconds=2, ws_url="wss://fake.invalid",
+        ws_factory=lambda url: ws1, max_reconnects=0, creation_only=True,
+    )
+    assert summary["creation_only"] is True
+    assert summary["notifications_received"] == 2
+    assert summary["stored"] == 1
+    assert summary["creation_matched"] == 1
+    assert summary["creation_by_program"] == {"pumpswap": 1}
+    assert summary["filtered_out"] == 1
+    assert summary["event_jsonl_bytes"] > 0
+    lines = (tmp_path / "pumpswap.jsonl").read_text().splitlines()
+    assert len(lines) == 1
+    assert json.loads(lines[0])["creation_kind"] == "create_pool"
+    assert not (tmp_path / "raydium_amm_v4.jsonl").exists()
 
 
 # ---------------------------------------------------------------------------

@@ -23,6 +23,7 @@ Scope limits (founder-approved, governing):
 from __future__ import annotations
 
 from .websocket_logs import (
+    CREATION_LOG_MARKERS,
     PUBLIC_WS_URL,
     TIER1_PROGRAMS,
     CaptureStats,
@@ -31,11 +32,13 @@ from .websocket_logs import (
     LogsSubscribeClient,
     Notification,
     StdlibWebSocket,
+    classify_creation,
     parse_logs_notification,
     run_capture,
 )
 
 __all__ = [
+    "CREATION_LOG_MARKERS",
     "PUBLIC_WS_URL",
     "TIER1_PROGRAMS",
     "CaptureStats",
@@ -44,6 +47,7 @@ __all__ = [
     "LogsSubscribeClient",
     "Notification",
     "StdlibWebSocket",
+    "classify_creation",
     "parse_logs_notification",
     "run_capture",
 ]

@@ -33,6 +33,11 @@ def main() -> int:
     parser.add_argument("--ws-url", default=PUBLIC_WS_URL)
     parser.add_argument("--max-reconnects", type=int, default=None,
                         help="max reconnect attempts (default: unlimited)")
+    parser.add_argument("--creation-only", action="store_true",
+                        help="store only creation-candidate notifications "
+                             "(log-marker matches: Raydium initialize2, "
+                             "PumpSwap create_pool); all received "
+                             "notifications still count in summary.json")
     args = parser.parse_args()
     try:
         summary = run_capture(
@@ -40,6 +45,7 @@ def main() -> int:
             duration_seconds=args.duration,
             ws_url=args.ws_url,
             max_reconnects=args.max_reconnects,
+            creation_only=args.creation_only,
         )
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)

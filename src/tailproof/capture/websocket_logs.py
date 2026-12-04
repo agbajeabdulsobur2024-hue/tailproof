@@ -18,6 +18,18 @@ program. It is NOT yet a creation event: creation classification
 downstream decode step. This layer persists everything the filter
 yields so the downstream step can run over a complete local record —
 and so a gap is visible as a gap instead of silently absent data.
+
+Creation filtering (``creation_only``): the log stream itself
+carries no instruction data — only log lines — so the in-stream
+filter is a **log-line marker** match, not a discriminator decode
+(see :func:`classify_creation`). A matched notification is a
+creation *candidate*; the discriminator decode over
+``getTransaction`` remains the authority downstream, and a matched
+notification whose transaction errored (``err`` non-null) is still
+stored with ``err`` preserved. The marker table is PumpSwap-only:
+Raydium AMM V4 never emits an instruction-name log line (verified
+live 4 Dec 2026 — see :data:`CREATION_LOG_MARKERS`), so a filtered
+run captures PumpSwap creations and zero Raydium creations.
 """
 
 from __future__ import annotations
@@ -93,6 +105,10 @@ class Notification:
     block_time: Optional[int] = None
     err: Optional[dict] = None
     log_count: int = 0
+    # Creation kind from the log-line marker filter (see
+    # classify_creation), or None when no creation marker matched.
+    # This is a candidate flag, not a decoded classification.
+    creation_kind: Optional[str] = None
 
     def key(self) -> tuple[str, int]:
         """Dedupe key: a signature is unique per slot."""
@@ -150,7 +166,82 @@ def parse_logs_notification(
         block_time=value.get("blockTime"),
         err=value.get("err"),
         log_count=len(logs) if isinstance(logs, list) else 0,
+        creation_kind=classify_creation(program_name, logs),
     )
+
+
+# ---------------------------------------------------------------------------
+# Creation filter — log-line markers
+# ---------------------------------------------------------------------------
+
+# How a creation is identifiable from the log stream. The
+# logsSubscribe notification carries log lines only — no instruction
+# data — so the in-stream filter matches the program's own
+# instruction-name log line. The discriminator decode (PumpSwap
+# create_pool ``e992d18ecf6840bc``; Raydium initialize2 first data
+# byte 1 — see tailproof.liquidity.events) remains the downstream
+# authority; a marker match is a creation CANDIDATE.
+#
+# Live status (4 Dec 2026, two 180 s samples, 91,684 + 81,182
+# notifications):
+# - PumpSwap "Instruction: CreatePool": VERIFIED live. 8 + 11
+#   matches, all top-level ``Program pAMMBay… invoke [1]`` followed
+#   immediately by the marker line, all err None (sample
+#   signatures 2s1ZzVmX85dYzCLBWpLA…, 5VAVXRMVZzeCAkyF8EHf…,
+#   2tyV4A3ipzi45oyygbCq…).
+# - Raydium "Instruction: Initialize2": NOT A USABLE MARKER, and
+#   therefore DELIBERATELY ABSENT from this table. 0 occurrences
+#   in 5,330 Raydium notifications (3,229 + 2,101) including 534
+#   confirmed AMM V4 invocations, and 0 occurrences of
+#   "Instruction: SwapBaseIn" despite swaps being the dominant
+#   activity. AMM V4's own log lines in the sampled invocations
+#   are only "Program ID: …", "Number of accounts: N", and
+#   "ray_log: <base64>" — it never emits an "Instruction: …" line.
+#   A hypothetical "Instruction: Initialize2" line in a
+#   Raydium-mentioning transaction could only come from another
+#   program, so matching it would be a false positive, not a
+#   creation. Raydium creations are therefore NOT detectable from
+#   the log stream: they need getTransaction discriminator decode
+#   (first data byte 1), which at ~12 Raydium notifications/s is
+#   not feasible against the public RPC rate limits. OPEN
+#   QUESTION: the 57-byte ray_log payload's layout is unknown
+#   (first bytes 0x03 / 0x04 in two sampled swaps — not the
+#   instruction discriminator); whether it encodes the instruction
+#   is UNKNOWN and needs a known initialize2 transaction to test.
+#   Consequence: this filter is PumpSwap-only. A filtered soak
+#   captures PumpSwap creations and ZERO Raydium creations; that
+#   asymmetry is recorded in every summary, not hidden.
+# Residual risk (PumpSwap): the match is a substring over the
+# whole log array, so a creation invoked via CPI is caught (its
+# log line is still emitted), but in principle an unrelated
+# program in the same transaction could emit the same instruction
+# name. No such collision is known for "CreatePool"; a match is
+# therefore a candidate, never proof, and downstream decode
+# decides.
+CREATION_LOG_MARKERS: dict[str, tuple[str, str]] = {
+    # program_name -> (log-line substring, creation_kind)
+    "pumpswap": ("Instruction: CreatePool", "create_pool"),
+}
+
+
+def classify_creation(program_name: str, logs) -> Optional[str]:
+    """Return the creation kind if ``logs`` contains the program's
+    creation-instruction log line, else None.
+
+    ``logs`` is the ``value.logs`` array of a logsNotification.
+    Non-list input and unknown programs return None. A failed
+    transaction still matches — the instruction-name line is logged
+    at entry, before the failure — so callers must check ``err``
+    before treating a match as a successful creation.
+    """
+    marker = CREATION_LOG_MARKERS.get(program_name)
+    if marker is None or not isinstance(logs, list):
+        return None
+    needle, kind = marker
+    for line in logs:
+        if isinstance(line, str) and needle in line:
+            return kind
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -606,6 +697,12 @@ class CaptureStats:
     stored: int = 0
     duplicates: int = 0
     errors: list[str] = field(default_factory=list)
+    # Creation filter (counts cover ALL received notifications,
+    # whether or not creation_only is on).
+    creation_matched: int = 0
+    creation_by_program: dict[str, int] = field(default_factory=dict)
+    creation_errored: int = 0  # matched but transaction err non-null
+    filtered_out: int = 0  # received but not stored (creation_only only)
 
 
 class LogsSubscribeClient:
@@ -626,6 +723,7 @@ class LogsSubscribeClient:
         max_reconnects: Optional[int] = None,
         base_backoff_seconds: float = 1.0,
         max_backoff_seconds: float = 60.0,
+        creation_only: bool = False,
     ):
         self.ws_url = ws_url
         self.programs = programs or dict(TIER1_PROGRAMS)
@@ -634,6 +732,7 @@ class LogsSubscribeClient:
         self.max_reconnects = max_reconnects
         self.base_backoff = base_backoff_seconds
         self.max_backoff = max_backoff_seconds
+        self.creation_only = creation_only
         self.stats = CaptureStats()
         self._request_id = 0
         self._sub_by_request: dict[int, str] = {}  # request id -> program name
@@ -690,7 +789,20 @@ class LogsSubscribeClient:
                 self.stats.errors.append("malformed logsNotification")
                 return
             self.stats.notifications_received += 1
+            # Gap/slot bookkeeping sees EVERY notification, filtered
+            # or not: a creation-only run must still bound its gaps
+            # in slot space from the full stream.
             self.gaps.note_notification(note)
+            if note.creation_kind is not None:
+                self.stats.creation_matched += 1
+                self.stats.creation_by_program[note.program_name] = (
+                    self.stats.creation_by_program.get(note.program_name, 0) + 1
+                )
+                if note.err is not None:
+                    self.stats.creation_errored += 1
+            if self.creation_only and note.creation_kind is None:
+                self.stats.filtered_out += 1
+                return
             on_notification(note)
             return
         if "error" in message:
@@ -784,12 +896,18 @@ def run_capture(
     programs: Optional[dict[str, str]] = None,
     ws_factory: Optional[Callable[[str], StdlibWebSocket]] = None,
     max_reconnects: Optional[int] = None,
+    creation_only: bool = False,
 ) -> dict:
     """Run a capture session and write ``events`` + ``summary.json``.
 
     Files under ``out_dir``: ``<program>.jsonl`` (notifications),
     ``sessions.jsonl`` (one record per session), ``gaps.json``
     (gap report), ``summary.json`` (stats + gap report).
+
+    With ``creation_only`` only creation-candidate notifications
+    (log-marker matches) are stored; every received notification
+    still counts in the summary, so the creation fraction is
+    recoverable from ``summary.json`` alone.
     """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -798,6 +916,7 @@ def run_capture(
     client = LogsSubscribeClient(
         ws_url=ws_url, programs=programs, ws_factory=ws_factory,
         gap_tracker=gaps, max_reconnects=max_reconnects,
+        creation_only=creation_only,
     )
 
     def on_notification(note: Notification) -> None:
@@ -822,11 +941,23 @@ def run_capture(
         "ws_url": ws_url,
         "programs": programs or dict(TIER1_PROGRAMS),
         "commitment": COMMITMENT,
+        "creation_only": creation_only,
         "sessions_started": stats.sessions_started,
         "reconnects": stats.reconnects,
         "notifications_received": stats.notifications_received,
         "stored": stats.stored,
         "duplicates": stats.duplicates,
+        "creation_matched": stats.creation_matched,
+        "creation_by_program": stats.creation_by_program,
+        "creation_errored": stats.creation_errored,
+        "filtered_out": stats.filtered_out,
+        # Bytes of stored event JSONL (per-program files only) — the
+        # number the storage projection is built from.
+        "event_jsonl_bytes": sum(
+            (out / f"{name}.jsonl").stat().st_size
+            for name in (programs or TIER1_PROGRAMS)
+            if (out / f"{name}.jsonl").exists()
+        ),
         "errors": stats.errors,
         "gaps": gap_report,
         "generated_at": iso(utcnow()),
