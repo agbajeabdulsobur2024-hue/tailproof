@@ -76,7 +76,7 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
   const measuredPair = selectMeasuredPoolPair(report);
   const measuredPool = measuredPair?.pool ?? null;
   const obs = measuredPair?.observation ?? null;
-  const selectedCandidate = pools.find((pool) => pool.measurable_candidate) ?? null;
+  const selectedCandidate = measuredPool ?? pools.find((pool) => pool.measurable_candidate) ?? null;
   const selectedCandidateObservation = selectedCandidate
     ? report.liquidity_observations.find((observation) => observation.pool === selectedCandidate.address) ?? null
     : null;
