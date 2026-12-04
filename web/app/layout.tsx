@@ -1,11 +1,17 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Plus_Jakarta_Sans, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { AppShell } from "@/components/AppShell";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+// Plus Jakarta Sans for prose/headings (approved redesign, DESIGN_INVENTORY §1:
+// weights 400–900 per the design docs; the family tops out at 800, so 800 is
+// the heaviest weight loaded — headings use 700/800). Geist Mono stays for
+// ALL data (mints, pool addresses, figures, timestamps, classification tags),
+// loaded from next/font/google — the real Geist Mono source, not a system stack.
+const jakartaSans = Plus_Jakarta_Sans({
+  variable: "--font-jakarta-sans",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
 });
 
 const geistMono = Geist_Mono({
@@ -38,7 +44,7 @@ export const metadata: Metadata = {
 /**
  * Mobile-native viewport (mobile-native skill): edge-to-edge under
  * the notch, keyboard resizes content on Android, theme-color
- * matches the obsidian ground (#080B10) in both schemes — this app
+ * matches the obsidian ground (#0B0B0D) in both schemes — this app
  * is dark-only. Zoom is never disabled; 16px inputs (globals.css)
  * are what stops the iOS input zoom.
  */
@@ -47,7 +53,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   interactiveWidget: "resizes-content",
-  themeColor: "#080b10",
+  themeColor: "#0b0b0d",
 };
 
 export default function RootLayout({
@@ -58,7 +64,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${jakartaSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full">
         <AppShell>{children}</AppShell>
