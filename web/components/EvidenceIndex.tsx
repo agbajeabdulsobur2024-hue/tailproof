@@ -47,15 +47,9 @@ export interface EvidenceRef {
   doesNotEstablish: string;
 }
 
-/** Build the E1–E5 refs from the report JSON. No JOB hardcoding:
- *  every figure comes from the record in front of the reader. */
-export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
-  const identity = report.identity;
-  const pools = identity.pools ?? [];
-  // A candidate is not a successful measurement. Resolve the
-  // evidence pair by pool address and require a usable observation;
-  // array position must never attach another pool's measurement.
-  const measuredPair = report.liquidity_observations
+function selectMeasuredPoolPair(report: CheckReport) {
+  const pools = report.identity.pools ?? [];
+  return report.liquidity_observations
     .map((observation) => ({
       observation,
       pool: pools.find(
@@ -70,7 +64,16 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
         Boolean(observation.classification) &&
         observation.classification !== "UNAVAILABLE" &&
         observation.boundary_liquidity_usd !== null,
-    );
+    ) ?? null;
+}
+/** Build the E1–E5 refs from the report JSON. No JOB hardcoding:
+ *  every figure comes from the record in front of the reader. */
+export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
+  const identity = report.identity;
+  const pools = identity.pools ?? [];
+  // A candidate is not a successful measurement. Resolve the
+  // evidence pair by pool address; array order is not a join key.
+  const measuredPair = selectMeasuredPoolPair(report);
   const measuredPool = measuredPair?.pool ?? null;
   const obs = measuredPair?.observation ?? null;
   const selectedCandidate = measuredPool ?? pools.find((pool) => pool.measurable_candidate) ?? null;
@@ -386,7 +389,7 @@ export function EvidenceRefDetail({
       </p>
     );
   }
-  const obs = report.liquidity_observations[0] ?? null;
+  const obs = selectMeasuredPoolPair(report)?.observation ?? null;
   return (
     <div className="space-y-4">
       <p className="font-mono text-xs text-fg-faint">
@@ -449,7 +452,7 @@ export function EvidenceRefDetail({
       {refId === "E3" && obs ? (
         <div className="border-t border-line pt-3">
           <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
-            Measured pool
+            Selected measured pool
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-1 font-mono text-xs break-all">
             <a
