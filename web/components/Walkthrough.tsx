@@ -511,8 +511,8 @@ export function WalkthroughCard() {
           {/* Counter + primary action + skip. No glow here: the
               one-glow-per-screen rule (globals.css
               --shadow-glow-primary) puts the single permitted glow
-              on the shell <GO> only (F1) — solid amber, never a
-              gradient. */}
+              on the home mint card's "Start investigation →" key —
+              solid amber, never a gradient. */}
           <p className="mt-4 text-center font-mono text-xs text-fg-faint tabular-nums">
             {stage + 1} of {total}
           </p>
