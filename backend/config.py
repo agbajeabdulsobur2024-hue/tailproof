@@ -8,6 +8,9 @@ not here), ``COINGECKO_API_KEY`` (read by the engine's config),
 ``TAILPROOF_ENV`` (``development`` default, ``production``),
 ``TAILPROOF_HEALTH_LIVE_USAGE`` (``1`` re-enables a live CoinGecko
 ``/key`` read from ``/health``; default off — see below).
+``TELEGRAM_BOT_TOKEN`` (read by the Telegram worker, not here —
+only its configured-boolean is recorded, same pattern as
+``llm_provider_configured``; the value is never logged or printed).
 
 Production guard (D-30): when ``TAILPROOF_ENV=production``,
 ``DATABASE_URL`` is mandatory and the store is verified against
@@ -59,6 +62,10 @@ class BackendConfig:
     # the existing cache or reports unavailable. True re-enables
     # the live read (TAILPROOF_HEALTH_LIVE_USAGE=1).
     health_live_usage: bool = False
+    # Telegram bot token presence only (boolean, same pattern as
+    # llm_provider_configured). The token value itself is never
+    # stored on this config, never logged, never printed.
+    telegram_bot_token_configured: bool = False
 
     @property
     def require_postgres(self) -> bool:
@@ -109,4 +116,5 @@ def load_backend_config() -> BackendConfig:
         llm_provider=os.environ.get("LLM_PROVIDER", "").strip().lower(),
         environment=environment,
         health_live_usage=os.environ.get("TAILPROOF_HEALTH_LIVE_USAGE") == "1",
+        telegram_bot_token_configured="TELEGRAM_BOT_TOKEN" in os.environ,
     )
