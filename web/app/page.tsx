@@ -1,13 +1,10 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { MintForm } from "@/components/MintForm";
+import { JOB_INVESTIGATION_ID, MintForm } from "@/components/MintForm";
 import { RecentInvestigations } from "@/components/RecentInvestigations";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetchRecentServer } from "@/lib/api";
-
-/** Seeded JOB investigation — the labelled worked example. */
-const JOB_INVESTIGATION_ID = "aa440eb7c9ec487884b20011717af3f9";
 
 async function RecentSection() {
   const { items: recent, unavailableDetail } = await fetchRecentServer(10);
@@ -21,66 +18,76 @@ async function RecentSection() {
 }
 
 /**
- * Screen A — home, approved research-led redesign (DESIGN_INVENTORY §3).
- *
- * Order: eyebrow → H1 → lede → freeze/replay note → mint box →
- * four steps → three central experiences → worked example (JOB,
- * labelled) → capability table → "not shown anywhere" → recent
- * investigations → identity strip → "How to read" disclosure.
- * No hero, no KPI/stat strip, no fabricated figures. Figures appear
- * only with their classification and window from the backend record
- * (or, in the labelled worked example, from the seeded JOB record);
- * the ACT/ABR figures in the prototype carry no classification or
- * window, so no such figures are rendered here.
+ * Screen A — home, approved research-led redesign (DESIGN_INVENTORY §3,
+ * home-desktop.html): clean header lives in the AppShell; this page
+ * is the prototype landing — amber evidence pill, hero with the
+ * second line in amber, freeze/replay notice, rounded mint card,
+ * four numbered step cards in a 2x2 grid, three central experiences,
+ * worked example (JOB, labelled), capability table, "not shown
+ * anywhere", recent investigations, identity strip, "How to read"
+ * disclosure. No hero KPI/stat strip, no fabricated figures. Figures
+ * appear only with their classification and window from the backend
+ * record (or, in the labelled worked example, from the seeded JOB
+ * record); the ACT/ABR figures in the prototype carry no
+ * classification or window, so no such figures are rendered here.
  */
 export default function Home() {
   return (
     <div className="space-y-8 md:space-y-10">
-      <section aria-label="Investigate a token">
-        <p className="font-mono text-label uppercase text-fg-muted">
-          Evidence-led · every claim cites its record
+      <section
+        aria-label="Investigate a token"
+        className="border-b border-line pb-8 md:pb-10"
+      >
+        <p>
+          <span className="inline-flex items-center gap-2 rounded-full border border-accent/25 bg-accent/10 px-3.5 py-1.5 text-[11.5px] font-semibold tracking-[0.04em] text-accent">
+            <span
+              aria-hidden
+              className="h-[7px] w-[7px] rounded-full bg-accent"
+            />
+            Evidence-led · every claim cites its record
+          </span>
         </p>
-        <h1 className="mt-3 text-3xl font-bold tracking-tight text-fg sm:text-4xl">
+        <h1 className="mt-[22px] text-[36px] font-extrabold leading-[1.02] tracking-[-0.035em] text-fg sm:text-[50px]">
           Check a token
           <br />
-          before you trust it.
+          <span className="text-accent">before you trust it.</span>
         </h1>
-        <p className="mt-3 max-w-2xl text-base leading-relaxed text-fg-muted">
+        <p className="mt-4 max-w-[34em] text-[18px] leading-[1.65] text-fg-muted sm:text-xl">
           Paste a Solana token mint. Tailproof writes down what it found,
           what it only identified, and what it does not know — in plain
           language, with the evidence next to every claim.
         </p>
 
-        <p className="mt-4 max-w-2xl border-y border-line py-3 text-sm leading-relaxed text-fg-muted">
-          Prototype replay, not a live investigation. This screen replays
-          the seeded JOB record from 2026-12-03 (investigation{" "}
-          <span className="font-mono text-xs">aa440eb7…af3f9</span>,
-          generated 2026-12-03T08:29:11Z). A CoinGecko freeze is in force,
-          so no live investigation can run for a new token until it lifts.
-          Nothing here is current market activity.
-        </p>
+        <div className="mt-[18px] rounded-xl border border-accent/35 bg-accent/5 px-4 py-3.5">
+          <p className="text-sm leading-relaxed text-fg-muted">
+            <b className="text-fg">
+              Prototype replay, not a live investigation.
+            </b>{" "}
+            This screen replays the seeded JOB record from 2026-12-03
+            (investigation{" "}
+            <span className="font-mono text-xs">aa440eb7…af3f9</span>,
+            generated 2026-12-03T08:29:11Z). A CoinGecko freeze is in
+            force, so no live investigation can run for a new token until
+            it lifts. Nothing here is current market activity.
+          </p>
+        </div>
 
-        <div className="mt-6">
-          <h2 className="font-mono text-label uppercase text-fg">
+        <div className="glass mt-[34px] p-6 sm:p-7">
+          <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
             Start — Paste a mint
           </h2>
           <div className="mt-3">
             <MintForm />
           </div>
-          <p className="mt-3 text-xs leading-relaxed text-fg-faint">
+          <p className="mt-3.5 text-sm leading-relaxed text-fg-muted">
             No account. No wallet connection. No trade execution —
             Tailproof investigates; it never trades. An invalid mint is
             rejected at the input, in plain language; no investigation
             runs on it.
           </p>
         </div>
-      </section>
 
-      <section aria-label="How it works">
-        <h2 className="font-mono text-label uppercase text-fg">
-          Four steps
-        </h2>
-        <ol className="mt-3 space-y-3">
+        <div className="mt-[34px] grid gap-2 sm:grid-cols-2">
           {[
             {
               n: "1",
@@ -103,60 +110,90 @@ export default function Home() {
               body: "Answers that cite their evidence — and say when the evidence is not stored.",
             },
           ].map((step) => (
-            <li key={step.n} className="flex gap-3">
+            <div key={step.n} className="glass flex items-start gap-2.5 p-3">
               <span
                 aria-hidden
-                className="flex h-6 w-6 shrink-0 items-center justify-center border border-accent-dim font-mono text-xs font-bold text-accent"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[10px] bg-accent/15 text-sm font-extrabold text-accent"
               >
                 {step.n}
               </span>
-              <p className="text-sm leading-relaxed text-fg-muted">
-                <strong className="font-semibold text-fg">
-                  {step.title} —{" "}
-                </strong>
-                {step.body}
-              </p>
-            </li>
+              <div>
+                <p className="text-xs font-bold leading-[1.35] text-fg">
+                  {step.title}
+                </p>
+                <p className="mt-0.5 text-[11px] leading-[1.4] text-fg-muted">
+                  {step.body}
+                </p>
+              </div>
+            </div>
           ))}
-        </ol>
+        </div>
       </section>
 
-      <section aria-label="Three central experiences">
-        <h2 className="text-xl font-semibold tracking-tight text-fg">
+      <section
+        aria-label="Three central experiences"
+        className="border-b border-line pb-8 md:pb-10"
+      >
+        <p className="font-mono text-label uppercase tracking-[0.2em] text-accent-dim">
           Three central experiences
-        </h2>
-        <p className="mt-1 text-sm text-fg-muted">
+        </p>
+        <h2 className="mt-3 text-[22px] font-extrabold leading-[1.25] tracking-[-0.01em] text-fg sm:text-[28px]">
           Understand the token. Investigate the participants. Verify the
           findings.
-        </p>
-        <div className="mt-4 grid gap-3 md:grid-cols-3">
+        </h2>
+        <div className="mt-6 grid gap-3 md:grid-cols-3">
           {[
             {
               title: "Understand the token",
-              body: "Identity, markets, pools, liquidity, activity — in plain language, with classification and coverage limit attached.",
+              body: "What this token is, where it trades, how much liquidity was measured, and what trading was measured — each finding in plain language, with its classification and its limit attached.",
             },
             {
               title: "Investigate the participants",
-              body: "Holders, wallets, flows, relationships — followed only as far as evidence goes. An address is described by what it did, never by claimed identity.",
+              body: "Pools, holders and wallets, followed as far as the evidence goes. Where the evidence stops, the screen says so in plain language instead of drawing a picture of data that was never retrieved.",
             },
             {
               title: "Verify the findings",
-              body: "Every finding carries its evidence reference and classification wherever it appears; the evidence index gathers the audit trail in one place.",
+              body: "Every finding carries its evidence reference and classification where it appears. Open the record — the pool address, the measurement rule, the stored evidence file where one exists — and check it yourself.",
             },
           ].map((card) => (
-            <article key={card.title} className="glass p-4">
-              <h3 className="text-base font-semibold tracking-tight text-fg">
+            <article key={card.title} className="glass p-[22px]">
+              <h3 className="text-[17px] font-bold text-fg">
                 {card.title}
               </h3>
-              <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+              <p className="mt-2 text-[15px] leading-relaxed text-fg-muted">
                 {card.body}
               </p>
             </article>
           ))}
         </div>
+        <p className="mt-6 text-[15px] leading-relaxed text-fg-muted">
+          One concrete thing it tells me, from the worked example (JOB,
+          investigated 2026-12-03): one pool was measured and sixteen
+          were only identified. The measured pool recorded{" "}
+          <b className="font-semibold text-fg">
+            999 trades worth $53,796.66
+          </b>{" "}
+          in its first 24 hours — a lower bound, not a complete total.{" "}
+          <Badge variant="warn">Partial</Badge>{" "}
+          &ldquo;Coverage beyond the cap is unknown, not zero.&rdquo;
+        </p>
+        <p className="mt-3 text-sm text-fg-muted">
+          Worked example — JOB, investigated 2026-12-03.{" "}
+          <Link
+            href={`/investigations/${JOB_INVESTIGATION_ID}`}
+            className="text-accent underline-offset-4 hover:underline"
+          >
+            See the worked example →
+          </Link>{" "}
+          It is offered as an example, never substituted for your own
+          investigation.
+        </p>
       </section>
 
-      <section aria-label="Worked example">
+      <section
+        aria-label="Worked example"
+        className="border-b border-line pb-8 md:pb-10"
+      >
         <h2 className="text-xl font-semibold tracking-tight text-fg">
           One concrete thing it tells me, from the worked example
         </h2>
@@ -200,13 +237,16 @@ export default function Home() {
         </div>
       </section>
 
-      <section aria-label="What this investigation can and cannot answer">
-        <h2 className="text-xl font-semibold tracking-tight text-fg">
+      <section
+        aria-label="What this investigation can and cannot answer"
+        className="border-b border-line pb-8 md:pb-10"
+      >
+        <p className="font-mono text-label uppercase tracking-[0.2em] text-accent-dim">
           What this investigation can and cannot answer
-        </h2>
-        <p className="mt-1 text-sm text-fg-muted">
-          Honest coverage, stated up front.
         </p>
+        <h2 className="mt-3 text-[22px] font-extrabold leading-[1.25] tracking-[-0.01em] text-fg sm:text-[28px]">
+          Honest coverage, stated up front.
+        </h2>
         <table className="mt-4 w-full border-y border-line text-sm">
           <caption className="sr-only">
             Capability and source for each thing an investigation covers
@@ -279,23 +319,41 @@ export default function Home() {
         </p>
       </section>
 
-      <Suspense
-        fallback={
-          <div className="space-y-2" aria-label="Loading recent investigations">
-            <Skeleton className="h-6 w-48" />
-            <Skeleton className="h-12 w-full" />
-            <Skeleton className="h-12 w-full" />
-          </div>
-        }
+      <section
+        aria-label="Recent investigations"
+        className="border-b border-line pb-8 md:pb-10"
       >
-        <RecentSection />
-      </Suspense>
+        <Suspense
+          fallback={
+            <div
+              className="space-y-2"
+              aria-label="Loading recent investigations"
+            >
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+            </div>
+          }
+        >
+          <RecentSection />
+        </Suspense>
+      </section>
 
-      <section aria-label="Identity strip">
-        <h2 className="font-mono text-label uppercase text-fg">
-          Identity strip — D-33: Obsidian ground, one amber accent.
+      <section
+        aria-label="Identity strip"
+        className="border-b border-line pb-8 md:pb-10"
+      >
+        <p className="font-mono text-label uppercase tracking-[0.2em] text-accent-dim">
+          Identity strip — D-33
+        </p>
+        <h2 className="mt-3 text-[22px] font-extrabold leading-[1.25] tracking-[-0.01em] text-fg sm:text-[28px]">
+          Obsidian ground, one amber accent.
         </h2>
-        <ul className="mt-3 flex flex-wrap gap-2">
+        <p className="mt-3 max-w-2xl text-[17px] leading-relaxed text-fg-muted">
+          Black and obsidian, functional amber #FFA028 as the single
+          accent. No green, no gradients, no hero metric strip.
+        </p>
+        <ul className="mt-5 flex flex-wrap gap-2">
           {[
             { swatch: "#000000", label: "Black · Ground" },
             { swatch: "#0B0B0D", label: "Obsidian · Panels" },
@@ -320,7 +378,20 @@ export default function Home() {
             </li>
           ))}
         </ul>
-        <p className="mt-3 font-mono text-[11px] leading-relaxed text-fg-faint">
+        <div className="mt-7 border-t border-line pt-5">
+          <p className="text-sm text-fg-muted">
+            Type — large plain-language sans for words; mono for data
+            only.
+          </p>
+          <p className="mt-2 text-[28px] font-extrabold leading-tight text-fg">
+            Aa — Check a token before you trust it.
+          </p>
+          <span className="mt-1.5 block font-mono text-sm break-all text-fg-muted">
+            9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump · $131,859.82 ·
+            aa440eb7c9ec487884b20011717af3f9
+          </span>
+        </div>
+        <p className="mt-5 border-t border-line pt-4 font-mono text-[11px] leading-relaxed text-fg-faint">
           grid 56px · 0.032 · glass 3.5% fill / 7% border / blur 14px ·
           radius 0.75rem · glow 0 8px 28px amber 28%, primary action only ·
           film grain ~3.5% · orbs restrained 4–9%
