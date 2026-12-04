@@ -380,6 +380,41 @@ def test_assistant_no_provider_comparison_needs_second_investigation(
     assert body["evidence_refs"] == []
 
 
+def test_assistant_no_provider_measured_vs_identified_quotes_report(
+    client, monkeypatch
+):
+    """Regression (routing fix): "measured vs only identified" + volume.
+
+    The bare "vs" used to route this to comparison, so the reply
+    was the "two completed investigations" template with empty
+    evidence refs and the volume was never quoted. It must now
+    answer from the report's market + identity sections.
+    """
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: None
+    )
+    record = _completed_investigation(client)
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": record["investigation_id"],
+            "message": (
+                "Which pools were measured vs only identified, and "
+                "what was the 24h volume on the measured pool?"
+            ),
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is True
+    assert "two completed investigations" not in body["reply"]
+    assert "will not invent a comparison" not in body["reply"]
+    assert "53796.66" in body["reply"]
+    assert "999 trades" in body["reply"]
+    assert "JOB" in body["reply"]
+    assert body["evidence_refs"]
+
+
 def test_assistant_followup_liquidity_references_liquidity_section(
     client, monkeypatch
 ):
