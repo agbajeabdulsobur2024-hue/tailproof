@@ -37,6 +37,29 @@ Record shapes (plain JSON-serialisable dicts, shared by both stores):
   ``updated_at``. See :mod:`backend.comparison`.
 - Transcript (one row per investigation, own table): see
   ``TRANSCRIPT_MAX_ENTRIES`` and ``_append_to_transcript_record``.
+- Task (WS1, durable agent task foundation): ``task_id``,
+  ``objective``, ``owner``, ``subject``, ``success_criteria``,
+  ``constraints``, ``budgets``, ``requested_output``, ``source``,
+  ``idempotency_key``, ``state`` (one of the 13 states in
+  :mod:`backend.tasks`), ``result``, ``error``, ``checkpoint``,
+  ``attempts``, ``created_at``, ``updated_at``, ``started_at``,
+  ``completed_at``. See :mod:`backend.tasks` for the state
+  machine; state changes go through
+  ``transition_task`` (compare-and-swap on the current state),
+  never a blind save.
+- Queue delivery (WS1): one row per task (``delivery_id`` ==
+  ``task_id``), ``status`` (``pending`` | ``claimed`` | ``done``
+  | ``failed`` | ``dead`` | ``cancelled``), ``attempts``,
+  ``max_attempts``, ``available_at`` (next eligible time),
+  ``claimed_by`` (worker id), ``lease_expires_at``,
+  ``last_heartbeat_at``, ``dead_letter_reason``. Claiming is
+  atomic (``SELECT ... FOR UPDATE SKIP LOCKED`` + guarded
+  ``UPDATE`` in one transaction; one lock in MemoryStore).
+- Task action (WS1): one row per (task, action_id) — the row id
+  is ``f"{task_id}:{action_id}"``, so recording the same action
+  twice is a no-op (idempotency). ``kind``, ``status``
+  (``completed`` | ``failed``), ``payload``, ``result``,
+  ``error``, ``attempt``.
 """
 
 from __future__ import annotations
@@ -45,7 +68,7 @@ import json
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
 
@@ -55,6 +78,50 @@ def _now_iso() -> str:
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
+
+
+# -- WS1 durable tasks ------------------------------------------------------
+#
+# Lease/clock helpers. Records store ISO-8601 UTC strings
+# (``_now_iso`` format); all WS1 methods accept an explicit
+# ``now`` so tests can move time without sleeping. ``fromisoformat``
+# parses the trailing ``Z`` on Python 3.11+.
+
+def _parse_iso(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _add_seconds_iso(value: str, seconds: int) -> str:
+    moment = _parse_iso(value) + timedelta(seconds=seconds)
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _new_delivery(
+    task_id: str, *, max_attempts: int, available_at: str | None
+) -> dict:
+    now = _now_iso()
+    return {
+        "delivery_id": task_id,
+        "task_id": task_id,
+        "status": "pending",
+        "attempts": 0,
+        "max_attempts": max_attempts,
+        "available_at": available_at or now,
+        "claimed_by": None,
+        "lease_expires_at": None,
+        "last_heartbeat_at": None,
+        "dead_letter_reason": None,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+def _delivery_row_id(task_id: str) -> str:
+    return task_id
+
+
+def _action_row_id(task_id: str, action_id: str) -> str:
+    return f"{task_id}:{action_id}"
 
 
 # -- per-investigation transcripts (D7, 4 Dec 2026) -------------------------
@@ -262,6 +329,55 @@ class Store(Protocol):
         self, investigation_id: str, entries: list[dict], *,
         supersede_last_assistant: bool = False,
     ) -> dict: ...
+    # -- WS1 durable tasks (spec §7.1, §12 WS1) -------------------------
+    def save_task(self, record: dict) -> dict: ...
+    def get_task(self, task_id: str) -> dict | None: ...
+    def get_task_by_idempotency_key(
+        self, owner: str, key: str,
+    ) -> dict | None: ...
+    def list_tasks(
+        self, limit: int = 20, state: str | None = None,
+    ) -> list[dict]: ...
+    def transition_task(
+        self, task_id: str, expected_states, new_state: str, **updates,
+    ) -> dict | None: ...
+    def enqueue_task(
+        self, task_id: str, *, max_attempts: int = 3,
+        available_at: str | None = None,
+    ) -> dict: ...
+    def get_delivery(self, task_id: str) -> dict | None: ...
+    def claim_next_task(
+        self, worker_id: str, lease_seconds: int, *, now: str | None = None,
+    ) -> tuple[dict, dict] | None: ...
+    def heartbeat_delivery(
+        self, delivery_id: str, worker_id: str, lease_seconds: int,
+        *, now: str | None = None,
+    ) -> dict | None: ...
+    def complete_delivery(
+        self, delivery_id: str, worker_id: str, *, now: str | None = None,
+    ) -> dict | None: ...
+    def finish_delivery(
+        self, delivery_id: str, worker_id: str, outcome: str,
+        *, now: str | None = None,
+    ) -> dict | None: ...
+    def cancel_delivery(
+        self, delivery_id: str, *, now: str | None = None,
+    ) -> dict | None: ...
+    def reclaim_lease(
+        self, task_id: str, *, now: str | None = None,
+    ) -> tuple[dict, dict] | None: ...
+    def fail_delivery(
+        self, delivery_id: str, worker_id: str, error: str, *,
+        retry_delay_s: int, now: str | None = None,
+    ) -> dict | None: ...
+    def list_dead_letters(self, limit: int = 20) -> list[dict]: ...
+    def queue_stats(self, *, now: str | None = None) -> dict: ...
+    def record_action(
+        self, task_id: str, action_id: str, kind: str, status: str,
+        payload: dict | None, result: dict | None, error: dict | None,
+        attempt: int,
+    ) -> tuple[dict, bool]: ...
+    def list_actions(self, task_id: str) -> list[dict]: ...
 
 
 class MemoryStore:
@@ -275,6 +391,10 @@ class MemoryStore:
         self._sessions: dict[str, dict] = {}
         self._comparisons: dict[str, dict] = {}
         self._transcripts: dict[str, dict] = {}
+        # WS1 durable tasks.
+        self._tasks: dict[str, dict] = {}
+        self._queue: dict[str, dict] = {}
+        self._actions: dict[str, dict] = {}
 
     def save_investigation(self, record: dict) -> dict:
         record = dict(record)
@@ -367,6 +487,361 @@ class MemoryStore:
         """In-process store: always available."""
         return True
 
+    # -- WS1 durable tasks --------------------------------------------------
+    #
+    # One lock guards every task/queue/action mutation, so the
+    # MemoryStore has exactly the same atomicity contract as the
+    # Postgres single-transaction operations below: a claim, a
+    # transition, a heartbeat and an action record are each
+    # indivisible from a concurrent caller's point of view.
+
+    def save_task(self, record: dict) -> dict:
+        record = dict(record)
+        record["updated_at"] = _now_iso()
+        with self._lock:
+            self._tasks[record["task_id"]] = record
+            return dict(record)
+
+    def get_task(self, task_id: str) -> dict | None:
+        with self._lock:
+            record = self._tasks.get(task_id)
+            return dict(record) if record is not None else None
+
+    def get_task_by_idempotency_key(
+        self, owner: str, key: str,
+    ) -> dict | None:
+        with self._lock:
+            for record in self._tasks.values():
+                if (
+                    record.get("owner") == owner
+                    and record.get("idempotency_key") == key
+                ):
+                    return dict(record)
+            return None
+
+    def list_tasks(
+        self, limit: int = 20, state: str | None = None,
+    ) -> list[dict]:
+        with self._lock:
+            ordered = sorted(
+                (
+                    r for r in self._tasks.values()
+                    if state is None or r.get("state") == state
+                ),
+                key=lambda r: r["created_at"],
+                reverse=True,
+            )
+            return [dict(r) for r in ordered[:limit]]
+
+    def transition_task(
+        self, task_id: str, expected_states, new_state: str, **updates,
+    ) -> dict | None:
+        """Compare-and-swap on the current state.
+
+        Returns None (and changes nothing) when the task is
+        missing or its current state is not in ``expected_states``
+        — the caller lost a race. Raises InvalidTransitionError
+        when the transition itself is illegal from the current
+        state. Imported lazily from backend.tasks to keep the
+        module importable without the task package.
+        """
+        from backend.tasks import transition_record
+
+        with self._lock:
+            record = self._tasks.get(task_id)
+            if record is None:
+                return None
+            if record.get("state") not in expected_states:
+                return None
+            transition_record(record, new_state, **updates)
+            return dict(record)
+
+    def enqueue_task(
+        self, task_id: str, *, max_attempts: int = 3,
+        available_at: str | None = None,
+    ) -> dict:
+        """Idempotent enqueue: a delivery row already present for
+        the task is returned untouched — a second enqueue never
+        resets an in-flight or retried delivery."""
+        with self._lock:
+            existing = self._queue.get(_delivery_row_id(task_id))
+            if existing is not None:
+                return dict(existing)
+            delivery = _new_delivery(
+                task_id, max_attempts=max_attempts,
+                available_at=available_at,
+            )
+            self._queue[_delivery_row_id(task_id)] = delivery
+            return dict(delivery)
+
+    def get_delivery(self, task_id: str) -> dict | None:
+        with self._lock:
+            delivery = self._queue.get(_delivery_row_id(task_id))
+            return dict(delivery) if delivery is not None else None
+
+    def claim_next_task(
+        self, worker_id: str, lease_seconds: int, *, now: str | None = None,
+    ) -> tuple[dict, dict] | None:
+        """Atomically claim the oldest due delivery and take
+        ownership of its task.
+
+        The task must be non-terminal. A ``queued`` task moves
+        to ``planning`` on first claim; a task re-claimed after
+        a failed attempt keeps its working state — the worker
+        resumes from the checkpoint, it does not restart the
+        state machine. A delivery whose task is terminal or
+        missing is marked cancelled and skipped — it must not
+        block the queue. Returns None when nothing is due.
+        """
+        from backend.tasks import transition_record
+
+        now = now or _now_iso()
+        lease_expires_at = _add_seconds_iso(now, lease_seconds)
+        with self._lock:
+            due = [
+                d for d in self._queue.values()
+                if d["status"] == "pending" and d["available_at"] <= now
+            ]
+            due.sort(key=lambda d: (d["created_at"], d["delivery_id"]))
+            for delivery in due:
+                task = self._tasks.get(delivery["task_id"])
+                if task is None or task.get("state") in (
+                    "completed", "partial", "failed", "cancelled",
+                ):
+                    delivery["status"] = "cancelled"
+                    delivery["updated_at"] = now
+                    continue
+                delivery["status"] = "claimed"
+                delivery["claimed_by"] = worker_id
+                delivery["lease_expires_at"] = lease_expires_at
+                delivery["last_heartbeat_at"] = now
+                delivery["attempts"] += 1
+                delivery["updated_at"] = now
+                task["attempts"] = delivery["attempts"]
+                if task.get("state") == "queued":
+                    transition_record(task, "planning")
+                return dict(task), dict(delivery)
+            return None
+
+    def heartbeat_delivery(
+        self, delivery_id: str, worker_id: str, lease_seconds: int,
+        *, now: str | None = None,
+    ) -> dict | None:
+        """Extend the lease. Returns None when the delivery is
+        not claimed by this worker (lease lost, task cancelled,
+        or already finished) — the worker must stop."""
+        now = now or _now_iso()
+        with self._lock:
+            delivery = self._queue.get(delivery_id)
+            if (
+                delivery is None
+                or delivery.get("status") != "claimed"
+                or delivery.get("claimed_by") != worker_id
+            ):
+                return None
+            delivery["lease_expires_at"] = _add_seconds_iso(now, lease_seconds)
+            delivery["last_heartbeat_at"] = now
+            delivery["updated_at"] = now
+            return dict(delivery)
+
+    def complete_delivery(
+        self, delivery_id: str, worker_id: str, *, now: str | None = None,
+    ) -> dict | None:
+        return self.finish_delivery(
+            delivery_id, worker_id, "done", now=now
+        )
+
+    def finish_delivery(
+        self, delivery_id: str, worker_id: str, outcome: str,
+        *, now: str | None = None,
+    ) -> dict | None:
+        """Mark a claimed delivery terminal: ``done`` when the
+        task completed/partialled, ``failed`` when it failed.
+        Only the lease owner may finish it; returns None when
+        the delivery is not claimed by this worker."""
+        if outcome not in ("done", "failed"):
+            raise ValueError(f"unknown delivery outcome: {outcome!r}")
+        now = now or _now_iso()
+        with self._lock:
+            delivery = self._queue.get(delivery_id)
+            if (
+                delivery is None
+                or delivery.get("status") != "claimed"
+                or delivery.get("claimed_by") != worker_id
+            ):
+                return None
+            delivery["status"] = outcome
+            delivery["claimed_by"] = None
+            delivery["lease_expires_at"] = None
+            delivery["updated_at"] = now
+            return dict(delivery)
+
+    def cancel_delivery(
+        self, delivery_id: str, *, now: str | None = None,
+    ) -> dict | None:
+        """Cancel a pending or claimed delivery (operator action:
+        the task was cancelled or failed without this delivery
+        finishing). Returns None when missing or already in a
+        terminal delivery state."""
+        now = now or _now_iso()
+        with self._lock:
+            delivery = self._queue.get(delivery_id)
+            if delivery is None or delivery.get("status") not in (
+                "pending",
+                "claimed",
+            ):
+                return None
+            delivery["status"] = "cancelled"
+            delivery["claimed_by"] = None
+            delivery["lease_expires_at"] = None
+            delivery["updated_at"] = now
+            return dict(delivery)
+
+    def reclaim_lease(
+        self, task_id: str, *, now: str | None = None,
+    ) -> tuple[dict, dict] | None:
+        """Atomically reclaim an expired lease (step 8): the
+        delivery returns to pending (available now) and its
+        unfinished task returns to queued with its checkpoint
+        intact, for a fresh claim. Returns None when the
+        delivery is not claimed, its lease has not expired, or
+        the task is terminal (that case belongs to recovery
+        step 3, not here)."""
+        from backend.tasks import is_terminal, reset_for_recovery
+
+        now = now or _now_iso()
+        with self._lock:
+            delivery = self._queue.get(_delivery_row_id(task_id))
+            if (
+                delivery is None
+                or delivery.get("status") != "claimed"
+                or not delivery.get("lease_expires_at")
+                or _parse_iso(delivery["lease_expires_at"]) > _parse_iso(now)
+            ):
+                return None
+            task = self._tasks.get(task_id)
+            if task is None or is_terminal(task.get("state")):
+                return None
+            delivery["status"] = "pending"
+            delivery["claimed_by"] = None
+            delivery["lease_expires_at"] = None
+            delivery["available_at"] = now
+            delivery["updated_at"] = now
+            reset_for_recovery(task)
+            return dict(task), dict(delivery)
+
+    def fail_delivery(
+        self, delivery_id: str, worker_id: str, error: str, *,
+        retry_delay_s: int, now: str | None = None,
+    ) -> dict | None:
+        """A failed attempt. While attempts remain, the delivery
+        goes back to pending at now + retry_delay_s; when
+        attempts are exhausted it becomes a dead letter with the
+        reason retained. Returns None when the delivery is not
+        claimed by this worker."""
+        now = now or _now_iso()
+        with self._lock:
+            delivery = self._queue.get(delivery_id)
+            if (
+                delivery is None
+                or delivery.get("status") != "claimed"
+                or delivery.get("claimed_by") != worker_id
+            ):
+                return None
+            delivery["claimed_by"] = None
+            delivery["lease_expires_at"] = None
+            delivery["updated_at"] = now
+            if delivery["attempts"] >= delivery["max_attempts"]:
+                delivery["status"] = "dead"
+                delivery["dead_letter_reason"] = error
+            else:
+                delivery["status"] = "pending"
+                delivery["available_at"] = _add_seconds_iso(now, retry_delay_s)
+            return dict(delivery)
+
+    def list_dead_letters(self, limit: int = 20) -> list[dict]:
+        with self._lock:
+            dead = [
+                d for d in self._queue.values() if d["status"] == "dead"
+            ]
+            dead.sort(key=lambda d: d["updated_at"], reverse=True)
+            return [dict(d) for d in dead[:limit]]
+
+    def queue_stats(self, *, now: str | None = None) -> dict:
+        """Queue observability (spec §10/§15, D62 partial):
+        depth by status, oldest pending delivery, expired leases
+        (claimed deliveries whose lease has passed). ``now`` is
+        injectable so tests can move time without sleeping."""
+        now = now or _now_iso()
+        with self._lock:
+            counts: dict[str, int] = {}
+            oldest_pending: str | None = None
+            expired_leases = 0
+            for delivery in self._queue.values():
+                status = delivery["status"]
+                counts[status] = counts.get(status, 0) + 1
+                if status == "pending":
+                    if (
+                        oldest_pending is None
+                        or delivery["created_at"] < oldest_pending
+                    ):
+                        oldest_pending = delivery["created_at"]
+                if (
+                    status == "claimed"
+                    and delivery.get("lease_expires_at")
+                    and delivery["lease_expires_at"] <= now
+                ):
+                    expired_leases += 1
+            return {
+                "pending": counts.get("pending", 0),
+                "claimed": counts.get("claimed", 0),
+                "done": counts.get("done", 0),
+                "failed": counts.get("failed", 0),
+                "dead": counts.get("dead", 0),
+                "cancelled": counts.get("cancelled", 0),
+                "oldest_pending_at": oldest_pending,
+                "expired_leases": expired_leases,
+            }
+
+    def record_action(
+        self, task_id: str, action_id: str, kind: str, status: str,
+        payload: dict | None, result: dict | None, error: dict | None,
+        attempt: int,
+    ) -> tuple[dict, bool]:
+        """Idempotent action record. The row id is
+        ``task_id:action_id``: recording the same action twice
+        returns the original record with created=False and never
+        duplicates it."""
+        now = _now_iso()
+        row_id = _action_row_id(task_id, action_id)
+        with self._lock:
+            existing = self._actions.get(row_id)
+            if existing is not None:
+                return dict(existing), False
+            record = {
+                "action_id": action_id,
+                "task_id": task_id,
+                "kind": kind,
+                "status": status,
+                "payload": payload,
+                "result": result,
+                "error": error,
+                "attempt": attempt,
+                "created_at": now,
+                "updated_at": now,
+            }
+            self._actions[row_id] = record
+            return dict(record), True
+
+    def list_actions(self, task_id: str) -> list[dict]:
+        with self._lock:
+            rows = [
+                a for a in self._actions.values()
+                if a["task_id"] == task_id
+            ]
+            rows.sort(key=lambda a: a["created_at"])
+            return [dict(a) for a in rows]
+
 
 # -- Postgres ---------------------------------------------------------------
 #
@@ -374,6 +849,15 @@ class MemoryStore:
 # statements work through a mocked connection in tests (no psycopg
 # type adaptation needed at the call site). Reads accept either a
 # dict (psycopg returns jsonb as dict) or a JSON string.
+
+# WS1 durable task foundation (spec §7.1, §12 WS1): the last
+# three tables are task records, one queue delivery per task, and
+# one action row per (task_id, action_id) — the action row id IS
+# the idempotency key, so a duplicate record is a no-op by
+# construction. The comment lives here, not inside the SQL: the
+# schema test splits _SCHEMA on ";" and expects every statement
+# to be one CREATE TABLE. Existing tables are untouched: WS1
+# extends the schema, it does not migrate or rewrite records.
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS tailproof_investigations (
@@ -396,6 +880,26 @@ CREATE TABLE IF NOT EXISTS tailproof_comparisons (
 );
 CREATE TABLE IF NOT EXISTS tailproof_transcripts (
     id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tailproof_tasks (
+    id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tailproof_task_queue (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tailproof_task_actions (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
     data JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL
@@ -686,6 +1190,609 @@ class PostgresStore:
         finally:
             conn.close()
         return _copy_transcript(record)
+
+    # -- WS1 durable tasks --------------------------------------------------
+    #
+    # Same contract as MemoryStore, but each operation runs in one
+    # connection/transaction with row locks, so concurrent API and
+    # worker processes get the same atomicity the in-process lock
+    # gives MemoryStore. The atomicity-critical paths are:
+    #
+    # - transition_task: SELECT ... FOR UPDATE + guarded UPDATE
+    #   (compare-and-swap on the current state).
+    # - claim_next_task: SELECT ... FOR UPDATE SKIP LOCKED picks
+    #   one due delivery; the delivery claim and the task
+    #   queued -> planning transition commit together.
+    # - record_action: INSERT ... ON CONFLICT DO NOTHING on the
+    #   (task_id, action_id) row id — a duplicate is a no-op.
+    #
+    # SQL uses ``%s::jsonb`` with a pre-serialised JSON string,
+    # matching the existing methods, so the same statements work
+    # through a mocked connection in tests.
+
+    def save_task(self, record: dict) -> dict:
+        return self._upsert(
+            "tailproof_tasks", record["task_id"], record
+        )
+
+    def get_task(self, task_id: str) -> dict | None:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_tasks WHERE id = %s",
+                    (task_id,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._decode(row[0]) if row else None
+
+    def get_task_by_idempotency_key(
+        self, owner: str, key: str,
+    ) -> dict | None:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_tasks"
+                    " WHERE data->>'owner' = %s"
+                    " AND data->>'idempotency_key' = %s"
+                    " LIMIT 1",
+                    (owner, key),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._decode(row[0]) if row else None
+
+    def list_tasks(
+        self, limit: int = 20, state: str | None = None,
+    ) -> list[dict]:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                if state is None:
+                    cur.execute(
+                        "SELECT data FROM tailproof_tasks"
+                        " ORDER BY created_at DESC LIMIT %s",
+                        (limit,),
+                    )
+                else:
+                    cur.execute(
+                        "SELECT data FROM tailproof_tasks"
+                        " WHERE data->>'state' = %s"
+                        " ORDER BY created_at DESC LIMIT %s",
+                        (state, limit),
+                    )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [self._decode(row[0]) for row in rows]
+
+    def transition_task(
+        self, task_id: str, expected_states, new_state: str, **updates,
+    ) -> dict | None:
+        """Compare-and-swap on the current state (see MemoryStore
+        for the contract). The row lock serialises concurrent
+        transitions; the guarded UPDATE is the second safety net
+        and its rowcount decides the outcome."""
+        from backend.tasks import transition_record
+
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_tasks"
+                    " WHERE id = %s FOR UPDATE",
+                    (task_id,),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    return None
+                record = self._decode(row[0])
+                if record.get("state") not in expected_states:
+                    return None
+                transition_record(record, new_state, **updates)
+                payload = json.dumps(record)
+                cur.execute(
+                    "UPDATE tailproof_tasks SET data = %s::jsonb,"
+                    " updated_at = %s WHERE id = %s"
+                    " AND data->>'state' = ANY(%s::text[])",
+                    (
+                        payload,
+                        record["updated_at"],
+                        task_id,
+                        list(expected_states),
+                    ),
+                )
+                if cur.rowcount == 0:
+                    return None
+            conn.commit()
+        finally:
+            conn.close()
+        return record
+
+    def enqueue_task(
+        self, task_id: str, *, max_attempts: int = 3,
+        available_at: str | None = None,
+    ) -> dict:
+        """Idempotent enqueue: INSERT ... ON CONFLICT DO NOTHING —
+        a delivery row already present is returned untouched."""
+        delivery = _new_delivery(
+            task_id, max_attempts=max_attempts, available_at=available_at
+        )
+        payload = json.dumps(delivery)
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO tailproof_task_queue"
+                    " (id, task_id, data, created_at, updated_at)"
+                    " VALUES (%s, %s, %s::jsonb, %s, %s)"
+                    " ON CONFLICT (id) DO NOTHING RETURNING data",
+                    (
+                        _delivery_row_id(task_id),
+                        task_id,
+                        payload,
+                        delivery["created_at"],
+                        delivery["updated_at"],
+                    ),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    cur.execute(
+                        "SELECT data FROM tailproof_task_queue WHERE id = %s",
+                        (_delivery_row_id(task_id),),
+                    )
+                    row = cur.fetchone()
+            conn.commit()
+        finally:
+            conn.close()
+        return self._decode(row[0])
+
+    def get_delivery(self, task_id: str) -> dict | None:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_task_queue WHERE id = %s",
+                    (_delivery_row_id(task_id),),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._decode(row[0]) if row else None
+
+    def claim_next_task(
+        self, worker_id: str, lease_seconds: int, *, now: str | None = None,
+    ) -> tuple[dict, dict] | None:
+        """Atomically claim the oldest due delivery and take
+        ownership of its task (see MemoryStore for the
+        contract). One transaction: the SKIP LOCKED pick, the
+        delivery claim and the task transition commit together,
+        so two workers can never claim the same task."""
+        from backend.tasks import is_terminal, transition_record
+
+        now = now or _now_iso()
+        lease_expires_at = _add_seconds_iso(now, lease_seconds)
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                while True:
+                    cur.execute(
+                        "SELECT id FROM tailproof_task_queue"
+                        " WHERE data->>'status' = 'pending'"
+                        " AND data->>'available_at' <= %s"
+                        " ORDER BY data->>'created_at' ASC, id ASC"
+                        " LIMIT 1 FOR UPDATE SKIP LOCKED",
+                        (now,),
+                    )
+                    picked = cur.fetchone()
+                    if picked is None:
+                        return None
+                    delivery_id = picked[0]
+                    cur.execute(
+                        "SELECT data FROM tailproof_task_queue"
+                        " WHERE id = %s FOR UPDATE",
+                        (delivery_id,),
+                    )
+                    delivery = self._decode(cur.fetchone()[0])
+                    cur.execute(
+                        "SELECT data FROM tailproof_tasks"
+                        " WHERE id = %s FOR UPDATE",
+                        (delivery["task_id"],),
+                    )
+                    task_row = cur.fetchone()
+                    if task_row is None:
+                        delivery["status"] = "cancelled"
+                        delivery["updated_at"] = now
+                        cur.execute(
+                            "UPDATE tailproof_task_queue SET"
+                            " data = %s::jsonb, updated_at = %s"
+                            " WHERE id = %s",
+                            (
+                                json.dumps(delivery),
+                                now,
+                                delivery_id,
+                            ),
+                        )
+                        conn.commit()
+                        continue
+                    task = self._decode(task_row[0])
+                    if is_terminal(task.get("state")):
+                        delivery["status"] = "cancelled"
+                        delivery["updated_at"] = now
+                        cur.execute(
+                            "UPDATE tailproof_task_queue SET"
+                            " data = %s::jsonb, updated_at = %s"
+                            " WHERE id = %s",
+                            (
+                                json.dumps(delivery),
+                                now,
+                                delivery_id,
+                            ),
+                        )
+                        conn.commit()
+                        continue
+                    delivery["status"] = "claimed"
+                    delivery["claimed_by"] = worker_id
+                    delivery["lease_expires_at"] = lease_expires_at
+                    delivery["last_heartbeat_at"] = now
+                    delivery["attempts"] += 1
+                    delivery["updated_at"] = now
+                    task["attempts"] = delivery["attempts"]
+                    if task.get("state") == "queued":
+                        transition_record(task, "planning")
+                    cur.execute(
+                        "UPDATE tailproof_task_queue SET"
+                        " data = %s::jsonb, updated_at = %s WHERE id = %s",
+                        (json.dumps(delivery), now, delivery_id),
+                    )
+                    cur.execute(
+                        "UPDATE tailproof_tasks SET data = %s::jsonb,"
+                        " updated_at = %s WHERE id = %s",
+                        (
+                            json.dumps(task),
+                            task["updated_at"],
+                            task["task_id"],
+                        ),
+                    )
+                    conn.commit()
+                    return task, delivery
+        finally:
+            conn.close()
+
+    def _delivery_for_update(
+        self, cur, delivery_id: str, worker_id: str,
+    ) -> dict | None:
+        """Load a delivery row locked for update and verify this
+        worker owns its lease. Returns None when the row is
+        missing, not claimed, or claimed by another worker."""
+        cur.execute(
+            "SELECT data FROM tailproof_task_queue WHERE id = %s FOR UPDATE",
+            (delivery_id,),
+        )
+        row = cur.fetchone()
+        if row is None:
+            return None
+        delivery = self._decode(row[0])
+        if (
+            delivery.get("status") != "claimed"
+            or delivery.get("claimed_by") != worker_id
+        ):
+            return None
+        return delivery
+
+    def _save_delivery(self, cur, delivery: dict, now: str) -> None:
+        cur.execute(
+            "UPDATE tailproof_task_queue SET data = %s::jsonb,"
+            " updated_at = %s WHERE id = %s",
+            (json.dumps(delivery), now, delivery["delivery_id"]),
+        )
+
+    def heartbeat_delivery(
+        self, delivery_id: str, worker_id: str, lease_seconds: int,
+        *, now: str | None = None,
+    ) -> dict | None:
+        now = now or _now_iso()
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                delivery = self._delivery_for_update(
+                    cur, delivery_id, worker_id
+                )
+                if delivery is None:
+                    return None
+                delivery["lease_expires_at"] = _add_seconds_iso(
+                    now, lease_seconds
+                )
+                delivery["last_heartbeat_at"] = now
+                delivery["updated_at"] = now
+                self._save_delivery(cur, delivery, now)
+            conn.commit()
+        finally:
+            conn.close()
+        return delivery
+
+    def complete_delivery(
+        self, delivery_id: str, worker_id: str, *, now: str | None = None,
+    ) -> dict | None:
+        return self.finish_delivery(
+            delivery_id, worker_id, "done", now=now
+        )
+
+    def finish_delivery(
+        self, delivery_id: str, worker_id: str, outcome: str,
+        *, now: str | None = None,
+    ) -> dict | None:
+        if outcome not in ("done", "failed"):
+            raise ValueError(f"unknown delivery outcome: {outcome!r}")
+        now = now or _now_iso()
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                delivery = self._delivery_for_update(
+                    cur, delivery_id, worker_id
+                )
+                if delivery is None:
+                    return None
+                delivery["status"] = outcome
+                delivery["claimed_by"] = None
+                delivery["lease_expires_at"] = None
+                delivery["updated_at"] = now
+                self._save_delivery(cur, delivery, now)
+            conn.commit()
+        finally:
+            conn.close()
+        return delivery
+
+    def cancel_delivery(
+        self, delivery_id: str, *, now: str | None = None,
+    ) -> dict | None:
+        now = now or _now_iso()
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_task_queue"
+                    " WHERE id = %s FOR UPDATE",
+                    (delivery_id,),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    return None
+                delivery = self._decode(row[0])
+                if delivery.get("status") not in ("pending", "claimed"):
+                    return None
+                delivery["status"] = "cancelled"
+                delivery["claimed_by"] = None
+                delivery["lease_expires_at"] = None
+                delivery["updated_at"] = now
+                self._save_delivery(cur, delivery, now)
+            conn.commit()
+        finally:
+            conn.close()
+        return delivery
+
+    def reclaim_lease(
+        self, task_id: str, *, now: str | None = None,
+    ) -> tuple[dict, dict] | None:
+        """Atomically reclaim an expired lease (see MemoryStore
+        for the contract). One transaction: the delivery claim
+        and the task reset commit together."""
+        from backend.tasks import is_terminal, reset_for_recovery
+
+        now = now or _now_iso()
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_task_queue"
+                    " WHERE id = %s FOR UPDATE",
+                    (_delivery_row_id(task_id),),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    return None
+                delivery = self._decode(row[0])
+                if (
+                    delivery.get("status") != "claimed"
+                    or not delivery.get("lease_expires_at")
+                    or delivery["lease_expires_at"] > now
+                ):
+                    return None
+                cur.execute(
+                    "SELECT data FROM tailproof_tasks"
+                    " WHERE id = %s FOR UPDATE",
+                    (task_id,),
+                )
+                task_row = cur.fetchone()
+                if task_row is None:
+                    return None
+                task = self._decode(task_row[0])
+                if is_terminal(task.get("state")):
+                    return None
+                delivery["status"] = "pending"
+                delivery["claimed_by"] = None
+                delivery["lease_expires_at"] = None
+                delivery["available_at"] = now
+                delivery["updated_at"] = now
+                reset_for_recovery(task)
+                self._save_delivery(cur, delivery, now)
+                cur.execute(
+                    "UPDATE tailproof_tasks SET data = %s::jsonb,"
+                    " updated_at = %s WHERE id = %s",
+                    (json.dumps(task), task["updated_at"], task_id),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+        return task, delivery
+
+    def fail_delivery(
+        self, delivery_id: str, worker_id: str, error: str, *,
+        retry_delay_s: int, now: str | None = None,
+    ) -> dict | None:
+        now = now or _now_iso()
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                delivery = self._delivery_for_update(
+                    cur, delivery_id, worker_id
+                )
+                if delivery is None:
+                    return None
+                delivery["claimed_by"] = None
+                delivery["lease_expires_at"] = None
+                delivery["updated_at"] = now
+                if delivery["attempts"] >= delivery["max_attempts"]:
+                    delivery["status"] = "dead"
+                    delivery["dead_letter_reason"] = error
+                else:
+                    delivery["status"] = "pending"
+                    delivery["available_at"] = _add_seconds_iso(
+                        now, retry_delay_s
+                    )
+                self._save_delivery(cur, delivery, now)
+            conn.commit()
+        finally:
+            conn.close()
+        return delivery
+
+    def list_dead_letters(self, limit: int = 20) -> list[dict]:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_task_queue"
+                    " WHERE data->>'status' = 'dead'"
+                    " ORDER BY data->>'updated_at' DESC LIMIT %s",
+                    (limit,),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [self._decode(row[0]) for row in rows]
+
+    def queue_stats(self, *, now: str | None = None) -> dict:
+        now = now or _now_iso()
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data->>'status', COUNT(*)"
+                    " FROM tailproof_task_queue"
+                    " GROUP BY data->>'status'"
+                )
+                counts = {row[0]: row[1] for row in cur.fetchall()}
+                cur.execute(
+                    "SELECT MIN(data->>'created_at')"
+                    " FROM tailproof_task_queue"
+                    " WHERE data->>'status' = 'pending'"
+                )
+                oldest_row = cur.fetchone()
+                cur.execute(
+                    "SELECT COUNT(*) FROM tailproof_task_queue"
+                    " WHERE data->>'status' = 'claimed'"
+                    " AND data->>'lease_expires_at' <= %s",
+                    (now,),
+                )
+                expired_row = cur.fetchone()
+        finally:
+            conn.close()
+        return {
+            "pending": counts.get("pending", 0),
+            "claimed": counts.get("claimed", 0),
+            "done": counts.get("done", 0),
+            "failed": counts.get("failed", 0),
+            "dead": counts.get("dead", 0),
+            "cancelled": counts.get("cancelled", 0),
+            "oldest_pending_at": (
+                oldest_row[0] if oldest_row else None
+            ),
+            "expired_leases": expired_row[0] if expired_row else 0,
+        }
+
+    def record_action(
+        self, task_id: str, action_id: str, kind: str, status: str,
+        payload: dict | None, result: dict | None, error: dict | None,
+        attempt: int,
+    ) -> tuple[dict, bool]:
+        """Idempotent action record: INSERT ... ON CONFLICT (id)
+        DO NOTHING on the ``task_id:action_id`` row id. A
+        duplicate returns the original record with created=False.
+        """
+        now = _now_iso()
+        row_id = _action_row_id(task_id, action_id)
+        record = {
+            "action_id": action_id,
+            "task_id": task_id,
+            "kind": kind,
+            "status": status,
+            "payload": payload,
+            "result": result,
+            "error": error,
+            "attempt": attempt,
+            "created_at": now,
+            "updated_at": now,
+        }
+        payload_json = json.dumps(record)
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO tailproof_task_actions"
+                    " (id, task_id, data, created_at, updated_at)"
+                    " VALUES (%s, %s, %s::jsonb, %s, %s)"
+                    " ON CONFLICT (id) DO NOTHING RETURNING data",
+                    (row_id, task_id, payload_json, now, now),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    cur.execute(
+                        "SELECT data FROM tailproof_task_actions"
+                        " WHERE id = %s",
+                        (row_id,),
+                    )
+                    row = cur.fetchone()
+                    created = False
+                else:
+                    created = True
+            conn.commit()
+        finally:
+            conn.close()
+        return self._decode(row[0]), created
+
+    def list_actions(self, task_id: str) -> list[dict]:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_task_actions"
+                    " WHERE task_id = %s ORDER BY created_at ASC",
+                    (task_id,),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [self._decode(row[0]) for row in rows]
 
 
 def create_store(database_url: str | None, *, require_postgres: bool = False) -> Store:
