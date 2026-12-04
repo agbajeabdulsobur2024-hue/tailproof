@@ -113,6 +113,7 @@ from backend.engine import (
     run_investigation,
 )
 from backend.store import create_store, new_investigation, new_session
+from backend.task_service import recover_tasks
 from backend.tools import build_tools
 from tailproof.service import validate_mint_address
 
@@ -164,6 +165,21 @@ def _database_status(store) -> dict:
         _db_cache["at"] = now
         _db_cache["value"] = dict(value)
     return value
+
+
+def _queue_status(store) -> dict:
+    """Queue observability for /health (WS1, spec §10/§15,
+    D62 partial): depth by status, oldest pending delivery,
+    expired leases. Best-effort and never failing: a store
+    without queue support reports unavailable, and the health
+    check itself still returns 200."""
+    queue_stats = getattr(store, "queue_stats", None)
+    if queue_stats is None:
+        return {"status": "unavailable"}
+    try:
+        return dict(queue_stats())
+    except Exception:  # noqa: BLE001 - health must never fail here
+        return {"status": "unavailable"}
 
 
 def _cached_coingecko_usage() -> dict | None:
@@ -385,6 +401,12 @@ def create_app(
     # by construction (a fresh process has no background threads).
     # See _reconcile_running_investigations.
     _reconcile_running_investigations(store)
+    # WS1 durable task recovery (spec §7.1, §12 WS1 step 8):
+    # reclaim expired leases, re-queue unfinished tasks from
+    # their checkpoints, re-enqueue queued tasks that lost their
+    # delivery. Best-effort — a store failure here is logged
+    # inside recover_tasks and startup continues.
+    recover_tasks(store)
     runner = engine_runner or (lambda mint, pool: run_investigation(
         mint, pool, config))
     app = FastAPI(title="Tailproof API", version=__version__)
@@ -593,6 +615,7 @@ def create_app(
             "coingecko": coingecko,
             "store": getattr(store, "kind", "memory"),
             "database": _database_status(store),
+            "queue": _queue_status(store),
         }
 
     @app.post("/api/investigate", status_code=202)
