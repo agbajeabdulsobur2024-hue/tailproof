@@ -1,6 +1,6 @@
 # Tailproof — research-led frontend redesign delivery
 
-**Status:** interactive prototype and product/UX specification  
+**Status:** frontend implementation map, UX specification and evidence-boundary assessment  
 **Branch:** `fix/investigation-ux-audit`  
 **Scope:** frontend prototype and documentation only. No backend, API contract, investigation engine, evidence classification, verdict, or production deployment changes.
 
@@ -59,6 +59,18 @@ Evidence index is not a badge wall. It is the route from each claim to source, m
 5. **Wallet relationship investigation** — planned graph and trace capability, only activated when real transfer records and stable joins are available.
 6. **Investigative learning** — teach users to distinguish observation, verification, inference and unknown rather than merely teaching where to click.
 
+
+## Implementation status of Tailproof's differentiators
+
+| Differentiator | Existing frontend implementation | Current boundary / next work |
+|---|---|---|
+| Understand / Verify | Implemented in `UnderstandVerify.tsx`, mounted by `InvestigationPage.tsx`, consumed by `ReportView.tsx`. Understand is default; Verify adds detail in place. | Acceptance test must prove identical findings/verdict/classifications/unknowns in both modes and preserve panel/scroll state. |
+| Guided investigation | Implemented in `Walkthrough.tsx` and `walkthroughSteps.tsx`; derives stages from the current report, supports first-run, demo and re-entry. | Validate actual first-run and mobile sheet behavior against each report status. |
+| Evidence-connected findings | Implemented through inline evidence refs, `EvidenceIndex`, `DetailPanel`, stored records and explorer links. | Audit every material claim for an evidence target and verify source joins / timestamps. |
+| Solana liquidity intelligence | Implemented in report pool comparison, boundary measurement, pool deep-dive and evidence records. | Current backend provides one selected measurement in the JOB example; multi-pool coverage and historical liquidity remain data work. |
+| Wallet relationship investigation | Current UI correctly states that relationships are not established; `WalletFlowsDemo` is explicitly future-only. | A real graph is not implemented. Requires transfer ingestion, trace schema, graph traversal, edge-to-signature drilldown and attribution provenance. |
+| Investigative learning / assistant | Four-stage walkthrough plus contextual investigation assistant are integrated. | Assistant answer quality and source citation behavior require backend/LLM validation; do not treat the assistant as an independent source. |
+
 ## Revised investigation information architecture
 
 | Area | Primary question | Key interactions | Evidence boundary |
@@ -70,14 +82,14 @@ Evidence index is not a badge wall. It is the route from each claim to source, m
 | E Wallet relationships | Which wallets transacted and how are flows connected? | Edge → transaction → wallet → counterparty | Interaction ≠ ownership or entity attribution |
 | F Evidence | What source supports each finding? | Claim → source → raw record → explorer | Verify adds detail, not confidence |
 
-## Eight-screen prototype map
+## Eight-screen responsive acceptance map
 
 The eight-screen set is composed from the existing product routes and in-context states. Each screen must be accepted at desktop and mobile breakpoints. No duplicate demo route is used; the real investigation page and its existing data-backed components are the implementation surface:
 
 | Screen | Desktop composition | Mobile composition | Interaction |
 |---|---|---|---|
 | 1 Home / start | Existing research-led home, mint entry, replay notice, capability coverage and recent investigations | Existing responsive home flow and mobile navigation | Start investigation / open worked example |
-| 2 Workspace / overview | Persistent identity header, left investigation rail, central findings and metrics | Horizontal two-column section rail becomes compact 2-column navigation; cards stack | Switch area, open finding |
+| 2 Workspace / overview | Persistent identity header, left investigation rail, central findings and metrics | Horizontally scrolling section jump list; report content stacks | Jump to section, open evidence-linked finding |
 | 3 Verify / evidence | Same findings with technical detail expanded in place and evidence index | Same mode switch and in-place details | Switch mode; inspect E4/E5 and copy identifiers |
 | 4 Investigator / guided flow | Contextual learning card anchored to the current report section | Bottom-sheet walkthrough with same stage copy | Progress, skip, re-enter, demo |
 | 5 Liquidity detail | Pool comparison and contextual pool deep-dive panel | Bottom-sheet pool detail | Select a real pool, inspect its joined observation |
@@ -85,7 +97,7 @@ The eight-screen set is composed from the existing product routes and in-context
 | 7 Trading detail | Bounded market summary, completeness, stored evidence records | Responsive stacked summary and record list | Inspect E5 and actual stored records |
 | 8 Wallet relationships | Explicit not-established state; any future graph stays gated on transfer evidence | Same no-data state, no decorative graph | Explain evidence needed; no fabricated nodes/edges |
 
-The current implementation surface is the real app: `web/app/page.tsx`, `web/app/investigations/[id]/page.tsx`, `web/components/InvestigationPage.tsx`, `InvestigationWorkspace.tsx`, `ReportView.tsx`, `DetailPanel.tsx`, `UnderstandVerify.tsx`, `Walkthrough.tsx`, and `SpineRail.tsx`. The existing implementation already provides a data-backed A–F spine, Understand/Verify mode, contextual four-stage learning walkthrough, pool/evidence/record detail panel, and investigation assistant. JOB-specific values are derived from the seeded investigation record and labelled as a replay. The temporary standalone `/prototype` page was removed because it contained hardcoded illustrative identifiers that were not independently sourced from the actual JOB record; it must not be treated as a valid implementation or source of evidence.
+The eight entries below are eight distinct product states to review at both desktop and mobile widths; they are not eight separate routes. Current implementation surface: `web/app/page.tsx`, `web/app/investigations/[id]/page.tsx`, `web/components/InvestigationPage.tsx`, `InvestigationWorkspace.tsx`, `ReportView.tsx`, `DetailPanel.tsx`, `UnderstandVerify.tsx`, `Walkthrough.tsx`, and `SpineRail.tsx`. The existing implementation already provides a data-backed A–F spine, Understand/Verify mode, contextual four-stage learning walkthrough, pool/evidence/record detail panel, and investigation assistant. JOB-specific values are derived from the seeded investigation record and labelled as a replay. The temporary standalone `/prototype` page was removed because it contained hardcoded illustrative identifiers that were not independently sourced from the actual JOB record; it must not be treated as a valid implementation or source of evidence.
 
 ## Visual analytics and interaction specification
 
