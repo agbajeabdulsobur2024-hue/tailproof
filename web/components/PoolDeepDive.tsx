@@ -49,8 +49,17 @@ export function PoolDeepDive({
   onBack: () => void;
 }) {
   const pool = report.identity.pools.find((p) => p.address === poolAddress);
+  const poolObservations = report.liquidity_observations.filter(
+    (observation) => observation.pool === poolAddress,
+  );
   const obs: LiquidityObservation | undefined =
-    report.liquidity_observations.find((o) => o.pool === poolAddress);
+    poolObservations.find(
+      (observation) =>
+        !observation.error &&
+        Boolean(observation.classification) &&
+        observation.classification !== "UNAVAILABLE" &&
+        observation.boundary_liquidity_usd !== null,
+    ) ?? poolObservations[0];
   const market: MarketSummary | undefined = report.market.find(
     (m) => m.pool === poolAddress,
   );
