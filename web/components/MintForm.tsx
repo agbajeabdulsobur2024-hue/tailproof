@@ -6,12 +6,13 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { isStoreUnavailableError, startInvestigation } from "@/lib/api";
+import { JOB_INVESTIGATION_ID } from "@/lib/constants";
 import { validateMint } from "@/lib/format";
 
 /** Seeded JOB investigation — the labelled worked example. The
  *  demo path navigates here (a stored replay), it never starts a
- *  live investigation. */
-export const JOB_INVESTIGATION_ID = "aa440eb7c9ec487884b20011717af3f9";
+ *  live investigation. (Id lives in lib/constants so server
+ *  components can import it too.) */
 
 /** Example questions (design spec §3): each fills the question
  *  field; submitting starts the investigation and opens the

@@ -37,9 +37,6 @@ import { asUtcIso, COVERAGE_CAPTION } from "@/components/UnderstandVerify";
  * as the default content (§1.4).
  */
 
-/** Seeded JOB investigation id (API_CONTRACT §1). */
-export const JOB_INVESTIGATION_ID = "aa440eb7c9ec487884b20011717af3f9";
-
 /** Seeded JOB report timestamp (API_CONTRACT §1). */
 export const JOB_GENERATED_AT = "2026-12-03T08:29:11Z";
 
