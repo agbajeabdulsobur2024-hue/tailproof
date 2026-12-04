@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ComparabilityBadge } from "@/components/ComparabilityBadge";
+import { CopyButton } from "@/components/CopyButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,7 +28,13 @@ import { cn } from "@/lib/utils";
  * field list. Each field row shows value A, value B, and a
  * comparability badge with the reason one tap away. The deterministic
  * difference summary sits above the table; comparability warnings
- * are in the primary view, not a footnote.
+ * are in the primary view, not a footnote. Every row also carries
+ * its provenance visibly (founder decision, CoinGecko centrality,
+ * 4 Dec 2026): market rows are CoinGecko data from each stored
+ * check with its check time — never presented as live — while
+ * liquidity rows are on-chain evidence from the same stored
+ * reports; the two are never blurred into one undifferentiated
+ * figure.
  *
  * No ranking, no score, no "winner", no safety tick, no "better
  * token" badge: the most the view renders is the backend's
@@ -37,22 +44,37 @@ import { cn } from "@/lib/utils";
  *
  * States: loading (slots resolving), partial (one slot stale or
  * incomplete — shown, labelled), error (a slot is not a completed
- * investigation — plain-language message, no empty table).
+ * investigation — plain-language message, no empty table), and
+ * comparison-unavailable (the POST /api/comparisons endpoint
+ * itself 404s until the Tier 1 backend merges — a labelled state,
+ * never a crash and never a fabricated comparison).
  * Mobile: stacked field cards, one field per card. No page-level
  * horizontal overflow (the same grid markup becomes a single
  * column below lg).
  */
 
+/**
+ * The contract's fixed 8 field rows (API_CONTRACT §4), in contract
+ * order — verified against the emitter, Tier 1
+ * `backend/comparison.py::_FIELD_ORDER` (4 Dec 2026, D5): the
+ * backend emits exactly these 8, in this order; `data.completeness`
+ * / `data.coverage` are never emitted and have no label here.
+ * Labels are the task's plain-language names for them: identity,
+ * pool structure, market activity, volume, data completeness,
+ * liquidity evidence (classification + boundary liquidity are two
+ * rows of the same evidence), risk observations. Anything outside
+ * the 8 falls back to a title-cased field path — never invented,
+ * never hidden.
+ */
 const FIELD_LABELS: Record<string, string> = {
-  "identity.confidence": "Identity confidence",
-  "pools.discovered_count": "Pools discovered",
-  "market.volume_24h_usd": "24h volume",
-  "market.trade_count": "Trade count (24h window)",
-  "market.completeness": "Market window completeness",
-  "liquidity.measurement_classification": "Liquidity measurement",
+  "identity.confidence": "Identity",
+  "pools.discovered_count": "Pool structure",
+  "market.trade_count": "Market activity",
+  "market.volume_24h_usd": "Volume",
+  "market.completeness": "Data completeness",
+  "liquidity.measurement_classification": "Liquidity evidence",
   "liquidity.value_usd": "Boundary liquidity",
-  "data.completeness": "Data completeness",
-  "data.coverage": "Data completeness",
+  "risk.observations": "Risk observations",
 };
 
 function fieldLabel(field: string): string {
@@ -64,9 +86,85 @@ function fieldLabel(field: string): string {
     .join(" ");
 }
 
+/**
+ * Provenance per field (founder decision, CoinGecko centrality,
+ * 4 Dec 2026): market observations and on-chain evidence must never
+ * be presented as the same kind of measurement. The backend emits
+ * no per-row source, so the source is fixed by the field — it is
+ * the engine's own sourcing, not a per-row claim:
+ * - CoinGecko: identity resolution, pool discovery, market activity
+ *   and volume (CoinGecko trades/range; pool counts are "pools
+ *   found" — comparison.py). Stored data from the check, never live.
+ * - On-chain evidence: boundary liquidity, measured by the
+ *   intervening on-chain walk at T and classified EXACT /
+ *   APPROXIMATE / UNAVAILABLE.
+ * - risk.observations has no source: nothing was validated.
+ */
+const PROVENANCE: Record<string, { source: string; note: string }> = {
+  "identity.confidence": {
+    source: "CoinGecko",
+    note: "Identity from CoinGecko metadata",
+  },
+  "pools.discovered_count": {
+    source: "CoinGecko",
+    note: "Pool discovery — pools found, not pools that exist",
+  },
+  "market.trade_count": {
+    source: "CoinGecko",
+    note: "Stored check data, not live",
+  },
+  "market.volume_24h_usd": {
+    source: "CoinGecko",
+    note: "Stored check data, not live",
+  },
+  "market.completeness": {
+    source: "CoinGecko",
+    note: "Stored check data, not live",
+  },
+  "liquidity.measurement_classification": {
+    source: "On-chain evidence",
+    note: "Boundary walk in the stored report",
+  },
+  "liquidity.value_usd": {
+    source: "On-chain evidence",
+    note: "Boundary walk in the stored report",
+  },
+  "risk.observations": {
+    source: "No measurement",
+    note: "Nothing validated",
+  },
+};
+
+function provenanceFor(field: string): { source: string; note: string } {
+  return (
+    PROVENANCE[field] ?? { source: "Unknown source", note: "Stored report" }
+  );
+}
+
 function formatValue(value: string | number | null): string {
   if (value === null || value === undefined || value === "") return "Unknown";
   return String(value);
+}
+
+/**
+ * Risk observations (API_CONTRACT §4) always carry null values —
+ * there is nothing to compare. The contract's fixed sentence is
+ * rendered instead of a bare "Unknown" so the row states why:
+ * no validated risk findings exist for either token.
+ */
+function displayValue(
+  row: ComparisonFieldRow,
+  side: "a" | "b",
+): string {
+  const value = side === "a" ? row.value_a : row.value_b;
+  if (
+    row.field === "risk.observations" &&
+    row.value_a === null &&
+    row.value_b === null
+  ) {
+    return "No validated risk findings for either token";
+  }
+  return formatValue(value);
 }
 
 function differenceText(row: ComparisonFieldRow): string | null {
@@ -82,12 +180,18 @@ function FieldRow({
   row,
   nameA,
   nameB,
+  checkedA,
+  checkedB,
 }: {
   row: ComparisonFieldRow;
   nameA: string;
   nameB: string;
+  /** When each slot's stored report was checked (its created_at). */
+  checkedA: string | null;
+  checkedB: string | null;
 }) {
   const diff = differenceText(row);
+  const provenance = provenanceFor(row.field);
   return (
     <section
       aria-label={fieldLabel(row.field)}
@@ -97,6 +201,9 @@ function FieldRow({
         <h3 className="text-sm font-semibold text-fg">{fieldLabel(row.field)}</h3>
         <p className="mt-0.5 font-mono text-[11px] text-fg-faint break-all">
           {row.field}
+        </p>
+        <p className="mt-1 font-mono text-[11px] text-fg-faint">
+          Source: {provenance.source} — {provenance.note}
         </p>
         {diff && (
           <p className="mt-1 font-mono text-[11px] text-fg-muted">{diff}</p>
@@ -109,14 +216,21 @@ function FieldRow({
         <p
           className={cn(
             "font-mono text-sm break-words tabular-nums",
-            (row.value_a === null || row.value_a === "") && "text-fg-faint",
+            (row.value_a === null || row.value_a === "") &&
+              row.field !== "risk.observations" &&
+              "text-fg-faint",
           )}
         >
-          {formatValue(row.value_a)}
+          {displayValue(row, "a")}
         </p>
         {row.classification_a && (
           <p className="mt-0.5 font-mono text-[11px] text-fg-faint">
             {row.classification_a}
+          </p>
+        )}
+        {row.field !== "risk.observations" && checkedA && (
+          <p className="mt-0.5 font-mono text-[11px] text-fg-faint">
+            Checked {formatUtcShort(checkedA)}
           </p>
         )}
       </div>
@@ -127,14 +241,21 @@ function FieldRow({
         <p
           className={cn(
             "font-mono text-sm break-words tabular-nums",
-            (row.value_b === null || row.value_b === "") && "text-fg-faint",
+            (row.value_b === null || row.value_b === "") &&
+              row.field !== "risk.observations" &&
+              "text-fg-faint",
           )}
         >
-          {formatValue(row.value_b)}
+          {displayValue(row, "b")}
         </p>
         {row.classification_b && (
           <p className="mt-0.5 font-mono text-[11px] text-fg-faint">
             {row.classification_b}
+          </p>
+        )}
+        {row.field !== "risk.observations" && checkedB && (
+          <p className="mt-0.5 font-mono text-[11px] text-fg-faint">
+            Checked {formatUtcShort(checkedB)}
           </p>
         )}
       </div>
@@ -212,7 +333,14 @@ function SlotPicker({
     >
       <p className="text-sm leading-relaxed text-fg-muted">
         A comparison needs two completed investigations. Paste their
-        investigation ids — or open a report and choose{" "}
+        investigation ids — or{" "}
+        <Link
+          href="/history"
+          className="text-accent underline-offset-4 hover:underline"
+        >
+          pick two from history
+        </Link>{" "}
+        — or open a report and choose{" "}
         <span className="text-fg">“Compare with another token”</span>.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -265,24 +393,101 @@ export default function CompareView({
   const [loading, setLoading] = useState(
     () => Boolean(aId && bId && aId !== bId),
   );
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{
+    title: string;
+    message: string;
+  } | null>(null);
+  // The stored-comparison deep link (/compare?a=&b=) is shareable.
+  // Computed in render (same pattern as ShareInvestigation): the
+  // server render has no origin, so no link is rendered there.
+  const compareUrl = useMemo(() => {
+    if (typeof window === "undefined" || !aId || !bId) return "";
+    return `${window.location.origin}/compare?a=${encodeURIComponent(aId)}&b=${encodeURIComponent(bId)}`;
+  }, [aId, bId]);
 
-  // The fetch itself (pure: no setState). Slot headers are
-  // best-effort — the comparison is the deliverable; a failed header
-  // fetch falls back to the ids.
-  const fetchRecord = useCallback(async (a: string, b: string) => {
-    const record = await createComparison(a, b);
-    const [ra, rb] = await Promise.all([
-      fetchInvestigation(a).catch(() => null),
-      fetchInvestigation(b).catch(() => null),
-    ]);
-    return { record, invA: ra, invB: rb };
+  // One slot record, or null when the id is unknown
+  // (fetchInvestigation throws on 404). A store outage (503) is
+  // rethrown — it must not be misread as "unknown investigation".
+  const fetchSlot = useCallback(async (id: string) => {
+    try {
+      return await fetchInvestigation(id);
+    } catch (err) {
+      if (isStoreUnavailableError(err)) throw err;
+      return null;
+    }
   }, []);
 
-  const errorMessage = (err: unknown): string =>
-    isStoreUnavailableError(err)
-      ? err.message
-      : "That comparison couldn't be made. A comparison needs two completed investigation reports — a running or failed investigation can't be a slot, and the link may point at an investigation that no longer exists. Check both ids, or try again.";
+  // The fetch itself. The slots are validated FIRST (API_CONTRACT
+  // §4: unknown id → 404, running/failed/no-report → 400), so each
+  // of those states gets its own plain-language message. Only then
+  // is the comparison created — so a createComparison failure after
+  // two completed slots is the comparison endpoint itself being
+  // unavailable (404 until the Tier 1 backend merges), not an
+  // unknown or unfinished slot.
+  const runComparison = useCallback(
+    async (a: string, b: string) => {
+      setLoading(true);
+      setError(null);
+      setComparison(null);
+      try {
+        const [ra, rb] = await Promise.all([fetchSlot(a), fetchSlot(b)]);
+        if (!ra || !rb) {
+          setError({
+            title: "Could not find one of these investigations",
+            message:
+              "The link may point at an investigation that no longer exists, or an id may be mistyped. Check both ids, or pick two completed investigations from history.",
+          });
+          return;
+        }
+        if (ra.status === "running" || rb.status === "running") {
+          setError({
+            title: "One investigation is still running",
+            message:
+              "A comparison needs two completed reports. Wait until the running investigation finishes, then try again.",
+          });
+          return;
+        }
+        const failed = [ra, rb].find((inv) => inv.status === "failed");
+        if (failed) {
+          setError({
+            title: "One investigation failed",
+            message: failed.error
+              ? `That investigation failed: ${failed.error}. A failed investigation can't be compared — run a new investigation for the same mint instead.`
+              : "A failed investigation can't be a comparison slot. Run a new investigation for the same mint instead.",
+          });
+          return;
+        }
+        if (!ra.report || !rb.report) {
+          setError({
+            title: "One investigation has no report yet",
+            message:
+              "A comparison needs two completed investigation reports. Open each report to check it finished.",
+          });
+          return;
+        }
+        const record = await createComparison(a, b);
+        setComparison(record);
+        setInvA(ra);
+        setInvB(rb);
+      } catch (err) {
+        if (isStoreUnavailableError(err)) {
+          setError({
+            title: "The investigation store is unavailable",
+            message: err.message,
+          });
+        } else {
+          setError({
+            title: "Comparison isn't available right now",
+            message:
+              "The comparison service couldn't be reached — it answers 404 until the comparison endpoint lands in this deployment. Nothing was compared and no figures were invented. Try again later, or open the two reports directly.",
+          });
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [fetchSlot],
+  );
 
   useEffect(() => {
     if (!aId || !bId) return;
@@ -293,23 +498,19 @@ export default function CompareView({
     const b: string = bId;
     let cancelled = false;
     async function run() {
-      try {
-        const { record, invA: ra, invB: rb } = await fetchRecord(a, b);
-        if (cancelled) return;
-        setComparison(record);
-        setInvA(ra);
-        setInvB(rb);
-      } catch (err) {
-        if (!cancelled) setError(errorMessage(err));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+      // Yield once so no state update runs synchronously inside
+      // the effect body (react-hooks/set-state-in-effect): the
+      // fetch below is the effect's external-system sync, and its
+      // state updates land in the async callback.
+      await Promise.resolve();
+      if (cancelled) return;
+      await runComparison(a, b);
     }
     void run();
     return () => {
       cancelled = true;
     };
-  }, [aId, bId, fetchRecord]);
+  }, [aId, bId, runComparison]);
 
   const nameA =
     invA?.report?.identity?.name ??
@@ -319,6 +520,21 @@ export default function CompareView({
     invB?.report?.identity?.name ??
     comparison?.slot_b?.name ??
     (bId ? shortAddress(bId, 8, 8) : "Second");
+
+  // When each slot's stored report was checked — the provenance
+  // timestamp for every row (CoinGecko rows are data as of this
+  // check, never live; liquidity rows are the on-chain evidence
+  // from this same stored report).
+  const checkedA =
+    invA?.created_at ??
+    comparison?.slot_a?.created_at ??
+    comparison?.staleness?.slot_a_created_at ??
+    null;
+  const checkedB =
+    invB?.created_at ??
+    comparison?.slot_b?.created_at ??
+    comparison?.staleness?.slot_b_created_at ??
+    null;
 
   return (
     <div className="space-y-6">
@@ -332,6 +548,17 @@ export default function CompareView({
           the same way — otherwise the row says why they can&apos;t be
           compared.
         </p>
+        {compareUrl && (
+          <p className="mt-3">
+            <span className="inline-flex items-center gap-1 border border-line-strong px-2 py-1 text-sm text-fg">
+              Copy comparison link
+              <CopyButton value={compareUrl} label="Copy comparison link" />
+            </span>
+            <span className="ml-2 text-xs text-fg-faint">
+              This link re-opens the same two reports.
+            </span>
+          </p>
+        )}
       </div>
 
       {(!aId || !bId) && <SlotPicker aId={aId} bId={bId} />}
@@ -361,28 +588,16 @@ export default function CompareView({
 
       {aId && bId && aId !== bId && error && !loading && (
         <div className="border border-danger/40 p-4 sm:p-5">
-          <p className="text-sm font-medium text-danger">
-            Could not compare these investigations
-          </p>
+          <p className="text-sm font-medium text-danger">{error.title}</p>
           <p className="mt-1 text-sm leading-relaxed text-fg-muted">
-            {error}
+            {error.message}
           </p>
           <Button
             type="button"
             variant="outline"
             className="mt-3"
             onClick={() => {
-              setLoading(true);
-              setError(null);
-              setComparison(null);
-              void fetchRecord(aId, bId)
-                .then(({ record, invA: ra, invB: rb }) => {
-                  setComparison(record);
-                  setInvA(ra);
-                  setInvB(rb);
-                })
-                .catch((err: unknown) => setError(errorMessage(err)))
-                .finally(() => setLoading(false));
+              void runComparison(aId, bId);
             }}
           >
             Try again
@@ -440,6 +655,13 @@ export default function CompareView({
             <h2 className="font-mono text-label tracking-widest text-fg-faint uppercase">
               Compared fields
             </h2>
+            <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+              Market rows are CoinGecko data from each stored check —
+              not live. Liquidity rows are on-chain evidence from the
+              same stored reports. The two are different kinds of
+              measurement, and every row below is labelled with its
+              source and check time.
+            </p>
             {/* Desktop column heads; below lg the cards carry
                 their own A/B labels. */}
             <div className="mt-2 hidden grid-cols-[minmax(0,180px)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,200px)] gap-4 px-3 pb-2 font-mono text-label tracking-widest text-fg-faint uppercase lg:grid">
@@ -462,6 +684,8 @@ export default function CompareView({
                     row={row}
                     nameA={nameA}
                     nameB={nameB}
+                    checkedA={checkedA}
+                    checkedB={checkedB}
                   />
                 ))}
               </div>

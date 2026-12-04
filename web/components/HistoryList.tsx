@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Search } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowRight, Check, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -46,10 +47,40 @@ function verdictBadge(inv: InvestigationSummary) {
  * sizes here — this page is the findings index, and search matches
  * on reason text, so hiding the matched text on desktop would hide
  * why a row matched.
+ *
+ * Compare picker: each completed row carries a checkbox (outside
+ * the row link, so picking never navigates). Two picked rows enable
+ * "Compare selected", which goes to /compare?a=<id>&b=<id>.
  */
 export function HistoryList({ items }: { items: InvestigationSummary[] }) {
+  const router = useRouter();
   const [query, setQuery] = useState("");
   const [visible, setVisible] = useState(PAGE_SIZE);
+  // Compare-slot picker (Screen D entry from history): two COMPLETED
+  // investigations, picked here and compared at /compare?a=&b=.
+  // Selection is by investigation id, so it survives search and
+  // "Show more" paging. Only completed rows are selectable — a
+  // running or failed investigation cannot be a comparison slot
+  // (API_CONTRACT §4: 400), so those checkboxes stay disabled
+  // instead of failing at /compare.
+  const [selected, setSelected] = useState<string[]>([]);
+  const selectedItems = selected
+    .map((id) => items.find((inv) => inv.investigation_id === id))
+    .filter((inv): inv is InvestigationSummary => inv !== undefined);
+  function toggleSelect(id: string) {
+    setSelected((prev) =>
+      prev.includes(id)
+        ? prev.filter((s) => s !== id)
+        : prev.length >= 2
+          ? prev
+          : [...prev, id],
+    );
+  }
+  function compareSelected() {
+    if (selected.length !== 2) return;
+    const params = new URLSearchParams({ a: selected[0], b: selected[1] });
+    router.push(`/compare?${params.toString()}`);
+  }
   const q = query.trim().toLowerCase();
   const filtered =
     q === ""
@@ -90,6 +121,44 @@ export function HistoryList({ items }: { items: InvestigationSummary[] }) {
         </p>
       ) : (
         <>
+          {/* Compare-slot picker bar. Always visible while rows exist
+              so the picker is discoverable without selecting first;
+              the Compare button enables only once two completed
+              investigations are picked. */}
+          <div
+            aria-label="Compare investigations"
+            className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 border border-line bg-surface p-3"
+          >
+            <p className="text-sm text-fg-muted">
+              Compare — pick two completed investigations.
+            </p>
+            <span className="font-mono text-xs text-fg-faint tabular-nums">
+              {selected.length} of 2 selected
+              {selectedItems.length > 0
+                ? ` — ${selectedItems.map((inv) => shortAddress(inv.mint, 6, 4)).join(", ")}`
+                : ""}
+            </span>
+            <span className="ml-auto flex items-center gap-2">
+              {selected.length > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSelected([])}
+                >
+                  Clear
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                disabled={selected.length !== 2}
+                onClick={compareSelected}
+              >
+                Compare selected
+              </Button>
+            </span>
+          </div>
           <p className="mb-2 text-xs text-fg-faint">
             Showing {shown.length} of {filtered.length} investigation
             {filtered.length === 1 ? "" : "s"} (newest first)
@@ -99,11 +168,33 @@ export function HistoryList({ items }: { items: InvestigationSummary[] }) {
             . Historical findings — not current market conditions.
           </p>
           <ul className="divide-y divide-line border-y border-line">
-            {shown.map((inv) => (
-              <li key={inv.investigation_id}>
+            {shown.map((inv) => {
+              const isSelected = selected.includes(inv.investigation_id);
+              const selectable = inv.status === "completed";
+              return (
+              <li key={inv.investigation_id} className="flex items-start gap-2">
+                <button
+                  type="button"
+                  aria-pressed={isSelected}
+                  aria-label={
+                    selectable
+                      ? `Select ${shortAddress(inv.mint, 8, 8)} for comparison`
+                      : `Cannot compare ${shortAddress(inv.mint, 8, 8)} — only completed investigations can be compared`
+                  }
+                  title={
+                    selectable
+                      ? "Select for comparison"
+                      : "Only completed investigations can be compared"
+                  }
+                  disabled={!selectable}
+                  onClick={() => toggleSelect(inv.investigation_id)}
+                  className="mt-3.5 flex size-5 shrink-0 touch-manipulation items-center justify-center border border-line-strong text-transparent transition-colors hover:border-accent disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line-strong aria-pressed:border-accent aria-pressed:bg-accent/15 aria-pressed:text-accent"
+                >
+                  <Check className="size-3.5" aria-hidden />
+                </button>
                 <Link
                   href={`/investigations/${inv.investigation_id}`}
-                  className="group flex min-w-0 flex-col gap-1 py-3 transition-colors hover:bg-surface-2/50 sm:flex-row sm:items-center sm:gap-4 sm:px-2"
+                  className="group flex min-w-0 flex-1 flex-col gap-1 py-3 transition-colors hover:bg-surface-2/50 sm:flex-row sm:items-center sm:gap-4 sm:px-2"
                 >
                   <span className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="min-w-0 break-all font-mono text-sm group-hover:underline group-hover:underline-offset-4">
@@ -130,7 +221,8 @@ export function HistoryList({ items }: { items: InvestigationSummary[] }) {
                   )}
                 </Link>
               </li>
-            ))}
+              );
+            })}
           </ul>
           {visible < filtered.length && (
             <Button
