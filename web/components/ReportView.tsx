@@ -615,7 +615,7 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
         observation.classification !== "UNAVAILABLE" &&
         observation.boundary_liquidity_usd !== null,
     );
-  const selectedPool = measuredPair?.pool ?? null;
+  const selectedPool = pools.find((pool) => pool.measurable_candidate) ?? null;
   const generatedAt = report.generated_at_utc;
   const market = report.market.find((item) =>
     selectedPool ? item.pool === selectedPool.address : false,
@@ -931,8 +931,9 @@ export function ReportView({
   const measuredPool = measuredPair?.pool ?? null;
   const measuredObs = measuredPair?.observation ?? null;
   const hasUsableMeasurement = measuredPair !== undefined;
+  const selectedCandidate = pools.find((pool) => pool.measurable_candidate) ?? null;
   const market = report.market.find((item) =>
-    measuredPool ? item.pool === measuredPool.address : false,
+    selectedCandidate ? item.pool === selectedCandidate.address : false,
   ) ?? null;
   const generatedAt = report.generated_at_utc;
   const measuredPoolAddresses = new Set(
