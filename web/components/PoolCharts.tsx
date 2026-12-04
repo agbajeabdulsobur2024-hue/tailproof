@@ -432,11 +432,12 @@ function MeasuredDonut({
           <Badge variant="info">OBSERVED</Badge>
         </p>
         <p className="mt-1 text-sm leading-relaxed text-fg-muted">
-          <strong className="font-semibold text-fg">One pool measured</strong>{" "}
-          — the {measured === 1 ? "single measurable pool" : "measurable pools"}.
-          The other {total - measured} were identified only. The donut
-          is the whole story at a glance: one amber segment, the rest
-          grey.
+          <strong className="font-semibold text-fg">
+            {measured === 0 ? "No pools measured" : `${measured} ${measured === 1 ? "pool" : "pools"} measured`}
+          </strong>{" "}
+          — {total - measured} were identified but have no usable measurement.
+          The donut distinguishes measured pools from identified-only pools;
+          the count is OBSERVED, not a liquidity classification.
         </p>
       </div>
     </div>
