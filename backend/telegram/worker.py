@@ -145,7 +145,14 @@ class BackendClient:
     """
 
     def __init__(self, base_url: str, *, request_fn=None) -> None:
-        self._base_url = base_url.rstrip("/")
+        # Railway's private domain is often supplied bare
+        # (``tailproof.railway.internal``); urllib rejects a URL with
+        # no scheme, so default to http:// and leave an explicit
+        # scheme (https://) untouched.
+        base_url = base_url.strip().rstrip("/")
+        if "://" not in base_url:
+            base_url = "http://" + base_url
+        self._base_url = base_url
         self._request = request_fn or self._default_request
 
     def _default_request(self, method: str, path: str, payload: dict | None):

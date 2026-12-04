@@ -21,6 +21,7 @@ in-memory, and the LLM is unconfigured (deterministic fallback).
 from __future__ import annotations
 
 import time
+import urllib.request
 
 import pytest
 
@@ -182,3 +183,40 @@ def test_full_conversation_against_real_api(live):
         assert resp.status_code == 200
         entries = resp.json()["entries"]
         assert len(entries) >= 2, entries
+
+
+def test_backend_client_prepends_http_when_base_has_no_scheme(monkeypatch):
+    """Regression: a bare Railway private domain must not kill the
+    worker at startup. ``TAILPROOF_API_BASE_URL`` was once set to
+    ``tailproof.railway.internal`` (no scheme); ``urllib`` rejected
+    ``tailproof.railway.internal/health`` with ``ValueError: unknown
+    url type`` and the worker died in its startup ``health()`` call.
+    BackendClient now prepends ``http://``; an explicit ``https://``
+    is left untouched."""
+    seen: dict[str, str] = {}
+
+    class _FakeResponse:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            return b'{"ok": true}'
+
+    def _capture(request, timeout=None):
+        seen["url"] = request.full_url
+        return _FakeResponse()
+
+    monkeypatch.setattr(urllib.request, "urlopen", _capture)
+
+    schemeless = BackendClient("tailproof.railway.internal")
+    assert schemeless.health() == {"ok": True}
+    assert seen["url"] == "http://tailproof.railway.internal/health"
+
+    secure = BackendClient("https://api.example.com/")
+    assert secure.health() == {"ok": True}
+    assert seen["url"] == "https://api.example.com/health"
