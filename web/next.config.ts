@@ -55,6 +55,18 @@ const nextConfig: NextConfig = {
         source: "/api/assistant",
         destination: `${API_INTERNAL_URL}/api/assistant`,
       },
+      // Screen D (Phase E): comparison endpoints. Same-origin
+      // rewrite as the rest — the browser never calls the backend
+      // directly. Implemented by the Tier 1 backend worker
+      // (POST /api/comparisons, GET /api/comparisons/{id}).
+      {
+        source: "/api/comparisons",
+        destination: `${API_INTERNAL_URL}/api/comparisons`,
+      },
+      {
+        source: "/api/comparisons/:id",
+        destination: `${API_INTERNAL_URL}/api/comparisons/:id`,
+      },
     ];
   },
 };

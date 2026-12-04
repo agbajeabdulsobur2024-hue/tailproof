@@ -17,6 +17,22 @@ export const metadata: Metadata = {
   title: "Tailproof — Solana token intelligence",
   description:
     "Evidence-backed Solana token investigations: identity, pools, market activity, liquidity, and on-chain evidence — with the sources shown, not just the conclusions.",
+  // Share-link previews (Phase E share-link feature): a shared
+  // investigation URL renders this card. Per-investigation titles
+  // are set by generateMetadata on the investigation route; this
+  // is the fallback for the home page and any unresolvable id.
+  openGraph: {
+    title: "Tailproof — Solana token intelligence",
+    description:
+      "Evidence-backed Solana token investigations: identity, pools, market activity, liquidity, and on-chain evidence — with the sources shown, not just the conclusions.",
+    type: "website",
+  },
+  twitter: {
+    card: "summary",
+    title: "Tailproof — Solana token intelligence",
+    description:
+      "Evidence-backed Solana token investigations: identity, pools, market activity, liquidity, and on-chain evidence — with the sources shown, not just the conclusions.",
+  },
 };
 
 /**

@@ -159,3 +159,69 @@ export const INSUFFICIENT_EVIDENCE = "INSUFFICIENT EVIDENCE";
 export function isPlainLanguageSummary(report: CheckReport | null): boolean {
   return report !== null && report.verdict !== INSUFFICIENT_EVIDENCE;
 }
+
+/* ------------------------------------------------------------------ */
+/* /compare — Screen D (Phase E, compare-design.md §§4–5).             */
+/*                                                                     */
+/* The contract below is the specified backend contract                */
+/* (POST /api/comparisons, GET /api/comparisons/{id}); the Tier 1      */
+/* backend worker implements it on its own branch. Fields the          */
+/* backend does not return are optional here so the UI renders         */
+/* defensively — never invented, never zero-filled.                    */
+/* ------------------------------------------------------------------ */
+
+/** Comparability of one field row: `yes` / `partial` / `no`. */
+export type Comparability = "yes" | "partial" | "no";
+
+/** One field-comparison row (compare-design §4.2). Values are the
+ *  backend's display strings/numbers, or null when absent. */
+export interface ComparisonFieldRow {
+  field: string;
+  label?: string | null;
+  value_a: string | number | null;
+  value_b: string | number | null;
+  comparable: Comparability;
+  comparability_reason: string | null;
+  classification_a: string | null;
+  classification_b: string | null;
+  difference: "higher" | "lower" | "equal" | "not-comparable" | null;
+}
+
+/** One comparison slot: the investigation behind a column. */
+export interface ComparisonSlot {
+  investigation_id: string;
+  mint: string | null;
+  name: string | null;
+  symbol: string | null;
+  created_at: string | null;
+  verdict?: string | null;
+}
+
+/** Staleness of the two slot reports (Tier 1 backend/comparison.py:
+ *  a slot older than 24h makes the comparison `partial`). */
+export interface ComparisonStaleness {
+  slot_a_created_at: string | null;
+  slot_b_created_at: string | null;
+  slot_a_age_hours: number | null;
+  slot_b_age_hours: number | null;
+  slot_a_stale: boolean;
+  slot_b_stale: boolean;
+  note: string | null;
+}
+
+/** A stored comparison record (compare-design §4.1). */
+export interface Comparison {
+  comparison_id: string;
+  slot_a_investigation_id: string;
+  slot_b_investigation_id: string;
+  created_at: string | null;
+  updated_at?: string | null;
+  basis: string;
+  status: "complete" | "partial";
+  field_comparisons: ComparisonFieldRow[];
+  difference_summary: string | null;
+  comparability_warnings: string[];
+  staleness?: ComparisonStaleness | null;
+  slot_a?: ComparisonSlot | null;
+  slot_b?: ComparisonSlot | null;
+}

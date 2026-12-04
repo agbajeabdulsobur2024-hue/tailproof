@@ -12,6 +12,7 @@
  */
 import type {
   AssistantResponse,
+  Comparison,
   HealthResponse,
   Investigation,
   InvestigationSummary,
@@ -103,6 +104,54 @@ export async function fetchRecentInvestigations(
     cache: "no-store",
   });
   return json<InvestigationSummary[]>(res);
+}
+
+/**
+ * /compare (Phase E, compare-design §5): create a comparison from
+ * two completed investigation ids. 400 when either id is not a
+ * completed investigation — parseError turns that into the generic
+ * plain-language message; the call site renders its own specific
+ * text for a non-completed slot.
+ *
+ * The Tier 1 backend wraps every comparison response in the shared
+ * {data, meta} envelope (roadmap 1.3); unwrap `data` here so the
+ * view only ever sees the record. A bare record is still accepted,
+ * so a local mock stub without the envelope keeps working.
+ */
+export async function createComparison(
+  investigationAId: string,
+  investigationBId: string,
+): Promise<Comparison> {
+  const res = await fetch("/api/comparisons", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      investigation_a_id: investigationAId,
+      investigation_b_id: investigationBId,
+    }),
+  });
+  return unwrapComparison(await json<unknown>(res));
+}
+
+/** Retrieve a stored comparison by id. */
+export async function fetchComparison(id: string): Promise<Comparison> {
+  const res = await fetch(`/api/comparisons/${encodeURIComponent(id)}`, {
+    cache: "no-store",
+  });
+  return unwrapComparison(await json<unknown>(res));
+}
+
+function unwrapComparison(body: unknown): Comparison {
+  if (
+    body !== null &&
+    typeof body === "object" &&
+    "data" in body &&
+    (body as { data: unknown }).data !== null &&
+    typeof (body as { data: unknown }).data === "object"
+  ) {
+    return (body as { data: Comparison }).data;
+  }
+  return body as Comparison;
 }
 
 export async function sendAssistantMessage(body: {

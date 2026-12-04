@@ -6,6 +6,7 @@ import { ArrowLeft, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { AssistantPanel } from "@/components/AssistantPanel";
 import { ReportHeader, ReportView } from "@/components/ReportView";
+import { ShareInvestigation } from "@/components/ShareInvestigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -341,6 +342,30 @@ export default function InvestigationPage({ id }: { id: string }) {
               className={cn(mobileView !== "report" && "hidden lg:block")}
             >
               <ReportHeader investigation={inv} />
+            </div>
+          )}
+
+          {inv.status === "completed" && (
+            /* Screen D entry (Phase E): the comparison needs a
+               second completed investigation, and history selection
+               is a follow-up gated on the tracked history files
+               landing — so this entry lands on /compare with this
+               report as slot A and a picker for slot B. The share
+               action sits beside it: stable link + plain-text
+               summary (the Blinks alternative). */
+            <div
+              className={cn(
+                "space-y-3",
+                mobileView !== "report" && "hidden lg:block",
+              )}
+            >
+              <Link
+                href={`/compare?a=${inv.investigation_id}`}
+                className="inline-flex min-h-11 touch-manipulation items-center border border-line-strong px-3 py-2 text-sm text-fg hover:border-accent hover:text-accent"
+              >
+                Compare with another token
+              </Link>
+              <ShareInvestigation investigation={inv} />
             </div>
           )}
 
