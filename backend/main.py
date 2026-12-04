@@ -25,6 +25,18 @@ Endpoints (the frontend builds against exactly this surface):
   ``{"investigation_id", "status": "running"}`` immediately.
   Investigations take ~24 s+ live; the run happens in a background
   thread and the request never blocks. Invalid mint → 422.
+  The CoinGecko budget breaker is ENFORCED on every
+  investigation start (BRK-2026-12-04-01, reconciled
+  BRK-2026-12-04-02): the gate runs in the worker thread
+  immediately before the engine is invoked. Unknown usage or
+  usage at/above 90% of the monthly allowance refuses the
+  CoinGecko SPEND, not the investigation — the record is created
+  and reaches a terminal ``failed`` state carrying the breaker's
+  plain-language reason, with zero CoinGecko calls made and the
+  engine never invoked. The same gate covers the assistant's
+  ``investigate_token`` tool — both share the
+  ``start_investigation`` starter, so no entry point can bypass
+  the breaker.
 - ``GET /api/investigations/{id}`` → the investigation record
   (``running`` | ``completed`` | ``failed``); 404 when unknown.
   Report fields are present only when completed; ``error`` only
@@ -47,10 +59,10 @@ Endpoints (the frontend builds against exactly this surface):
   unknown. ``GET /api/comparisons`` → recent comparisons,
   newest first (``?limit=`` default 20, max 100). Both return
   the response-contract envelope. Comparison ``meta`` carries
-  the cached CoinGecko budget status (reported only — the
-  circuit-breaker is NOT enforced on any endpoint in Tier 1;
-  enforcement wiring into ``POST /api/investigate`` is a
-  recorded follow-up).
+  the cached CoinGecko budget status (reported only — a
+  comparison spends no CoinGecko calls, so the breaker does
+  not gate it; enforcement applies to investigation starts,
+  BRK-2026-12-04-01).
 - ``GET /api/investigations/{id}/transcript`` → the stored
   per-investigation transcript ``{"investigation_id", "entries",
   "truncated"}`` (superseded entries excluded, seq ascending);
@@ -80,7 +92,11 @@ from pydantic import BaseModel, Field
 
 from backend import __version__
 from backend.assistant import handle_assistant
-from backend.circuit_breaker import check_coingecko_budget
+from backend.circuit_breaker import (
+    BudgetRefused,
+    check_coingecko_budget,
+    enforce_coingecko_budget,
+)
 from backend.comparison import (
     ComparisonError,
     build_comparison,
@@ -228,6 +244,16 @@ def _plain_investigation_error(exc: BaseException) -> str:
     is the generic kind.
     """
     message = str(exc) or ""
+    if isinstance(exc, BudgetRefused):
+        # Budget refusal (BRK-2026-12-04-02): the CoinGecko spend
+        # was refused, not the investigation — the record exists
+        # and carries the breaker's own plain-language reason
+        # (written for users; it contains no internals), plus
+        # what still works.
+        return (
+            f"{exc} Past investigations and their reports are "
+            "still available."
+        )
     if "not a discovered base-side pool" in message:
         return (
             "That pool wasn't found among this token's discovered "
@@ -391,6 +417,22 @@ def create_app(
                 }))
 
     def start_investigation(mint: str, pool: str | None = None) -> dict:
+        # CoinGecko budget breaker (BRK-2026-12-04-01, reconciled
+        # BRK-2026-12-04-02): the single choke point for every
+        # investigation start — the /api/investigate endpoint AND
+        # the assistant's investigate_token tool share this
+        # starter, so no entry point can bypass the gate by
+        # calling the starter directly. The gate runs in the
+        # worker thread immediately before the engine is invoked
+        # (see _work): unknown usage or usage at/above 90% of
+        # the monthly allowance refuses the CoinGecko SPEND, not
+        # the investigation — the record is created and reaches
+        # a terminal "failed" state with the breaker's
+        # plain-language reason, and no CoinGecko call is made.
+        # Refusing before the record existed made the whole
+        # product unusable whenever usage was unknown (the
+        # production usage cache starts empty); the REFUSE
+        # policy for CoinGecko spend is unchanged.
         record = new_investigation(mint, pool)
         store.save_investigation(record)
         investigation_id = record["investigation_id"]
@@ -407,6 +449,24 @@ def create_app(
             outcome: dict = {}
 
             def _work() -> None:
+                # Budget gate (BRK-2026-12-04-02): the engine is
+                # never invoked while the breaker refuses — the
+                # refusal is recorded as the run's error, so the
+                # record reaches "failed" with the plain-language
+                # reason instead of the endpoint 503ing with no
+                # record. Zero CoinGecko calls are spent here:
+                # the check reads the cache only.
+                try:
+                    enforce_coingecko_budget(config)
+                except BudgetRefused as exc:
+                    logger.warning(json.dumps({
+                        "event": "investigation_refused_budget",
+                        "investigation_id": investigation_id,
+                        "mint": mint,
+                        "reason": str(exc),
+                    }))
+                    outcome["error"] = exc
+                    return
                 try:
                     outcome["fields"] = runner(mint, pool)
                 except BaseException as exc:  # noqa: BLE001 - the

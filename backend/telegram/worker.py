@@ -136,6 +136,17 @@ class BackendError(RuntimeError):
     """A call to the Tailproof backend failed."""
 
 
+class BudgetRefusedError(BackendError):
+    """The backend refused an investigation on CoinGecko budget.
+
+    Raised when ``POST /api/investigate`` answers 503 with a
+    CoinGecko budget reason (unknown usage, or usage at/above
+    90% of the monthly allowance). Distinct from a generic
+    backend failure so the worker can send the honest refusal
+    instead of "the backend didn't respond".
+    """
+
+
 class BackendClient:
     """HTTP client for the Tailproof backend (stdlib urllib).
 
@@ -196,6 +207,19 @@ class BackendClient:
                 "invalid mint: "
                 + str(payload.get("detail", "not a valid mint address"))
             )
+        if status == 503:
+            # A budget refusal carries the breaker's
+            # plain-language reason in `detail` (it always starts
+            # with "CoinGecko usage"). Surface it distinctly so
+            # the caller can answer honestly instead of reporting
+            # a generic backend failure. Any other 503 is a store
+            # or service failure.
+            detail = payload.get("detail")
+            if isinstance(detail, str) and detail.startswith(
+                "CoinGecko usage"
+            ):
+                raise BudgetRefusedError(detail)
+            raise BackendError(f"/api/investigate returned {status}")
         if status != 202:
             raise BackendError(f"/api/investigate returned {status}")
         return str(payload["investigation_id"])
@@ -609,7 +633,14 @@ class TelegramWorker:
                         f"{minutes} minute(s).",
                     )
                     return
-        allowed, refusal = gate_investigation(chat_id, self._config)
+        # The global budget gate consults the API's /health via
+        # this worker's backend client (the API's cache is the
+        # source of truth for usage — see
+        # backend/telegram/budget.py). The API enforces the same
+        # breaker again on POST /api/investigate as the backstop.
+        allowed, refusal = gate_investigation(
+            chat_id, self._config, backend=self._backend
+        )
         if not allowed:
             self._send(chat_id, refusal or NOT_AVAILABLE_TEXT)
             return
@@ -638,6 +669,19 @@ class TelegramWorker:
         )
         try:
             investigation_id = self._backend.investigate(mint)
+        except BudgetRefusedError as exc:
+            # Race backstop: the gate allowed (fresh /health
+            # read) but the API's cache expired before the
+            # investigate call, so the API refused. The reason
+            # is plain language — send it, don't claim the
+            # backend didn't respond.
+            logger.warning(json.dumps({
+                "event": "telegram_investigate_refused_budget",
+                "chat_id": chat_id,
+                "error": str(exc),
+            }))
+            self._send(chat_id, str(exc))
+            return
         except BackendError as exc:
             logger.warning(json.dumps({
                 "event": "telegram_investigate_failed",

@@ -94,7 +94,10 @@ class FakeBackend:
         self._next = 0
 
     def health(self):
-        return {"status": "ok"}
+        # The worker's budget gate reads usage from the API's
+        # /health (BRK-2026-12-04-01): a known usage below the
+        # 90% breaker threshold, so happy-path tests are allowed.
+        return {"status": "ok", "coingecko": {"used": 100, "limit": 500000}}
 
     def investigate(self, mint):
         self.investigate_calls.append(mint)
@@ -271,17 +274,15 @@ def test_channel_post_unknown_command_ignored(channel_env):
     assert backend.investigate_calls == []
 
 
-def test_channel_post_investigate_refused_when_budget_unknown(
-    channel_env, monkeypatch
-):
-    from backend.telegram import budget as budget_module
-
+def test_channel_post_investigate_refused_when_budget_unknown(channel_env):
+    # BRK-2026-12-04-01: the gate reads the API's /health, not the
+    # in-process breaker — an exhausted usage there refuses, and
+    # the refusal is published to the channel (not the requester).
     worker, transport, backend, _ = channel_env
-    monkeypatch.setitem(
-        sys.modules,
-        "backend.circuit_breaker",
-        FakeBreaker(budget_allowed=False),
-    )
+    backend.health = lambda: {
+        "status": "ok",
+        "coingecko": {"used": 480000, "limit": 500000},
+    }
     worker.handle_update(_channel_post(CHANNEL_ID, f"/investigate {MINT}"))
     assert backend.investigate_calls == []
     published = transport.sent_to(CHANNEL_ID)

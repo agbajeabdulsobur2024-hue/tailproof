@@ -24,13 +24,25 @@ Contract (the Telegram worker codes against exactly this):
   window (1 hour). ``retry_after_s`` is 0 when allowed, else the
   seconds until the oldest call in the window expires.
 
-Wiring status (Tier 1): the breaker is used to REPORT budget
-status in the new comparison endpoints' ``meta`` only. It is
-NOT wired into ``POST /api/investigate`` — enforcement wiring
-there is a recorded follow-up (see the register entry
-PHE-2026-12-04-02), because blocking investigations changes
-live behaviour and belongs with the Telegram/API rollout that
-needs it.
+Wiring status (Tier 1 + breaker wiring, 4 Dec 2026; reconciled
+BRK-2026-12-04-02): the breaker is used to REPORT budget status
+in the comparison endpoints' ``meta`` and to ENFORCE it in
+``start_investigation`` (``backend/main.py``) — every
+investigation start (the ``POST /api/investigate`` endpoint and
+the assistant's ``investigate_token`` tool, which share that
+starter) passes through :func:`enforce_coingecko_budget`
+immediately before the engine is invoked. A refusal raises
+:class:`BudgetRefused` before the engine runs and before any
+CoinGecko call is made; the investigation record is still
+created and reaches a terminal ``failed`` state carrying the
+breaker reason — the breaker refuses the CoinGecko SPEND, not
+the investigation (founder nuance 4 Dec 2026: an unknown budget
+must not make the whole product unusable). The refusal is
+honest (the breaker reason), never an invented result. The
+Telegram worker gates first via ``backend/telegram/budget.py``
+(which consults the API's /health for the cached usage — the
+worker's own process has no live usage source) and the API
+enforces again as the backstop.
 """
 
 from __future__ import annotations
@@ -54,6 +66,18 @@ _RATE_WINDOW_S = 3600.0
 _rate_lock = threading.Lock()
 # caller_key -> deque of monotonic timestamps of allowed calls.
 _rate_calls: dict[str, deque] = {}
+
+
+class BudgetRefused(RuntimeError):
+    """Raised when the CoinGecko budget breaker refuses new spend.
+
+    Carries the breaker's plain-language reason (unknown usage,
+    or usage at/above 90% of the monthly allowance). Raised
+    BEFORE any investigation record is created and before any
+    CoinGecko call is made, so a refusal never spends and never
+    leaves an orphaned record. Callers surface the reason
+    honestly; they never invent a result in its place.
+    """
 
 
 def check_coingecko_budget(config) -> dict:
@@ -124,6 +148,26 @@ def check_coingecko_budget(config) -> dict:
             "monthly allowance."
         ),
     }
+
+
+def enforce_coingecko_budget(config) -> dict:
+    """Enforce the budget gate, or raise :class:`BudgetRefused`.
+
+    Returns the allowed check result (``{"allowed": True, ...}``)
+    when usage is known and below 90% of the monthly allowance.
+    Otherwise raises :class:`BudgetRefused` with the breaker's
+    plain-language reason — before any spend. This is the
+    enforcement entry point for investigation starts: every
+    caller that can spend CoinGecko calls goes through it, so
+    no entry point can bypass the breaker by calling the engine
+    starter directly. Callers that start investigations record
+    the refusal as the run's terminal state (see
+    ``backend/main.py``); the spend stays refused.
+    """
+    result = check_coingecko_budget(config)
+    if not result["allowed"]:
+        raise BudgetRefused(result["reason"])
+    return result
 
 
 def check_caller_rate(caller_key: str, limit_per_hour: int) -> dict:

@@ -7,6 +7,8 @@ unhandled 500. Validation errors (422/404) still surface unchanged.
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -35,6 +37,15 @@ class _DeadStore:
 
 @pytest.fixture
 def dead_client():
+    # Breaker enforcement (BRK-2026-12-04-01): POST /api/investigate
+    # refuses when CoinGecko usage is unknown. Seed a known usage
+    # so the request reaches the store and the store failure — not
+    # the breaker — is what the test exercises.
+    from backend.engine import _key_cache, _key_cache_lock
+
+    with _key_cache_lock:
+        _key_cache["value"] = {"used": 4723, "limit": 500000}
+        _key_cache["at"] = time.monotonic()
     app = create_app(store=_DeadStore())
     return TestClient(app, raise_server_exceptions=False)
 

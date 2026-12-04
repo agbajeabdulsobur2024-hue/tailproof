@@ -71,6 +71,15 @@ def client(tmp_path, monkeypatch):
         "backend.main.get_coingecko_usage_live",
         lambda config: {"used": 4723, "limit": 500000},
     )
+    # Breaker enforcement (BRK-2026-12-04-01): POST /api/investigate
+    # refuses when CoinGecko usage is unknown. Seed the engine's
+    # usage cache with the same value this fixture's live mock
+    # returns, so the request reaches the runner.
+    from backend.engine import _key_cache, _key_cache_lock
+
+    with _key_cache_lock:
+        _key_cache["value"] = {"used": 4723, "limit": 500000}
+        _key_cache["at"] = time.monotonic()
     store = MemoryStore()
     app = create_app(
         config=_test_config(tmp_path),

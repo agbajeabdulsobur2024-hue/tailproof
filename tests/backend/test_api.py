@@ -130,6 +130,15 @@ def client(tmp_path, monkeypatch):
         "backend.main.get_coingecko_usage_live",
         lambda config: {"used": 4723, "limit": 500000},
     )
+    # Breaker enforcement (BRK-2026-12-04-01): POST /api/investigate
+    # refuses when CoinGecko usage is unknown. Seed the engine's
+    # usage cache with the same value this fixture's live mock
+    # returns, so the request reaches the runner.
+    from backend.engine import _key_cache, _key_cache_lock
+
+    with _key_cache_lock:
+        _key_cache["value"] = {"used": 4723, "limit": 500000}
+        _key_cache["at"] = time.monotonic()
     store = MemoryStore()
     app = create_app(
         config=_test_config(tmp_path),
@@ -187,6 +196,15 @@ def test_health_reports_coingecko_unavailable_not_faked(client, monkeypatch):
     The stub raises if invoked, so a live /key call would fail this
     test outright — the default /health must not make one.
     """
+    # The shared client fixture seeds a known usage (so its
+    # investigate calls reach the runner); this test needs the
+    # opposite precondition — an empty cache — so /health reports
+    # unavailable, never a faked value.
+    from backend.engine import _key_cache, _key_cache_lock
+
+    with _key_cache_lock:
+        _key_cache["value"] = None
+        _key_cache["at"] = 0.0
 
     def _raise_if_called(config):
         raise AssertionError("live CoinGecko /key call from /health")
@@ -342,6 +360,15 @@ def test_investigation_terminal_save_failure_is_logged_and_reconciled(
         "backend.main.get_coingecko_usage_live",
         lambda config: {"used": 4723, "limit": 500000},
     )
+    # Breaker enforcement (BRK-2026-12-04-01): POST /api/investigate
+    # refuses when CoinGecko usage is unknown. Seed the engine's
+    # usage cache with the same value this test's live mock returns,
+    # so the request reaches the runner.
+    from backend.engine import _key_cache, _key_cache_lock
+
+    with _key_cache_lock:
+        _key_cache["value"] = {"used": 4723, "limit": 500000}
+        _key_cache["at"] = time.monotonic()
     # The reconciliation log is INFO; capture it.
     caplog.set_level(logging.INFO, logger="tailproof.backend")
     store = _FlakySaveStore()
@@ -422,6 +449,15 @@ def test_investigation_timeout_reaches_terminal_failed_state(
         "backend.main.get_coingecko_usage_live",
         lambda config: {"used": 4723, "limit": 500000},
     )
+    # Breaker enforcement (BRK-2026-12-04-01): POST /api/investigate
+    # refuses when CoinGecko usage is unknown. Seed the engine's
+    # usage cache with the same value this test's live mock returns,
+    # so the request reaches the runner.
+    from backend.engine import _key_cache, _key_cache_lock
+
+    with _key_cache_lock:
+        _key_cache["value"] = {"used": 4723, "limit": 500000}
+        _key_cache["at"] = time.monotonic()
     monkeypatch.setattr("backend.main.INVESTIGATION_TIMEOUT_S", 0.5)
 
     def _never_returns(mint, pool):

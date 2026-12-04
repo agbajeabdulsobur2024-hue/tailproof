@@ -56,7 +56,10 @@ class FakeBackend:
         self._next = 0
 
     def health(self):
-        return {"status": "ok"}
+        # The worker's budget gate reads usage from the API's
+        # /health (BRK-2026-12-04-01): a known usage below the
+        # 90% breaker threshold, so happy-path tests are allowed.
+        return {"status": "ok", "coingecko": {"used": 100, "limit": 500000}}
 
     def investigate(self, mint):
         self._next += 1
