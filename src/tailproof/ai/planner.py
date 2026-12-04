@@ -137,10 +137,9 @@ class PlanContext:
     comparison_slots: tuple[str | None, str | None] | None = None
     allow_investigate: bool = True
     # False in the deterministic path: it only reads stored
-    # reports and never starts an engine run (the deterministic
-    # path must not spend live CoinGecko calls under the freeze,
-    # and it never started runs before this change). True in the
-    # LLM path, where investigate_token is offered to the model.
+    # reports and never starts an engine run (and so spends no
+    # live CoinGecko calls). True in the LLM path, where
+    # investigate_token is offered to the model.
     execute_investigations: bool = True
     category_tools: dict[str, tuple[str, ...]] = field(default_factory=dict)
     available_tools: frozenset[str] = frozenset()

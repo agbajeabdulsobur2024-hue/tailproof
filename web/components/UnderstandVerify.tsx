@@ -52,7 +52,7 @@ import { cn } from "@/lib/utils";
  * market observations (CoinGecko) are visibly distinct from
  * independently verified on-chain evidence (Solana RPC + vault
  * walk) and are never stated as the same kind of fact. No provider
- * is substituted; no live calls (the freeze stands).
+ * is substituted; rendering a stored report makes no live calls.
  */
 
 export type UnderstandVerifyMode = "understand" | "verify";
