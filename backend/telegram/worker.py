@@ -17,6 +17,20 @@ Rate limits: every new investigation passes through
 CoinGecko budget + per-chat hourly limit). If the budget is
 unknown, the worker refuses instead of burning allowance.
 
+Channels (TEL-2026-12-04-05): a channel owner adds the bot as a
+channel admin with permission to post, and links the channel's
+discussion group. Members request investigations in the group
+(``/investigate``); the worker publishes the completed result
+to the channel and confirms in the group. Admins may also post
+``/investigate`` directly in the channel. Requests are never
+restricted to the owner or admins — but every request is
+attributed, and the per-user (in groups), per-group, and
+per-channel hourly limits apply on top of the global budget
+gate, so one channel cannot exhaust the shared allowance.
+Only completed results are published to a channel; failures,
+timeouts, and refusals go to the requesting chat, never to
+the channel. Follow-up questions stay in the requesting chat.
+
 Capabilities that do not exist yet (comparison, monitoring,
 historical comparison, risk findings) answer "not available",
 never improvise.
@@ -39,13 +53,23 @@ import urllib.request
 from backend.config import load_backend_config
 from backend.store import create_store
 from backend.telegram.bot_api import BotApi, TelegramApiError
-from backend.telegram.budget import gate_investigation
+from backend.telegram.budget import (
+    TELEGRAM_CHANNEL_INVESTIGATIONS_PER_HOUR,
+    TELEGRAM_USER_INVESTIGATIONS_PER_HOUR,
+    check_channel_rate,
+    check_user_rate,
+    gate_investigation,
+)
 from backend.telegram.formatter import (
     format_alert,
     format_assistant_reply,
+    format_channel_publication,
     format_evidence_links,
+    format_group_publish_notice,
     format_investigation_summary,
+    request_attribution,
     split_text,
+    web_report_url,
 )
 from backend.telegram.session import (
     GROUP_CHAT_TYPES,
@@ -67,6 +91,9 @@ HELP_TEXT = (
     "for example \"What's happening with its liquidity?\" — "
     "follow-ups use the current investigation, no need to "
     "repeat the mint.\n\n"
+    "Channel owners: add me to your channel as an admin and link "
+    "its discussion group — investigations requested in the "
+    "group are published to the channel for everyone.\n\n"
     "Comparison and monitoring are not available yet."
 )
 
@@ -297,6 +324,7 @@ class TelegramWorker:
         config=None,
         compare_available: bool = False,
         bot_username: str | None = None,
+        bot_id: int | None = None,
     ) -> None:
         self._bot = bot_api
         self._backend = backend
@@ -305,6 +333,7 @@ class TelegramWorker:
         self._config = config
         self._compare_available = compare_available
         self._bot_username = bot_username
+        self._bot_id = bot_id
 
     # -- sending ------------------------------------------------------------
 
@@ -358,6 +387,8 @@ class TelegramWorker:
         try:
             if "message" in update:
                 self._handle_message(update["message"])
+            elif "channel_post" in update:
+                self._handle_channel_post(update["channel_post"])
             elif "callback_query" in update:
                 self._handle_callback(update["callback_query"])
         except Exception as exc:  # noqa: BLE001 - loop must survive
@@ -403,10 +434,53 @@ class TelegramWorker:
         # Strip a "@BotUsername" mention so "/investigate@Bot ..." parses.
         if self._bot_username:
             text = text.replace(f"@{self._bot_username}", "").strip()
+        sender = message.get("from") or {}
         if text.startswith("/"):
-            self._handle_command(chat_id, chat_type, text)
+            self._handle_command(
+                chat_id,
+                chat_type,
+                text,
+                sender=sender,
+                source_label=chat.get("title"),
+            )
             return
         self._handle_followup(chat_id, chat_type, text)
+
+    def _handle_channel_post(self, post: dict) -> None:
+        """Route one ``channel_post`` update (a post in a channel
+        where the bot is an admin).
+
+        A broadcast channel is not a conversation: ordinary
+        subscribers cannot post, so only admins' posts arrive
+        here, and only commands act. Anything else — the bot's
+        own published results, plain posts, photos — is ignored
+        silently, so the bot can never reply to itself or spam a
+        channel. ``/investigate`` and ``/compare`` run through
+        the same handlers as everywhere else, with the channel
+        itself as both requesting chat and publish target.
+        """
+        chat = post.get("chat") or {}
+        channel_id = chat.get("id")
+        text = (post.get("text") or "").strip()
+        if channel_id is None or not text or not text.startswith("/"):
+            return
+        # Own-post guard: never act on a post the bot itself made
+        # (defence-in-depth — Telegram does not deliver a bot its
+        # own channel posts, but a spoofed or relayed update must
+        # not start an investigation loop either).
+        sender = post.get("from") or {}
+        if self._bot_id is not None and sender.get("id") == self._bot_id:
+            return
+        if self._bot_username:
+            text = text.replace(f"@{self._bot_username}", "").strip()
+        channel_title = chat.get("title") or "this channel"
+        self._handle_command(
+            channel_id,
+            "channel",
+            text,
+            sender=sender,
+            source_label=channel_title,
+        )
 
     def _addressed_to_bot(self, text: str) -> bool:
         if text.startswith("/"):
@@ -417,18 +491,58 @@ class TelegramWorker:
 
     # -- commands ------------------------------------------------------------
 
-    def _handle_command(self, chat_id: int, chat_type: str, text: str) -> None:
+    def _handle_command(
+        self,
+        chat_id: int,
+        chat_type: str,
+        text: str,
+        *,
+        sender: dict | None = None,
+        source_label: str | None = None,
+    ) -> None:
         parts = text.split(None, 1)
         command = parts[0].lstrip("/").split("@")[0].lower()
         arg = parts[1].strip() if len(parts) > 1 else ""
+        if chat_type == "channel":
+            # A channel is an audience, not a conversation: only
+            # result-producing commands act here. Greetings, help,
+            # and "not available" notices would publish noise to
+            # every subscriber, so they are ignored silently.
+            if command == "investigate":
+                self._handle_investigate(
+                    chat_id,
+                    chat_type,
+                    arg,
+                    sender=sender or {},
+                    source_label=source_label,
+                )
+            elif command == "compare":
+                self._handle_compare(
+                    chat_id,
+                    chat_type,
+                    sender=sender or {},
+                    source_label=source_label,
+                )
+            elif command == "evidence":
+                self._handle_evidence(chat_id, chat_type)
+            return
         if command == "start":
             self._send(chat_id, self._start_text())
         elif command == "help":
             self._send(chat_id, self._help_text())
         elif command == "investigate":
-            self._handle_investigate(chat_id, chat_type, arg)
+            self._handle_investigate(
+                chat_id,
+                chat_type,
+                arg,
+                sender=sender or {},
+                source_label=source_label,
+            )
         elif command == "compare":
-            self._handle_compare(chat_id, chat_type)
+            self._handle_compare(
+                chat_id, chat_type, sender=sender or {},
+                source_label=source_label,
+            )
         elif command == "evidence":
             self._handle_evidence(chat_id, chat_type)
         elif command in ("watch", "monitor", "alerts"):
@@ -439,7 +553,15 @@ class TelegramWorker:
                 "I don't know that command.\n\n" + self._help_text(),
             )
 
-    def _handle_investigate(self, chat_id: int, chat_type: str, arg: str) -> None:
+    def _handle_investigate(
+        self,
+        chat_id: int,
+        chat_type: str,
+        arg: str,
+        *,
+        sender: dict | None = None,
+        source_label: str | None = None,
+    ) -> None:
         if not arg:
             self._send(
                 chat_id,
@@ -459,10 +581,51 @@ class TelegramWorker:
                 "/investigate So11111111111111111111111111111111111111112",
             )
             return
+        sender = sender or {}
+        # Groups are a public request surface: one member must not
+        # spend the whole group quota. The per-user check runs
+        # first so a refused user does not consume the group's
+        # slot. DMs need no per-user limit (one user is the chat);
+        # channel posts carry no sender identity.
+        if chat_type in GROUP_CHAT_TYPES:
+            user_id = sender.get("id")
+            if isinstance(user_id, int):
+                user_rate = check_user_rate(user_id, chat_id)
+                if not user_rate["allowed"]:
+                    minutes = max(1, user_rate["retry_after_s"] // 60)
+                    self._send(
+                        chat_id,
+                        "You've reached your investigation limit in "
+                        "this chat "
+                        f"({TELEGRAM_USER_INVESTIGATIONS_PER_HOUR} "
+                        "per hour) — please try again in about "
+                        f"{minutes} minute(s).",
+                    )
+                    return
         allowed, refusal = gate_investigation(chat_id, self._config)
         if not allowed:
             self._send(chat_id, refusal or NOT_AVAILABLE_TEXT)
             return
+        # A linked discussion group publishes to its channel: learn
+        # the channel now (one getChat call) so the per-channel
+        # limit can be enforced before any CoinGecko allowance is
+        # spent. Unlinked groups and DMs publish nowhere.
+        linked_channel = None
+        if chat_type in GROUP_CHAT_TYPES:
+            linked_channel = self._resolve_linked_channel(chat_id)
+            if linked_channel is not None:
+                channel_rate = check_channel_rate(linked_channel["id"])
+                if not channel_rate["allowed"]:
+                    minutes = max(1, channel_rate["retry_after_s"] // 60)
+                    self._send(
+                        chat_id,
+                        "This channel has reached its investigation "
+                        "limit "
+                        f"({TELEGRAM_CHANNEL_INVESTIGATIONS_PER_HOUR} "
+                        "per hour) — please try again in about "
+                        f"{minutes} minute(s).",
+                    )
+                    return
         session = get_or_create_session(
             self._store, chat_id, chat_type=chat_type
         )
@@ -504,14 +667,133 @@ class TelegramWorker:
             # primary slot is never rebound for comparison.
             record_completed_investigation(session, investigation_id)
             self._store.save_session(session)
+        # Delivery: only completed results are published to a
+        # channel. Failures and timeouts go to the requesting
+        # chat, never to the channel audience.
+        if record.get("status") == "completed" and linked_channel is not None:
+            attribution = request_attribution(
+                sender, source_label or "this group"
+            )
+            self._publish_to_channel(
+                chat_id,
+                linked_channel,
+                format_channel_publication(
+                    record,
+                    self._frontend_origin,
+                    attribution=attribution,
+                ),
+                notice_text=format_group_publish_notice(
+                    mint=mint,
+                    verdict=record.get("verdict") or "INSUFFICIENT EVIDENCE",
+                    frontend_origin=self._frontend_origin,
+                    investigation_id=investigation_id,
+                ),
+                fallback_messages=format_investigation_summary(
+                    record, self._frontend_origin
+                ),
+            )
+            return
+        if record.get("status") == "completed" and chat_type == "channel":
+            attribution = request_attribution(
+                sender, source_label or "this channel"
+            )
+            self._send_many(
+                chat_id,
+                format_channel_publication(
+                    record,
+                    self._frontend_origin,
+                    attribution=attribution,
+                ),
+            )
+            return
         self._send_many(
             chat_id,
             format_investigation_summary(record, self._frontend_origin),
         )
 
-    def _handle_compare(self, chat_id: int, chat_type: str) -> None:
+    def _resolve_linked_channel(self, chat_id: int) -> dict | None:
+        """Return the linked channel for a discussion group, or None.
+
+        One ``getChat`` call on the group: the returned Chat
+        object carries ``linked_chat_id`` when the group is
+        linked to a channel. Unlinked groups, lookup failures,
+        and groups the bot cannot read all resolve to None —
+        the request then behaves exactly as before (in-group
+        reply, no channel publish).
+        """
+        try:
+            chat = self._bot.get_chat(chat_id)
+        except Exception as exc:  # noqa: BLE001 - a failed link
+            # lookup must never block the investigation; the
+            # request degrades to an in-group reply.
+            logger.warning(json.dumps({
+                "event": "telegram_get_chat_failed",
+                "chat_id": chat_id,
+                "error": exc.__class__.__name__,
+            }))
+            return None
+        linked_id = chat.get("linked_chat_id")
+        if not isinstance(linked_id, int):
+            return None
+        return {"id": linked_id}
+
+    def _publish_to_channel(
+        self,
+        chat_id: int,
+        channel: dict,
+        messages: list[str],
+        *,
+        notice_text: str,
+        fallback_messages: list[str],
+    ) -> None:
+        """Publish completed-result messages to a linked channel.
+
+        On success the requesting chat gets the short notice
+        (the channel post carries the result). On failure —
+        typically the bot is not a channel admin with post
+        permission — the requesting chat gets an honest note
+        plus the full result in-chat, so the requester is still
+        served. The channel never receives a failure notice.
+        """
+        channel_id = channel["id"]
+        try:
+            for text in messages:
+                self._bot.send_message(channel_id, text)
+        except TelegramApiError as exc:
+            logger.warning(json.dumps({
+                "event": "telegram_channel_publish_failed",
+                "chat_id": chat_id,
+                "channel_id": channel_id,
+                "error": str(exc),
+            }))
+            self._send(
+                chat_id,
+                "I couldn't publish that to the linked channel — "
+                "I need to be added as an admin with permission "
+                "to post messages. Here is the result instead:",
+            )
+            self._send_many(chat_id, fallback_messages)
+            return
+        logger.info(json.dumps({
+            "event": "telegram_channel_publish",
+            "chat_id": chat_id,
+            "channel_id": channel_id,
+        }))
+        self._send(chat_id, notice_text)
+
+    def _handle_compare(
+        self,
+        chat_id: int,
+        chat_type: str,
+        sender: dict | None = None,
+        source_label: str | None = None,
+    ) -> None:
         if not self._compare_available:
-            self._send(chat_id, COMPARE_UNAVAILABLE_TEXT)
+            # In a channel this notice would publish to every
+            # subscriber; stay silent there and let the admin ask
+            # in DM instead.
+            if chat_type != "channel":
+                self._send(chat_id, COMPARE_UNAVAILABLE_TEXT)
             return
         session = get_or_create_session(
             self._store, chat_id, chat_type=chat_type
@@ -552,7 +834,39 @@ class TelegramWorker:
         if note:
             lines.append("")
             lines.append(str(note))
-        self._send_many(chat_id, split_text("\n".join(lines)))
+        # Delivery mirrors /investigate: a completed comparison
+        # requested in a linked group is published to the
+        # channel; one requested in the channel is published
+        # there. Comparisons cost no CoinGecko calls, so no
+        # budget gate applies — the same as in-chat /compare.
+        attribution = request_attribution(
+            sender or {},
+            source_label
+            or ("this channel" if chat_type == "channel" else "this group"),
+        )
+        messages = split_text("\n".join(lines) + "\n\n" + attribution)
+        if chat_type == "channel":
+            self._send_many(chat_id, messages)
+            return
+        if chat_type in GROUP_CHAT_TYPES:
+            linked_channel = self._resolve_linked_channel(chat_id)
+            if linked_channel is not None:
+                notice_lines = [
+                    "Comparison published to the linked channel.",
+                    "",
+                    "Reports:",
+                    f"- {web_report_url(self._frontend_origin, slot_a)}",
+                    f"- {web_report_url(self._frontend_origin, slot_b)}",
+                ]
+                self._publish_to_channel(
+                    chat_id,
+                    linked_channel,
+                    messages,
+                    notice_text="\n".join(notice_lines),
+                    fallback_messages=messages,
+                )
+                return
+        self._send_many(chat_id, messages)
 
     def _handle_evidence(self, chat_id: int, chat_type: str) -> None:
         session = get_or_create_session(
@@ -662,8 +976,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     bot_api = BotApi(token)
     bot_username = None
+    bot_id = None
     try:
-        bot_username = bot_api.get_me().get("username")
+        me = bot_api.get_me()
+        bot_username = me.get("username")
+        bot_id = me.get("id")
     except TelegramApiError as exc:
         logger.warning(json.dumps({
             "event": "telegram_get_me_failed",
@@ -677,6 +994,7 @@ def main(argv: list[str] | None = None) -> int:
         config=config,
         compare_available=backend.compare_supported(),
         bot_username=bot_username,
+        bot_id=bot_id,
     )
     logger.info(json.dumps({
         "event": "telegram_worker_started",

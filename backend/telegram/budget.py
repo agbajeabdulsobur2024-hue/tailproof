@@ -50,6 +50,25 @@ Rate-limit decision (recorded in the decision register):
   The per-chat limit bounds a single abusive chat; the global
   circuit-breaker is the binding guard for the allowance as a
   whole, because even 3/hour across many chats would exceed it.
+
+Channel limits (TEL-2026-12-04-05, channel capability):
+
+- ``TELEGRAM_CHANNEL_INVESTIGATIONS_PER_HOUR = 3`` per channel.
+  A channel is a second publish surface, not a second budget:
+  every investigation published to a channel goes through the
+  same global budget gate first. The per-channel limit bounds
+  how many results one channel can receive per hour — a popular
+  channel cannot crowd out every other chat, and a compromised
+  or spammy discussion group cannot turn its channel into an
+  open tap. 3/hour x 15 calls = 45 calls/hour per channel.
+- ``TELEGRAM_USER_INVESTIGATIONS_PER_HOUR = 2`` per user within
+  a group chat. Groups are public request surfaces: without a
+  per-user limit, one member could spend the whole group quota
+  (3/hour) and crowd out everyone else. 2/hour per user keeps
+  the group quota shareable. DMs need no per-user limit (one
+  user is the whole chat, already bounded by the per-chat
+  limit); channel posts carry no sender identity, so no
+  per-user limit applies there either.
 """
 
 from __future__ import annotations
@@ -66,6 +85,16 @@ COINGECKO_MONTHLY_LIMIT = 500_000
 # Per-chat investigation limit: 3/hour. See the module docstring
 # for the budget math.
 TELEGRAM_INVESTIGATIONS_PER_HOUR = 3
+
+# Per-channel investigation limit: 3/hour per publish-target
+# channel (TEL-2026-12-04-05). Bounds one channel's share of
+# the allowance independently of the requesting group.
+TELEGRAM_CHANNEL_INVESTIGATIONS_PER_HOUR = 3
+
+# Per-user investigation limit inside a group chat: 2/hour per
+# user per group (TEL-2026-12-04-05). Keeps a public request
+# surface shareable — one member cannot spend the group quota.
+TELEGRAM_USER_INVESTIGATIONS_PER_HOUR = 2
 
 
 def _load_circuit_breaker():
@@ -167,6 +196,52 @@ def check_chat_rate(
     in-memory sliding-window fallback (same contract).
     """
     caller_key = f"telegram:{chat_id}"
+    module = _load_circuit_breaker()
+    if module is not None:
+        result = module.check_caller_rate(caller_key, limit_per_hour)
+        return {
+            "allowed": bool(result.get("allowed")),
+            "retry_after_s": int(result.get("retry_after_s", 0)),
+        }
+    return _fallback_check_caller_rate(caller_key, limit_per_hour)
+
+
+def check_user_rate(
+    user_id: int,
+    chat_id: int,
+    *,
+    limit_per_hour: int = TELEGRAM_USER_INVESTIGATIONS_PER_HOUR,
+) -> dict:
+    """Per-user investigation rate check inside a group chat.
+
+    Caller key ``telegram:<chat_id>:user:<user_id>`` — the same
+    user has a separate quota in each group. Same delegation /
+    fallback contract as :func:`check_chat_rate`.
+    """
+    caller_key = f"telegram:{chat_id}:user:{user_id}"
+    module = _load_circuit_breaker()
+    if module is not None:
+        result = module.check_caller_rate(caller_key, limit_per_hour)
+        return {
+            "allowed": bool(result.get("allowed")),
+            "retry_after_s": int(result.get("retry_after_s", 0)),
+        }
+    return _fallback_check_caller_rate(caller_key, limit_per_hour)
+
+
+def check_channel_rate(
+    channel_id: int,
+    *,
+    limit_per_hour: int = TELEGRAM_CHANNEL_INVESTIGATIONS_PER_HOUR,
+) -> dict:
+    """Per-channel investigation rate check (publish target).
+
+    Caller key ``telegram:channel:<channel_id>``. This bounds
+    results published to one channel, independently of which
+    group requested them. Same delegation / fallback contract
+    as :func:`check_chat_rate`.
+    """
+    caller_key = f"telegram:channel:{channel_id}"
     module = _load_circuit_breaker()
     if module is not None:
         result = module.check_caller_rate(caller_key, limit_per_hour)

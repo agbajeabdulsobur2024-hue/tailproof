@@ -90,6 +90,17 @@ class BotApi:
         """Return the bot's own user record (id, username)."""
         return self._call("getMe", {})
 
+    def get_chat(self, chat_id: int) -> dict:
+        """Return the Chat object for a chat id (getChat).
+
+        Used to learn a discussion group's linked channel:
+        the returned object carries ``linked_chat_id`` when the
+        group is linked to a channel. Raises
+        :class:`TelegramApiError` when the chat is unknown or
+        the bot is not a member.
+        """
+        return self._call("getChat", {"chat_id": chat_id})
+
     def get_updates(self, *, offset: int | None = None, timeout: int = LONG_POLL_TIMEOUT_S) -> list[dict]:
         """Long-poll ``getUpdates``. Returns a list of update dicts."""
         params: dict = {"timeout": timeout}
