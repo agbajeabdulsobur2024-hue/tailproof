@@ -66,9 +66,12 @@ __all__ = [
 _TIMEOUT_SECONDS = 60
 
 # Descriptive User-Agent sent on every outbound LLM request.
-# Without one, urllib sends its default "Python-urllib/3.x", which
-# Cloudflare's edge (Groq's front door) has rejected with HTTP 403
-# error 1010 before the request reached Groq's API.
+# Without one, urllib sends its default "Python-urllib/3.x".
+# VERIFIED: the single authorised Groq call (4 Dec 2026) was rejected
+# with HTTP 403 error 1010 at Cloudflare's edge before reaching
+# Groq's API. SUSPECTED (not confirmed): that the missing descriptive
+# User-Agent caused the rejection. The explanation is unproven until
+# a call with this header succeeds.
 _USER_AGENT = "Tailproof/1.0"
 
 # Provider-specific key env vars, in resolution order per provider.
