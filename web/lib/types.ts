@@ -179,7 +179,118 @@ export interface TranscriptResponse {
 
 export const INSUFFICIENT_EVIDENCE = "INSUFFICIENT EVIDENCE";
 
+/* ------------------------------------------------------------------ */
+/* D7 transcript restore + comparison list (Tier 1).                   */
+/*                                                                     */
+/* The contract below is the specified backend contract                */
+/* (GET /api/investigations/{id}/transcript on the D7 branch,          */
+/* GET /api/comparisons on the Tier 1 branch). Fields the backend      */
+/* does not return are optional here so the UI renders defensively     */
+/* — never invented, never zero-filled.                                */
+/* ------------------------------------------------------------------ */
+
+/** One stored transcript entry (D7). Entries are ordered by server
+ *  `seq`, never by `ts` (`ts` is server ms at append time; `seq` is
+ *  the monotonic per-investigation order). Assistant entries carry
+ *  the same display fields as a live AssistantResponse; user entries
+ *  carry only role/content/ts. `superseded` entries are excluded by
+ *  the endpoint and never reach the UI. */
+export interface TranscriptEntry {
+  seq: number;
+  role: "user" | "assistant";
+  content: string;
+  ts: number;
+  tool_calls?: AssistantToolCall[];
+  evidence_refs?: string[];
+  provider?: string;
+  fallback?: boolean;
+  fallback_reason?: "not_configured" | "provider_failed" | null;
+  superseded?: boolean;
+}
+
+/** D7 transcript response. `entries: []` is an honest empty state
+ *  (no stored turns — including all pre-D7 turns, which were never
+ *  stored), not an error. `truncated` is true when the 10-turn cap
+ *  dropped older turns (first returned entry has seq > 1). */
+export interface TranscriptResponse {
+  investigation_id: string;
+  entries: TranscriptEntry[];
+  truncated: boolean;
+}
+
+/** Stored-comparison list (Tier 1: GET /api/comparisons). The
+ *  endpoint returns the same Comparison records as the single
+ *  endpoints, newest first; the envelope is unwrapped in lib/api.ts,
+ *  so the caller only ever sees the record array. */
+export type ComparisonList = Comparison[];
+
 /** True when the report verdict is the plain-language summary. */
 export function isPlainLanguageSummary(report: CheckReport | null): boolean {
   return report !== null && report.verdict !== INSUFFICIENT_EVIDENCE;
+}
+
+/* ------------------------------------------------------------------ */
+/* /compare — Screen D (Phase E, compare-design.md §§4–5).             */
+/*                                                                     */
+/* The contract below is the specified backend contract                */
+/* (POST /api/comparisons, GET /api/comparisons/{id}); the Tier 1      */
+/* backend worker implements it on its own branch. Fields the          */
+/* backend does not return are optional here so the UI renders         */
+/* defensively — never invented, never zero-filled.                    */
+/* ------------------------------------------------------------------ */
+
+/** Comparability of one field row: `yes` / `partial` / `no`. */
+export type Comparability = "yes" | "partial" | "no";
+
+/** One field-comparison row (compare-design §4.2). Values are the
+ *  backend's display strings/numbers, or null when absent. */
+export interface ComparisonFieldRow {
+  field: string;
+  label?: string | null;
+  value_a: string | number | null;
+  value_b: string | number | null;
+  comparable: Comparability;
+  comparability_reason: string | null;
+  classification_a: string | null;
+  classification_b: string | null;
+  difference: "higher" | "lower" | "equal" | "not-comparable" | null;
+}
+
+/** One comparison slot: the investigation behind a column. */
+export interface ComparisonSlot {
+  investigation_id: string;
+  mint: string | null;
+  name: string | null;
+  symbol: string | null;
+  created_at: string | null;
+  verdict?: string | null;
+}
+
+/** Staleness of the two slot reports (Tier 1 backend/comparison.py:
+ *  a slot older than 24h makes the comparison `partial`). */
+export interface ComparisonStaleness {
+  slot_a_created_at: string | null;
+  slot_b_created_at: string | null;
+  slot_a_age_hours: number | null;
+  slot_b_age_hours: number | null;
+  slot_a_stale: boolean;
+  slot_b_stale: boolean;
+  note: string | null;
+}
+
+/** A stored comparison record (compare-design §4.1). */
+export interface Comparison {
+  comparison_id: string;
+  slot_a_investigation_id: string;
+  slot_b_investigation_id: string;
+  created_at: string | null;
+  updated_at?: string | null;
+  basis: string;
+  status: "complete" | "partial";
+  field_comparisons: ComparisonFieldRow[];
+  difference_summary: string | null;
+  comparability_warnings: string[];
+  staleness?: ComparisonStaleness | null;
+  slot_a?: ComparisonSlot | null;
+  slot_b?: ComparisonSlot | null;
 }

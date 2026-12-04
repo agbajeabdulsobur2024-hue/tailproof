@@ -19,26 +19,6 @@ export function formatUsd(value: string | number | null | undefined): string {
   });
 }
 
-/** Compact USD for table cells ($53.8k, $131.9k, $6.24m). */
-export function formatUsdCompact(value: string | number | null | undefined): string {
-  if (value === null || value === undefined || value === "") return UNKNOWN;
-  const n = typeof value === "string" ? Number(value) : value;
-  if (!Number.isFinite(n)) return UNKNOWN;
-  return `$${Intl.NumberFormat("en-US", {
-    notation: "compact",
-    maximumFractionDigits: 2,
-  }).format(n)}`;
-}
-
-export function formatPriceUsd(value: string | number | null | undefined): string {
-  if (value === null || value === undefined || value === "") return UNKNOWN;
-  const n = typeof value === "string" ? Number(value) : value;
-  if (!Number.isFinite(n)) return UNKNOWN;
-  if (n === 0) return "$0";
-  if (n < 0.0001) return `$${n.toExponential(2)}`;
-  return `$${n.toLocaleString("en-US", { maximumFractionDigits: 6 })}`;
-}
-
 export function formatPct(value: string | number | null | undefined): string {
   if (value === null || value === undefined || value === "") return UNKNOWN;
   const n = typeof value === "string" ? Number(value) : value;
@@ -131,12 +111,6 @@ export function formatBoundaryLiquidity(
   return formatted;
 }
 
-/** One-decimal share of a total, e.g. 9 of 17 → "52.9%". */
-export function formatShare(count: number, total: number): string {
-  if (!total || total <= 0) return UNKNOWN;
-  return `${((count / total) * 100).toFixed(1)}%`;
-}
-
 /** De-snake-case an engine classification-reason code into plain
  *  language ("missing_boundary_trade" → "Missing boundary trade").
  *  Mechanical rewording only — the reason itself is the engine's. */
@@ -152,10 +126,6 @@ export function solscanTxUrl(signature: string): string {
 
 export function solscanAccountUrl(address: string): string {
   return `https://solscan.io/account/${address}`;
-}
-
-export function solscanTokenUrl(mint: string): string {
-  return `https://solscan.io/token/${mint}`;
 }
 
 export function jupiterTokenUrl(mint: string): string {

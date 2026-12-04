@@ -5,9 +5,9 @@ import { Check, Copy, Loader2, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Markdown } from "@/lib/markdown";
-import { fetchTranscript, isStoreUnavailableError, sendAssistantMessage } from "@/lib/api";
+import { isStoreUnavailableError, fetchInvestigation, fetchTranscript, sendAssistantMessage } from "@/lib/api";
 import type { AssistantToolCall, TranscriptEntry } from "@/lib/types";
-import { shortAddress, solscanTxUrl } from "@/lib/format";
+import { formatGeneratedAt, shortAddress, solscanTxUrl } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 interface ChatMessage {
@@ -36,20 +36,72 @@ const AUTOSENT_KEY = (investigationId: string) =>
  * The label stays as provenance — what the assistant did — but the
  * raw function name is internal wiring, not customer-facing text.
  * Unknown tools fall back to a generic label rather than the name.
+ *
+ * Tier 1: `compare_tokens` names its slots — slot A is "the first
+ * one", slot B "the second one" — by investigation id when the call
+ * carried them. An unqualified "its liquidity" / "its volume" inside
+ * a comparison is ambiguous: the backend asks which token is meant,
+ * and that clarification renders as the reply text — the frontend
+ * never guesses a slot.
+ *
+ * CoinGecko centrality (founder, 4 Dec 2026): a tool result's
+ * provenance survives into its label — market observations are
+ * CoinGecko data from the stored report (never live), liquidity
+ * observations are independently verified on-chain evidence. The
+ * two sources are never blurred into one undifferentiated figure.
  */
-function toolLabel(name: string): string {
-  switch (name) {
+function toolLabel(call: AssistantToolCall): string {
+  switch (call.name) {
     case "investigate_token":
       return "Started an investigation";
     case "get_market_overview":
-      return "Checked market data";
+      return "Checked market data — CoinGecko (stored report, not live)";
     case "get_liquidity_observations":
-      return "Checked liquidity";
+      return "Checked liquidity — on-chain evidence";
     case "get_evidence":
-      return "Looked up evidence";
+      return "Looked up stored evidence";
+    case "compare_tokens": {
+      const args = call.arguments ?? {};
+      const a =
+        typeof args.investigation_a_id === "string"
+          ? args.investigation_a_id
+          : null;
+      const b =
+        typeof args.investigation_b_id === "string"
+          ? args.investigation_b_id
+          : null;
+      if (a && b) {
+        return `Compared two tokens — A ${shortAddress(a, 6, 4)} vs B ${shortAddress(b, 6, 4)} (stored reports)`;
+      }
+      return "Compared two tokens (stored reports)";
+    }
     default:
       return "Checked the report";
   }
+}
+
+/** Map one stored D7 transcript entry onto a panel message. The
+ *  server `seq` becomes the local id (unique per investigation);
+ *  the caller keeps the id counter ahead of restored entries. */
+function transcriptEntryToMessage(entry: TranscriptEntry): ChatMessage | null {
+  if (
+    !entry ||
+    typeof entry.content !== "string" ||
+    (entry.role !== "user" && entry.role !== "assistant")
+  ) {
+    return null;
+  }
+  return {
+    id: entry.seq,
+    role: entry.role,
+    content: entry.content,
+    ts: typeof entry.ts === "number" ? entry.ts : Date.now(),
+    toolCalls: entry.tool_calls ?? [],
+    evidenceRefs: entry.evidence_refs ?? [],
+    provider: entry.provider,
+    fallback: entry.fallback,
+    fallbackReason: entry.fallback_reason ?? null,
+  };
 }
 
 /** Read the persisted transcript (empty array when absent/unreadable). */
@@ -162,16 +214,6 @@ function CopyButton({ text, label }: { text: string; label: string }) {
  * reports: "not_configured" (no LLM set up) and "provider_failed"
  * (a configured model failed this turn).
  *
- * Cross-device restore (D7): when the local transcript is empty on
- * mount, the panel fetches the server-stored per-investigation
- * transcript and adopts it — but only if the local transcript is
- * still empty when the fetch resolves (a message typed during a
- * pending restore must not be clobbered), or if the local entries
- * are a prefix of the server entries. A non-empty local transcript
- * is never overwritten. The autosend initial-question effect waits
- * until the restore resolves, so a new device does not re-ask a
- * question already in the restored transcript.
- *
  * Motion: none. Asking is a keyboard action used repeatedly, so per
  * the animate skill's gate it must not animate — view switches and
  * scrolling after a send are instant, never smooth.
@@ -211,16 +253,17 @@ export function AssistantPanel({
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Lazy initializer: restore the fallback banner reason if any
-  // stored reply was a deterministic quote. Transcripts written
-  // before the reason field existed default to "not_configured".
+  // Lazy initializer: restore the fallback banner reason from the
+  // LATEST stored assistant reply (the banner tracks the latest
+  // answer — see send()). Transcripts written before the reason
+  // field existed default to "not_configured".
   const [fallbackReason, setFallbackReason] = useState<
     "not_configured" | "provider_failed" | null
   >(() => {
-    const stored = readTranscript(investigationId).find(
-      (m) => m.role === "assistant" && m.fallback,
-    );
-    if (!stored) return null;
+    const stored = [...readTranscript(investigationId)]
+      .reverse()
+      .find((m) => m.role === "assistant");
+    if (!stored || !stored.fallback) return null;
     return stored.fallbackReason === "provider_failed"
       ? "provider_failed"
       : "not_configured";
@@ -241,16 +284,30 @@ export function AssistantPanel({
   const externalAskRef = useRef<{ text: string; nonce: number } | null>(null);
   const idRef = useRef(0);
   const messagesRef = useRef(messages);
-  // Server-restore state (D7): the autosend effect waits until the
-  // restore resolves; `restoredFromServer` drives the quiet note.
-  // No fetch is needed when a local transcript already exists, so
-  // the restore starts resolved in that case.
-  const [restoreDone, setRestoreDone] = useState(
-    () => readTranscript(investigationId).length > 0,
+  // D7 transcript restore: the messages present when the restore
+  // started, and which investigation it ran for. A message sent
+  // while the fetch was in flight is newer than the snapshot — the
+  // restore must not clobber it.
+  const restoreSnapshotRef = useRef<ChatMessage[] | null>(null);
+  const restoreInFlightRef = useRef<string | null>(null);
+  const restoredForRef = useRef<string | null>(null);
+  /** True once the server transcript was fetched and came back
+   *  empty — an honest empty state, not an error. */
+  const [serverTranscriptEmpty, setServerTranscriptEmpty] = useState(false);
+  /** True when the 10-turn cap dropped older turns (D7). */
+  const [transcriptTruncated, setTranscriptTruncated] = useState(false);
+  /** True when a stored session id came back as a different id:
+   *  the backend silently started a fresh session, so earlier
+   *  context was lost. Not an error — but said honestly. */
+  const [sessionReset, setSessionReset] = useState(false);
+  /** The stored report's observation time (`generated_at_utc`),
+   *  for the provenance line below. Null when it could not be
+   *  read — the line then states cached-ness without a date,
+   *  never an invented timestamp. */
+  const [reportGeneratedAt, setReportGeneratedAt] = useState<string | null>(
+    null,
   );
-  const [restoredFromServer, setRestoredFromServer] = useState<{
-    truncated: boolean;
-  } | null>(null);
+  const generatedAtForRef = useRef<string | null>(null);
 
   // Keep the id counter ahead of any restored messages.
   useEffect(() => {
@@ -268,85 +325,98 @@ export function AssistantPanel({
     }
   }, [messages, investigationId]);
 
-  // Server restore (D7): on mount, when the local transcript is
-  // empty, fetch the server-stored transcript for this
-  // investigation. Emptiness is checked AGAIN at apply time: a
-  // message typed while the fetch was pending must not be
-  // clobbered — the server log is adopted only when the local
-  // transcript is still empty, or when the local entries are a
-  // prefix of the server entries by (role, content). A fetch
-  // failure (unknown investigation, store down) leaves the empty
-  // panel usable; the restore simply resolves without a note.
-  // Restored entries are hydrated with advancing ids and the
-  // fallback reason, then saved to localStorage by the messages
-  // effect above, as usual.
+  // D7 transcript restore: the server transcript is the durable
+  // conversation view — restore it in server seq order on open,
+  // replacing the localStorage copy (which stays as the fallback).
+  // A 404 means the backend has no D7 endpoint: the localStorage
+  // transcript already loaded stays in place. Any other failure
+  // does the same. `entries: []` is an honest empty state, not an
+  // error. The restore is skipped if the user already sent a
+  // message while the fetch was in flight (local is newer).
   useEffect(() => {
-    if (messagesRef.current.length > 0) {
-      setRestoreDone(true);
-      return;
-    }
+    if (restoredForRef.current === investigationId) return;
+    if (restoreInFlightRef.current === investigationId) return;
+    restoreInFlightRef.current = investigationId;
+    restoreSnapshotRef.current = messagesRef.current;
     let cancelled = false;
     void fetchTranscript(investigationId)
       .then((res) => {
         if (cancelled) return;
-        const server: TranscriptEntry[] = (res.entries ?? []).filter(
-          (e) =>
-            e &&
-            typeof e.content === "string" &&
-            (e.role === "user" || e.role === "assistant"),
-        );
-        if (server.length === 0) return;
-        const current = messagesRef.current;
-        const isPrefix =
-          current.length > 0 &&
-          current.length <= server.length &&
-          current.every(
-            (m, i) =>
-              m.role === server[i].role && m.content === server[i].content,
-          );
-        if (current.length > 0 && !isPrefix) return;
-        const hydrated: ChatMessage[] = server.map((e) => ({
-          id: ++idRef.current,
-          role: e.role,
-          content: e.content,
-          ts: typeof e.ts === "number" ? e.ts : Date.now(),
-          toolCalls: e.tool_calls ?? [],
-          evidenceRefs: e.evidence_refs ?? [],
-          provider: e.provider,
-          fallback: e.fallback ?? false,
-          fallbackReason: e.fallback_reason ?? null,
-        }));
-        setMessages(hydrated);
-        const lastFallback = [...hydrated]
-          .reverse()
-          .find((m) => m.role === "assistant" && m.fallback);
-        if (lastFallback) {
-          setFallbackReason(
-            lastFallback.fallbackReason === "provider_failed"
-              ? "provider_failed"
-              : "not_configured",
-          );
+        if (messagesRef.current !== restoreSnapshotRef.current) return;
+        const restored = [...(res.entries ?? [])]
+          .sort((a, b) => a.seq - b.seq)
+          .map(transcriptEntryToMessage)
+          .filter((m): m is ChatMessage => m !== null);
+        if (restored.length > 0) {
+          const maxId = restored.reduce((acc, m) => Math.max(acc, m.id), 0);
+          if (maxId > idRef.current) idRef.current = maxId;
         }
-        setRestoredFromServer({ truncated: res.truncated });
+        setTranscriptTruncated(res.truncated === true);
+        setServerTranscriptEmpty(restored.length === 0);
+        setMessages(restored);
+        // The banner tracks the latest answer: sync it from the
+        // latest restored assistant reply.
+        const latestAssistant = [...restored]
+          .reverse()
+          .find((m) => m.role === "assistant");
+        setFallbackReason(
+          latestAssistant?.fallback
+            ? latestAssistant.fallbackReason === "provider_failed"
+              ? "provider_failed"
+              : "not_configured"
+            : null,
+        );
+        restoredForRef.current = investigationId;
       })
       .catch(() => {
-        // Best-effort restore: an empty panel stays usable.
+        if (cancelled) return;
+        // 404 (backend without D7) or any other failure: keep the
+        // localStorage transcript already loaded. Best-effort —
+        // never an error state for the panel. Do not refetch.
+        restoredForRef.current = investigationId;
       })
       .finally(() => {
-        if (!cancelled) setRestoreDone(true);
+        if (restoreInFlightRef.current === investigationId) {
+          restoreInFlightRef.current = null;
+        }
       });
     return () => {
       cancelled = true;
+      if (restoreInFlightRef.current === investigationId) {
+        restoreInFlightRef.current = null;
+      }
     };
-    // Mount-only: the restore answers the initial local state.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    // Runs once per investigation; the snapshot guard above, not
+    // the dependency list, owns the race with sends.
+  }, [investigationId]);
 
   // Instant scroll, never smooth: sending is a keyboard action and
   // the animate skill's gate forbids animating it.
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
   }, [messages, sending]);
+
+  // Provenance timestamp (CoinGecko centrality): the stored
+  // report's observation time, for the provenance line. Read once
+  // per investigation when it is ready; a failed read leaves the
+  // line dateless rather than inventing a timestamp.
+  useEffect(() => {
+    if (!ready || generatedAtForRef.current === investigationId) return;
+    generatedAtForRef.current = investigationId;
+    let cancelled = false;
+    void fetchInvestigation(investigationId)
+      .then((inv) => {
+        if (cancelled) return;
+        const ts = inv.report?.generated_at_utc ?? null;
+        if (typeof ts === "string" && ts) setReportGeneratedAt(ts);
+      })
+      .catch(() => {
+        // Best-effort: the provenance line renders without a date.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, investigationId]);
 
   const askDisabled = sending || !ready || askDisabledReason != null;
 
@@ -371,26 +441,37 @@ export function AssistantPanel({
       setMessages((m) => [...m, userMsg]);
     }
     setInput("");
+    // The session id sent, for the reset check below: the backend
+    // owns sessions, and an unknown id silently starts a fresh one.
+    const sentSessionId = sessionId;
     try {
       const res = await sendAssistantMessage({
         session_id: sessionId,
         message: trimmed,
         mint,
         investigation_id: investigationId,
-        // A retry re-asks the previous question: the backend
-        // supersedes the old assistant entry instead of appending
-        // a duplicate user entry (D7).
         retry: opts?.retry ?? false,
       });
+      // A changed id is not an error, but context was lost — say
+      // so honestly instead of pretending the follow-up carried
+      // the earlier conversation over.
+      if (sentSessionId && res.session_id !== sentSessionId) {
+        setSessionReset(true);
+      }
       setSessionId(res.session_id);
       try {
         localStorage.setItem(SESSION_KEY(investigationId), res.session_id);
       } catch {
         // Non-fatal.
       }
-      if (res.fallback) {
-        setFallbackReason(res.fallback_reason ?? "not_configured");
-      }
+      // The banner tracks the LATEST reply, not any reply: with a
+      // live provider (Groq) a fallback turn and a live turn can
+      // sit in one transcript, and each answer is labelled on its
+      // own message ("Deterministic quote" tag). A live reply
+      // clears a banner left by an earlier fallback turn.
+      setFallbackReason(
+        res.fallback ? (res.fallback_reason ?? "not_configured") : null,
+      );
       setMessages((m) => [
         ...m,
         {
@@ -456,42 +537,22 @@ export function AssistantPanel({
     }
     if (!user) return;
     setError(null);
+    // D7: `retry: true` only supersedes the old assistant entry
+    // when this is the latest pair — the backend matches on its
+    // last stored user message. Re-asking an older reply is a
+    // plain re-ask (retry: false), not a supersede.
+    const isLatestPair = idx === current.length - 1;
     setMessages(current.slice(0, idx));
     // send() appends nothing when appendUser is false; the original
-    // user message stays in place. retry:true tells the backend to
-    // supersede the old assistant entry (D7).
-    void send(user.content, { appendUser: false, retry: true });
-  }
-
-  /** Start fresh (D7): clear the local transcript, the stored
-   *  session id, and the autosent flag, so the next turn starts a
-   *  new conversation. The server transcript is untouched; the
-   *  restore effect has already run, so it is not re-fetched. */
-  function startFresh() {
-    if (sending) return;
-    autoSentRef.current = false;
-    setMessages([]);
-    setSessionId(null);
-    setFallbackReason(null);
-    setRestoredFromServer(null);
-    try {
-      localStorage.removeItem(TRANSCRIPT_KEY(investigationId));
-      localStorage.removeItem(SESSION_KEY(investigationId));
-      localStorage.removeItem(AUTOSENT_KEY(investigationId));
-    } catch {
-      // Non-fatal.
-    }
+    // user message stays in place.
+    void send(user.content, { appendUser: false, retry: isLatestPair });
   }
 
   // First turn from the home screen's question box, sent once the
   // investigation has finished so the assistant can quote the report.
   // The autosent flag survives reload, so a restored transcript is
-  // never re-asked. The effect also waits until the server restore
-  // resolves (D7): on a new device the autosent flag is unset, and
-  // sending before the restore would re-ask a question already in
-  // the restored transcript.
+  // never re-asked.
   useEffect(() => {
-    if (!restoreDone) return;
     if (!ready || !initialQuestion || autoSentRef.current) return;
     let alreadySent = false;
     try {
@@ -513,10 +574,8 @@ export function AssistantPanel({
       // Non-fatal.
     }
     void send(initialQuestion);
-    // restoreDone gates the first run until the server restore
-    // resolves; send is intentionally not a dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, initialQuestion, restoreDone]);
+  }, [ready, initialQuestion]);
 
   const lastMessage = messages[messages.length - 1];
   const showFollowUps =
@@ -549,6 +608,15 @@ export function AssistantPanel({
         <p className="mt-1 text-xs leading-relaxed text-fg-faint">
           Ask follow-up questions — the investigation stays in context.
         </p>
+        <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+          Answers quote the stored report. Market figures are
+          CoinGecko data
+          {reportGeneratedAt
+            ? ` as of ${formatGeneratedAt(reportGeneratedAt)}`
+            : " from when this investigation ran"}
+          {" — "}not live. Liquidity figures are verified on-chain
+          evidence.
+        </p>
         {fallbackReason !== null && (
           <p className="mt-2 border-l-2 border-line-strong pl-3 text-xs leading-relaxed text-fg-muted">
             {fallbackReason === "provider_failed"
@@ -556,24 +624,11 @@ export function AssistantPanel({
               : "No language model is configured — answers are quoted from the stored report, not generated."}
           </p>
         )}
-        {restoredFromServer !== null && (
-          <p className="mt-2 text-xs leading-relaxed text-fg-muted">
-            Restored from server
-            {restoredFromServer.truncated
-              ? " — showing the most recent 10 turns"
-              : ""}
-            .
+        {sessionReset && (
+          <p className="mt-2 border-l-2 border-line-strong pl-3 text-xs leading-relaxed text-fg-muted">
+            Previous conversation context was reset — starting a fresh
+            conversation. Earlier context was not carried over.
           </p>
-        )}
-        {messages.length > 0 && (
-          <button
-            type="button"
-            onClick={startFresh}
-            disabled={sending}
-            className="mt-2 text-xs text-fg-faint hover:text-fg disabled:opacity-50"
-          >
-            Start fresh
-          </button>
         )}
       </div>
 
@@ -581,8 +636,20 @@ export function AssistantPanel({
         className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto py-4 pr-1"
         aria-live="polite"
       >
+        {transcriptTruncated && messages.length > 0 && (
+          <p className="text-xs leading-relaxed text-fg-faint">
+            Earlier turns in this conversation were dropped — only the
+            last 10 turns are kept.
+          </p>
+        )}
         {messages.length === 0 && !sending && (
           <div className="space-y-2 text-sm text-fg-muted">
+            {serverTranscriptEmpty && (
+              <p className="text-xs leading-relaxed text-fg-faint">
+                No stored conversation for this investigation yet —
+                earlier turns were not saved.
+              </p>
+            )}
             <p>Try asking:</p>
             <ul className="divide-y divide-line border-y border-line">
               {[
@@ -619,8 +686,18 @@ export function AssistantPanel({
                   Deterministic quote
                 </span>
               )}
+              {m.fallback && m.fallbackReason === "provider_failed" && (
+                <span className="font-mono">— model unavailable</span>
+              )}
+              {m.fallback && m.fallbackReason === "not_configured" && (
+                <span className="font-mono">— no model configured</span>
+              )}
               {m.role === "assistant" && m.provider && (
-                <span className="font-mono">Provider: {m.provider}</span>
+                <span className="font-mono">
+                  {!m.fallback && m.provider === "groq"
+                    ? "Live · Groq"
+                    : `Provider: ${m.provider}`}
+                </span>
               )}
               <span className="ml-auto tabular-nums">
                 {formatTime(m.ts)}
@@ -636,7 +713,7 @@ export function AssistantPanel({
             {m.toolCalls && m.toolCalls.length > 0 && (
               <p className="mt-2 text-xs leading-relaxed text-fg-muted">
                 Tools —{" "}
-                {m.toolCalls.map((t) => toolLabel(t.name)).join(" · ")}
+                {m.toolCalls.map((t) => toolLabel(t)).join(" · ")}
               </p>
             )}
             {m.evidenceRefs && m.evidenceRefs.length > 0 && (

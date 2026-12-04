@@ -51,6 +51,10 @@ const nextConfig: NextConfig = {
         source: "/api/investigations/:id",
         destination: `${API_INTERNAL_URL}/api/investigations/:id`,
       },
+      // D7 transcript restore: per-investigation stored turns.
+      // Must sit before nothing in particular — `:id` is a single
+      // segment and cannot match this two-segment path — but it is
+      // listed with the investigation rewrites it belongs to.
       {
         source: "/api/investigations/:id/transcript",
         destination: `${API_INTERNAL_URL}/api/investigations/:id/transcript`,
@@ -58,6 +62,18 @@ const nextConfig: NextConfig = {
       {
         source: "/api/assistant",
         destination: `${API_INTERNAL_URL}/api/assistant`,
+      },
+      // Screen D (Phase E): comparison endpoints. Same-origin
+      // rewrite as the rest — the browser never calls the backend
+      // directly. Implemented by the Tier 1 backend worker
+      // (POST /api/comparisons, GET /api/comparisons/{id}).
+      {
+        source: "/api/comparisons",
+        destination: `${API_INTERNAL_URL}/api/comparisons`,
+      },
+      {
+        source: "/api/comparisons/:id",
+        destination: `${API_INTERNAL_URL}/api/comparisons/:id`,
       },
     ];
   },
