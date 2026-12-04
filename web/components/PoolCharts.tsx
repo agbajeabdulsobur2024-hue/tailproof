@@ -1131,7 +1131,21 @@ export function MeasuredPoolFigure({
 }: {
   obs: LiquidityObservation | null;
 }) {
-  if (!obs || obs.classification === "UNAVAILABLE") return null;
+  if (
+    !obs ||
+    obs.error ||
+    !obs.classification ||
+    obs.classification === "UNAVAILABLE" ||
+    obs.boundary_liquidity_usd === null
+  ) return null;
+  const badgeVariant =
+    obs.classification === "EXACT"
+      ? "accent"
+      : obs.classification === "PARTIAL"
+        ? "warn"
+        : obs.classification === "APPROXIMATE"
+          ? "outline"
+          : "muted";
   return (
     <>
       Boundary liquidity{" "}
@@ -1139,7 +1153,7 @@ export function MeasuredPoolFigure({
         obs.boundary_liquidity_usd,
         obs.classification,
       )}{" "}
-      <Badge variant="accent">EXACT</Badge>
+      <Badge variant={badgeVariant}>{obs.classification}</Badge>
       {obs.horizon_iso ? (
         <span className="text-fg-faint">
           {" "}
