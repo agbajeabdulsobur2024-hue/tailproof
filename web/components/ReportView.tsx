@@ -69,7 +69,10 @@ function ConfidenceBadge({ confidence }: { confidence: string | null }) {
 /**
  * Finding-level tag, per terminal.html: OBSERVED wears blue (§5.2
  * evidence table, §9 C5); UNKNOWN wears grey and never red (§4 note,
- * fixes G16); VERIFIED has no explicit tag rule, so it renders neutral.
+ * fixes G16); VERIFIED wears the semantic verified token (founder
+ * decision, 4 Dec 2026 — Badge variant "verified", --color-verified
+ * aliases the existing --color-ok; evidence checked against its
+ * stated source/methodology, not a guarantee of the interpretation).
  * INFERRED wears violet (§9 C5: "violet reserved for data-only use
  * (INFERRED tag)"); the shared Badge carries the violet variant (R-39).
  */
@@ -78,7 +81,7 @@ function FindingLevelTag({
 }: {
   level: "VERIFIED" | "OBSERVED" | "INFERRED" | "UNKNOWN";
 }) {
-  if (level === "VERIFIED") return <Badge variant="default">VERIFIED</Badge>;
+  if (level === "VERIFIED") return <Badge variant="verified">VERIFIED</Badge>;
   if (level === "OBSERVED") return <Badge variant="info">OBSERVED</Badge>;
   if (level === "UNKNOWN") return <Badge variant="muted">UNKNOWN</Badge>;
   return <Badge variant="violet">INFERRED</Badge>;

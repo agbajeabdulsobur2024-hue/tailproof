@@ -1,47 +1,107 @@
 @import "tailwindcss";
 
 /*
- * TAILPROOF — Analytical Terminal (D-33, founder 3 Dec 2026).
- * Direction source: design/directions-v2/terminal.html §2 (+ §9 as
- * resolved by D-33). Ground #080B10, terminal panels #000000, chrome
- * #0B1017 / #101720. Functional amber #FFA028 ONLY in the roles the
- * direction specifies: command input + caret, <GO>, active function
- * code, measurable mark, EXACT, text selection. Amber never means
- * "good". Lime is gone — not retained for consistency.
+ * TAILPROOF — design tokens (approved research-led redesign,
+ * DESIGN_INVENTORY §1; prototype susu-techniques/ v2, 4 Dec 2026).
  *
- * Zero border-radius, no gradients, no glow, no shadows. Mono-first
- * tabular figures; system sans for prose. Dark-only by design.
+ * Ground obsidian #0B0B0D, panels pure black #000000, ink #F4F4F2.
+ * Single functional accent amber #FFA028 — accent / attention /
+ * selected / primary element / EXACT + PARTIAL signal. Amber never
+ * means good, safe, inflow, or verified.
+ *
+ * Glass cards: ~3.5% white fill, ~7% white border, ~14px backdrop
+ * blur, 0.75rem radius (see .glass below). Layered background:
+ * 56px grid ~2.8% white, radial amber lighting 4–9% (never SUSU's
+ * 20–30% orbs), film grain ~3.5%. Glow is reserved for the primary
+ * action only: 0 8px 28px amber at 28% (--shadow-glow-primary).
+ * No green/lime/teal as identity, no decorative gradients, no hero,
+ * no KPI/stat strip.
+ *
+ * Classification tags — square, hairline, mono: EXACT amber;
+ * PARTIAL warning amber; UNKNOWN grey #8A9A92 and NEVER red;
+ * OBSERVED data-blue #7FB3D9; INFERRED violet #A78BFA.
+ * VERIFIED (founder decision, 4 Dec 2026, CLOSED): the existing
+ * semantic success/verified token --color-ok — no new green, no
+ * hardcoded hex (--color-verified aliases it). VERIFIED means the
+ * evidence was checked against its stated source and methodology —
+ * NOT that the broader interpretation or conclusion is guaranteed
+ * true. It stays visually distinct from EXACT/PARTIAL/OBSERVED/
+ * INFERRED/UNKNOWN.
+ *
+ * Segment colours (SEGMENT_COLOUR_DECISION.md, DECIDED 4 Dec 2026):
+ * measured pool amber #FFA028 (--seg-measured); identified-only pool
+ * neutral grey #8A99A6 (--seg-identified). Solid fills only, no
+ * opacity steps, no hatch, no pattern. Source/venue/protocol by text
+ * label, never colour. Blue/violet are classification hues, never
+ * segment colours.
+ *
+ * Provenance (founder decision, CoinGecko centrality, 4 Dec 2026):
+ * CoinGecko-sourced market observations render in the market token
+ * (--color-market → OBSERVED blue) and carry their timestamp;
+ * independently verified on-chain evidence renders in the on-chain
+ * token (--color-onchain → VERIFIED green) or EXACT amber — market
+ * and on-chain are never blurred into one undifferentiated figure.
+ * Cached data is labelled cached/historical with its timestamp
+ * (muted mono, never the accent) and never presented as live.
+ *
+ * Fonts: Plus Jakarta Sans for prose/headings (see layout.tsx),
+ * Geist Mono for ALL data.
  */
 @theme {
-  --color-ink: #080b10; /* page ground — approved obsidian */
-  --color-surface: #000000; /* terminal panels — pure black (C4) */
+  --color-ink: #0b0b0d; /* page ground — obsidian */
+  --color-surface: #000000; /* panels — pure black */
   --color-surface-2: #0b1017; /* chrome — command bar, status bar */
   --color-surface-3: #101720; /* chrome — panel headers, raised */
   --color-line: #202c39; /* hairline borders */
   --color-line-strong: #293746; /* standard borders */
   --color-line-hard: #394b5d; /* strong borders */
-  --color-fg: #f3f6fa; /* primary type */
-  --color-fg-muted: #a6b2c2; /* secondary type */
-  --color-fg-faint: #778596; /* muted type */
+  --color-fg: #f4f4f2; /* primary type — ink */
+  --color-fg-muted: rgba(244, 244, 242, 0.62); /* secondary type */
+  --color-fg-faint: rgba(244, 244, 242, 0.55); /* muted type */
   --color-fg-dim: #536170; /* dim type */
   --color-accent: #ffa028; /* functional amber — see header note */
-  --color-accent-dim: #c77f1a; /* amber border / dim amber */
+  --color-accent-dim: rgba(255, 160, 40, 0.75); /* amber border / dim amber */
   --color-accent-bright: #ffb54d; /* primary hover — brighter, never dimmer (R-40) */
   --color-accent-ink: #000000; /* text on an amber fill */
-  --color-warn: #f2b85b; /* PARTIAL / cap marker */
-  --color-danger: #f17878; /* failed only */
-  --color-info: #79afff; /* links / info / OBSERVED */
-  --color-ok: #54d69a; /* completed state only, never a judgement */
-  --color-unknown: #8793a3; /* UNKNOWN — grey, never red */
-  --color-violet: #a78bfa; /* data only, sparing */
+  --color-warn: #ffa028; /* PARTIAL / cap marker — warning amber, same as EXACT */
+  --color-danger: #f17878; /* failed only — never used for UNKNOWN */
+  --color-info: #7fb3d9; /* links / info / OBSERVED */
+  --color-ok: #54d69a; /* semantic success/verified token — the ONLY green;
+                           VERIFIED tag only, never identity, never a judgement */
+  --color-verified: var(--color-ok); /* VERIFIED tag — aliases the existing
+                                        semantic token (founder decision,
+                                        4 Dec 2026); no new green, no hex */
+  --color-unknown: #8a9a92; /* UNKNOWN — grey, never red */
+  --color-violet: #a78bfa; /* data only, sparing — INFERRED tag */
 
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  /* Glass + hairlines (design §1). */
+  --color-glass: rgba(255, 255, 255, 0.035); /* glass fill ~3.5% */
+  --color-glass-border: rgba(255, 255, 255, 0.07); /* glass border ~7% */
+  --color-hair: rgba(255, 255, 255, 0.09);
+  --color-hair-2: rgba(255, 255, 255, 0.16);
+
+  /* Segment fills (decided 4 Dec 2026 — see header). */
+  --color-seg-measured: var(--color-accent); /* measured pool — amber */
+  --color-seg-identified: #8a99a6; /* identified-only pool — neutral grey */
+
+  /* Provenance (CoinGecko centrality, founder 4 Dec 2026 — see header).
+     Aliases only: market observations are OBSERVED blue, on-chain
+     verified evidence is the VERIFIED token / EXACT amber. */
+  --color-market: var(--color-info);
+  --color-onchain: var(--color-verified);
+
+  /* Primary-action glow only: 0 8px 28px amber at 28% (docs 01 §4 /
+     06 §5.4; the prototype home strip's 32% is superseded, C10).
+     One glowing element per screen at most. */
+  --shadow-glow-primary: 0 8px 28px rgba(255, 160, 40, 0.28);
+
+  --font-sans: var(--font-jakarta-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono",
     "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
   /*
    * Type roles (R-01, R-02) — three voices, no new font:
-   * - display: Geist sans, semibold, tight tracking — token name,
+   * - display: Plus Jakarta Sans, semibold, tight tracking — token name,
    *   verdict sentence, section titles, finding titles (used via
    *   font-sans + font-semibold + tracking-tight at the call site).
    * - body: sans, text-sm/leading-relaxed — already the default.
@@ -57,7 +117,10 @@
   --text-caption: 0.75rem;
   --text-caption--line-height: 1.5;
 
-  /* Zero border-radius everywhere (terminal.html §2). */
+  /* Glass-card radius, 0.75rem (design §1). The zero-radius scale
+     below is the terminal chrome's square corners, kept for existing
+     components; glass surfaces use --radius-glass via .glass. */
+  --radius-glass: 0.75rem;
   --radius-xs: 0;
   --radius-sm: 0;
   --radius-md: 0;
@@ -81,9 +144,38 @@ html {
 }
 
 body {
-  background: var(--color-ink);
+  background-color: var(--color-ink);
+  /* Layered background (design §1): amber lighting 4–9%, 56px grid
+     ~2.8% white, film grain ~3.5%. The linear-gradients here draw
+     1px grid lines only — they are not decorative colour gradients. */
+  background-image:
+    radial-gradient(
+      ellipse 80% 50% at 50% -10%,
+      rgba(255, 160, 40, 0.06),
+      transparent 60%
+    ),
+    linear-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+  background-size:
+    auto,
+    56px 56px,
+    56px 56px,
+    160px 160px;
+  background-attachment: fixed;
   color: var(--color-fg);
   font-family: var(--font-sans);
+}
+
+/* Glass card (design §1): ~3.5% fill, ~7% border, ~14px blur,
+   0.75rem radius. Mono data/tags sit at full opacity over glass,
+   never through it. */
+.glass {
+  background: var(--color-glass);
+  border: 1px solid var(--color-glass-border);
+  border-radius: var(--radius-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 /* Mono data never reflows: tabular figures everywhere mono is used. */

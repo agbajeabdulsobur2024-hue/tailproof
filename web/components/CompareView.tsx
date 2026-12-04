@@ -69,6 +69,17 @@ function formatValue(value: string | number | null): string {
   return String(value);
 }
 
+/**
+ * Classification word under a field value. VERIFIED wears the
+ * semantic verified token (founder decision, 4 Dec 2026); every
+ * other classification keeps the faint treatment.
+ */
+function classificationClassName(classification: string | null): string {
+  return classification === "VERIFIED"
+    ? "mt-0.5 font-mono text-[11px] text-verified"
+    : "mt-0.5 font-mono text-[11px] text-fg-faint";
+}
+
 function differenceText(row: ComparisonFieldRow): string | null {
   if (row.comparable !== "yes") return null;
   if (row.difference === "higher") return "A is higher than B";
@@ -115,7 +126,7 @@ function FieldRow({
           {formatValue(row.value_a)}
         </p>
         {row.classification_a && (
-          <p className="mt-0.5 font-mono text-[11px] text-fg-faint">
+          <p className={classificationClassName(row.classification_a)}>
             {row.classification_a}
           </p>
         )}
@@ -133,7 +144,7 @@ function FieldRow({
           {formatValue(row.value_b)}
         </p>
         {row.classification_b && (
-          <p className="mt-0.5 font-mono text-[11px] text-fg-faint">
+          <p className={classificationClassName(row.classification_b)}>
             {row.classification_b}
           </p>
         )}

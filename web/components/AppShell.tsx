@@ -290,7 +290,7 @@ function CommandBar() {
           <button
             type="submit"
             disabled={starting}
-            className="h-11 shrink-0 bg-accent px-4 font-mono text-xs font-bold tracking-[0.08em] text-accent-ink touch-manipulation hover:bg-accent-dim active:scale-[0.98] disabled:opacity-50"
+            className="h-11 shrink-0 bg-accent px-4 font-mono text-xs font-bold tracking-[0.08em] text-accent-ink shadow-glow-primary touch-manipulation hover:bg-accent-dim active:scale-[0.98] disabled:opacity-50"
           >
             &lt;GO&gt;
           </button>
@@ -437,7 +437,16 @@ function ShellFooterFallback() {
  *  investigation-page phone switcher (Report / Pools / Ask) belongs
  *  to workstream C, not this nav. R-07: the active item wears amber
  *  + aria-current. Reads pathname + hash, so it renders behind a
- *  Suspense boundary like the footer. */
+ *  Suspense boundary like the footer.
+ *
+ *  360px fix (handover known defect): the four links are flex-1,
+ *  and a flex item's min-width:auto floor is its mono label's
+ *  min-content width — on a narrow viewport (or a wider fallback
+ *  mono, or scaled text) the row's floor exceeded the viewport and
+ *  the nav painted past 360px. Links now carry min-w-0 so the row
+ *  can never exceed the nav box, the nav clips any bleed at its own
+ *  edges (overflow-hidden), and labels shrink slightly below 400px
+ *  so "INVESTIGATE" keeps margin inside its share. */
 function MobileNav() {
   const pathname = usePathname();
   const [hash, setHash] = useState("");
@@ -459,7 +468,7 @@ function MobileNav() {
         : null;
   return (
     <nav
-      className="fixed inset-x-0 bottom-0 z-40 flex items-stretch justify-around border-t border-line bg-surface-2 pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 flex w-full items-stretch justify-around overflow-hidden border-t border-line bg-surface-2 pb-[env(safe-area-inset-bottom)] md:hidden"
       aria-label="Primary mobile"
     >
       {[
@@ -476,8 +485,8 @@ function MobileNav() {
             aria-current={active ? "page" : undefined}
             className={
               active
-                ? "flex min-h-14 flex-1 items-center justify-center border-t-2 border-accent font-mono text-xs uppercase tracking-[0.08em] text-accent"
-                : "flex min-h-14 flex-1 items-center justify-center border-t-2 border-transparent font-mono text-xs uppercase tracking-[0.08em] text-fg-muted hover:text-fg"
+                ? "flex min-h-14 min-w-0 flex-1 items-center justify-center border-t-2 border-accent font-mono text-xs uppercase tracking-[0.08em] text-accent max-[400px]:text-[11px] max-[400px]:tracking-[0.02em]"
+                : "flex min-h-14 min-w-0 flex-1 items-center justify-center border-t-2 border-transparent font-mono text-xs uppercase tracking-[0.08em] text-fg-muted hover:text-fg max-[400px]:text-[11px] max-[400px]:tracking-[0.02em]"
             }
           >
             {label}
@@ -491,7 +500,7 @@ function MobileNav() {
 function MobileNavFallback() {
   return (
     <nav
-      className="fixed inset-x-0 bottom-0 z-40 flex items-stretch justify-around border-t border-line bg-surface-2 pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 flex w-full items-stretch justify-around overflow-hidden border-t border-line bg-surface-2 pb-[env(safe-area-inset-bottom)] md:hidden"
       aria-label="Primary mobile"
     >
       {[
@@ -503,7 +512,7 @@ function MobileNavFallback() {
         <Link
           key={href}
           href={href}
-          className="flex min-h-14 flex-1 items-center justify-center border-t-2 border-transparent font-mono text-xs uppercase tracking-[0.08em] text-fg-muted hover:text-fg"
+          className="flex min-h-14 min-w-0 flex-1 items-center justify-center border-t-2 border-transparent font-mono text-xs uppercase tracking-[0.08em] text-fg-muted hover:text-fg max-[400px]:text-[11px] max-[400px]:tracking-[0.02em]"
         >
           {label}
         </Link>

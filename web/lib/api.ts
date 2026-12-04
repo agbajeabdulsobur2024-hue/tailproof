@@ -13,7 +13,6 @@
 import type {
   AssistantResponse,
   Comparison,
-  HealthResponse,
   Investigation,
   InvestigationSummary,
 } from "./types";
@@ -71,12 +70,6 @@ async function json<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
-/** Backend health, including live CoinGecko usage (or unavailable). */
-export async function fetchHealth(): Promise<HealthResponse> {
-  const res = await fetch("/api/health", { cache: "no-store" });
-  return json<HealthResponse>(res);
-}
-
 /** Start an investigation. Returns 202 with the investigation id. */
 export async function startInvestigation(
   mint: string,
@@ -95,15 +88,6 @@ export async function fetchInvestigation(id: string): Promise<Investigation> {
     cache: "no-store",
   });
   return json<Investigation>(res);
-}
-
-export async function fetchRecentInvestigations(
-  limit = 20,
-): Promise<InvestigationSummary[]> {
-  const res = await fetch(`/api/investigations?limit=${limit}`, {
-    cache: "no-store",
-  });
-  return json<InvestigationSummary[]>(res);
 }
 
 /**
@@ -129,14 +113,6 @@ export async function createComparison(
       investigation_a_id: investigationAId,
       investigation_b_id: investigationBId,
     }),
-  });
-  return unwrapComparison(await json<unknown>(res));
-}
-
-/** Retrieve a stored comparison by id. */
-export async function fetchComparison(id: string): Promise<Comparison> {
-  const res = await fetch(`/api/comparisons/${encodeURIComponent(id)}`, {
-    cache: "no-store",
   });
   return unwrapComparison(await json<unknown>(res));
 }
@@ -171,18 +147,6 @@ export async function sendAssistantMessage(body: {
 /** Server-side only: absolute backend base for server components. */
 export function serverApiBase(): string {
   return API_INTERNAL_URL.replace(/\/$/, "");
-}
-
-export async function fetchHealthServer(): Promise<HealthResponse | null> {
-  try {
-    const res = await fetch(`${serverApiBase()}/health`, {
-      cache: "no-store",
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as HealthResponse;
-  } catch {
-    return null;
-  }
 }
 
 export async function fetchRecentServer(
