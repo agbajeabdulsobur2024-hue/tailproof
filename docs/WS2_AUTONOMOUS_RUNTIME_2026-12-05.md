@@ -200,7 +200,9 @@ remaining gaps).
 
 - Branch: `feat/ws2-autonomous-runtime` (worktree
   `~/workspace/tailproof-ws2-agent`, base `d0475d3`).
-- Commit: (to be filled at commit time — see register entry).
+- Commit: `73fcd42` ("WS2: iterative autonomous runtime on the
+  WS1 task foundation"), tree clean. Register:
+  WS2-2026-12-05-01 in `~/workspace/pos/decision-register.md`.
 - No PR, no push, no merge, no deploy.
 
 ## Acceptance — §17 IDs 1–17 + §16 WS2 bullets
