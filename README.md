@@ -1,43 +1,274 @@
 # Tailproof
 
-Evidence-backed Solana token risk checks. Stage 1 investigation engine
-built (mint → identity → pools → market data → on-chain evidence →
-report); P0 web application (Next.js + FastAPI + Railway) in progress
-per `docs/ARCHITECTURE_DEPLOYMENT_UI_BRIEF.md`. Signal A is UNVALIDATED;
-the experiment verdict is INCONCLUSIVE. See `docs/RESEARCH_STATUS.md`.
+Evidence-backed Solana token intelligence. Paste a token mint and Tailproof
+writes down what it found, what it only identified, and what it does not
+know — in plain language, with the evidence next to every claim.
 
-**Status (3 Dec 2026):** product milestone complete; 641 tests passing.
-See `docs/DELIVERY_2026-12-03_PRODUCT.md`.
+**Live app:** https://accomplished-optimism-production-d09a7522.up.railway.app
 
-**Repo status:** private GitHub repository
-`agbajeabdulsobur2024-hue/tailproof`, branch `main`, pushed and in sync.
-Remote operations require the dedicated GitHub-only key
-(`~/.ssh/id_github_tailproof`) via `GIT_SSH_COMMAND` — the default key
-is the VPS key and GitHub rejects it.
+**Repo:** public, `agbajeabdulsobur2024-hue/tailproof`, branch `main`
+(207 commits, 2–4 Dec 2026; HEAD `80eb98a` at the time of writing).
+
+**Track:** AI Agents — CoinGecko × Superteam Long Tail hackathon.
+
+**Status (4 Dec 2026):** Stage 1 investigation engine shipped and live-verified.
+No safety score, no trading, no signal. Signal A is UNVALIDATED; the
+experiment verdict is INCONCLUSIVE — see `docs/RESEARCH_STATUS.md`.
+
+Market data in this product is powered by CoinGecko.
+Powered by CoinGecko (https://www.coingecko.com).
+
+## Screenshots
+
+Rendered 4 Dec 2026 from commit `80eb98a`, showing the seeded JOB record
+from 3 Dec 2026. Market figures are cached from that investigation, not
+live. No mockups — these are the real app.
+
+![Home page, desktop](docs/screenshots/home-desktop.png)
+*Home — paste a mint, ask a question, or open the worked example.*
+
+![JOB investigation report, desktop](docs/screenshots/investigation-desktop.png)
+*Investigation report — verdict, findings with classifications, evidence
+index, and the Ask assistant panel. Walkthrough card open on first visit.*
+
+![Home page, mobile](docs/screenshots/home-mobile.png)
+*Home on mobile — same journey, single column, bottom navigation.*
+
+## What it does
+
+1. **Paste a mint.** One Solana token mint address is the whole starting point.
+   No account, no wallet connection.
+2. **Identity resolution.** CoinGecko resolves the token (name, symbol,
+   decimals, pools). Identity confidence caps at MEDIUM — deployer, creator
+   and mint/freeze authority are not established by an investigation.
+3. **Pool discovery.** CoinGecko lists the token's pools; the engine keeps
+   measured pools apart from pools that were only identified.
+4. **Market data.** CoinGecko supplies trading activity for the first 24
+   hours after pool creation — page-capped, so volume is a lower bound,
+   never a total.
+5. **On-chain evidence.** Independent Solana RPC evidence verifies boundary
+   liquidity trade by trade (Route C). The two sources are kept apart: a
+   CoinGecko figure is never presented as on-chain evidence, and cached data
+   is never presented as live.
+6. **Report.** Findings carry classifications (VERIFIED / OBSERVED / INFERRED /
+   UNKNOWN), evidence references, and stated limits. The verdict is always
+   "Checks run as described below; no risk conclusion is drawn."
+7. **Ask the investigator.** Follow-up questions stay in the investigation's
+   context; answers cite the stored report and say when the evidence is not
+   stored.
+
+What it cannot answer is stated up front: price history, holder
+distribution and wallet relationships are unavailable — no holder retrieval
+exists, and no picture of data that was never retrieved is ever drawn.
+
+## How CoinGecko API is used
+
+CoinGecko is central to Tailproof, not an optional integration. It drives
+token identity, pool discovery and market intelligence.
+
+- **Endpoints used:** token (`/onchain/networks/solana/tokens/{mint}`),
+  token pools (`/onchain/networks/solana/tokens/{mint}/pools`),
+  pool (`/onchain/networks/solana/pools/{network}/{pool}`),
+  trades range (`/onchain/networks/solana/pools/{pool}/trades/range`),
+  hourly OHLCV (`/onchain/networks/solana/pools/{pool}/ohlcv/hour`).
+- **Plan:** Analyst — 500 requests/min, 500,000 calls/month.
+- **Measured cost:** 16 calls per fresh investigation (ABR and GROKTIMUS,
+  4 Dec 2026). The key reported 6,555 used / 493,445 remaining on
+  4 Dec 2026 (~20:23 WAT); the bounded verification that day spent 35 calls.
+- **Budget control:** a circuit breaker refuses CoinGecko spend above 90% of
+  the monthly quota and refuses when usage cannot be established; per-attempt
+  accounting counts every call including retries, and `/key` usage is cached
+  (60 s) so `/health` never spends a call by default.
+- **Live verification (4 Dec 2026):** two fresh end-to-end investigations ran
+  on the deployed app — ABR, boundary liquidity **$3,802,282.52 EXACT**;
+  GROKTIMUS, boundary liquidity **$84,453.72 EXACT**. The worked example
+  (JOB, 3 Dec 2026) measured boundary liquidity **$131,859.82 EXACT**,
+  999 trades / **$53,796.66 PARTIAL** in its first 24 hours.
+- **Freeze:** the former global freeze guard is being removed following the
+  founder's 4 Dec 2026 decision — that removal is implemented and awaiting
+  merge, not yet deployed. Live investigations ran on the deployed app on
+  4 Dec 2026; the breaker above remains the cost control.
+
+Powered by CoinGecko (https://www.coingecko.com). CoinGecko-derived market
+data is attributed wherever it is shown; Solana evidence is labelled as
+independent on-chain evidence, never as CoinGecko data.
+
+## How Solana is used
+
+Solana provides the independent on-chain check on market data — it
+complements CoinGecko, it does not replace it.
+
+- **Route C measurement:** boundary liquidity is verified trade by trade with
+  `getTransaction` per pool against public Solana RPC; the vault walk over
+  (boundary, T] is complete and stated in the report.
+- **RPC (Helius connector + public RPC):** `getBlock`, `getSignaturesForAddress`,
+  `getTransaction` for enumeration and verification support; evidence links
+  point at Solscan.
+- **Capture:** a `logsSubscribe` filter records PumpSwap `create_pool` events.
+  Raydium `initialize2` is not identifiable from logs — the filter is
+  PumpSwap-only, and the asymmetry is stated wherever capture is described.
+- **Not available:** no on-chain mint read, so mint/freeze authority is
+  UNKNOWN; no holder distribution; no wallet relationships; no price history.
+  Identity stays at MEDIUM for exactly these reasons.
+
+## The AI investigator
+
+The investigator understands the question, plans the investigation, invokes
+registered tools, and interprets the returned evidence — it never invents
+findings. The deterministic engine owns every factual claim; the AI presents
+and interrogates.
+
+- Provider: **Groq**, model `openai/gpt-oss-120b` (free tier, 8,000 TPM).
+  Five registered server-side tools; a two-round tool loop; a deterministic
+  fallback when no provider is configured, clearly labelled as such.
+- **Gemini is stopped** by founder decision (4 Dec 2026) after five
+  consecutive deployed failures — no Gemini calls are made while the stop
+  stands, even when a Gemini key is set.
+- Live turns verified on the deployed app (4 Dec 2026): Groq tool calls with
+  evidence references, follow-up context retained across turns.
+
+## Telegram
+
+Telegram bot **@tailproof_bot** (`/start` verified live 4 Dec 2026). Investigate
+from chat with the same shared engine; completed results are published with
+attribution. Per-user, per-group and per-channel rate limits sit on top of the
+global budget gate. The worker is a separate service (`python -m
+backend.telegram.worker`).
+
+## Evidence and classifications
+
+- Findings: **VERIFIED** (required verification process) / **OBSERVED**
+  (directly returned or recorded, no implied verification) / **INFERRED**
+  (reasoned conclusion from available observations) / **UNKNOWN**
+  (insufficient or unavailable evidence). An inference is never presented as a
+  verified observation; UNKNOWN is never converted into a negative finding.
+- Measurements: **EXACT** / **PARTIAL** / **UNAVAILABLE**. Missing data is
+  shown as unknown, never zero. Coverage beyond the cap is unknown, not zero.
+- Every finding carries its evidence: transaction signatures, pool addresses,
+  and stored files with sha256 hashes. If a hash doesn't match, the evidence
+  doesn't support the finding.
+
+## Verification status
+
+- **Backend suite:** 1,138 tests — 1,137 passed, 4 skipped, 1 warning on the
+  verification run at `80eb98a` (4 Dec 2026). The single failure is the known
+  pre-existing flaky websocket-proxy test, which passes in isolation.
+  Frontend: `tsc` / `eslint` / `next build` clean; no frontend test suite.
+- **Live verification (4 Dec 2026):** OHLCV steps 0 and 5 pass; ABR and
+  GROKTIMUS investigations completed end to end on the deployed app; breaker
+  verified live; Groq-through-app verified live; restart persistence verified
+  (all records survive an API restart).
+- **Not yet verified:** live persistence failure-injection (code-verified
+  only); the CoinGecko artifact hole (the identity finding's evidence refs
+  are empty by design — WS3 scope).
+
+## What was built from 1 Dec onwards
+
+The repository was created 2 Dec 2026 (first commit `32eb61e`); 207 commits
+to 4 Dec 2026. Research predating 1 Dec 2026 lives frozen in `research/`
+(imported with provenance in `research/PROVENANCE.md`) — it is not December
+product work.
+
+- **3 Dec 2026:** Stage 1 investigation engine (mint → identity → pools →
+  market data → on-chain evidence → report); P0 web application (Next.js +
+  FastAPI + Railway); CoinGecko client with budget accounting and breaker;
+  Route C measurement, verified on five pools; 15-pool validation.
+- **4 Dec 2026:** AI investigator (Groq); Telegram worker and channel
+  publishing; safety breaker reconciliation; backend-integration package
+  (evidence references, structured findings, on-chain locators, accounting
+  enforcement); PR #3 frontend — evidence integrity, Understand/Verify
+  modes, four-stage walkthrough, fixed worked-example links; autonomous-agent
+  current-state mapping (WS0); bounded live verification (ABR, GROKTIMUS);
+  identity-strip removal.
+
+## In progress — not yet shipped
+
+These are implemented and tested on branches, awaiting merge. They are not
+in the deployed app and not described as shipped anywhere above.
+
+- **WS1 — durable task foundation:** objective/task model, state machine,
+  durable queue, leases, checkpoints, recovery, idempotency. Branch
+  `feat/ws1-durable-tasks`, suite green (1,184 passed; 1,187 with the
+  live-Postgres flag). Merge approval pending.
+- **WS4 — provider resilience:** freeze-guard removal, usage-cache seeding,
+  Solana continuation (mint facts), CoinGecko attribution in stored reports.
+  Branch `fix/ws4-provider-resilience`. Merges after WS1 (rebase conflict in
+  `backend/main.py`, both sides additive).
+- **Future workstreams:** WS2 autonomous runtime, WS3 evidence and memory
+  continuity, WS5 monitoring, WS6 web/Telegram/API/MCP integration, WS7
+  evaluation and production verification. Monitoring, public API and MCP are
+  future work — the public API and MCP stay closed until the authentication
+  mechanism, tenant boundaries and authorisation tests are implemented and
+  verified (founder decision 6, 4 Dec 2026).
+
+## Quick start
+
+Backend (Python 3.12):
+
+```sh
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r backend/requirements.txt
+pip install -e .
+cp .env.example .env   # fill in COINGECKO_API_KEY; never commit .env
+python3 -m pytest -q --ignore=tests/integration/test_route_c_live.py --ignore=tests/integration/test_route_c_accuracy_live.py
+```
+
+The two excluded test files call the real CoinGecko API and spend quota;
+they are excluded from routine runs and need an explicit live run.
+
+```sh
+uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+Frontend (Node 24, in `web/`):
+
+```sh
+npm ci
+API_INTERNAL_URL=http://127.0.0.1:8000 npm run build
+API_INTERNAL_URL=http://127.0.0.1:8000 npm run start
+```
+
+`API_INTERNAL_URL` is needed at build time as well as runtime — the build
+bakes the `/api/*` rewrite destinations from it. With no backend running,
+the frontend serves the seeded replay only.
+
+## Deployment
+
+Railway: API service `tailproof` (FastAPI, `backend/Dockerfile`), Web
+(Next.js), Postgres. Environment variables come from `.env.example`; in
+production `DATABASE_URL` is mandatory — the app fails startup rather than
+silently falling back to an in-memory store (D-30 guard). No `railway.json`
+by design. See `docs/ARCHITECTURE_DEPLOYMENT_UI_BRIEF.md`.
+
+## Demo video
+
+≤3 minutes, script and shot list at `docs/DEMO_VIDEO_SCRIPT.md`. Video link
+to follow once recorded.
 
 ## Layout
 
 - `docs/` — product, architecture, research status, data sources, decisions.
+- `docs/screenshots/` — screenshots of the live app (this README).
 - `research/` — imported prior research (frozen, with provenance).
 - `src/tailproof/` — providers (CoinGecko, Solana RPC), liquidity (Route C),
-  identity, experiments, population, config.
+  identity, experiments, population, config. The engine is stdlib-only.
+- `backend/` — FastAPI app, AI investigator, Telegram worker, circuit breaker.
+- `web/` — Next.js frontend.
 - `tests/` — unit (synthetic fixtures), integration (live-data verification).
 - `scripts/` — runnable tools. `evidence/` — reports and manifests.
-
-## Quick start
-
-```sh
-python3 -m venv .venv && . .venv/bin/activate
-pip install -e .  # once packaging lands
-cp .env.example .env  # fill in COINGECKO_API_KEY outside Muse only
-python3 -m pytest tests/unit -q
-```
 
 ## Rules
 
 - $0 budget: no purchases, subscriptions, paid datasets, new accounts.
 - Frozen Signal A: R = trailing-24h volume / liquidity at creation+24h,
-  flag R > 50. Never change the denominator, threshold or outcome.
+  flag R > 50. Never change the denominator, threshold or outcome. Signal A
+  is UNVALIDATED; the experiment verdict is INCONCLUSIVE. Never present it
+  as validated, and never build a safety score or a trade signal on it.
 - Never interpret missing data as zero. Never present synthetic tests as
   historical validation. Never put credentials in code, commits or logs.
 - Tailproof is separate from Scout (product). Do not touch Scout.
+
+---
+
+Powered by CoinGecko (https://www.coingecko.com). Solana data from independent
+on-chain RPC (Helius / public Solana RPC).
