@@ -25,6 +25,7 @@ from backend.main import create_app
 from backend.store import MemoryStore
 from test_api import (
     JOB_MINT,
+    JOB_POOL,
     _fake_runner,
     _poll_completed,
     _test_config,
@@ -51,6 +52,34 @@ def client(tmp_path, monkeypatch):
     test_client = TestClient(app)
     test_client.store = store
     return test_client
+
+
+def test_compact_market_overview_parses_numeric_strings(client, monkeypatch):
+    """Regression (live, 4 Dec 2026): the real JOB record stores
+    volume_usd as a string, so the compact trace reported
+    total_volume_usd 0.0 for a real $53,796.66 total."""
+    from backend.assistant import _compact_tool_result
+
+    compact = _compact_tool_result(
+        "get_market_overview",
+        {
+            "mint": JOB_MINT,
+            "verdict": "Checks run as described below; no risk conclusion is drawn.",
+            "identity": {"pools": [{"address": JOB_POOL}]},
+            "market": [
+                {
+                    "pool": JOB_POOL,
+                    "trade_count": 999,
+                    "volume_usd": "53796.66289089655007565247499",
+                    "volume_complete": False,
+                }
+            ],
+        },
+    )
+    assert compact["total_trades"] == 999
+    assert compact["total_volume_usd"] == pytest.approx(53796.66, rel=1e-6)
+    assert compact["volume_partial"] is True
+    assert compact["pools_discovered"] == 1
 
 
 def test_deterministic_path_returns_plan_trace_and_interpretation(

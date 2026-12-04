@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 
@@ -134,27 +135,96 @@ def _post_json(url: str, payload: dict, headers: dict, *, provider: str) -> dict
     failure, non-2xx status, or a non-JSON response. A descriptive
     ``User-Agent`` is always sent (a caller-supplied one wins);
     the urllib default is never exposed on the wire.
+
+    Rate limits (HTTP 429) are retried ONCE after the server's
+    Retry-After (default 10s, capped at 30s): the Groq free tier
+    allows 8,000 tokens/min, and a tool-calling turn sends two
+    large rounds back-to-back, so round 2 routinely 429s even in
+    isolation (observed live 4 Dec 2026: round 1 used 1,955
+    tokens, round 2 requested 6,537 — over the minute budget).
+    Without the retry the investigator could never complete a
+    tool-calling turn live on the free tier; with it, the turn
+    costs a few seconds of latency. A second 429 raises as before
+    and the caller degrades to the deterministic fallback.
     """
     body = json.dumps(payload).encode("utf-8")
     headers = {"User-Agent": _USER_AGENT, **headers}
-    request = urllib.request.Request(
-        url, data=body, headers=headers, method="POST"
-    )
+
+    def _build_request() -> urllib.request.Request:
+        # A fresh Request per attempt: re-sending the same Request
+        # object after an HTTPError failed live twice in a row
+        # (remote end closed the connection without a response on
+        # the retried request, 4 Dec 2026) — a fresh object removes
+        # reuse as a suspect.
+        return urllib.request.Request(
+            url, data=body, headers=headers, method="POST"
+        )
+
     try:
-        with urllib.request.urlopen(request, timeout=_TIMEOUT_SECONDS) as resp:
+        with urllib.request.urlopen(
+            _build_request(), timeout=_TIMEOUT_SECONDS
+        ) as resp:
             raw = resp.read()
     except urllib.error.HTTPError as exc:
-        detail = ""
-        try:
-            detail = exc.read().decode("utf-8", "replace")[:500]
-        except Exception:
-            detail = ""
-        raise LLMError(
-            f"{provider} request failed with HTTP {exc.code}"
-            + (f": {detail}" if detail else "")
-        ) from exc
+        if exc.code == 429:
+            wait = _retry_after_seconds(exc)
+            if wait is not None:
+                time.sleep(wait)
+                try:
+                    with urllib.request.urlopen(
+                        _build_request(), timeout=_TIMEOUT_SECONDS
+                    ) as resp:
+                        raw = resp.read()
+                except urllib.error.HTTPError as exc2:
+                    raise _http_error(exc2, provider) from exc2
+                except (urllib.error.URLError, TimeoutError, OSError) as exc2:
+                    raise LLMError(
+                        f"{provider} request failed: {exc2}"
+                    ) from exc2
+                return _parse_json_response(raw, provider)
+            raise _http_error(exc, provider) from exc
+        raise _http_error(exc, provider) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise LLMError(f"{provider} request failed: {exc}") from exc
+    return _parse_json_response(raw, provider)
+
+
+def _retry_after_seconds(exc: urllib.error.HTTPError) -> float | None:
+    """Seconds to wait for a 429, from Retry-After (capped at 30s).
+
+    A 2s margin is added: Groq's retry-after is a lower bound
+    computed from its token-bucket refill, and a retry landing
+    exactly on it 429d again live twice (4 Dec 2026, Q1/Q3 —
+    210ms and 585ms waits). +2s buys ~266 tokens of headroom
+    at the 8,000/min refill rate.
+    """
+    raw = None
+    try:
+        raw = exc.headers.get("Retry-After") if exc.headers else None
+    except Exception:  # noqa: BLE001 - a malformed header means default
+        raw = None
+    try:
+        wait = float(raw) if raw is not None else 10.0
+    except (TypeError, ValueError):
+        wait = 10.0
+    if wait < 0:
+        wait = 10.0
+    return min(wait + 2.0, 30.0)
+
+
+def _http_error(exc: urllib.error.HTTPError, provider: str) -> LLMError:
+    detail = ""
+    try:
+        detail = exc.read().decode("utf-8", "replace")[:500]
+    except Exception:
+        detail = ""
+    return LLMError(
+        f"{provider} request failed with HTTP {exc.code}"
+        + (f": {detail}" if detail else "")
+    )
+
+
+def _parse_json_response(raw: bytes, provider: str) -> dict:
     try:
         parsed = json.loads(raw.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
@@ -179,7 +249,11 @@ def _parse_openai_tool_call(raw: dict) -> ToolCall | None:
             arguments = {}
     if not isinstance(arguments, dict):
         arguments = {}
-    return ToolCall(name=str(name), arguments=arguments)
+    return ToolCall(
+        name=str(name),
+        arguments=arguments,
+        id=str(raw.get("id") or ""),
+    )
 
 
 def _parse_openai_reply(data: dict, *, provider: str) -> AssistantReply:

@@ -489,6 +489,11 @@ class ToolCall:
 
     name: str
     arguments: dict
+    # Mirrors src/tailproof/ai/protocol.py: OpenAI-compatible
+    # providers return an id per tool call and REQUIRE it back
+    # on the next round. Providers without native ids leave it
+    # empty; the tool loop synthesises one.
+    id: str = ""
 
 
 @dataclass
@@ -966,10 +971,25 @@ def _compact_tool_result(name: str, result: dict) -> dict:
         for summary in market:
             if not isinstance(summary, dict):
                 continue
-            if isinstance(summary.get("trade_count"), (int, float)):
-                total_trades += summary["trade_count"]
-            if isinstance(summary.get("volume_usd"), (int, float)):
-                total_volume += summary["volume_usd"]
+            # Stored figures may be numeric strings (the real JOB
+            # record stores volume_usd as a string); parse them so
+            # the trace never reports 0.0 for a real total.
+            trades = summary.get("trade_count")
+            if isinstance(trades, str):
+                try:
+                    trades = float(trades)
+                except ValueError:
+                    trades = None
+            if isinstance(trades, (int, float)):
+                total_trades += trades
+            volume = summary.get("volume_usd")
+            if isinstance(volume, str):
+                try:
+                    volume = float(volume)
+                except ValueError:
+                    volume = None
+            if isinstance(volume, (int, float)):
+                total_volume += volume
             if summary.get("volume_complete") is False:
                 partial = True
         return {

@@ -43,21 +43,33 @@ def complete_with_tools(
     rounds = 0
     while reply.tool_calls and rounds < max_rounds:
         rounds += 1
+        # OpenAI-compatible providers REQUIRE an id on every tool
+        # call in the assistant message (Groq 400s without it:
+        # "'messages.N.tool_calls.0.id' : property 'id' is
+        # missing", observed live 4 Dec 2026), and the tool result
+        # must carry the same id as tool_call_id. A provider that
+        # returns no id (Gemini, mocks) gets a synthetic one,
+        # unique per round + position, so the pair always matches.
+        call_ids = [
+            getattr(call, "id", "") or f"call_{rounds}_{index}"
+            for index, call in enumerate(reply.tool_calls)
+        ]
         assistant_message: dict = {"role": "assistant", "content": reply.text}
         serialised_calls = [
             {
+                "id": call_id,
                 "type": "function",
                 "function": {
                     "name": call.name,
                     "arguments": json.dumps(call.arguments),
                 },
             }
-            for call in reply.tool_calls
+            for call, call_id in zip(reply.tool_calls, call_ids)
         ]
         if serialised_calls:
             assistant_message["tool_calls"] = serialised_calls
         history.append(assistant_message)
-        for call in reply.tool_calls:
+        for call, call_id in zip(reply.tool_calls, call_ids):
             result = execute_tool(call)
             content = (
                 result
@@ -65,7 +77,11 @@ def complete_with_tools(
                 else json.dumps(result, default=str)
             )
             history.append(
-                {"role": "tool", "name": call.name, "content": content}
+                {
+                    "role": "tool",
+                    "tool_call_id": call_id,
+                    "content": content,
+                }
             )
         reply = provider.complete(history, tools=tools)
     return reply
