@@ -30,9 +30,23 @@ MINT = "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump"
 
 
 class Clock:
-    """Mutable ISO clock for TaskService.now_fn."""
+    """Mutable ISO clock for TaskService.now_fn.
 
-    def __init__(self, start: str = "2026-12-04T21:00:00Z"):
+    Starts at the real current UTC time (plus a small margin),
+    so deliveries enqueued by the store — which stamps
+    ``available_at`` in real time — are always due at the
+    clock's time. A fixed start (e.g. 2026-12-04T21:00:00Z)
+    made every claim fail once real time passed it.
+    """
+
+    _START_MARGIN_S = 10
+
+    def __init__(self, start: str | None = None):
+        if start is None:
+            moment = datetime.now(timezone.utc) + timedelta(
+                seconds=self._START_MARGIN_S
+            )
+            start = moment.strftime("%Y-%m-%dT%H:%M:%SZ")
         self.now = start
 
     def __call__(self) -> str:
@@ -42,6 +56,14 @@ class Clock:
         moment = datetime.fromisoformat(self.now.replace("Z", "+00:00"))
         moment += timedelta(seconds=seconds)
         self.now = moment.astimezone(timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+
+    def plus(self, seconds: int) -> str:
+        """ISO time ``seconds`` ahead of the clock, without moving it."""
+        moment = datetime.fromisoformat(self.now.replace("Z", "+00:00"))
+        moment += timedelta(seconds=seconds)
+        return moment.astimezone(timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
         )
 
@@ -201,10 +223,10 @@ def test_heartbeat_extends_lease_and_wrong_worker_is_refused():
     task = _task(svc)
     svc.claim_next("worker-a")
     first = store.get_delivery(task["task_id"])
-    assert first["lease_expires_at"] == "2026-12-04T21:01:00Z"
+    assert first["lease_expires_at"] == clock.plus(60)
     clock.advance(30)
     renewed = svc.heartbeat(task["task_id"], "worker-a")
-    assert renewed["lease_expires_at"] == "2026-12-04T21:01:30Z"
+    assert renewed["lease_expires_at"] == clock.plus(60)
     with pytest.raises(LeaseLostError):
         svc.heartbeat(task["task_id"], "worker-b")
     with pytest.raises(LeaseLostError):
@@ -329,14 +351,14 @@ def test_retry_backoff_then_dead_letter_fails_task():
     delivery, dead = svc.fail_attempt(task["task_id"], "worker-a", "boom-1")
     assert dead is False
     assert delivery["status"] == "pending"
-    assert delivery["available_at"] == "2026-12-04T21:00:05Z"
+    assert delivery["available_at"] == clock.plus(5)
     # Not due yet: no claim before the backoff elapses.
     assert svc.claim_next("worker-b") is None
     clock.advance(6)
     svc.claim_next("worker-b")
     delivery, dead = svc.fail_attempt(task["task_id"], "worker-b", "boom-2")
     assert dead is False
-    assert delivery["available_at"] == "2026-12-04T21:00:16Z"
+    assert delivery["available_at"] == clock.plus(10)
     clock.advance(11)
     svc.claim_next("worker-c")
     delivery, dead = svc.fail_attempt(task["task_id"], "worker-c", "boom-3")

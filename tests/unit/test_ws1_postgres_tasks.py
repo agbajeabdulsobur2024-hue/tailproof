@@ -15,6 +15,7 @@ also assert by inspecting the issued SQL.
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -252,6 +253,21 @@ def _task(**overrides):
     return new_task(**kwargs)
 
 
+def _base() -> str:
+    """Real UTC now, truncated to whole seconds — the base time
+    for a test's explicit ``now`` arguments. Times are anchored
+    here, never hardcoded: a fixed date made every claim fail
+    once real time passed it, because enqueue stamps
+    ``available_at`` in real time."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _plus(iso: str, seconds: int) -> str:
+    moment = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    moment += timedelta(seconds=seconds)
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def test_schema_extends_without_touching_existing_tables():
     for table in (
         "tailproof_investigations",
@@ -319,36 +335,33 @@ def test_transition_task_cas_and_illegal_transition():
 def test_enqueue_claim_heartbeat_finish_flow():
     store, conn = _store()
     task = _task()
+    t0 = _base()
     store.save_task(task)
-    delivery = store.enqueue_task(task["task_id"])
+    delivery = store.enqueue_task(task["task_id"], available_at=t0)
     assert delivery["status"] == "pending"
     # Second enqueue is a no-op (ON CONFLICT DO NOTHING).
     assert store.enqueue_task(task["task_id"]) == delivery
-    claimed = store.claim_next_task(
-        "worker-a", 60, now="2026-12-04T21:00:00Z"
-    )
+    claimed = store.claim_next_task("worker-a", 60, now=t0)
     assert claimed is not None
     claimed_task, claimed_delivery = claimed
     assert claimed_task["state"] == "planning"
     assert claimed_delivery["status"] == "claimed"
     assert claimed_delivery["claimed_by"] == "worker-a"
-    assert claimed_delivery["lease_expires_at"] == "2026-12-04T21:01:00Z"
+    assert claimed_delivery["lease_expires_at"] == _plus(t0, 60)
     assert claimed_delivery["attempts"] == 1
     # Nothing else due: the queue is empty for claimers.
-    assert store.claim_next_task(
-        "worker-b", 60, now="2026-12-04T21:00:00Z"
-    ) is None
+    assert store.claim_next_task("worker-b", 60, now=t0) is None
     # Heartbeat extends the lease; another worker cannot.
     renewed = store.heartbeat_delivery(
-        task["task_id"], "worker-a", 60, now="2026-12-04T21:00:30Z"
+        task["task_id"], "worker-a", 60, now=_plus(t0, 30)
     )
-    assert renewed["lease_expires_at"] == "2026-12-04T21:01:30Z"
+    assert renewed["lease_expires_at"] == _plus(t0, 90)
     assert store.heartbeat_delivery(
-        task["task_id"], "worker-b", 60, now="2026-12-04T21:00:30Z"
+        task["task_id"], "worker-b", 60, now=_plus(t0, 30)
     ) is None
     # Finish as done.
     done = store.finish_delivery(
-        task["task_id"], "worker-a", "done", now="2026-12-04T21:00:40Z"
+        task["task_id"], "worker-a", "done", now=_plus(t0, 40)
     )
     assert done["status"] == "done"
     # The claim used SKIP LOCKED (atomic pick).
@@ -358,25 +371,26 @@ def test_enqueue_claim_heartbeat_finish_flow():
 def test_claim_reclaims_after_failed_attempt_keeps_working_state():
     store, _ = _store()
     task = _task()
+    t0 = _base()
     store.save_task(task)
-    store.enqueue_task(task["task_id"])
-    store.claim_next_task("worker-a", 60, now="2026-12-04T21:00:00Z")
+    store.enqueue_task(task["task_id"], available_at=t0)
+    store.claim_next_task("worker-a", 60, now=t0)
     store.transition_task(task["task_id"], ["planning"], "validating")
     store.transition_task(task["task_id"], ["validating"], "executing")
     failed = store.fail_delivery(
         task["task_id"], "worker-a", "boom", retry_delay_s=5,
-        now="2026-12-04T21:00:10Z",
+        now=_plus(t0, 10),
     )
     assert failed["status"] == "pending"
-    assert failed["available_at"] == "2026-12-04T21:00:15Z"
+    assert failed["available_at"] == _plus(t0, 15)
     # Before the backoff elapses, nothing is due.
     assert store.claim_next_task(
-        "worker-b", 60, now="2026-12-04T21:00:12Z"
+        "worker-b", 60, now=_plus(t0, 12)
     ) is None
     # After it elapses, the same task is re-claimed in its
     # working state (executing), not restarted to planning.
     claimed = store.claim_next_task(
-        "worker-b", 60, now="2026-12-04T21:00:16Z"
+        "worker-b", 60, now=_plus(t0, 16)
     )
     assert claimed[0]["state"] == "executing"
     assert claimed[1]["attempts"] == 2
@@ -385,18 +399,19 @@ def test_claim_reclaims_after_failed_attempt_keeps_working_state():
 def test_fail_delivery_dead_letters_at_max_attempts():
     store, _ = _store()
     task = _task()
+    t0 = _base()
     store.save_task(task)
-    store.enqueue_task(task["task_id"], max_attempts=2)
-    store.claim_next_task("worker-a", 60, now="2026-12-04T21:00:00Z")
+    store.enqueue_task(task["task_id"], max_attempts=2, available_at=t0)
+    store.claim_next_task("worker-a", 60, now=t0)
     first = store.fail_delivery(
         task["task_id"], "worker-a", "boom-1", retry_delay_s=0,
-        now="2026-12-04T21:00:01Z",
+        now=_plus(t0, 1),
     )
     assert first["status"] == "pending"
-    store.claim_next_task("worker-a", 60, now="2026-12-04T21:00:01Z")
+    store.claim_next_task("worker-a", 60, now=_plus(t0, 1))
     second = store.fail_delivery(
         task["task_id"], "worker-a", "boom-2", retry_delay_s=0,
-        now="2026-12-04T21:00:02Z",
+        now=_plus(t0, 2),
     )
     assert second["status"] == "dead"
     assert second["dead_letter_reason"] == "boom-2"
@@ -408,19 +423,20 @@ def test_fail_delivery_dead_letters_at_max_attempts():
 def test_reclaim_lease_and_cancel_delivery():
     store, _ = _store()
     task = _task()
+    t0 = _base()
     store.save_task(task)
-    store.enqueue_task(task["task_id"])
-    store.claim_next_task("worker-a", 60, now="2026-12-04T21:00:00Z")
+    store.enqueue_task(task["task_id"], available_at=t0)
+    store.claim_next_task("worker-a", 60, now=t0)
     store.transition_task(task["task_id"], ["planning"], "validating")
     store.transition_task(task["task_id"], ["validating"], "executing")
     # Lease not yet expired: no reclaim.
     assert store.reclaim_lease(
-        task["task_id"], now="2026-12-04T21:00:30Z"
+        task["task_id"], now=_plus(t0, 30)
     ) is None
     # Expired: delivery pending again, task queued, checkpoint
     # fields untouched (none set here), attempts preserved.
     reclaimed_task, reclaimed = store.reclaim_lease(
-        task["task_id"], now="2026-12-04T21:01:01Z"
+        task["task_id"], now=_plus(t0, 61)
     )
     assert reclaimed["status"] == "pending"
     assert reclaimed["attempts"] == 1
@@ -455,12 +471,13 @@ def test_queue_stats_counts_oldest_and_expired():
     store, _ = _store()
     first = _task()
     second = _task()
+    t0 = _base()
     store.save_task(first)
     store.save_task(second)
-    store.enqueue_task(first["task_id"])
-    store.enqueue_task(second["task_id"])
-    store.claim_next_task("worker-a", 60, now="2026-12-04T21:00:00Z")
-    stats = store.queue_stats(now="2026-12-04T21:01:00Z")
+    store.enqueue_task(first["task_id"], available_at=t0)
+    store.enqueue_task(second["task_id"], available_at=t0)
+    store.claim_next_task("worker-a", 60, now=t0)
+    stats = store.queue_stats(now=_plus(t0, 60))
     assert stats["pending"] == 1
     assert stats["claimed"] == 1
     assert stats["expired_leases"] == 1
