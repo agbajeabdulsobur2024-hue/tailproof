@@ -72,7 +72,7 @@ Evidence index is not a badge wall. It is the route from each claim to source, m
 
 ## Eight-screen prototype map
 
-The prototype route is `/prototype`. Four experiences each have responsive desktop and mobile compositions, producing the eight required screen states:
+The eight-screen product set is composed from the existing home route plus the investigation workspace. Each screen must be accepted at desktop and mobile breakpoints. The interactive implementation at `/prototype` covers screens 2–8; the existing `web/app/page.tsx` remains screen 1 and retains the live mint-entry/recent-investigations flow:
 
 | Screen | Desktop composition | Mobile composition | Interaction |
 |---|---|---|---|
@@ -85,7 +85,7 @@ The prototype route is `/prototype`. Four experiences each have responsive deskt
 | 7 Trading detail | Aggregate window totals, completeness and E5 evidence route | Stacked totals and clear partial-coverage notice | Inspect E5 |
 | 8 Wallet relationships | Planned capability contract and graph interaction requirements | Stacked capability cards; no fake graph | No fabricated graph; explain requirements |
 
-The current implementation is an interactive responsive prototype at `web/app/prototype/page.tsx`. It uses only the documented JOB replay figures and clearly labels the prototype as a stored replay. The evidence drawer and guided walkthrough are interactive. The existing production routes are not replaced by this prototype.
+The current implementation is an interactive responsive investigation prototype at `web/app/prototype/page.tsx` for screens 2–8. Screen 1 remains the existing home route at `web/app/page.tsx`. The investigation prototype uses only the documented JOB replay figures and clearly labels them as a stored replay. A–F navigation, Understand/Verify, the evidence drawer and the guided walkthrough are interactive. The existing production routes are not replaced by this prototype.
 
 ## Visual analytics and interaction specification
 
