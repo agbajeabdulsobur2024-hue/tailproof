@@ -31,6 +31,11 @@ EXPECTED_TABLES = {
     "tailproof_sessions",
     "tailproof_comparisons",
     "tailproof_transcripts",
+    # WS1 durable task foundation (4 Dec 2026): task records, one
+    # queue delivery per task, one action row per (task, action).
+    "tailproof_tasks",
+    "tailproof_task_queue",
+    "tailproof_task_actions",
 }
 
 EXPECTED_COLUMNS = ("id", "data", "created_at", "updated_at")
