@@ -35,10 +35,12 @@ run captures PumpSwap creations and zero Raydium creations.
 from __future__ import annotations
 
 import base64
+import collections
 import hashlib
 import json
 import os
 import secrets
+import signal
 import socket
 import ssl
 import struct
@@ -109,6 +111,11 @@ class Notification:
     # classify_creation), or None when no creation marker matched.
     # This is a candidate flag, not a decoded classification.
     creation_kind: Optional[str] = None
+    # Provenance of the record: "live" for notifications received
+    # over the WebSocket, "backfilled" for records recovered by the
+    # replay/backfill path (see tailproof.capture.recovery). Old
+    # JSONL files predate this field and load as "live".
+    provenance: str = "live"
 
     def key(self) -> tuple[str, int]:
         """Dedupe key: a signature is unique per slot."""
@@ -249,24 +256,46 @@ def classify_creation(program_name: str, logs) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 
+# Bound on the in-memory dedupe set, per program. The set exists to
+# absorb resubscribe replays (seconds of traffic) and within-session
+# duplicates; it must not grow without bound over a long run. A
+# filtered (--creation-only) 7-day soak holds ~20k-40k keys, far
+# below this cap; an unfiltered 7-day run would hold ~200-350M keys
+# (tens of GB) and is infeasible on memory alone — which is one
+# reason a soak, if ever run, must be --creation-only. Keys evicted
+# past the cap are counted (``evicted``); a replay of an evicted key
+# would be re-stored as a new record, so the cap is deliberately far
+# above any plausible replay window (replays cover seconds).
+DEFAULT_MAX_SEEN_PER_PROGRAM = 250_000
+
+
 class EventStore:
     """Append-only JSONL store with dedupe by (signature, slot).
 
     One file per program (``<program_name>.jsonl``) under ``out_dir``.
     Seen keys are loaded from the existing files on init, so a
     restart does not re-store notifications replayed after a
-    resubscribe. Duplicates are counted, not stored.
+    resubscribe. Duplicates are counted, not stored. The in-memory
+    seen set is bounded (``max_seen_per_program``): the oldest keys
+    are evicted past the cap, and evictions are counted — the JSONL
+    files themselves remain the complete durable record.
     """
 
-    def __init__(self, out_dir: str | Path):
+    def __init__(
+        self,
+        out_dir: str | Path,
+        max_seen_per_program: int = DEFAULT_MAX_SEEN_PER_PROGRAM,
+    ):
         self.out_dir = Path(out_dir)
         self.out_dir.mkdir(parents=True, exist_ok=True)
-        self._seen: dict[str, set[tuple[str, int]]] = {}
+        self.max_seen_per_program = max_seen_per_program
+        self._seen: dict[str, collections.OrderedDict[tuple[str, int], None]] = {}
         self._lock = threading.Lock()
         self.stored = 0
         self.duplicates = 0
+        self.evicted = 0
         for name in TIER1_PROGRAMS:
-            seen: set[tuple[str, int]] = set()
+            seen: collections.OrderedDict[tuple[str, int], None] = collections.OrderedDict()
             path = self._path(name)
             if path.exists():
                 for line in path.read_text(encoding="utf-8").splitlines():
@@ -274,9 +303,14 @@ class EventStore:
                         continue
                     try:
                         rec = json.loads(line)
-                        seen.add((rec["signature"], int(rec["slot"])))
+                        key = (rec["signature"], int(rec["slot"]))
                     except (KeyError, ValueError, TypeError):
                         continue
+                    if key not in seen:
+                        seen[key] = None
+                        if len(seen) > self.max_seen_per_program:
+                            seen.popitem(last=False)
+                            self.evicted += 1
             self._seen[name] = seen
             self.stored += len(seen)
 
@@ -286,11 +320,14 @@ class EventStore:
     def add(self, note: Notification) -> str:
         """Store ``note`` unless already seen. Returns "stored" or "duplicate"."""
         with self._lock:
-            seen = self._seen.setdefault(note.program_name, set())
+            seen = self._seen.setdefault(note.program_name, collections.OrderedDict())
             if note.key() in seen:
                 self.duplicates += 1
                 return "duplicate"
-            seen.add(note.key())
+            seen[note.key()] = None
+            if len(seen) > self.max_seen_per_program:
+                seen.popitem(last=False)
+                self.evicted += 1
             with self._path(note.program_name).open(
                 "a", encoding="utf-8"
             ) as fh:
@@ -300,6 +337,173 @@ class EventStore:
 
     def stats(self) -> dict:
         return {"stored": self.stored, "duplicates": self.duplicates}
+
+
+# ---------------------------------------------------------------------------
+# DurableGapStore — incremental, crash-safe persistence for gap/session
+# accounting (capture-gap fix, 4 Dec 2026)
+# ---------------------------------------------------------------------------
+
+
+class DurableGapStore:
+    """Durable, incremental persistence for gap/session accounting.
+
+    The pre-fix design wrote ``gaps.json``, ``sessions.jsonl`` and
+    ``summary.json`` only on a clean return of ``run_capture`` — so
+    any interruption (SIGTERM, SIGKILL, Ctrl-C, VM replacement) lost
+    the entire gap record for that process lifetime. This store
+    writes state as it happens, so a kill at any instant leaves at
+    most the in-flight notification unwritten:
+
+    - ``sessions.jsonl`` — consolidated session records, rewritten
+      atomically on every session start/end.
+    - ``gaps.jsonl`` — append-only, one line per finalised gap.
+    - ``gaps.json`` — consolidated gap report, rewritten atomically
+      on every gap finalisation (same content as the shutdown report).
+    - ``pending_gap.json`` — the currently open (unfinalised) gap, or
+      absent when there is none. Rewritten atomically on change.
+    - ``summary.json`` — rewritten atomically on every mutation and
+      periodically by the runner.
+
+    Atomic rewrite = write a temp file in the same directory, flush,
+    fsync, ``os.replace``. Append = open in append mode, write one
+    line, flush, fsync. A torn write can therefore leave either the
+    old or the new content, never a half-written file.
+    """
+
+    def __init__(self, out_dir: str | Path):
+        self.out_dir = Path(out_dir)
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        self.sessions_path = self.out_dir / "sessions.jsonl"
+        self.gaps_path = self.out_dir / "gaps.jsonl"
+        self.gaps_report_path = self.out_dir / "gaps.json"
+        self.pending_path = self.out_dir / "pending_gap.json"
+        self.summary_path = self.out_dir / "summary.json"
+
+    @staticmethod
+    def _atomic_write(path: Path, text: str) -> None:
+        tmp = path.with_name(path.name + ".tmp")
+        with tmp.open("w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+
+    @staticmethod
+    def _append_line(path: Path, record: dict) -> None:
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+
+    def write_sessions(self, sessions: list[dict]) -> None:
+        self._atomic_write(
+            self.sessions_path,
+            "".join(json.dumps(s) + "\n" for s in sessions),
+        )
+
+    def append_gap(self, gap: dict) -> None:
+        self._append_line(self.gaps_path, gap)
+
+    def write_gaps_report(self, gaps: list[dict]) -> None:
+        self._atomic_write(
+            self.gaps_report_path, json.dumps(gaps, indent=2)
+        )
+
+    def write_pending_gap(self, pending: Optional[dict]) -> None:
+        if pending is None:
+            try:
+                self.pending_path.unlink()
+            except FileNotFoundError:
+                pass
+            return
+        self._atomic_write(self.pending_path, json.dumps(pending, indent=2))
+
+    def write_summary(self, summary: dict) -> None:
+        self._atomic_write(self.summary_path, json.dumps(summary, indent=2))
+
+    @staticmethod
+    def _read_jsonl(path: Path) -> list[dict]:
+        if not path.exists():
+            return []
+        records: list[dict] = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(rec, dict):
+                records.append(rec)
+        return records
+
+    def load_sessions(self) -> list[dict]:
+        return self._read_jsonl(self.sessions_path)
+
+    def load_gaps(self) -> list[dict]:
+        return self._read_jsonl(self.gaps_path)
+
+    def load_pending_gap(self) -> Optional[dict]:
+        if not self.pending_path.exists():
+            return None
+        try:
+            rec = json.loads(self.pending_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return None
+        return rec if isinstance(rec, dict) else None
+
+    def load_summary(self) -> Optional[dict]:
+        if not self.summary_path.exists():
+            return None
+        try:
+            rec = json.loads(self.summary_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return None
+        return rec if isinstance(rec, dict) else None
+
+    def scan_event_bounds(self) -> tuple[Optional[int], Optional[datetime]]:
+        """Scan event JSONL files for (max slot, last received_at).
+
+        Used only when no summary exists to restore them from (a
+        process that died inside the first flush interval).
+        Line-by-line so memory stays flat; for a filtered run the
+        files are small.
+        """
+        max_slot: Optional[int] = None
+        last_at: Optional[datetime] = None
+        for name in TIER1_PROGRAMS:
+            path = self.out_dir / f"{name}.jsonl"
+            if not path.exists():
+                continue
+            try:
+                fh = path.open("r", encoding="utf-8")
+            except OSError:
+                continue
+            with fh:
+                for line in fh:
+                    if not line.strip():
+                        continue
+                    try:
+                        rec = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    slot = rec.get("slot")
+                    if isinstance(slot, int) and (
+                        max_slot is None or slot > max_slot
+                    ):
+                        max_slot = slot
+                    at = rec.get("received_at")
+                    if isinstance(at, str):
+                        try:
+                            dt = datetime.fromisoformat(
+                                at.replace("Z", "+00:00")
+                            )
+                        except ValueError:
+                            continue
+                        if last_at is None or dt > last_at:
+                            last_at = dt
+        return max_slot, last_at
 
 
 # ---------------------------------------------------------------------------
@@ -317,6 +521,11 @@ class Gap:
     and the public endpoint offers no replay to recover them. A gap
     is therefore reported as "unknown count, unrecoverable", never
     as zero missed events.
+
+    ``reconciled`` marks a gap whose session end was reconstructed
+    on restart (the previous process died without a clean shutdown,
+    so ``ended_at`` is estimated from the last observed event, not
+    measured — see :meth:`GapTracker.load_prior_state`).
     """
 
     ended_session_id: str
@@ -326,6 +535,7 @@ class Gap:
     last_slot_before: Optional[int]
     first_slot_after: Optional[int]
     reason: str
+    reconciled: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -339,9 +549,17 @@ class GapTracker:
     when the next session is established if no notification ever
     arrives (then ``first_slot_after`` stays None and the gap is
     "open-ended: no post-gap notification observed yet").
+
+    With a :class:`DurableGapStore`, every session start/end and
+    every gap finalisation is persisted immediately, and prior
+    state is loaded and reconciled on construction — so the record
+    accumulates across process lifetimes instead of resetting, and
+    a process that died mid-session is reconciled on the next start
+    (see :meth:`load_prior_state`). Without a store the tracker
+    behaves exactly as before (in-memory only).
     """
 
-    def __init__(self) -> None:
+    def __init__(self, store: Optional[DurableGapStore] = None) -> None:
         self._lock = threading.Lock()
         self.sessions: list[dict] = []
         self.gaps: list[Gap] = []
@@ -349,6 +567,163 @@ class GapTracker:
         self._current_session: Optional[str] = None
         self._pending_gap: Optional[dict] = None
         self.slot_regressions = 0  # notification slot < max slot seen
+        self._last_event_at: Optional[datetime] = None
+        self._store = store
+        # Reconciliation report from loading prior durable state
+        # (empty when no store, or when no prior state existed).
+        self.reconciliation: dict = {
+            "sessions_loaded": 0,
+            "gaps_loaded": 0,
+            "pending_gap_restored": False,
+            "sessions_reconciled": 0,
+            "reconciled_session_ids": [],
+            "pending_gap_restored_from_session": False,
+        }
+        if store is not None:
+            self.load_prior_state()
+
+    # -- durable persistence (no-op without a store) ---------------------
+    def _persist_sessions(self) -> None:
+        if self._store is not None:
+            self._store.write_sessions(self.sessions)
+
+    def _persist_gap(self, gap: Gap) -> None:
+        if self._store is not None:
+            self._store.append_gap(gap.to_dict())
+            self._store.write_gaps_report([g.to_dict() for g in self.gaps])
+
+    def _persist_pending(self) -> None:
+        if self._store is not None:
+            self._store.write_pending_gap(self._pending_gap)
+
+    # -- load + reconcile -------------------------------------------------
+    def load_prior_state(self) -> dict:
+        """Load sessions/gaps/pending gap from the durable store and
+        reconcile unfinished sessions.
+
+        An unfinished session (``ended_at`` None) means its process
+        died without a clean shutdown — SIGKILL, VM replacement, or
+        a kill between the session start and any session end. It is
+        closed with ``ended_at`` estimated from the last observed
+        event (never later than that; the true end is unknown, so
+        the downtime that follows is a lower bound), marked
+        ``reconciled``, and a pending gap is opened for it. A
+        pending gap left by a clean stop is restored as-is: the
+        interval between a clean stop and the next start is
+        unobserved time, and it finalises honestly when the next
+        session's first notification arrives.
+
+        Also repairs the narrow window where a process died during
+        ``session_ended`` after the session record was written but
+        before the pending gap was persisted: if the latest ended
+        session has no finalised gap referencing it and no pending
+        gap was restored, a pending gap is synthesised from the
+        session record itself.
+        """
+        store = self._store
+        assert store is not None
+        rep = self.reconciliation
+        sessions = store.load_sessions()
+        gaps = store.load_gaps()
+        pending = store.load_pending_gap()
+        summary = store.load_summary()
+        self.sessions = [dict(s) for s in sessions]
+        self.gaps = []
+        for g in gaps:
+            try:
+                self.gaps.append(Gap(**{k: v for k, v in g.items()
+                                        if k in Gap.__dataclass_fields__}))
+            except TypeError:
+                continue
+        rep["sessions_loaded"] = len(self.sessions)
+        rep["gaps_loaded"] = len(self.gaps)
+        if summary is not None:
+            gap_report = summary.get("gaps") or {}
+            if isinstance(gap_report.get("max_slot"), int):
+                self._max_slot = gap_report["max_slot"]
+            if isinstance(gap_report.get("slot_regressions"), int):
+                self.slot_regressions = gap_report["slot_regressions"]
+            last_ev = summary.get("last_event_received_at")
+            if isinstance(last_ev, str):
+                try:
+                    self._last_event_at = datetime.fromisoformat(
+                        last_ev.replace("Z", "+00:00")
+                    )
+                except ValueError:
+                    pass
+        # Fallback when no summary exists (died inside the first
+        # flush interval): recover the bounds from the event files
+        # themselves, which are append-written per event.
+        if self._max_slot is None or self._last_event_at is None:
+            scanned_slot, scanned_at = store.scan_event_bounds()
+            if self._max_slot is None:
+                self._max_slot = scanned_slot
+            if self._last_event_at is None:
+                self._last_event_at = scanned_at
+        if pending is not None:
+            self._pending_gap = dict(pending)
+            rep["pending_gap_restored"] = True
+        # Reconcile unfinished sessions (process died mid-session).
+        for s in self.sessions:
+            if s.get("ended_at") is not None:
+                continue
+            started = s.get("started_at")
+            try:
+                started_dt = datetime.fromisoformat(
+                    str(started).replace("Z", "+00:00")
+                )
+            except (ValueError, TypeError):
+                started_dt = utcnow()
+            est = self._last_event_at or started_dt
+            if est < started_dt:
+                est = started_dt
+            s["ended_at"] = iso(est)
+            s["reason"] = (
+                "process ended without clean shutdown (reconciled on restart)"
+            )
+            s["reconciled"] = True
+            s["ended_at_source"] = "last_event_received_at"
+            rep["sessions_reconciled"] += 1
+            rep["reconciled_session_ids"].append(s.get("session_id"))
+            if self._pending_gap is None:
+                self._pending_gap = {
+                    "ended_session_id": s.get("session_id"),
+                    "ended_at": iso(est),
+                    "resumed_at": None,
+                    "last_slot_before": self._max_slot,
+                    "first_slot_after": None,
+                    "reason": (
+                        "process ended without clean shutdown "
+                        "(reconciled on restart)"
+                    ),
+                    "reconciled": True,
+                }
+        # Repair a pending gap lost mid-persist during session_ended.
+        if self._pending_gap is None and self.sessions:
+            last = self.sessions[-1]
+            if last.get("ended_at") is not None:
+                ended_id = last.get("session_id")
+                covered = any(
+                    g.ended_session_id == ended_id for g in self.gaps
+                )
+                if not covered and last.get("reason") != "stopped":
+                    self._pending_gap = {
+                        "ended_session_id": ended_id,
+                        "ended_at": last["ended_at"],
+                        "resumed_at": None,
+                        "last_slot_before": self._max_slot,
+                        "first_slot_after": None,
+                        "reason": (
+                            last.get("reason", "connection dropped")
+                            + " (pending gap restored from session record; "
+                            "persist interrupted)"
+                        ),
+                    }
+                    rep["pending_gap_restored_from_session"] = True
+        if rep["sessions_reconciled"] or rep["pending_gap_restored_from_session"]:
+            self._persist_sessions()
+            self._persist_pending()
+        return rep
 
     def session_started(self, session_id: str, at: Optional[datetime] = None) -> None:
         at = at or utcnow()
@@ -360,6 +735,8 @@ class GapTracker:
             if self._pending_gap is not None:
                 self._pending_gap["resumed_at"] = iso(at)
                 # first_slot_after filled by the next notification.
+            self._persist_sessions()
+            self._persist_pending()
 
     def session_ended(
         self, session_id: str, reason: str, at: Optional[datetime] = None
@@ -387,6 +764,8 @@ class GapTracker:
                 "first_slot_after": None,
                 "reason": reason,
             }
+            self._persist_sessions()
+            self._persist_pending()
 
     def _finalise_pending_gap(self) -> None:
         """Append the pending gap. Caller must hold the lock and must
@@ -404,12 +783,16 @@ class GapTracker:
             last_slot_before=pg["last_slot_before"],
             first_slot_after=pg["first_slot_after"],
             reason=pg["reason"],
+            reconciled=bool(pg.get("reconciled", False)),
         )
         self.gaps.append(gap)
         self._pending_gap = None
+        self._persist_gap(gap)
+        self._persist_pending()
 
     def note_notification(self, note: Notification) -> None:
         with self._lock:
+            self._last_event_at = note.received_at
             if self._max_slot is not None and note.slot < self._max_slot:
                 self.slot_regressions += 1
             if self._max_slot is None or note.slot > self._max_slot:
@@ -438,6 +821,9 @@ class GapTracker:
                 "pending_gap": self._pending_gap,
                 "max_slot": self._max_slot,
                 "slot_regressions": self.slot_regressions,
+                "last_event_received_at": (
+                    iso(self._last_event_at) if self._last_event_at else None
+                ),
             }
 
 
@@ -738,9 +1124,14 @@ class LogsSubscribeClient:
         self._sub_by_request: dict[int, str] = {}  # request id -> program name
         self._program_by_sub: dict[int, str] = {}  # subscription id -> program name
         self._stop = False
+        # Set by stop(); the reconnect backoff waits on it so a
+        # SIGTERM/SIGINT shutdown is prompt instead of sleeping out
+        # the full backoff (up to 60 s).
+        self._stop_event = threading.Event()
 
     def stop(self) -> None:
         self._stop = True
+        self._stop_event.set()
 
     def _next_request_id(self) -> int:
         self._request_id += 1
@@ -881,7 +1272,10 @@ class LogsSubscribeClient:
         if duration_seconds is not None:
             delay = min(delay, max(0.0, duration_seconds - (time.monotonic() - started)))
         if delay > 0:
-            time.sleep(delay)
+            # Interruptible: stop() sets the event, so a shutdown
+            # signal ends the backoff immediately instead of
+            # sleeping it out.
+            self._stop_event.wait(delay)
 
 
 # ---------------------------------------------------------------------------
@@ -897,12 +1291,29 @@ def run_capture(
     ws_factory: Optional[Callable[[str], StdlibWebSocket]] = None,
     max_reconnects: Optional[int] = None,
     creation_only: bool = False,
+    summary_flush_seconds: float = 300.0,
+    max_seen_per_program: int = DEFAULT_MAX_SEEN_PER_PROGRAM,
 ) -> dict:
     """Run a capture session and write ``events`` + ``summary.json``.
 
     Files under ``out_dir``: ``<program>.jsonl`` (notifications),
-    ``sessions.jsonl`` (one record per session), ``gaps.json``
-    (gap report), ``summary.json`` (stats + gap report).
+    ``sessions.jsonl`` (one record per session), ``gaps.jsonl``
+    (one record per finalised gap), ``gaps.json`` (consolidated gap
+    report), ``pending_gap.json`` (the open gap, if any),
+    ``summary.json`` (stats + gap report).
+
+    Durability (capture-gap fix, 4 Dec 2026): sessions, gaps and
+    the pending gap are persisted incrementally as they happen, and
+    ``summary.json`` is rewritten periodically (every
+    ``summary_flush_seconds``) and at shutdown — so SIGTERM,
+    SIGINT (Ctrl-C) and SIGKILL leave an accurate gap record, not
+    an empty directory. A restart into the same ``out_dir`` loads
+    the prior record and reconciles any unfinished session (see
+    :meth:`GapTracker.load_prior_state`). SIGTERM/SIGINT/SIGHUP are
+    handled (main thread only) by stopping the client cleanly; a
+    KeyboardInterrupt raised anywhere else is caught the same way.
+    Shutdown latency after a signal is bounded by the socket
+    receive timeout (5 s) or a connect attempt (30 s).
 
     With ``creation_only`` only creation-candidate notifications
     (log-marker matches) are stored; every received notification
@@ -911,58 +1322,136 @@ def run_capture(
     """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    store = EventStore(out)
-    gaps = GapTracker()
+    store = EventStore(out, max_seen_per_program=max_seen_per_program)
+    gap_store = DurableGapStore(out)
+    gaps = GapTracker(store=gap_store)
     client = LogsSubscribeClient(
         ws_url=ws_url, programs=programs, ws_factory=ws_factory,
         gap_tracker=gaps, max_reconnects=max_reconnects,
         creation_only=creation_only,
     )
+    state = {"finalised": False, "interrupted": False, "signal": None}
+
+    def build_summary() -> dict:
+        gap_report = gaps.report()
+        return {
+            "ws_url": ws_url,
+            "programs": programs or dict(TIER1_PROGRAMS),
+            "commitment": COMMITMENT,
+            "creation_only": creation_only,
+            "durable_gap_tracking": True,
+            "sessions_started": client.stats.sessions_started,
+            "reconnects": client.stats.reconnects,
+            "notifications_received": client.stats.notifications_received,
+            "stored": store.stats()["stored"],
+            "duplicates": store.stats()["duplicates"],
+            "dedupe_evicted": store.evicted,
+            "creation_matched": client.stats.creation_matched,
+            "creation_by_program": client.stats.creation_by_program,
+            "creation_errored": client.stats.creation_errored,
+            "filtered_out": client.stats.filtered_out,
+            # Bytes of stored event JSONL (per-program files only) — the
+            # number the storage projection is built from.
+            "event_jsonl_bytes": sum(
+                (out / f"{name}.jsonl").stat().st_size
+                for name in (programs or TIER1_PROGRAMS)
+                if (out / f"{name}.jsonl").exists()
+            ),
+            "errors": client.stats.errors,
+            "gaps": gap_report,
+            "last_event_received_at": gap_report["last_event_received_at"],
+            "reconciliation": gaps.reconciliation,
+            "interrupted": state["interrupted"],
+            "interrupt_signal": state["signal"],
+            "generated_at": iso(utcnow()),
+        }
+
+    def finalise() -> dict:
+        """Write every output file once (idempotent). Returns summary."""
+        if state["finalised"]:
+            return gap_store.load_summary() or build_summary()
+        state["finalised"] = True
+        # A gap whose resumed session never delivered a notification is
+        # recorded open-ended (first_slot_after None), not dropped.
+        gaps.close_pending_gap_without_notification()
+        summary = build_summary()
+        gap_store.write_gaps_report(summary["gaps"]["gaps"])
+        gap_store.write_sessions(gaps.sessions)
+        gap_store.write_pending_gap(summary["gaps"]["pending_gap"])
+        gap_store.write_summary(summary)
+        return summary
 
     def on_notification(note: Notification) -> None:
         store.add(note)
 
-    stats = client.run(on_notification, duration_seconds=duration_seconds)
-    stats.stored = store.stats()["stored"]
-    stats.duplicates = store.stats()["duplicates"]
-    # A gap whose resumed session never delivered a notification is
-    # recorded open-ended (first_slot_after None), not dropped.
-    gaps.close_pending_gap_without_notification()
+    # -- periodic summary flush (background thread) ---------------------
+    # Notification-driven flushing is not enough: a burst of events
+    # followed by idleness would never flush, so a SIGKILL in the
+    # idle period would leave no summary at all. A daemon thread
+    # rewrites summary.json every ``summary_flush_seconds``
+    # regardless of traffic; it is best-effort (a concurrent
+    # snapshot may lag the counters by one interval) and the
+    # shutdown finalise below is authoritative.
+    stop_flush = threading.Event()
+    flush_thread: Optional[threading.Thread] = None
 
-    gap_report = gaps.report()
-    (out / "gaps.json").write_text(
-        json.dumps(gap_report, indent=2), encoding="utf-8"
-    )
-    (out / "sessions.jsonl").write_text(
-        "".join(json.dumps(s) + "\n" for s in gaps.sessions),
-        encoding="utf-8",
-    )
-    summary = {
-        "ws_url": ws_url,
-        "programs": programs or dict(TIER1_PROGRAMS),
-        "commitment": COMMITMENT,
-        "creation_only": creation_only,
-        "sessions_started": stats.sessions_started,
-        "reconnects": stats.reconnects,
-        "notifications_received": stats.notifications_received,
-        "stored": stats.stored,
-        "duplicates": stats.duplicates,
-        "creation_matched": stats.creation_matched,
-        "creation_by_program": stats.creation_by_program,
-        "creation_errored": stats.creation_errored,
-        "filtered_out": stats.filtered_out,
-        # Bytes of stored event JSONL (per-program files only) — the
-        # number the storage projection is built from.
-        "event_jsonl_bytes": sum(
-            (out / f"{name}.jsonl").stat().st_size
-            for name in (programs or TIER1_PROGRAMS)
-            if (out / f"{name}.jsonl").exists()
-        ),
-        "errors": stats.errors,
-        "gaps": gap_report,
-        "generated_at": iso(utcnow()),
-    }
-    (out / "summary.json").write_text(
-        json.dumps(summary, indent=2), encoding="utf-8"
-    )
+    def _periodic_flush() -> None:
+        while not stop_flush.wait(
+            summary_flush_seconds if summary_flush_seconds > 0 else 3600.0
+        ):
+            try:
+                gap_store.write_summary(build_summary())
+            except Exception:  # noqa: BLE001 — flush is best-effort
+                pass
+
+    if summary_flush_seconds is not None and summary_flush_seconds > 0:
+        flush_thread = threading.Thread(target=_periodic_flush, daemon=True)
+        flush_thread.start()
+
+    # -- graceful shutdown on signals (main thread only) ----------------
+    prev_handlers: dict = {}
+
+    def _signal_handler(signum, _frame):  # noqa: ANN001, ANN202
+        state["interrupted"] = True
+        state["signal"] = signum
+        client.stop()
+
+    handled_signals = [signal.SIGTERM, signal.SIGINT]
+    if hasattr(signal, "SIGHUP"):
+        handled_signals.append(signal.SIGHUP)
+    installed = False
+    if threading.current_thread() is threading.main_thread():
+        for sig in handled_signals:
+            try:
+                prev_handlers[sig] = signal.getsignal(sig)
+                signal.signal(sig, _signal_handler)
+                installed = True
+            except (ValueError, OSError, RuntimeError):
+                continue
+    try:
+        try:
+            client.run(on_notification, duration_seconds=duration_seconds)
+        except KeyboardInterrupt:
+            # Raised despite the SIGINT handler (e.g. a signal that
+            # arrived before installation, or a non-main-thread run):
+            # same graceful path, not a bare 130 with no summary.
+            state["interrupted"] = True
+            client.stop()
+    finally:
+        # Stop the periodic flusher BEFORE the authoritative
+        # finalise, so a stale periodic snapshot can never overwrite
+        # the final summary. Idempotent: also covers the path where
+        # client.run raised an unexpected exception — the gap record
+        # is written even then, and the exception still propagates
+        # to the caller.
+        stop_flush.set()
+        if flush_thread is not None:
+            flush_thread.join(timeout=5)
+        summary = finalise()
+        if installed:
+            for sig, prev in prev_handlers.items():
+                try:
+                    signal.signal(sig, prev)
+                except (ValueError, OSError, RuntimeError):
+                    continue
     return summary

@@ -10,7 +10,10 @@ Usage:
     python3 scripts/capture_websocket_logs.py --out-dir data/capture --duration 120
 
 No CoinGecko, no LLM, no paid endpoint, no production dependency.
-Press Ctrl-C to stop; a summary.json is written on exit.
+Press Ctrl-C to stop; a summary.json is written on exit (including
+on Ctrl-C / SIGTERM — the runner finalises the gap record before
+returning). A restart into the same --out-dir resumes the durable
+gap record and reconciles any unfinished session.
 """
 
 from __future__ import annotations
@@ -38,6 +41,10 @@ def main() -> int:
                              "(log-marker matches: Raydium initialize2, "
                              "PumpSwap create_pool); all received "
                              "notifications still count in summary.json")
+    parser.add_argument("--summary-flush-seconds", type=float, default=300.0,
+                        help="rewrite summary.json at least this often "
+                             "during a run (default 300 s); 0 disables "
+                             "periodic flush (shutdown flush still runs)")
     args = parser.parse_args()
     try:
         summary = run_capture(
@@ -46,9 +53,16 @@ def main() -> int:
             ws_url=args.ws_url,
             max_reconnects=args.max_reconnects,
             creation_only=args.creation_only,
+            summary_flush_seconds=args.summary_flush_seconds,
         )
     except KeyboardInterrupt:
-        print("interrupted", file=sys.stderr)
+        # run_capture finalises the gap record and returns normally
+        # on interrupt; reaching here means the interrupt arrived
+        # outside the runner (e.g. during argument handling). The
+        # durable files in --out-dir are still current as of the
+        # last session/gap event and periodic flush.
+        print("interrupted before capture started; no summary written",
+              file=sys.stderr)
         return 130
     print(json.dumps(summary, indent=2))
     return 0
