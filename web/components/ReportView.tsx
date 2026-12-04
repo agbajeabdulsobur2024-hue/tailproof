@@ -1100,8 +1100,8 @@ export function ReportView({
   if (market && market.trade_count !== null && market.volume_usd !== null) {
     findings.push({
       level: "OBSERVED",
-      title: "Trading activity — first 24 hours, measured pool",
-      body: `On the measured pool, in its first 24 hours (${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}): ${formatInt(market.trade_count)} trades, ${formatUsd(market.volume_usd)}, classified PARTIAL. This is a CoinGecko market observation — what the provider returned at check time — not an on-chain measurement, and not a live feed. The trade page was capped at ${formatInt(market.pages_fetched ?? 0)} pages × 100 trades, so the figures are a lower bound. ${COVERAGE_CAPTION}`,
+      title: `Trading activity — first 24 hours, ${measuredPool ? "measured pool" : "selected pool candidate"}`,
+      body: `On the ${measuredPool ? "measured pool" : "selected pool candidate"}, in its first 24 hours (${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}): ${formatInt(market.trade_count)} trades, ${formatUsd(market.volume_usd)}, classified PARTIAL. This is a CoinGecko market observation — what the provider returned at check time — not an on-chain measurement, and not a live feed. The trade page was capped at ${formatInt(market.pages_fetched ?? 0)} pages × 100 trades, so the figures are a lower bound. ${COVERAGE_CAPTION}`,
       evidence: (
         <>
           <a
@@ -1122,7 +1122,7 @@ export function ReportView({
   } else {
     findings.push({
       level: "UNKNOWN",
-      title: "Trading activity — first 24 hours, measured pool",
+      title: `Trading activity — first 24 hours, ${measuredPool ? "measured pool" : "selected pool candidate"}`,
       body: "No market summary was produced for this check, so trading activity is UNKNOWN — missing data is never zero.",
       evidence: (
         <a
