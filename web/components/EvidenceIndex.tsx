@@ -76,7 +76,10 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
   const measuredPair = selectMeasuredPoolPair(report);
   const measuredPool = measuredPair?.pool ?? null;
   const obs = measuredPair?.observation ?? null;
-  const selectedCandidate = measuredPool ?? pools.find((pool) => pool.measurable_candidate) ?? null;
+  const selectedCandidate = pools.find((pool) => pool.measurable_candidate) ?? null;
+  const selectedCandidateObservation = selectedCandidate
+    ? report.liquidity_observations.find((observation) => observation.pool === selectedCandidate.address) ?? null
+    : null;
   const market = report.market.find((item) =>
     selectedCandidate ? item.pool === selectedCandidate.address : false,
   ) ?? null;
@@ -116,17 +119,21 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
     {
       id: "E3",
       claim: measuredPool
-        ? `Selected measured pool — ${measuredPool.program ?? "unknown venue"}, created ${measuredPool.pool_created_at ? formatUtcShort(measuredPool.pool_created_at) : "unknown"}`
-        : "No successfully measured pool",
-      classification: measuredPool ? "OBSERVED" : "UNKNOWN",
-      classificationVariant: measuredPool ? "info" : "muted",
+        ? `Successfully measured pool — ${measuredPool.program ?? "unknown venue"}, created ${measuredPool.pool_created_at ? formatUtcShort(measuredPool.pool_created_at) : "unknown"}`
+        : selectedCandidate
+          ? `Pool selected for measurement — ${selectedCandidate.program ?? "unknown venue"}, created ${selectedCandidate.pool_created_at ? formatUtcShort(selectedCandidate.pool_created_at) : "unknown"}`
+          : "No pool selected for measurement",
+      classification: measuredPool || selectedCandidate ? "OBSERVED" : "UNKNOWN",
+      classificationVariant: measuredPool || selectedCandidate ? "info" : "muted",
       storage: coingeckoNotStored,
       stored: false,
       reportSection: "§3 Market activity",
       sectionAnchor: "liquidity",
       detail: measuredPool
-        ? `The measured pool is ${measuredPool.name ?? "an unnamed pool"} (${measuredPool.program ?? "unknown venue"}), created ${measuredPool.pool_created_at ? formatUtc(measuredPool.pool_created_at) : "at an unknown time"}. Its creation time is CoinGecko metadata — no classification badge.`
-        : "No pool in this investigation was measurable, so there is no measured-pool record.",
+        ? `A usable boundary-liquidity observation is joined to ${measuredPool.name ?? "an unnamed pool"} (${measuredPool.program ?? "unknown venue"}) by its exact address. Pool creation time is CoinGecko metadata; the liquidity classification applies only to the boundary measurement.`
+        : selectedCandidate
+          ? `CoinGecko selected ${selectedCandidate.name ?? "an unnamed pool"} (${selectedCandidate.program ?? "unknown venue"}) for a measurement attempt. ${selectedCandidateObservation?.error ? "The attempt returned an error." : selectedCandidateObservation?.classification === "UNAVAILABLE" ? "The observation is classified UNAVAILABLE." : "No usable classified boundary-liquidity figure was returned."} Selection is not proof of a successful measurement.`
+          : "No pool was selected for a measurement attempt in this investigation.",
       doesNotEstablish:
         "Does not establish anything about the pool beyond its identity and creation time. The pool's creation time carries no badge: it is metadata, not a classified measurement.",
     },
@@ -180,8 +187,8 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
       sectionAnchor: "trading",
       detail:
         market && market.trade_count !== null
-          ? `On the measured pool, in its first 24 hours (${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}): ${formatInt(market.trade_count)} trades, ${market.volume_usd !== null ? formatUsd(market.volume_usd) : "unknown volume"}. ${market.volume_complete ? "The window was fully retrieved." : `The trade page was capped at ${market.pages_fetched ?? 10} pages × 100 trades, so the figures are a lower bound. Coverage beyond the cap is unknown, not zero.`}`
-          : "No trade figures were retrieved for the measured pool's first 24 hours.",
+          ? `On the ${measuredPool ? "measured pool" : "selected pool candidate"}, in its first 24 hours (${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}): ${formatInt(market.trade_count)} trades, ${market.volume_usd !== null ? formatUsd(market.volume_usd) : "unknown volume"}. ${market.volume_complete ? "The window was fully retrieved." : `The trade page was capped at ${market.pages_fetched ?? 10} pages × 100 trades, so the figures are a lower bound. Coverage beyond the cap is unknown, not zero.`}`
+          : "No trade figures were retrieved for the selected pool candidate's first 24 hours.",
       doesNotEstablish:
         "Does not establish any individual trade — the count is an aggregate from the capped trade page, not a list of records — and no buy/sell split is surfaced in this report.",
     },
