@@ -114,8 +114,12 @@ export function InvestigationWorkspace({
       measuredPairs.map(({ pool }) => pool!.address),
     );
     const measured = measuredAddresses.size;
+    const selectedCandidate =
+      measuredPairs[0]?.pool ??
+      pools.find((pool) => pool.measurable_candidate) ??
+      null;
     const market = report?.market.find((item) =>
-      measuredAddresses.has(item.pool),
+      selectedCandidate ? item.pool === selectedCandidate.address : false,
     ) ?? null;
     return SPINE_SECTIONS.map((s) => {
       if (s.id === "liquidity")
