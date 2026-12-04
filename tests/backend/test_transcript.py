@@ -458,7 +458,15 @@ def test_transcript_one_pair_per_turn_with_display_fields(
     assert isinstance(user["ts"], int)
     assert assistant["seq"] == 2 and assistant["role"] == "assistant"
     assert assistant["content"] == body["reply"]
-    assert assistant["tool_calls"] == []
+    # The deterministic path executes the plan's tools; the
+    # transcript carries the same calls as the response.
+    assert assistant["tool_calls"] == body["tool_calls"]
+    assert [c["name"] for c in assistant["tool_calls"]] == [
+        "get_market_overview",
+        "get_liquidity_observations",
+        "get_evidence",
+    ]
+    assert assistant["plan"]["category"] == "general"
     assert assistant["evidence_refs"] == body["evidence_refs"]
     assert assistant["evidence_refs"]
     assert assistant["provider"] == "deterministic-fallback"
@@ -803,7 +811,7 @@ def test_transcript_no_investigation_turn_writes_nothing(
         "/api/assistant", json={"message": "Hello, what can you do?"},
     )
     assert resp.status_code == 200
-    assert "No investigation is in context" in resp.json()["reply"]
+    assert "No investigation report is available" in resp.json()["reply"]
     assert client.store._transcripts == {}
 
 

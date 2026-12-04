@@ -12,7 +12,6 @@ import pytest
 
 from tailproof.ai import (
     DeterministicFallback,
-    GeminiProvider,
     GroqProvider,
     OpenRouterProvider,
     get_provider,
@@ -51,8 +50,7 @@ def test_unknown_provider_returns_fallback(monkeypatch):
 @pytest.mark.parametrize(
     "name, cls, default_model",
     [
-        ("groq", GroqProvider, "openai/gpt-oss-20b"),
-        ("gemini", GeminiProvider, "gemini-3.8-flash"),
+        ("groq", GroqProvider, "openai/gpt-oss-120b"),
         ("openrouter", OpenRouterProvider, "openrouter/free"),
     ],
 )
@@ -62,6 +60,16 @@ def test_configured_provider_selected(monkeypatch, name, cls, default_model):
     provider = get_provider()
     assert isinstance(provider, cls)
     assert provider.model == default_model
+
+
+def test_gemini_configured_but_stopped_returns_fallback(monkeypatch):
+    """GEMINI STOP (founder, 4 Dec 2026): a configured Gemini is
+    never selected — get_provider returns the fallback even with
+    its key present. GeminiProvider itself stays constructible;
+    only the chain excludes it."""
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("LLM_API_KEY", "sk-test-fake-key")
+    assert isinstance(get_provider(), DeterministicFallback)
 
 
 def test_provider_name_is_case_insensitive(monkeypatch):

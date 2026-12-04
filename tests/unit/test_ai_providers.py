@@ -116,7 +116,7 @@ def test_providers_raise_not_configured_without_keys(no_keys):
 
 def test_providers_read_key_from_env(monkeypatch, no_keys):
     monkeypatch.setenv("LLM_API_KEY", FAKE_KEY)
-    assert GroqProvider().model == "openai/gpt-oss-20b"
+    assert GroqProvider().model == "openai/gpt-oss-120b"
     assert GeminiProvider().model == "gemini-3.8-flash"
     assert OpenRouterProvider().model == "openrouter/free"
 
