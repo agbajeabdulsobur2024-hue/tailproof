@@ -597,9 +597,14 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
   const identity = report.identity;
   const pools = identity.pools ?? [];
   const measurable = pools.filter((p) => p.measurable_candidate);
+  const selectedPool = measurable[0] ?? null;
   const generatedAt = report.generated_at_utc;
   const market = report.market[0] ?? null;
-  const liquidity = report.liquidity_observations[0] ?? null;
+  // The overview must cite the observation for its pool, not whichever
+  // observation happens to appear first in the backend array.
+  const liquidity = selectedPool
+    ? report.liquidity_observations.find((o) => o.pool === selectedPool.address) ?? null
+    : null;
 
   const overviewParts: React.ReactNode[] = [
     <>
