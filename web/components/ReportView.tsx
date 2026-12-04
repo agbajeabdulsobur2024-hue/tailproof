@@ -613,7 +613,13 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
         {identity.confidence ?? "Unknown"}
       </strong>
     </>,
-    liquidity?.boundary_liquidity_usd != null ? (
+    liquidity?.classification === "UNAVAILABLE" || liquidity?.error ? (
+      <>
+        Boundary liquidity{" "}
+        <strong className="font-semibold text-fg">No usable measurement</strong>
+        {" "}at T
+      </>
+    ) : liquidity?.boundary_liquidity_usd != null ? (
       <>
         Boundary liquidity{" "}
         <strong className="font-semibold text-fg tabular-nums">
@@ -622,9 +628,7 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
             liquidity.classification,
           )}
         </strong>{" "}
-        {liquidity.classification === "UNAVAILABLE"
-          ? "no usable measurement at T"
-          : `${liquidity.classification ?? "unclassified"} at T`}
+        {liquidity.classification ?? "unclassified"} at T
       </>
     ) : (
       <>
@@ -716,6 +720,17 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
  *  finding, cached-ness stated. Current price / FDV / reserve are
  *  NOT shown — they describe the pool at check time, not history,
  *  and reserve is verified unreliable (see §F). */
+function formatObservedPrice(value: string | null): string {
+  if (value === null || value === "") return "Unknown";
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "Unknown";
+  if (n === 0) return "$0";
+  if (Math.abs(n) < 0.0001) return `${n.toExponential(2)}`;
+  return `${n.toLocaleString("en-US", {
+    maximumFractionDigits: n < 1 ? 8 : 4,
+  })}`;
+}
+
 function MarketSummaryView({
   m,
   pools,
@@ -762,6 +777,23 @@ function MarketSummaryView({
           ) : (
             "Unknown"
           )}
+        </Rowline>
+        <Rowline label="Price at check">
+          <span className="inline-flex flex-wrap items-center justify-end gap-2">
+            <span className="font-mono tabular-nums">{formatObservedPrice(m.current_price_usd)}</span>
+            <Badge variant="info">OBSERVED</Badge>
+          </span>
+        </Rowline>
+        <Rowline label="FDV at check">
+          <span className="inline-flex flex-wrap items-center justify-end gap-2">
+            <span className="font-mono tabular-nums">
+              {m.current_fdv_usd === null ? "Unknown" : formatUsd(m.current_fdv_usd)}
+            </span>
+            {m.current_fdv_usd !== null ? <Badge variant="info">OBSERVED</Badge> : null}
+          </span>
+        </Rowline>
+        <Rowline label="Snapshot time">
+          {m.current_as_of ? formatUtcShort(m.current_as_of) : "Unknown"}
         </Rowline>
         <Rowline label="Window">
           <span title={`${formatUtc(m.from_iso)} → ${formatUtc(m.to_iso)}`}>
@@ -814,9 +846,9 @@ function MarketSummaryView({
         </Rowline>
       </dl>
       <p className="text-xs leading-relaxed text-fg-faint">
-        Source: CoinGecko trade page — cached data from the stored
-        report, not live. Current price / FDV are not shown: they
-        describe the pool at check time, not history.
+        Source: CoinGecko market observation — cached data from the
+        stored report, not live. Price and FDV are snapshots at the
+        timestamp above; they are not price history or current live quotes.
       </p>
       {m.error ? (
         <p className="text-sm text-danger">
