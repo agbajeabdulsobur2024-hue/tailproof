@@ -694,14 +694,21 @@ def _build_report_summary(record: dict, max_chars: int = MAX_SUMMARY_CHARS) -> s
     carries the honesty labels (PARTIAL lower bound, EXACT vs
     non-EXACT, no validated signal, historical window) so the model
     can answer directly and tools become a supplement.
+
+    The pool list is COMPLETE, never sampled: every discovered
+    pool is listed. Pool lines are compact (address, name,
+    measurable flag, reason when present) so a 17-pool inventory
+    still fits the character cap with the evidence refs and
+    footer intact; the per-pool on-chain program is omitted here
+    and left to get_market_overview, which returns the full pool
+    records. Truncating the inventory would let the model present
+    five pools as though they were the whole identified set.
     """
     report = record.get("report") or {}
     mint = report.get("mint") or record.get("mint") or "UNKNOWN"
     lines = [
         "Investigation report summary (stored report for mint "
-        f"{mint}, investigation {record.get('investigation_id')}). "
-        "Answer only from this summary and tool results; never "
-        "invent figures.",
+        f"{mint}, investigation {record.get('investigation_id')}).",
         "",
     ]
     verdict = str(report.get("verdict") or "")
@@ -711,22 +718,28 @@ def _build_report_summary(record: dict, max_chars: int = MAX_SUMMARY_CHARS) -> s
     lines.append("")
     identity = report.get("identity") or {}
     if identity:
+        pools = identity.get("pools") or []
         lines.append(
             f"Identity: {identity.get('name') or 'UNKNOWN'} / "
             f"{identity.get('symbol') or 'UNKNOWN'}; confidence "
             f"{identity.get('confidence') or 'UNKNOWN'}; "
-            f"{len(identity.get('pools') or [])} pool(s) discovered."
+            f"{len(pools)} pool(s) discovered."
         )
-        for pool in (identity.get("pools") or [])[:5]:
+        for pool in pools:
             if isinstance(pool, dict):
-                lines.append(
-                    f"- Pool {pool.get('address')}: "
+                line = (
+                    f"- {pool.get('address')}: "
                     f"{pool.get('name') or pool.get('dex') or 'unnamed'}; "
-                    f"program {pool.get('program') or 'UNKNOWN'}; "
-                    "measurable candidate "
-                    f"{pool.get('measurable_candidate')}; "
-                    f"{pool.get('not_measured_reason') or ''}".rstrip()
+                    f"measurable={pool.get('measurable_candidate')}"
                 )
+                reason = pool.get("not_measured_reason")
+                if reason:
+                    line += f"; {reason}"
+                lines.append(line)
+        lines.append(
+            f"Listed above: all {len(pools)} discovered pool(s); "
+            "the list is complete, not a sample."
+        )
         lines.append("")
     market = report.get("market") or []
     for summary in market[:5]:
@@ -885,11 +898,11 @@ def _section_evidence_refs(
     pool — never the file list, which the liquidity section does
     not cite); volume/identity/coordination questions get the
     stored files only; evidence/general questions get the full
-    deduplicated set, mint first. Comparison gets none here (no
-    comparison is ever invented) — the deterministic fallback
-    quotes the one available report in full for comparison
-    questions and returns the full deduplicated set itself
-    (see ``_deterministic_reply``).
+    deduplicated set, mint first. Comparison gets the full set
+    too: it quotes the one available report, so it carries that
+    report's refs — returning none here used to empty the LLM
+    path's evidence_refs for any comparison-classified question,
+    even though the record held evidence.
     """
     refs = _deduped_evidence_refs(record, report)
     files = [r for r in refs if " sha256 " in r]
@@ -898,9 +911,42 @@ def _section_evidence_refs(
         return on_chain
     if primary in ("volume-market", "identity", "coordination"):
         return files
-    if primary == "comparison":
-        return []
     return refs
+
+
+_VERIFIED_RE = re.compile(r"\bVERIFIED\b")
+
+
+def _attach_evidence_refs(
+    record: dict, report: dict, primary: str, reply_text: str
+) -> tuple[str, list]:
+    """Attach the evidence refs for a reply, enforcing provenance.
+
+    Section refs first (see ``_section_evidence_refs``) — no
+    category returns none while the record holds evidence, so a
+    comparison classification can no longer bypass provenance.
+    A reply that labels a claim VERIFIED must cite evidence: if
+    the section refs are empty for such a reply, widen to the
+    full deduplicated set instead of returning a VERIFIED claim
+    with no refs. If the record holds no evidence at all, the
+    claim is returned with an explicit uncited caveat rather
+    than standing as though it were cited.
+    """
+    refs = _section_evidence_refs(record, report, primary)
+    if refs:
+        return reply_text, refs
+    if not _VERIFIED_RE.search(reply_text or ""):
+        return reply_text, refs
+    full = _deduped_evidence_refs(record, report)
+    if full:
+        return reply_text, full
+    return (
+        reply_text
+        + "\n\nNote: this reply labels a claim VERIFIED but the "
+        "stored investigation record holds no evidence reference "
+        "to cite for it — treat that claim as uncited.",
+        [],
+    )
 
 
 def _deterministic_reply(
@@ -997,7 +1043,7 @@ def _deterministic_reply(
     )
     if comparison:
         text = label + "\n\n" + _COMPARISON_NOTE + "\n\n" + rendered.text
-        return text, _deduped_evidence_refs(record, report)
+        return _attach_evidence_refs(record, report, primary, text)
     text = label + "\n\n" + rendered.text
     note = None
     if primary == "volume-market":
@@ -1010,7 +1056,7 @@ def _deterministic_reply(
         note = _COPYCAT_NOTE
     if note:
         text += "\n\n" + note
-    return text, _section_evidence_refs(record, report, primary)
+    return _attach_evidence_refs(record, report, primary, text)
 
 
 # -- main handler ------------------------------------------------------------
@@ -1190,15 +1236,19 @@ def handle_assistant(store, tools, session, message, mint, investigation_id):
             )
             # Evidence refs come from the current investigation's
             # stored report, when one exists and is complete —
-            # restricted to the asked-about section(s).
+            # restricted to the asked-about section(s), with the
+            # VERIFIED-claim rule enforced (see
+            # ``_attach_evidence_refs``): no VERIFIED claim goes
+            # out without refs while the record holds evidence.
             current = session.get("current_investigation_id")
             if current:
                 current_record = store.get_investigation(current)
                 if current_record and current_record.get("status") == "completed":
-                    evidence_refs = _section_evidence_refs(
+                    reply_text, evidence_refs = _attach_evidence_refs(
                         current_record,
                         current_record.get("report") or {},
                         primary,
+                        reply_text,
                     )
         else:
             text, evidence_refs = _deterministic_reply(

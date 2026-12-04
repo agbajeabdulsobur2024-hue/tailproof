@@ -26,11 +26,23 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.assistant import AssistantReply, ToolCall
+from backend.assistant import (
+    AssistantReply,
+    ToolCall,
+    _attach_evidence_refs,
+    _build_report_summary,
+)
 from backend.config import BackendConfig
 from backend.main import create_app
-from backend.store import MemoryStore
-from test_api import JOB_MINT, JOB_POOL, _fake_runner, _poll_completed, _test_config
+from backend.store import MemoryStore, new_investigation
+from test_api import (
+    JOB_MINT,
+    JOB_POOL,
+    _fake_report,
+    _fake_runner,
+    _poll_completed,
+    _test_config,
+)
 
 
 class ScriptedProvider:
@@ -1119,3 +1131,257 @@ def test_assistant_completed_investigation_different_mint_still_offers_investiga
     new_record = _poll_completed(client, new_id)
     assert new_record["status"] == "completed"
     assert new_record["mint"] == OTHER_MINT
+
+# -- Workstream 1: evidence-defect regressions (4 Dec 2026) -----------------
+# Defect 1: _build_report_summary listed pools[:5] only, so the model
+# was shown 5 of 17 pools. Defect 2: the LLM path returned
+# evidence_refs == [] for comparison-classified questions by design,
+# and nothing required a VERIFIED claim to cite a ref.
+
+
+def _17_pool_record() -> dict:
+    """Completed JOB record mirroring the seeded investigation.
+
+    17 pools discovered (1 measured, 16 identified-only), 5 stored
+    evidence files, 7 observation refs — the shape whose evidence
+    the original question's reply discarded.
+    """
+    report = _fake_report(JOB_MINT)
+    pools = [
+        {
+            "address": JOB_POOL,
+            "name": "JOB / SOL",
+            "dex": "pumpswap",
+            "program": "pumpswap",
+            "pool_created_at": "2026-10-27T19:13:28Z",
+            "measurable_candidate": True,
+            "not_measured_reason": None,
+        }
+    ]
+    dexes = [
+        ("pump.fun", "pumpfun"),
+        ("meteora", "meteora-damm-v2"),
+        ("orca", "orca"),
+        ("pumpswap", "pumpswap"),
+    ]
+    for i in range(16):
+        dex, program = dexes[i % len(dexes)]
+        pools.append(
+            {
+                "address": f"pool{i:02d}" + "B" * 38,
+                "name": f"JOB / SOL ({dex})",
+                "dex": dex,
+                "program": program,
+                "pool_created_at": "2026-10-27T19:13:28Z",
+                "measurable_candidate": False,
+                "not_measured_reason": "not selected as measurement candidate",
+            }
+        )
+    report["identity"]["pools"] = pools
+    report["liquidity_observations"][0]["evidence_refs"] = [
+        "boundary tx 52uZBtUyRxXGtestboundarytxhash",
+        f"pool {JOB_POOL}",
+        "route C measurement tx 52uZBtUyRxXGtestboundarytxhash",
+        "deposit check tx 52uZBtUyRxXGtestboundarytxhash",
+        "walk tx 52uZBtUyRxXGtestboundarytxhash",
+        "vault tx 52uZBtUyRxXGtestboundarytxhash",
+        "lp event tx 52uZBtUyRxXGtestboundarytxhash",
+    ]
+    report["evidence_entries"] = [
+        {
+            "filename": f"20261203T090000Z_check-9Pq7aLAb-{n}.md",
+            "sha256": f"{n}" * 64,
+            "label": f"check-9Pq7aLAb-{n}",
+        }
+        for n in range(5)
+    ]
+    record = new_investigation(JOB_MINT, JOB_POOL)
+    record.update(
+        {
+            "status": "completed",
+            "verdict": report["verdict"],
+            "verdict_reason": report["verdict_reason"],
+            "report_markdown": "# Tailproof check — fake\n\nVerdict: checks run.",
+            "report": report,
+            "evidence_entries": report["evidence_entries"],
+            "coingecko_calls_this_run": 17,
+        }
+    )
+    return record
+
+
+def test_build_report_summary_lists_all_17_pools():
+    """Regression (Defect 1): the summary listed pools[:5] only.
+
+    The seeded JOB investigation discovered 17 pools (1 measured,
+    16 identified-only); the model was shown 5 and could present
+    them as the complete inventory. Every discovered pool must
+    appear, with the complete-list statement, inside the char cap.
+    """
+    record = _17_pool_record()
+    summary = _build_report_summary(record)
+    pools = record["report"]["identity"]["pools"]
+    assert len(pools) == 17
+    for pool in pools:
+        assert pool["address"] in summary
+    assert "17 pool(s) discovered" in summary
+    assert "the list is complete, not a sample" in summary
+    assert "[summary truncated]" not in summary
+    assert "999 trades" in summary
+    assert "53796.66" in summary
+
+
+def test_assistant_llm_original_question_lists_all_pools_and_cites_evidence(
+    client, monkeypatch
+):
+    """Regression (Defects 1+2, LLM path): the original question.
+
+    "Which pools were measured vs only identified, and what was the
+    24h volume on the measured pool?" The model must be shown all
+    17 pools (not 5), and a reply labelling a claim VERIFIED must
+    carry evidence refs.
+    """
+    record = _17_pool_record()
+    client.store.save_investigation(record)
+    inv = record["investigation_id"]
+    provider = RecordingProvider(
+        name="fake-llm",
+        first=lambda messages: AssistantReply(
+            text=(
+                "VERIFIED: JOB's measured pool has 24h volume "
+                "$53796.66 across 999 trades (PARTIAL lower bound). "
+                "The other 16 pools were only identified, not measured."
+            ),
+            provider="fake-llm",
+        ),
+        final_text="unused",
+    )
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: provider
+    )
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": inv,
+            "message": (
+                "Which pools were measured vs only identified, and "
+                "what was the 24h volume on the measured pool?"
+            ),
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is False
+    assert "VERIFIED" in body["reply"]
+    assert body["evidence_refs"]
+    # The summary the model was shown lists the whole inventory.
+    joined = "\n".join(
+        str(m.get("content", "")) for m in provider.seen_messages[0]
+    )
+    for pool in record["report"]["identity"]["pools"]:
+        assert pool["address"] in joined
+    assert "17 pool(s) discovered" in joined
+
+
+def test_assistant_llm_comparison_question_keeps_evidence_refs(
+    client, monkeypatch
+):
+    """Regression (Defect 2): comparison no longer empties refs.
+
+    A genuine two-entity comparison question in the LLM path used
+    to get evidence_refs == [] by design, even though the record
+    holds evidence. It now carries the quoted report's full refs.
+    """
+    record = _17_pool_record()
+    client.store.save_investigation(record)
+    inv = record["investigation_id"]
+    provider = RecordingProvider(
+        name="fake-llm",
+        first=lambda messages: AssistantReply(
+            text=(
+                "VERIFIED: JOB's boundary liquidity is $131859.82, "
+                "classification EXACT."
+            ),
+            provider="fake-llm",
+        ),
+        final_text="unused",
+    )
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: provider
+    )
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": inv,
+            "message": (
+                "Compare JOB with " + "So" + "1" * 42 + " — "
+                "which is better?"
+            ),
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is False
+    assert "VERIFIED" in body["reply"]
+    assert body["evidence_refs"]
+    assert any(".md" in r for r in body["evidence_refs"])
+    assert any(
+        "52uZBtUyRxXGtestboundarytxhash" in r
+        for r in body["evidence_refs"]
+    )
+
+
+def test_attach_evidence_refs_verified_claim_widens_to_full_refs():
+    """VERIFIED claim + empty section refs -> full deduped refs.
+
+    A volume-market question on a record with no stored files has
+    no section refs; a VERIFIED claim must not go out uncited, so
+    the refs widen to the record's mint / boundary-tx / pool refs.
+    """
+    record = _17_pool_record()
+    report = record["report"]
+    report["evidence_entries"] = []
+    record["evidence_entries"] = []
+    reply = "VERIFIED: the boundary liquidity is $131859.82."
+    text, refs = _attach_evidence_refs(
+        record, report, "volume-market", reply
+    )
+    assert text == reply
+    assert refs
+    assert any(f"mint {JOB_MINT}" in r for r in refs)
+    assert any(
+        "52uZBtUyRxXGtestboundarytxhash" in r for r in refs
+    )
+
+
+def test_attach_evidence_refs_non_verified_claim_keeps_section_refs():
+    """No VERIFIED claim: section refs stand, even when empty."""
+    record = _17_pool_record()
+    report = record["report"]
+    report["evidence_entries"] = []
+    record["evidence_entries"] = []
+    text, refs = _attach_evidence_refs(
+        record, report, "volume-market", "OBSERVED: something happened."
+    )
+    assert text == "OBSERVED: something happened."
+    assert refs == []
+
+
+def test_attach_evidence_refs_verified_claim_without_evidence_is_flagged():
+    """VERIFIED claim + no evidence anywhere: flag it, don't cite air.
+
+    The record holds nothing to cite (no mint, no observations, no
+    files), so the reply carries an explicit uncited caveat.
+    """
+    record = _17_pool_record()
+    report = record["report"]
+    report["mint"] = None
+    record["mint"] = None
+    report["liquidity_observations"] = []
+    report["evidence_entries"] = []
+    record["evidence_entries"] = []
+    text, refs = _attach_evidence_refs(
+        record, report, "volume-market", "VERIFIED: the boundary is exact."
+    )
+    assert refs == []
+    assert "uncited" in text
