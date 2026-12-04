@@ -596,6 +596,7 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
 
   const identity = report.identity;
   const pools = identity.pools ?? [];
+  const measurableCandidates = pools.filter((pool) => pool.measurable_candidate);
   // Select a pool only when its own candidate has a usable, classified
   // observation. Candidate order is not evidence and array position
   // must never attach a measurement to a different pool.
@@ -682,7 +683,7 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
       <strong className="font-semibold text-fg tabular-nums">
         {formatInt(pools.length)}
       </strong>{" "}
-      pools, {measurable.length} measurable
+      pools, {measurableCandidates.length} candidates for measurement
     </>,
   ];
 
@@ -909,6 +910,7 @@ export function ReportView({
 
   const identity = report.identity;
   const pools = identity.pools ?? [];
+  const measurableCandidates = pools.filter((pool) => pool.measurable_candidate);
   // Candidate selection is not a successful measurement. Use a valid
   // observation joined to its exact pool address for all downstream
   // liquidity and market rendering.
@@ -1003,7 +1005,7 @@ export function ReportView({
     findings.push({
       level: "OBSERVED",
       title: "Pool set",
-      body: `${pools.length} pool(s) discovered; ${measurable.length} selected as measurable candidate(s). The search covers the sources Tailproof can reach; an incomplete search is not proof no other pools exist.`,
+      body: `${pools.length} pool(s) discovered; ${measurableCandidates.length} selected as measurable candidate(s). The search covers the sources Tailproof can reach; an incomplete search is not proof no other pools exist.`,
       evidence: (
         <a
           href="#liquidity"
@@ -1184,7 +1186,7 @@ export function ReportView({
               {identity.decimals ?? "Unknown"}
             </Rowline>
             <Rowline label="Pools discovered">
-              {pools.length} ({measurable.length} measurable)
+              {pools.length} ({measurableCandidates.length} candidates)
             </Rowline>
             <Rowline label="Discovery">
               {identity.pools_complete
