@@ -73,8 +73,9 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
     );
   const measuredPool = measuredPair?.pool ?? null;
   const obs = measuredPair?.observation ?? null;
+  const selectedCandidate = measuredPool ?? pools.find((pool) => pool.measurable_candidate) ?? null;
   const market = report.market.find((item) =>
-    measuredPool ? item.pool === measuredPool.address : false,
+    selectedCandidate ? item.pool === selectedCandidate.address : false,
   ) ?? null;
   const name = identity.name ?? "Unknown token";
   const symbol = identity.symbol ? ` / ${identity.symbol}` : "";
