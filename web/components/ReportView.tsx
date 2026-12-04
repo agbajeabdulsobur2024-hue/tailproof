@@ -973,7 +973,7 @@ export function ReportView({
     findings.push({
       level: "OBSERVED",
       title: "Pool set",
-      body: `${pools.length} pool(s) discovered, of which ${measurable.length} are measurable candidates. The search covers the sources Tailproof can reach; an incomplete search is not proof no other pools exist.`,
+      body: `${pools.length} pool(s) discovered; ${measurable.length} selected as measurable candidate(s). The search covers the sources Tailproof can reach; an incomplete search is not proof no other pools exist.`,
       evidence: (
         <a
           href="#liquidity"
@@ -1197,7 +1197,7 @@ export function ReportView({
           <p className="text-sm leading-relaxed text-fg-muted">
             Where {identity.symbol ?? "this token"} trades (pool
             discovery, CoinGecko), how much liquidity was measured in
-            the one measurable pool (verified on-chain, Route C), and
+            the selected pool&apos;s boundary-liquidity measurement (verified on-chain, Route C), when a usable result exists, and
             what trading was measured in that pool&apos;s first 24
             hours (CoinGecko trade page). Signal A: INCONCLUSIVE — no
             validated outcome.
