@@ -91,8 +91,10 @@ Beyond the pre-existing fields, a reply now carries:
   stored `"53796.66..."` volume is reported as 53796.66, not 0.0.
 - `interpretation` — present when the deterministic path ran:
   `{claims: [{text, classification, evidence_refs}], unknowns}`.
-- `evidence_refs` — file + sha256 refs for the reply's claims
-  (see defect 2). `provider` is `groq` on a live turn,
+- `evidence_refs` — refs for the reply's claims: evidence files
+  with sha256 for market/evidence questions, on-chain refs
+  (boundary tx + pool) for liquidity questions (see defect 2).
+- `provider` is `groq` on a live turn,
   `deterministic-fallback` otherwise; `fallback_reason` is
   `not_configured` or `provider_failed`.
 
@@ -107,7 +109,7 @@ plan step + a completed record); the interpreter enumerates every
 pool as its own OBSERVED claim. **Live:** the evaluation question
 answered via Groq lists all 17 pools in the model's own table
 (1 measurable + 16 identified-only with reasons) — 17/17,
-verified 4 Dec 2026 (13.39s and 13.51s turns).
+verified 4 Dec 2026 (13.51s turn).
 
 **Defect 2 — evidence_refs for every VERIFIED claim.** The
 evaluation claimed VERIFIED with no refs. Fixed: the
@@ -144,7 +146,7 @@ a live VERIFIED claim.
   calls must be spaced (~1 turn/min) for reliable Groq turns;
   the acceptance re-run of point 7 must space calls.
 - **Latency observed:** clean Groq turn 3.28s (evidence); with a
-  429 retry 13.4–13.5s; back-to-back fallback turns 7–43s
+  429 retry ≈13.5s; back-to-back fallback turns 7–43s
   (deterministic answers are ~0.5–2s; the long ones are the
   failed LLM attempts + retries before fallback).
 - **All three tools proven live via Groq:** `get_market_overview`
@@ -154,8 +156,9 @@ a live VERIFIED claim.
 ## Tests
 
 Suite: **909 passed, 3 skipped, 1 warning** (pre-existing
-Starlette/httpx deprecation). New: 45 planner/interpreter/
-uncertainty/investigator tests + 3 tool-loop id tests + 3 429-retry
+Starlette/httpx deprecation). New: 46 planner/interpreter/
+uncertainty/investigator tests + 3 tool-loop tests (2 id tests
++ 1 no-tool-call test) + 3 429-retry
 tests + 1 compact-trace regression test. Mocked-provider tests
 cover tool-calling, follow-up context retention (D7 transcript),
 and the deterministic contract. Postgres live tests are gated
