@@ -8,6 +8,17 @@ import { AssistantPanel } from "@/components/AssistantPanel";
 import { DetailPanel, type WorkspaceSelection } from "@/components/DetailPanel";
 import { InvestigationWorkspace } from "@/components/InvestigationWorkspace";
 import { ShareInvestigation } from "@/components/ShareInvestigation";
+import {
+  ModeNote,
+  ModeToggle,
+  UnderstandVerifyProvider,
+  useUnderstandVerify,
+} from "@/components/UnderstandVerify";
+import {
+  WalkthroughCard,
+  WalkthroughDemoLink,
+  WalkthroughProvider,
+} from "@/components/Walkthrough";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -90,7 +101,49 @@ const EXAMPLE_QUESTION =
  *   workspace header area. Spine sections carry
  *   data-walkthrough="identify|explore|interpret|verify" anchors.
  */
+/**
+ * Integration wiring (FE merge, 4 Dec 2026): the Understand/Verify
+ * provider owns the mode for this investigation (Understand default,
+ * per-investigation, per-session). The inner page reads the mode
+ * from that provider; the walkthrough provider sits inside it so
+ * stage 4's "Switch to Verify" / "Back to Understand" try-it
+ * buttons drive the same mode state. No re-entry link is rendered:
+ * the provider exposes reopen(), but the founder decision on the
+ * "How to investigate" re-entry link is still pending, so no link
+ * renders it by default.
+ */
 export default function InvestigationPage({
+  id,
+  mode: controlledMode,
+  onModeChange,
+  modeToggle,
+  walkthrough,
+}: {
+  id: string;
+  mode?: WorkspaceMode;
+  onModeChange?: (mode: WorkspaceMode) => void;
+  modeToggle?:
+    | React.ReactNode
+    | ((props: {
+        mode: WorkspaceMode;
+        onModeChange: (mode: WorkspaceMode) => void;
+      }) => React.ReactNode);
+  walkthrough?: React.ReactNode;
+}) {
+  return (
+    <UnderstandVerifyProvider investigationId={id}>
+      <InvestigationPageInner
+        id={id}
+        mode={controlledMode}
+        onModeChange={onModeChange}
+        modeToggle={modeToggle}
+        walkthrough={walkthrough}
+      />
+    </UnderstandVerifyProvider>
+  );
+}
+
+function InvestigationPageInner({
   id,
   mode: controlledMode,
   onModeChange,
@@ -130,19 +183,19 @@ export default function InvestigationPage({
   const [selection, setSelection] = useState<WorkspaceSelection | null>(null);
 
   /* ---- Understand/Verify mode: controlled when the parent passes
-     `mode`, otherwise owned here (default 'understand'). The sibling
-     toggle (when wired by the integration agent) changes the mode
-     through `onModeChange`; this page funnels every mode change
-     through handleModeChange so the controlled and uncontrolled
-     paths behave identically. ---- */
-  const [internalMode, setInternalMode] = useState<WorkspaceMode>("understand");
-  const mode: WorkspaceMode = controlledMode ?? internalMode;
+     `mode`, otherwise owned by UnderstandVerifyProvider (default
+     'understand', reset per investigation). The sibling toggle
+     (wired below) changes the mode through onModeChange; this page
+     funnels every mode change through handleModeChange so the
+     controlled and provider paths behave identically. ---- */
+  const { mode: providerMode, setMode } = useUnderstandVerify();
+  const mode: WorkspaceMode = controlledMode ?? providerMode;
   const handleModeChange = useCallback(
     (next: WorkspaceMode) => {
       if (onModeChange) onModeChange(next);
-      else setInternalMode(next);
+      else setMode(next);
     },
-    [onModeChange],
+    [onModeChange, setMode],
   );
 
   /* ---- Polling state (D6 + 600s hard timeout). ---- */
@@ -362,7 +415,22 @@ export default function InvestigationPage({
       ?.scrollIntoView({ behavior: "auto", block: "start" });
   }, []);
 
+  /* Walkthrough readiness: the tour runs only on a completed
+     investigation with a report. The provider wraps the whole page
+     so the card and demo link (in the workspace header slot) share
+     its state; stage 4's try-it buttons drive the mode through
+     the UnderstandVerify setter. */
+  const walkthroughReady =
+    inv?.status === "completed" && inv?.report !== null;
+  const walkthroughReport = inv?.report ?? null;
+
   return (
+    <WalkthroughProvider
+      investigationId={id}
+      report={walkthroughReport}
+      ready={walkthroughReady}
+      onRequestModeChange={setMode}
+    >
     <div className="space-y-4">
       <Link
         href="/"
@@ -569,8 +637,22 @@ export default function InvestigationPage({
                   investigation={inv}
                   mode={mode}
                   onModeChange={handleModeChange}
-                  modeToggle={modeToggle}
-                  walkthrough={walkthrough}
+                  modeToggle={
+                    modeToggle ?? (
+                      <>
+                        <ModeToggle />
+                        <ModeNote />
+                      </>
+                    )
+                  }
+                  walkthrough={
+                    walkthrough ?? (
+                      <>
+                        <WalkthroughCard />
+                        <WalkthroughDemoLink />
+                      </>
+                    )
+                  }
                   onSelectPool={selectPool}
                   onSelectEvidence={selectEvidence}
                   onSelectRecord={selectRecord}
@@ -731,5 +813,6 @@ export default function InvestigationPage({
         </div>
       )}
     </div>
+    </WalkthroughProvider>
   );
 }

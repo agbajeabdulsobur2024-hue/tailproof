@@ -37,8 +37,10 @@ import {
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-/** Display label for a pool program value from the engine. */
-function programLabel(program: string | null): string {
+/** Display label for a pool program value from the engine.
+ *  Exported: UnderstandVerify's pool-set Verify detail uses the
+ *  same venue labels so the two presentations cannot drift. */
+export function programLabel(program: string | null): string {
   switch ((program ?? "").toLowerCase()) {
     case "pump.fun bonding curve":
       return "pump.fun";

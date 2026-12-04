@@ -12,8 +12,14 @@ import {
   createComparison,
   fetchInvestigation,
   isStoreUnavailableError,
+  listComparisons,
 } from "@/lib/api";
-import { formatUtcShort, shortAddress } from "@/lib/format";
+import {
+  formatBoundaryLiquidity,
+  formatUsd,
+  formatUtcShort,
+  shortAddress,
+} from "@/lib/format";
 import type {
   Comparison,
   ComparisonFieldRow,
@@ -162,6 +168,12 @@ function classificationClassName(classification: string | null): string {
  * there is nothing to compare. The contract's fixed sentence is
  * rendered instead of a bare "Unknown" so the row states why:
  * no validated risk findings exist for either token.
+ *
+ * C2 (merge review, 4 Dec 2026): USD fields are formatted, never
+ * rendered verbatim — the backend emits raw Decimal strings (e.g.
+ * 24h volume 53796.66289089655007565247499). Volume uses
+ * formatUsd; boundary liquidity uses formatBoundaryLiquidity so
+ * APPROXIMATE (≈) / UNAVAILABLE (withheld) semantics are honoured.
  */
 function displayValue(
   row: ComparisonFieldRow,
@@ -174,6 +186,12 @@ function displayValue(
     row.value_b === null
   ) {
     return "No validated risk findings for either token";
+  }
+  if (row.field === "market.volume_24h_usd") return formatUsd(value);
+  if (row.field === "liquidity.value_usd") {
+    const classification =
+      side === "a" ? row.classification_a : row.classification_b;
+    return formatBoundaryLiquidity(value, classification);
   }
   return formatValue(value);
 }
@@ -197,7 +215,9 @@ function FieldRow({
   row: ComparisonFieldRow;
   nameA: string;
   nameB: string;
-  /** When each slot's stored report was checked (its created_at). */
+  /** When each slot's stored report was generated
+   *  (report.generated_at_utc — the data-freshness timestamp; the
+   *  record's created_at is only a fallback). */
   checkedA: string | null;
   checkedB: string | null;
 }) {
@@ -305,7 +325,10 @@ function SlotHeader({
             {label.mint}
           </p>
           <p className="mt-0.5 text-xs text-fg-faint">
-            Checked {formatUtcShort(label.created_at)}
+            Checked{" "}
+            {formatUtcShort(
+              label.report?.generated_at_utc ?? label.created_at,
+            )}
           </p>
           <Link
             href={`/investigations/${label.investigation_id}`}
@@ -384,6 +407,89 @@ function SlotPicker({
         Compare
       </Button>
     </form>
+  );
+}
+
+/**
+ * Recent stored comparisons (F4's listComparisons, wired at the FE
+ * merge, 4 Dec 2026): shown under the slot picker when no pair is
+ * being compared. Rows, not cards — the same language as
+ * HistoryList. A row re-opens its stored pair through the
+ * /compare?a=&b= deep link. The list endpoint lives on the Tier 1
+ * backend; a failed load is an honest one-line note, never a
+ * fabricated list and never a page error.
+ */
+function RecentComparisons() {
+  const [items, setItems] = useState<Comparison[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      try {
+        const list = await listComparisons(20);
+        if (!cancelled) setItems(list);
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    }
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return (
+    <section aria-label="Recent comparisons">
+      <h2 className="font-mono text-label tracking-widest text-fg-faint uppercase">
+        Recent comparisons
+      </h2>
+      {items === null && !failed ? (
+        <p className="mt-2 text-sm text-fg-muted">Loading…</p>
+      ) : null}
+      {failed ? (
+        <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+          Recent comparisons couldn&apos;t be loaded — the comparison
+          list is unavailable right now. Comparing two investigations
+          above still works.
+        </p>
+      ) : null}
+      {items !== null && items.length === 0 ? (
+        <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+          No stored comparisons yet — compare two completed
+          investigations above, and they will appear here.
+        </p>
+      ) : null}
+      {items !== null && items.length > 0 ? (
+        <ul className="mt-2 divide-y divide-line border-y border-line">
+          {items.map((c) => {
+            const nameA =
+              c.slot_a?.name ??
+              shortAddress(c.slot_a_investigation_id, 8, 8);
+            const nameB =
+              c.slot_b?.name ??
+              shortAddress(c.slot_b_investigation_id, 8, 8);
+            return (
+              <li key={c.comparison_id}>
+                <Link
+                  href={`/compare?a=${encodeURIComponent(c.slot_a_investigation_id)}&b=${encodeURIComponent(c.slot_b_investigation_id)}`}
+                  className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2.5 text-sm hover:text-fg"
+                >
+                  <span className="font-medium text-fg">
+                    {nameA} <span className="text-fg-faint">vs</span>{" "}
+                    {nameB}
+                  </span>
+                  <span className="font-mono text-xs text-fg-faint">
+                    {c.status === "partial" ? "Partial" : "Complete"}
+                    {c.created_at
+                      ? ` · ${formatUtcShort(c.created_at)}`
+                      : ""}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </section>
   );
 }
 
@@ -532,16 +638,21 @@ export default function CompareView({
     comparison?.slot_b?.name ??
     (bId ? shortAddress(bId, 8, 8) : "Second");
 
-  // When each slot's stored report was checked — the provenance
+  // When each slot's stored report was generated — the provenance
   // timestamp for every row (CoinGecko rows are data as of this
   // check, never live; liquidity rows are the on-chain evidence
-  // from this same stored report).
+  // from this same stored report). The report's generated_at_utc
+  // is the freshness timestamp; the record's created_at (and the
+  // comparison slot / staleness created_at) is only a fallback
+  // for slots whose full record did not load.
   const checkedA =
+    invA?.report?.generated_at_utc ??
     invA?.created_at ??
     comparison?.slot_a?.created_at ??
     comparison?.staleness?.slot_a_created_at ??
     null;
   const checkedB =
+    invB?.report?.generated_at_utc ??
     invB?.created_at ??
     comparison?.slot_b?.created_at ??
     comparison?.staleness?.slot_b_created_at ??
@@ -573,6 +684,8 @@ export default function CompareView({
       </div>
 
       {(!aId || !bId) && <SlotPicker aId={aId} bId={bId} />}
+
+      {(!aId || !bId) && <RecentComparisons />}
 
       {aId && bId && aId === bId && (
         <div className="border border-warn/50 p-4 sm:p-5">

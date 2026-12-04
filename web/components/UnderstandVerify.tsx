@@ -9,6 +9,7 @@ import {
 } from "react";
 import { Badge } from "@/components/ui/badge";
 import { CopyButton } from "@/components/CopyButton";
+import { programLabel } from "@/components/PoolCharts";
 import type { CheckReport } from "@/lib/types";
 import {
   formatBoundaryLiquidity,
@@ -482,6 +483,24 @@ export function buildModeFindings(report: CheckReport): ModeFinding[] {
     ),
   });
 
+  /* v2.1 alignment (FE merge, 4 Dec 2026; register
+   * CRV-2026-12-04-01): venue + creation time WERE retrieved for
+   * all 17 pools — only liquidity figures were not retrieved for
+   * the 16. Verify shows the retrieved fields grouped by venue,
+   * same as the workspace pool comparison (C4). */
+  const identifiedGroups = (() => {
+    const groups = new Map<string, typeof identifiedOnly>();
+    for (const p of identifiedOnly) {
+      const key = p.program ?? "Unknown program";
+      const list = groups.get(key) ?? [];
+      list.push(p);
+      groups.set(key, list);
+    }
+    return [...groups.entries()]
+      .map(([program, list]) => ({ program, list }))
+      .sort((a, b) => b.list.length - a.list.length);
+  })();
+
   /* 3 — Pool set: identified is not measured. */
   findings.push({
     id: "pool-set",
@@ -531,29 +550,68 @@ export function buildModeFindings(report: CheckReport): ModeFinding[] {
           <p>No pool was measured in this investigation.</p>
         )}
         {identifiedOnly.length > 0 && (
-          <ul className="space-y-1">
-            {identifiedOnly.map((p, i) => (
-              <li key={p.address} className="text-xs">
-                <span className="font-mono text-fg-faint">
-                  Identified-only pool {String(i + 2).padStart(2, "0")}
-                </span>{" "}
-                — not measured, no figure.{" "}
-                <span className="text-fg-faint">
-                  No address, venue or figure is shown for it — none
-                  was retrieved.
-                </span>
-              </li>
+          <div className="space-y-3">
+            <p className="text-xs leading-relaxed text-fg-muted">
+              <strong className="font-semibold text-fg">
+                The {formatInt(identifiedOnly.length)} identified-only
+                pools, grouped by venue.
+              </strong>{" "}
+              Venue and creation time were retrieved for each; no
+              liquidity figure was retrieved for any of them.
+            </p>
+            {identifiedGroups.map((g) => (
+              <div key={g.program}>
+                <p className="flex flex-wrap items-baseline gap-x-2 border-b border-line pb-1 text-sm">
+                  <span className="font-semibold tracking-tight text-fg">
+                    {programLabel(g.program)} — {g.list.length} pool
+                    {g.list.length === 1 ? "" : "s"}
+                  </span>
+                  <span className="text-xs text-fg-faint">
+                    · liquidity not measured
+                  </span>
+                </p>
+                <ul className="divide-y divide-line">
+                  {[...g.list]
+                    .sort((a, b) =>
+                      (a.pool_created_at ?? "").localeCompare(
+                        b.pool_created_at ?? "",
+                      ),
+                    )
+                    .map((p) => (
+                      <li
+                        key={p.address}
+                        className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5 font-mono text-xs"
+                      >
+                        <span className="text-fg-muted">
+                          {shortAddress(p.address, 8, 5)}
+                        </span>
+                        <span
+                          className="text-fg-faint"
+                          title={
+                            p.pool_created_at
+                              ? formatUtc(asUtcIso(p.pool_created_at))
+                              : undefined
+                          }
+                        >
+                          created{" "}
+                          {p.pool_created_at
+                            ? formatUtcShort(asUtcIso(p.pool_created_at))
+                            : "Unknown"}
+                        </span>
+                      </li>
+                    ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
         )}
         <p className="text-xs leading-relaxed text-fg-faint">
-          The 16 identified-only pools stay identified-only in Verify
-          too — no addresses, venues or figures for them (doc 06
-          §2.6). Note: the live report&apos;s POOL section lists pool
-          addresses for all discovered pools; that presentation
-          differs from this Verify finding list and is recorded as a
-          known conflict for the founder to resolve (see the
-          handover report).
+          The {formatInt(identifiedOnly.length)} identified-only pools
+          stay identified-only in Verify too — no liquidity figure
+          for them, and no bar. Same presentation as the workspace
+          pool comparison (C4): the retrieved venue, address and
+          creation time are shown; what was not retrieved is not
+          shown and never drawn as zero.
         </p>
         <p>
           <span className="text-fg-faint">Source&nbsp;</span>
