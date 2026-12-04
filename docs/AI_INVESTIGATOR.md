@@ -73,9 +73,13 @@ question → classify → plan → (LLM tool-calling loop | deterministic fallba
 - **Deployment note:** Railway currently sets `GEMINI_API_KEY`
   only, so the deployed app reports no live LLM until
   `GROQ_API_KEY` is set where the app runs — a founder action.
-- **CoinGecko freeze stands:** no live CoinGecko calls. All live
-  verification used the seeded JOB investigation (stored record,
-  zero live calls).
+- **CoinGecko freeze removed** (founder decision 1, revised 4 Dec
+  2026, FD-2026-12-04-05): CoinGecko must never be deliberately
+  blocked, frozen or disabled. Budget enforcement is the circuit
+  breaker, not a freeze. All live verification used the seeded JOB
+  investigation (stored record, zero live calls) while the freeze
+  stood; live investigations now run with the breaker as the
+  control.
 
 ## API contract extension (`POST /api/assistant`)
 

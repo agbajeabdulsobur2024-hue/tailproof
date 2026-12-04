@@ -44,6 +44,19 @@ INSUFFICIENT_EVIDENCE = "INSUFFICIENT EVIDENCE"
 # Claims this report never makes (no signal is validated).
 FORBIDDEN_VERDICTS = ("LOWER CONCERN", "CAUTION", "HIGH RISK")
 
+# CoinGecko attribution (founder decision 3, FD-2026-12-04-05):
+# "Powered by CoinGecko" with a link, wherever CoinGecko-derived
+# market data is presented. The report is the single point where
+# attribution is attached: the stored Markdown + JSON travel to
+# the web interface, Telegram reports and messages, API responses
+# and MCP outputs, and are preserved on retrieval/sharing. The
+# footer distinguishes CoinGecko data from independent Solana
+# evidence, and says so explicitly when CoinGecko data was
+# unavailable instead of attributing data that is not there.
+COINGECKO_ATTRIBUTION = "Powered by CoinGecko (https://www.coingecko.com)"
+COINGECKO_ATTRIBUTION_URL = "https://www.coingecko.com"
+SOLANA_ATTRIBUTION = "Independent Solana RPC observations"
+
 # C4 (report intelligibility, 4 Dec 2026): figures are shown rounded
 # for reading in the Markdown; the JSON data block keeps full
 # precision (the machine-readable record). The rounding rule is
@@ -325,8 +338,17 @@ def build_report(
     evidence_entries: list[dict],
     errors: list[str] | None = None,
     generated_at: str | None = None,
+    solana_mint: dict | None = None,
 ) -> CheckReport:
-    """Render the Markdown + JSON report for one mint check."""
+    """Render the Markdown + JSON report for one mint check.
+
+    ``solana_mint`` carries independent on-chain mint facts
+    (founder decision 4) collected when CoinGecko could not
+    establish pools: ``{"supply", "decimals", "is_initialized",
+    "mint_authority", "freeze_authority"}`` or ``{"error": ...}``
+    when the lookup failed. It complements CoinGecko; it never
+    replaces it.
+    """
     errors = list(errors or [])
     generated_at = generated_at or datetime.now(timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
@@ -405,6 +427,39 @@ def build_report(
         "- Identity confidence: "
         f"{resolution.confidence.value if resolution.confidence else 'UNKNOWN'}"
     )
+    if solana_mint is not None:
+        if solana_mint.get("error"):
+            lines.append(
+                "- On-chain mint (Solana RPC `getAccountInfo`, "
+                "independent evidence collected because CoinGecko "
+                "pool discovery failed): "
+                f"FAILED — {solana_mint['error']}"
+            )
+        else:
+            supply = solana_mint.get("supply")
+            supply_text = (
+                f"{supply:,} raw units"
+                if isinstance(supply, int)
+                else "UNKNOWN"
+            )
+            mint_auth = solana_mint.get("mint_authority")
+            freeze_auth = solana_mint.get("freeze_authority")
+            lines.append(
+                "- On-chain mint (Solana RPC `getAccountInfo`, "
+                "independent evidence — complements CoinGecko, does "
+                "not replace it): "
+                f"supply {supply_text}; "
+                f"decimals {solana_mint.get('decimals')}; "
+                "mint authority "
+                + (f"`{mint_auth}`" if mint_auth else "disabled (none)")
+                + "; freeze authority "
+                + (
+                    f"`{freeze_auth}`"
+                    if freeze_auth
+                    else "disabled (none)"
+                )
+                + "."
+            )
     if resolution.token_lookup_error:
         lines.append(f"- Token lookup: FAILED — {resolution.token_lookup_error}")
     if resolution.launchpad_hint is not None:
@@ -742,7 +797,37 @@ def build_report(
             "- Walk evidence files: "
             + ", ".join(f"`{name}`" for name in walk_files)
         )
-    if not any(o.boundary_tx_hash for o in observations) and not walk_files:
+    if solana_mint is not None:
+        if solana_mint.get("error"):
+            lines.append(
+                "- Mint account lookup (Solana RPC `getAccountInfo`): "
+                f"FAILED — {solana_mint['error']}"
+            )
+        else:
+            supply = solana_mint.get("supply")
+            supply_text = (
+                f"{supply:,} raw units"
+                if isinstance(supply, int)
+                else "UNKNOWN"
+            )
+            mint_auth = solana_mint.get("mint_authority")
+            freeze_auth = solana_mint.get("freeze_authority")
+            lines.append(
+                f"- Mint account for `{mint}`: Solana RPC "
+                f"`getAccountInfo` — "
+                f"supply {supply_text}; "
+                f"decimals {solana_mint.get('decimals')}; "
+                "mint authority "
+                + (f"`{mint_auth}`" if mint_auth else "disabled (none)")
+                + "; freeze authority "
+                + (f"`{freeze_auth}`" if freeze_auth else "disabled (none)")
+                + "."
+            )
+    if (
+        not any(o.boundary_tx_hash for o in observations)
+        and not walk_files
+        and solana_mint is None
+    ):
         lines.append("No on-chain transaction evidence was produced.")
     lines.append("")
 
@@ -782,6 +867,34 @@ def build_report(
             "originality cannot be verified from the available "
             "evidence. No originality claim is made."
         )
+    if solana_mint is not None:
+        if solana_mint.get("error"):
+            findings.append(
+                "- UNKNOWN — on-chain mint (Solana RPC): the mint "
+                f"lookup failed ({solana_mint['error']}). No on-chain "
+                "mint facts are reported."
+            )
+        else:
+            supply = solana_mint.get("supply")
+            supply_text = (
+                f"{supply:,} raw units"
+                if isinstance(supply, int)
+                else "UNKNOWN"
+            )
+            mint_auth = solana_mint.get("mint_authority")
+            freeze_auth = solana_mint.get("freeze_authority")
+            findings.append(
+                "- OBSERVED — on-chain mint (Solana RPC): supply "
+                f"{supply_text}, decimals {solana_mint.get('decimals')}, "
+                "mint authority "
+                + (mint_auth if mint_auth else "disabled (none)")
+                + ", freeze authority "
+                + (freeze_auth if freeze_auth else "disabled (none)")
+                + ". Evidence: Solana RPC `getAccountInfo` for this "
+                "mint. Limitation: mint facts describe the token "
+                "account only; they establish no pools, no market "
+                "activity, and no originality."
+            )
     if resolution.pools:
         measurable_n = len(resolution.measurable_candidates)
         findings.append(
@@ -884,6 +997,48 @@ def build_report(
             "evidence_refs": [],
             "limitation": None,
         })
+    if solana_mint is not None:
+        if solana_mint.get("error"):
+            structured_findings.append({
+                "label": "UNKNOWN",
+                "subject": "on-chain mint (Solana RPC)",
+                "text": (
+                    "the mint lookup failed "
+                    f"({solana_mint['error']}). No on-chain mint "
+                    "facts are reported."
+                ),
+                "evidence_refs": [],
+                "limitation": None,
+            })
+        else:
+            supply = solana_mint.get("supply")
+            supply_text = (
+                f"{supply:,} raw units"
+                if isinstance(supply, int)
+                else "UNKNOWN"
+            )
+            mint_auth = solana_mint.get("mint_authority")
+            freeze_auth = solana_mint.get("freeze_authority")
+            structured_findings.append({
+                "label": "OBSERVED",
+                "subject": "on-chain mint (Solana RPC)",
+                "text": (
+                    f"supply {supply_text}, decimals "
+                    f"{solana_mint.get('decimals')}, mint authority "
+                    + (mint_auth if mint_auth else "disabled (none)")
+                    + ", freeze authority "
+                    + (freeze_auth if freeze_auth else "disabled (none)")
+                    + "."
+                ),
+                "evidence_refs": [
+                    f"Solana RPC getAccountInfo for {mint}"
+                ],
+                "limitation": (
+                    "mint facts describe the token account only; "
+                    "they establish no pools, no market activity, "
+                    "and no originality."
+                ),
+            })
     if resolution.pools:
         structured_findings.append({
             "label": "OBSERVED",
@@ -961,6 +1116,15 @@ def build_report(
     measured_n = len([o for o in observations if o.error is None])
     unmeasured_n = len(resolution.pools) - measured_n
     specifics: list[str] = []
+    if resolution.pools_error:
+        specifics.append(
+            "- CoinGecko data was unavailable in this check: token "
+            "identity, pool discovery and market intelligence could "
+            "not be established from CoinGecko. No market-"
+            "intelligence claim is made; any on-chain mint facts "
+            "in §1/§5 are independent Solana evidence and do not "
+            "replace CoinGecko data."
+        )
     if resolution.pools and unmeasured_n > 0:
         specifics.append(
             f"- {unmeasured_n} of {len(resolution.pools)} discovered "
@@ -1102,6 +1266,41 @@ def build_report(
         )
     lines.append("")
 
+    # Attribution footer (founder decision 3, FD-2026-12-04-05):
+    # "Powered by CoinGecko" with a link wherever CoinGecko-derived
+    # market data is presented, and Solana evidence distinguished
+    # from it. When CoinGecko data was unavailable, the footer says
+    # so instead of attributing data that is not there. The footer
+    # travels with the stored Markdown + JSON to the web interface,
+    # Telegram reports, API responses and MCP outputs.
+    has_coingecko_data = (
+        bool(market_summaries)
+        or bool(resolution.pools)
+        or resolution.name is not None
+    )
+    has_solana_evidence = (
+        bool(observations)
+        or bool(evidence_entries)
+        or bool(solana_mint and not solana_mint.get("error"))
+    )
+    lines.append("---")
+    lines.append("")
+    if has_coingecko_data:
+        lines.append(
+            "Market data: Powered by CoinGecko "
+            f"({COINGECKO_ATTRIBUTION_URL})."
+        )
+    else:
+        lines.append(
+            "Market data: CoinGecko data was unavailable in this "
+            "check; no CoinGecko-derived market data is presented."
+        )
+    if has_solana_evidence:
+        lines.append(
+            "On-chain evidence: independent Solana RPC observations."
+        )
+    lines.append("")
+
     markdown = "\n".join(lines)
     data = {
         "mint": mint,
@@ -1115,6 +1314,17 @@ def build_report(
             "is INSUFFICIENT EVIDENCE; otherwise the verdict is a "
             "plain-language summary of the checks actually run."
         ),
+        "attribution": {
+            "market_data": (
+                COINGECKO_ATTRIBUTION
+                if has_coingecko_data
+                else "CoinGecko data unavailable in this check"
+            ),
+            "on_chain_evidence": (
+                SOLANA_ATTRIBUTION if has_solana_evidence else None
+            ),
+        },
+        "solana_mint": solana_mint,
         "sections": [
             "1. Token identity",
             "2. Pool overview",

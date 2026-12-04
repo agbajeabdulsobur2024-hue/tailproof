@@ -72,10 +72,6 @@ def test_run_investigation_logs_engine_progress(
     tmp_path, monkeypatch, caplog
 ):
     """Each engine stage line reaches the server log with the mint."""
-    # Freeze guard (BEI-2026-12-04-01): run_investigation refuses
-    # unless live CoinGecko is explicitly allowed. This is an
-    # offline stubbed-engine test, so the test authorises it.
-    monkeypatch.setenv("TAILPROOF_ALLOW_LIVE_COINGECKO", "1")
     caplog.set_level(logging.INFO, logger="tailproof.backend")
     _stub_engine(monkeypatch, [
         "Resolving identity and discovering pools for test",

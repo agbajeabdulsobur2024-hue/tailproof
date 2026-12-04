@@ -24,3 +24,8 @@ evidence/raw/
 **/*_page*.json
 *.log
 !evidence/reports/
+
+# CoinGecko usage snapshot (WS4, decision 2): persisted last-known
+# /key reading, counts + observation timestamp only. Local copies
+# are runtime state, never committed.
+coingecko_usage_snapshot.json
