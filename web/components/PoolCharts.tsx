@@ -64,6 +64,18 @@ function programLabel(program: string | null): string {
 /** Verbatim coverage caption (C4 F7): the D2 caption. */
 export const COVERAGE_CAPTION =
   "Coverage beyond the cap is unknown, not zero.";
+function LiquidityClassificationBadge({
+  classification,
+}: {
+  classification: string | null | undefined;
+}) {
+  if (classification === "EXACT") return <Badge variant="accent">EXACT</Badge>;
+  if (classification === "PARTIAL") return <Badge variant="warn">PARTIAL</Badge>;
+  if (classification === "APPROXIMATE") return <Badge variant="outline">APPROXIMATE</Badge>;
+  if (classification === "UNAVAILABLE") return <Badge variant="muted">UNAVAILABLE</Badge>;
+  return <Badge variant="muted">UNKNOWN</Badge>;
+}
+
 
 /** Small chart header: the chart's question as its title. */
 function ChartTitle({
@@ -165,25 +177,22 @@ export function LiquidityPointChart({
   obs: LiquidityObservation | null;
   poolCreatedAt: string | null;
 }) {
-  const figure =
-    obs && obs.classification !== "UNAVAILABLE"
-      ? formatBoundaryLiquidity(
-          obs.boundary_liquidity_usd,
-          obs.classification,
-        )
-      : null;
+  const usable = Boolean(
+    obs &&
+      !obs.error &&
+      obs.classification &&
+      obs.classification !== "UNAVAILABLE" &&
+      obs.boundary_liquidity_usd !== null,
+  );
+  const figure = usable && obs
+    ? formatBoundaryLiquidity(obs.boundary_liquidity_usd, obs.classification)
+    : null;
   return (
     <figure aria-label="Liquidity history — one measured point">
       <ChartTitle
         id="C3"
         title="Liquidity history — one measured point"
-        tag={
-          obs?.classification === "EXACT" ? (
-            <Badge variant="accent">EXACT</Badge>
-          ) : (
-            <Badge variant="muted">UNKNOWN</Badge>
-          )
-        }
+        tag={<LiquidityClassificationBadge classification={obs?.classification} />}
       >
         How much liquidity was measured, and when? One measurement at
         one moment — a single point, never a line.
@@ -199,7 +208,7 @@ export function LiquidityPointChart({
           <div
             className="relative border border-line bg-surface-2 px-3 pt-8 pb-3 sm:px-4"
             role="img"
-            aria-label={`One measured point: boundary liquidity ${figure}, EXACT under rules ${obs.classification_version ?? "unknown"}, at T = ${formatUtc(obs.horizon_iso)} (creation+24h).`}
+            aria-label={`One measured point: boundary liquidity ${figure}, ${obs.classification} under rules ${obs.classification_version ?? "unknown"}, at T = ${formatUtc(obs.horizon_iso)} (creation+24h).`}
           >
             {/* Window axis: creation → T. The point sits at T. */}
             <div className="relative mx-2 h-px bg-line-strong">
@@ -226,7 +235,7 @@ export function LiquidityPointChart({
               <span className="font-mono text-xl font-semibold text-fg tabular-nums">
                 {figure}
               </span>{" "}
-              <Badge variant="accent">EXACT</Badge>
+              <LiquidityClassificationBadge classification={obs.classification} />
             </p>
             <p className="mt-1 text-center text-xs text-fg-muted">
               Boundary liquidity at T = creation+24h · Route C · rules{" "}
@@ -239,7 +248,7 @@ export function LiquidityPointChart({
             </p>
           </div>
           <figcaption className="mt-2 text-xs leading-relaxed text-fg-muted">
-            EXACT classifies only this boundary-liquidity measurement
+            {obs.classification} classifies only this boundary-liquidity measurement
             — not the pool, not its creation time, not the token.
             Source: on-chain — the boundary transaction and the vault
             walk (E4), independently verified. Not a CoinGecko figure.
@@ -420,14 +429,15 @@ function MeasuredDonut({
       <div>
         <p className="font-mono text-xl font-semibold text-fg tabular-nums">
           {measured} of {total}{" "}
-          <Badge variant="accent">EXACT</Badge>
+          <Badge variant="info">OBSERVED</Badge>
         </p>
         <p className="mt-1 text-sm leading-relaxed text-fg-muted">
-          <strong className="font-semibold text-fg">One pool measured</strong>{" "}
-          — the {measured === 1 ? "single measurable pool" : "measurable pools"}.
-          The other {total - measured} were identified only. The donut
-          is the whole story at a glance: one amber segment, the rest
-          grey.
+          <strong className="font-semibold text-fg">
+            {measured === 0 ? "No pools measured" : `${measured} ${measured === 1 ? "pool" : "pools"} measured`}
+          </strong>{" "}
+          — {total - measured} were identified but have no usable measurement.
+          The donut distinguishes measured pools from identified-only pools;
+          the count is OBSERVED, not a liquidity classification.
         </p>
       </div>
     </div>
@@ -700,8 +710,20 @@ export function PoolComparisonChart({
   generatedAt: string;
   onSelectPool: (poolAddress: string) => void;
 }) {
-  const identifiedOnly = pools.filter((p) => !p.measurable_candidate);
-  const measuredCount = pools.filter((p) => p.measurable_candidate).length;
+  // A measurable candidate is not itself a successful measurement.
+  // Count a pool as measured only when its matching observation carries
+  // a usable figure. Keep the selected candidate separate from the
+  // other identified-only pools if the measurement failed or is unknown.
+  const identifiedOnly = pools.filter((p) => p.address !== measured?.address);
+  const hasUsableMeasurement = Boolean(
+    measured &&
+      measuredObs &&
+      !measuredObs.error &&
+      measuredObs.classification &&
+      measuredObs.classification !== "UNAVAILABLE" &&
+      measuredObs.boundary_liquidity_usd !== null,
+  );
+  const measuredCount = hasUsableMeasurement ? 1 : 0;
   const identifiedGroups = groupByProgram(identifiedOnly);
   return (
     <figure aria-label="Pool comparison — measured vs identified-only">
@@ -714,10 +736,14 @@ export function PoolComparisonChart({
           </span>
         }
       >
-        One measured pool, shown in full. The other {identifiedOnly.length}{" "}
-        are grouped by venue with their creation dates — their venue
-        and creation time were retrieved; no liquidity figure was
-        retrieved for them, so no bar is drawn for them.
+        {hasUsableMeasurement
+          ? "One pool has a usable boundary-liquidity measurement."
+          : measured
+            ? "A pool was selected for measurement, but no usable boundary-liquidity figure is available."
+            : "No usable boundary-liquidity measurement is available."}{" "}
+        The other {identifiedOnly.length} identified pools are grouped
+        by venue with their creation dates; no liquidity figure was
+        retrieved for them.
       </ChartTitle>
 
       <div className="space-y-6">
@@ -742,23 +768,33 @@ export function PoolComparisonChart({
                   </span>
                 </span>
                 <span className="flex items-center gap-2">
-                  <Badge variant="accent">EXACT</Badge>
+                  {measuredObs?.classification ? (
+                    <Badge
+                      variant={
+                        measuredObs.classification === "EXACT"
+                          ? "accent"
+                          : measuredObs.classification === "PARTIAL"
+                            ? "warn"
+                            : measuredObs.classification === "APPROXIMATE"
+                              ? "outline"
+                              : "muted"
+                      }
+                    >
+                      {measuredObs.classification}
+                    </Badge>
+                  ) : (
+                    <Badge variant="muted">UNKNOWN</Badge>
+                  )}
                   <span aria-hidden className="text-xs text-accent">
                     Open pool investigation →
                   </span>
                 </span>
               </span>
-              {/* The one measured bar. Amber = measured (segment
-                  decision, 4 Dec 2026). Full track width: it marks
-                  the single measured pool, not a share. */}
-              <span
-                className="mt-2 block h-3.5 w-full bg-accent"
-                role="img"
-                aria-label="Measured pool — boundary liquidity bar"
-              />
-              <span className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs text-fg-muted">
+              <span className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs text-fg-muted">
                 <span className="font-mono text-sm font-medium text-fg tabular-nums">
-                  <MeasuredPoolFigure obs={measuredObs} />
+                  {hasUsableMeasurement
+                    ? <MeasuredPoolFigure obs={measuredObs} />
+                    : "No usable boundary-liquidity figure"}
                 </span>
                 <span title={measured.pool_created_at ? formatUtc(measured.pool_created_at) : undefined}>
                   Created{" "}
@@ -1115,7 +1151,21 @@ export function MeasuredPoolFigure({
 }: {
   obs: LiquidityObservation | null;
 }) {
-  if (!obs || obs.classification === "UNAVAILABLE") return null;
+  if (
+    !obs ||
+    obs.error ||
+    !obs.classification ||
+    obs.classification === "UNAVAILABLE" ||
+    obs.boundary_liquidity_usd === null
+  ) return null;
+  const badgeVariant =
+    obs.classification === "EXACT"
+      ? "accent"
+      : obs.classification === "PARTIAL"
+        ? "warn"
+        : obs.classification === "APPROXIMATE"
+          ? "outline"
+          : "muted";
   return (
     <>
       Boundary liquidity{" "}
@@ -1123,7 +1173,7 @@ export function MeasuredPoolFigure({
         obs.boundary_liquidity_usd,
         obs.classification,
       )}{" "}
-      <Badge variant="accent">EXACT</Badge>
+      <Badge variant={badgeVariant}>{obs.classification}</Badge>
       {obs.horizon_iso ? (
         <span className="text-fg-faint">
           {" "}

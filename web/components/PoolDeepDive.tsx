@@ -49,12 +49,28 @@ export function PoolDeepDive({
   onBack: () => void;
 }) {
   const pool = report.identity.pools.find((p) => p.address === poolAddress);
+  const poolObservations = report.liquidity_observations.filter(
+    (observation) => observation.pool === poolAddress,
+  );
   const obs: LiquidityObservation | undefined =
-    report.liquidity_observations.find((o) => o.pool === poolAddress);
+    poolObservations.find(
+      (observation) =>
+        !observation.error &&
+        Boolean(observation.classification) &&
+        observation.classification !== "UNAVAILABLE" &&
+        observation.boundary_liquidity_usd !== null,
+    ) ?? poolObservations[0];
   const market: MarketSummary | undefined = report.market.find(
     (m) => m.pool === poolAddress,
   );
   const tokenSymbol = report.identity.symbol ?? "token";
+  const hasUsableMeasurement = Boolean(
+    obs &&
+      !obs.error &&
+      obs.classification &&
+      obs.classification !== "UNAVAILABLE" &&
+      obs.boundary_liquidity_usd !== null,
+  );
 
   if (!pool) {
     return (
@@ -125,7 +141,7 @@ export function PoolDeepDive({
         </dl>
       </div>
 
-      {obs && !obs.error ? (
+      {hasUsableMeasurement && obs ? (
         <div className="border-t border-line pt-4">
           <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
             Boundary liquidity
@@ -135,13 +151,19 @@ export function PoolDeepDive({
               obs.boundary_liquidity_usd,
               obs.classification,
             )}
-            {obs.classification === "EXACT" ? (
-              <Badge variant="accent">EXACT</Badge>
-            ) : (
-              <Badge variant="muted">
-                {obs.classification ?? "Unclassified"}
-              </Badge>
-            )}
+            <Badge
+              variant={
+                obs.classification === "EXACT"
+                  ? "accent"
+                  : obs.classification === "PARTIAL"
+                    ? "warn"
+                    : obs.classification === "APPROXIMATE"
+                      ? "outline"
+                      : "muted"
+              }
+            >
+              {obs.classification}
+            </Badge>
           </p>
           <p className="mt-1 text-xs text-fg-faint">
             {obs.horizon_iso
@@ -207,16 +229,26 @@ export function PoolDeepDive({
             </p>
           ) : null}
           <p className="mt-2 text-xs leading-relaxed text-fg-faint">
-            EXACT classifies only the boundary-liquidity measurement —
+            {obs.classification} classifies only the boundary-liquidity measurement —
             not the pool, not its creation time, not the token.
           </p>
         </div>
       ) : (
         <div className="border-t border-line pt-4">
           <p className="text-sm text-fg-muted">
-            Liquidity was not measured for this pool, so no figure is
-            reported for it.
+            {obs?.error
+              ? "The measurement attempt returned an error."
+              : obs?.classification === "UNAVAILABLE"
+                ? "The observation is classified UNAVAILABLE."
+                : obs
+                  ? "An observation exists, but it does not contain a usable classified boundary-liquidity figure."
+                  : "No boundary-liquidity observation was returned for this pool."}
           </p>
+          {obs?.limitation ? (
+            <p className="mt-2 text-xs leading-relaxed text-fg-faint">
+              {obs.limitation}
+            </p>
+          ) : null}
         </div>
       )}
 
