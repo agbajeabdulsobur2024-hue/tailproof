@@ -138,6 +138,7 @@ export function deriveWalkthroughData(
       measuredPoolRecord &&
       obs &&
       !obs.error &&
+      Boolean(obs.classification) &&
       obs.classification !== "UNAVAILABLE" &&
       obs.boundary_liquidity_usd !== null
         ? {
