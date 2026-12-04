@@ -134,6 +134,9 @@ _MINT_RE = re.compile(r"\b[1-9A-HJ-NP-Za-km-z]{32,44}\b")
 # honesty-boundary categories (comparison, coordination,
 # recent-change) win ties, because a question that is partly one of
 # those is first a question about what the engine cannot establish.
+# EXCEPTION: comparison does not win a tie on a bare lexical
+# trigger alone (see _has_two_entity_signal) — "measured vs only
+# identified" is a question about one report, not a comparison.
 
 _CATEGORY_PRIORITY = (
     "comparison",
@@ -250,6 +253,48 @@ _CATEGORY_PATTERNS: dict[str, tuple[str, ...]] = {
         r"\btwo tokens\b",
     ),
 }
+
+# Comparison needs a genuine two-entity signal. The weak lexical
+# triggers (``vs`` / ``versus`` / ``compar*``) also appear inside
+# single-report questions ("measured vs only identified", "volume
+# vs liquidity"), so on their own they must not win a tie against
+# a substantive factual category. Strong signals are the explicit
+# two-entity phrases and two distinct valid mint addresses.
+_COMPARISON_STRONG_PATTERNS = (
+    r"\btwo tokens\b",
+    r"\bdifference between\b",
+    r"\bwhich is better\b",
+)
+
+
+def _distinct_valid_mints(message: str) -> set[str]:
+    """Distinct valid mint addresses named in the message."""
+    from tailproof.service import validate_mint_address
+
+    found: set[str] = set()
+    for candidate in _MINT_RE.findall(message or ""):
+        try:
+            found.add(validate_mint_address(candidate))
+        except ValueError:
+            continue
+    return found
+
+
+def _has_two_entity_signal(message: str, text: str) -> bool:
+    """True when the message names two entities to compare.
+
+    An explicit two-entity phrase (``two tokens``, ``difference
+    between``, ``which is better``) or two distinct valid mint
+    addresses. Bare ``vs`` / ``versus`` / ``compar*`` is not a
+    signal on its own.
+    """
+    if any(
+        re.search(pattern, text)
+        for pattern in _COMPARISON_STRONG_PATTERNS
+    ):
+        return True
+    return len(_distinct_valid_mints(message)) >= 2
+
 
 # Report sections each category answers from. "verdict" is always
 # included so the answer carries the report's own conclusion (or
@@ -427,6 +472,13 @@ def classify_question(
     investigation already in context is treated as ``general``:
     the token is already being investigated, so the question is
     answered from its report.
+
+    Comparison is gated: a bare ``vs`` / ``versus`` / ``compar*``
+    does not establish comparison intent. Comparison wins a tie
+    only with a genuine two-entity signal (see
+    ``_has_two_entity_signal``); without one, a tied substantive
+    category wins, and comparison wins only when its score is
+    strictly greater than every other category's.
     """
     text = (message or "").lower()
     scores: dict[str, int] = {}
@@ -448,6 +500,17 @@ def classify_question(
         tied = [c for c in tied if c != "new-mint"]
         if not tied:
             return "general", ["general"]
+    if (
+        "comparison" in tied
+        and len(tied) > 1
+        and not _has_two_entity_signal(message, text)
+    ):
+        # Weak-only comparison trigger tied with a substantive
+        # category: the question is first about the report's own
+        # facts (e.g. "measured vs only identified" + volume), not
+        # about comparing two tokens. Drop comparison so the
+        # substantive category wins the tie.
+        tied = [c for c in tied if c != "comparison"]
     primary = next(c for c in _CATEGORY_PRIORITY if c in tied)
     return primary, tied
 
