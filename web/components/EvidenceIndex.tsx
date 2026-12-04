@@ -52,10 +52,30 @@ export interface EvidenceRef {
 export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
   const identity = report.identity;
   const pools = identity.pools ?? [];
-  const measurable = pools.filter((p) => p.measurable_candidate);
-  const measuredPool = measurable[0] ?? null;
-  const obs = report.liquidity_observations[0] ?? null;
-  const market = report.market[0] ?? null;
+  // A candidate is not a successful measurement. Resolve the
+  // evidence pair by pool address and require a usable observation;
+  // array position must never attach another pool's measurement.
+  const measuredPair = report.liquidity_observations
+    .map((observation) => ({
+      observation,
+      pool: pools.find(
+        (pool) =>
+          pool.address === observation.pool && pool.measurable_candidate,
+      ) ?? null,
+    }))
+    .find(
+      ({ observation, pool }) =>
+        pool !== null &&
+        !observation.error &&
+        Boolean(observation.classification) &&
+        observation.classification !== "UNAVAILABLE" &&
+        observation.boundary_liquidity_usd !== null,
+    );
+  const measuredPool = measuredPair?.pool ?? null;
+  const obs = measuredPair?.observation ?? null;
+  const market = report.market.find((item) =>
+    measuredPool ? item.pool === measuredPool.address : false,
+  ) ?? report.market[0] ?? null;
   const name = identity.name ?? "Unknown token";
   const symbol = identity.symbol ? ` / ${identity.symbol}` : "";
   const checkedAt = formatGeneratedAt(report.generated_at_utc);
@@ -92,8 +112,8 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
     {
       id: "E3",
       claim: measuredPool
-        ? `Measured pool — ${measuredPool.program ?? "unknown venue"}, created ${measuredPool.pool_created_at ? formatUtcShort(measuredPool.pool_created_at) : "unknown"}`
-        : "No pool measured",
+        ? `Selected measured pool — ${measuredPool.program ?? "unknown venue"}, created ${measuredPool.pool_created_at ? formatUtcShort(measuredPool.pool_created_at) : "unknown"}`
+        : "No successfully measured pool",
       classification: "OBSERVED",
       classificationVariant: "info",
       storage: coingeckoNotStored,
@@ -108,21 +128,29 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
     },
     {
       id: "E4",
-      claim:
-        obs && obs.classification !== "UNAVAILABLE"
-          ? `Boundary liquidity ${formatUsd(obs.boundary_liquidity_usd)}`
-          : "Boundary liquidity — no usable measurement",
+      claim: obs
+        ? `Boundary liquidity ${formatUsd(obs.boundary_liquidity_usd)}`
+        : "Boundary liquidity — no usable measurement",
       classification: obs?.classification ?? "UNKNOWN",
       classificationVariant:
-        obs?.classification === "EXACT" ? "accent" : "muted",
-      storage: `Stored evidence files (${report.evidence_entries.length}): 1 boundary trade + ${Math.max(0, report.evidence_entries.length - 1)} walk pages, write-once, sha256`,
-      stored: true,
+        obs?.classification === "EXACT"
+          ? "accent"
+          : obs?.classification === "APPROXIMATE"
+            ? "outline"
+            : obs?.classification === "PARTIAL"
+              ? "warn"
+              : "muted",
+      storage: report.evidence_entries.length
+        ? `Stored evidence files (${report.evidence_entries.length}), write-once, sha256`
+        : "No stored evidence files",
+      stored: report.evidence_entries.length > 0,
       reportSection: "§4 Liquidity observations",
       sectionAnchor: "liquidity",
-      detail:
-        "The boundary-liquidity measurement is the one finding with stored evidence behind it: the boundary-trade file and the vault-walk pages, written once with sha256 hashes. EXACT classifies only this measurement — not the pool, not its creation time, not the token.",
+      detail: obs
+        ? `The boundary-liquidity observation is ${obs.classification ?? "unclassified"} and is joined to the selected pool by its exact address. ${report.evidence_entries.length ? "Stored boundary-trade and vault-walk files are listed below with sha256 hashes." : "No supporting evidence file was stored in this report."} The classification applies only to this measurement — not the pool, its creation time, or the token.`
+        : "No usable, pool-matched boundary-liquidity observation exists in this report. A candidate selection or an observation for another pool cannot be used as a substitute.",
       doesNotEstablish:
-        "Does not establish a safety or risk conclusion, and does not say anything about liquidity in any other pool — it is never summed across pools.",
+        "Does not establish a safety or risk conclusion, current live liquidity, or liquidity in any other pool — it is never summed across pools.",
     },
     {
       id: "E5",
