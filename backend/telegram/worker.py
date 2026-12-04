@@ -1,0 +1,695 @@
+"""Telegram worker: polling loop + command handlers.
+
+The worker is a thin renderer over the shared backend. It polls
+``getUpdates`` (long polling), routes each update to the same
+backend endpoints the web app calls — ``POST /api/investigate``,
+``POST /api/assistant`` — and formats the replies for Telegram
+(:mod:`backend.telegram.formatter`). It contains no investigation
+logic of its own.
+
+Sessions: one per Telegram chat id, via
+:mod:`backend.telegram.session` (deterministic ``"tg-<chat_id>"``
+ids; the chat id IS the session key — a session id is never
+accepted from a user).
+
+Rate limits: every new investigation passes through
+:func:`backend.telegram.budget.gate_investigation` (global
+CoinGecko budget + per-chat hourly limit). If the budget is
+unknown, the worker refuses instead of burning allowance.
+
+Capabilities that do not exist yet (comparison, monitoring,
+historical comparison, risk findings) answer "not available",
+never improvise.
+
+Run: ``python -m backend.telegram.worker``. Requires
+``TELEGRAM_BOT_TOKEN`` in the environment — the worker fails
+loudly at startup when it is absent instead of silently running
+without it. The token value is never logged or printed.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+import urllib.error
+import urllib.request
+
+from backend.config import load_backend_config
+from backend.store import create_store
+from backend.telegram.bot_api import BotApi, TelegramApiError
+from backend.telegram.budget import gate_investigation
+from backend.telegram.formatter import (
+    format_alert,
+    format_assistant_reply,
+    format_evidence_links,
+    format_investigation_summary,
+    split_text,
+)
+from backend.telegram.session import (
+    GROUP_CHAT_TYPES,
+    get_or_create_session,
+    record_completed_investigation,
+)
+from tailproof.service import validate_mint_address
+
+logger = logging.getLogger("tailproof.telegram")
+
+HELP_TEXT = (
+    "Tailproof — evidence-led Solana token investigation.\n\n"
+    "Commands:\n"
+    "/investigate <mint> — investigate a token\n"
+    "/evidence — evidence links for the current investigation\n"
+    "/compare — compare two investigated tokens\n"
+    "/help — this message\n\n"
+    "Or just ask a question about the token in this chat, "
+    "for example \"What's happening with its liquidity?\" — "
+    "follow-ups use the current investigation, no need to "
+    "repeat the mint.\n\n"
+    "Comparison and monitoring are not available yet."
+)
+
+START_TEXT = (
+    "Hello — I'm Tailproof, evidence-led Solana token "
+    "investigation.\n\n"
+    "Send /investigate <mint> to investigate a token, then ask "
+    "follow-up questions in this chat.\n\n"
+    "I report what the evidence supports — including when the "
+    "evidence is insufficient — and I never give a safety score."
+    "\n\n" + HELP_TEXT
+)
+
+COMPARE_UNAVAILABLE_TEXT = (
+    "Comparison is not available yet — the comparison capability "
+    "hasn't been built. I can't improvise a comparison from two "
+    "reports. I'll say so here when it lands; until then, "
+    "investigate each token with /investigate <mint> and read the "
+    "full reports on the web."
+)
+
+MONITORING_UNAVAILABLE_TEXT = (
+    "Monitoring is not available yet — there is no watchlist and "
+    "no alert detection built. I can't watch a token for you "
+    "until that exists."
+)
+
+NOT_AVAILABLE_TEXT = (
+    "That isn't available — the capability hasn't been built, "
+    "and I won't improvise an answer for it."
+)
+
+INVESTIGATION_WAIT_TIMEOUT_S = 660
+INVESTIGATION_POLL_S = 5
+
+
+# -- backend client ---------------------------------------------------------
+
+class BackendError(RuntimeError):
+    """A call to the Tailproof backend failed."""
+
+
+class BackendClient:
+    """HTTP client for the Tailproof backend (stdlib urllib).
+
+    ``request_fn`` is an injectable transport
+    ``(method, path, payload) -> (status_code, parsed_json)`` for
+    tests; the default transport talks to the real backend.
+    """
+
+    def __init__(self, base_url: str, *, request_fn=None) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._request = request_fn or self._default_request
+
+    def _default_request(self, method: str, path: str, payload: dict | None):
+        url = f"{self._base_url}{path}"
+        body = json.dumps(payload).encode("utf-8") if payload is not None else None
+        request = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method=method,
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.status, json.loads(
+                    response.read().decode("utf-8")
+                )
+        except urllib.error.HTTPError as exc:
+            try:
+                detail = json.loads(exc.read().decode("utf-8"))
+            except Exception:  # noqa: BLE001 - best-effort detail
+                detail = {}
+            return exc.code, detail
+        except urllib.error.URLError as exc:
+            raise BackendError(
+                f"backend unreachable on {method} {path}: "
+                f"{exc.__class__.__name__}"
+            ) from exc
+
+    def health(self) -> dict:
+        status, payload = self._request("GET", "/health", None)
+        if status != 200:
+            raise BackendError(f"backend /health returned {status}")
+        return payload
+
+    def investigate(self, mint: str) -> str:
+        status, payload = self._request(
+            "POST", "/api/investigate", {"mint": mint}
+        )
+        if status == 422:
+            raise BackendError(
+                "invalid mint: "
+                + str(payload.get("detail", "not a valid mint address"))
+            )
+        if status != 202:
+            raise BackendError(f"/api/investigate returned {status}")
+        return str(payload["investigation_id"])
+
+    def get_investigation(self, investigation_id: str) -> dict | None:
+        status, payload = self._request(
+            "GET", f"/api/investigations/{investigation_id}", None
+        )
+        if status == 404:
+            return None
+        if status != 200:
+            raise BackendError(
+                f"/api/investigations/{investigation_id} returned {status}"
+            )
+        return payload
+
+    def assistant(
+        self,
+        session_id: str,
+        message: str,
+        *,
+        mint: str | None = None,
+        investigation_id: str | None = None,
+    ) -> dict:
+        payload: dict = {"session_id": session_id, "message": message}
+        if mint is not None:
+            payload["mint"] = mint
+        if investigation_id is not None:
+            payload["investigation_id"] = investigation_id
+        status, result = self._request("POST", "/api/assistant", payload)
+        if status != 200:
+            raise BackendError(f"/api/assistant returned {status}")
+        return result
+
+    def wait_for_investigation(
+        self,
+        investigation_id: str,
+        *,
+        timeout_s: float = INVESTIGATION_WAIT_TIMEOUT_S,
+        poll_s: float = INVESTIGATION_POLL_S,
+    ) -> dict | None:
+        """Poll until the investigation reaches a terminal state.
+
+        Returns the record, or None on timeout (the record stays
+        retrievable later; the caller says so honestly).
+        """
+        deadline = time.monotonic() + timeout_s
+        while True:
+            record = self.get_investigation(investigation_id)
+            if record is not None and record.get("status") in (
+                "completed",
+                "failed",
+            ):
+                return record
+            if time.monotonic() >= deadline:
+                return None
+            time.sleep(poll_s)
+
+    def compare_supported(self) -> bool:
+        """True only when the backend exposes the comparisons API.
+
+        Probe: ``GET /api/comparisons`` — 200 means the Tier 1
+        /compare work has landed; anything else means comparison
+        is not available yet. No comparison is ever improvised.
+        """
+        try:
+            status, _ = self._request("GET", "/api/comparisons", None)
+        except BackendError:
+            return False
+        return status == 200
+
+    def create_comparison(
+        self, investigation_a_id: str, investigation_b_id: str
+    ) -> dict:
+        """Create a comparison from two stored investigations.
+
+        The Tier 1 contract is ``POST /api/comparisons`` → **201**
+        with an enveloped body ``{"data": <record>, "meta": ...}``
+        (response contract, ``backend/response_contract.py``).
+        The record is returned unwrapped; the caller renders
+        ``difference_summary`` plus the comparability warnings.
+        """
+        status, payload = self._request(
+            "POST",
+            "/api/comparisons",
+            {
+                "investigation_a_id": investigation_a_id,
+                "investigation_b_id": investigation_b_id,
+            },
+        )
+        if status != 201:
+            raise BackendError(f"/api/comparisons returned {status}")
+        if isinstance(payload, dict) and isinstance(
+            payload.get("data"), dict
+        ):
+            return payload["data"]
+        return payload
+
+
+# -- alert delivery seam ----------------------------------------------------
+
+def send_alert(
+    bot_api: BotApi,
+    chat_id: int,
+    alert_record: dict,
+    frontend_origin: str,
+) -> None:
+    """Deliver one deterministic alert to a Telegram chat.
+
+    DELIVERY SEAM for the future monitoring worker: detection
+    lives elsewhere; this function only renders
+    (:func:`backend.telegram.formatter.format_alert`) and sends.
+    Alerts fire on deterministic conditions only; the AI explains,
+    never triggers. M4 (Signal A) is forbidden — the formatter
+    raises ``ValueError`` for it and nothing is sent.
+    """
+    text = format_alert(alert_record, frontend_origin)
+    bot_api.send_message(chat_id, text)
+
+
+# -- worker -----------------------------------------------------------------
+
+class TelegramWorker:
+    """Routes Telegram updates to the backend and back."""
+
+    def __init__(
+        self,
+        bot_api: BotApi,
+        backend: BackendClient,
+        store,
+        *,
+        frontend_origin: str,
+        config=None,
+        compare_available: bool = False,
+        bot_username: str | None = None,
+    ) -> None:
+        self._bot = bot_api
+        self._backend = backend
+        self._store = store
+        self._frontend_origin = frontend_origin
+        self._config = config
+        self._compare_available = compare_available
+        self._bot_username = bot_username
+
+    # -- sending ------------------------------------------------------------
+
+    def _help_text(self) -> str:
+        """Help text reflecting what this deployment can actually do.
+
+        The module-level HELP_TEXT is the unavailable variant; once
+        the backend exposes the comparisons API the worker says so
+        instead of claiming comparison is unavailable.
+        """
+        if not self._compare_available:
+            return HELP_TEXT
+        return HELP_TEXT.replace(
+            "Comparison and monitoring are not available yet.",
+            "Comparison is available: investigate two tokens, then "
+            "/compare. Monitoring is not available yet.",
+        )
+
+    def _start_text(self) -> str:
+        if not self._compare_available:
+            return START_TEXT
+        return START_TEXT.replace(
+            "Comparison and monitoring are not available yet.",
+            "Comparison is available: investigate two tokens, then "
+            "/compare. Monitoring is not available yet.",
+        )
+
+    def _send(self, chat_id: int, text: str, *, reply_markup=None) -> None:
+        try:
+            self._bot.send_message(chat_id, text, reply_markup=reply_markup)
+        except TelegramApiError as exc:
+            logger.warning(json.dumps({
+                "event": "telegram_send_failed",
+                "chat_id": chat_id,
+                "error": str(exc),
+            }))
+
+    def _send_many(self, chat_id: int, texts: list[str]) -> None:
+        for text in texts:
+            self._send(chat_id, text)
+
+    def send_alert(self, chat_id: int, alert_record: dict) -> None:
+        """Worker-bound alert delivery (see module :func:`send_alert`)."""
+        send_alert(self._bot, chat_id, alert_record, self._frontend_origin)
+
+    # -- update routing ------------------------------------------------------
+
+    def handle_update(self, update: dict) -> None:
+        """Route one ``getUpdates`` update. Never raises: a bad
+        update is logged and skipped so the poll loop continues."""
+        try:
+            if "message" in update:
+                self._handle_message(update["message"])
+            elif "callback_query" in update:
+                self._handle_callback(update["callback_query"])
+        except Exception as exc:  # noqa: BLE001 - loop must survive
+            logger.warning(json.dumps({
+                "event": "telegram_update_failed",
+                "update_id": update.get("update_id"),
+                "error": exc.__class__.__name__,
+            }))
+
+    def _handle_callback(self, callback: dict) -> None:
+        query_id = callback.get("id", "")
+        data = callback.get("data", "")
+        message = callback.get("message") or {}
+        chat = message.get("chat") or {}
+        chat_id = chat.get("id")
+        if chat_id is None:
+            return
+        try:
+            self._bot.answer_callback_query(query_id)
+        except TelegramApiError:
+            pass
+        if data == "evidence":
+            self._handle_evidence(chat_id, chat.get("type", "private"))
+        elif data == "compare":
+            self._handle_compare(chat_id, chat.get("type", "private"))
+        elif data == "help":
+            self._send(chat_id, self._help_text())
+        else:
+            self._send(chat_id, self._help_text())
+
+    def _handle_message(self, message: dict) -> None:
+        chat = message.get("chat") or {}
+        chat_id = chat.get("id")
+        chat_type = chat.get("type", "private")
+        text = (message.get("text") or "").strip()
+        if chat_id is None or not text:
+            return
+        # Groups: read-only by default — answer only explicit
+        # commands or messages mentioning the bot, never volunteer
+        # anything (planning §1.3).
+        if chat_type in GROUP_CHAT_TYPES and not self._addressed_to_bot(text):
+            return
+        # Strip a "@BotUsername" mention so "/investigate@Bot ..." parses.
+        if self._bot_username:
+            text = text.replace(f"@{self._bot_username}", "").strip()
+        if text.startswith("/"):
+            self._handle_command(chat_id, chat_type, text)
+            return
+        self._handle_followup(chat_id, chat_type, text)
+
+    def _addressed_to_bot(self, text: str) -> bool:
+        if text.startswith("/"):
+            return True
+        if self._bot_username and f"@{self._bot_username}" in text:
+            return True
+        return False
+
+    # -- commands ------------------------------------------------------------
+
+    def _handle_command(self, chat_id: int, chat_type: str, text: str) -> None:
+        parts = text.split(None, 1)
+        command = parts[0].lstrip("/").split("@")[0].lower()
+        arg = parts[1].strip() if len(parts) > 1 else ""
+        if command == "start":
+            self._send(chat_id, self._start_text())
+        elif command == "help":
+            self._send(chat_id, self._help_text())
+        elif command == "investigate":
+            self._handle_investigate(chat_id, chat_type, arg)
+        elif command == "compare":
+            self._handle_compare(chat_id, chat_type)
+        elif command == "evidence":
+            self._handle_evidence(chat_id, chat_type)
+        elif command in ("watch", "monitor", "alerts"):
+            self._send(chat_id, MONITORING_UNAVAILABLE_TEXT)
+        else:
+            self._send(
+                chat_id,
+                "I don't know that command.\n\n" + self._help_text(),
+            )
+
+    def _handle_investigate(self, chat_id: int, chat_type: str, arg: str) -> None:
+        if not arg:
+            self._send(
+                chat_id,
+                "Usage: /investigate <mint>\n\n"
+                "Send a Solana token mint address, for example:\n"
+                "/investigate So11111111111111111111111111111111111111112",
+            )
+            return
+        mint = arg.split()[0]
+        try:
+            mint = validate_mint_address(mint)
+        except ValueError:
+            self._send(
+                chat_id,
+                "That doesn't look like a valid Solana mint address. "
+                "Send the full base58 mint, for example:\n"
+                "/investigate So11111111111111111111111111111111111111112",
+            )
+            return
+        allowed, refusal = gate_investigation(chat_id, self._config)
+        if not allowed:
+            self._send(chat_id, refusal or NOT_AVAILABLE_TEXT)
+            return
+        session = get_or_create_session(
+            self._store, chat_id, chat_type=chat_type
+        )
+        try:
+            investigation_id = self._backend.investigate(mint)
+        except BackendError as exc:
+            logger.warning(json.dumps({
+                "event": "telegram_investigate_failed",
+                "chat_id": chat_id,
+                "error": str(exc),
+            }))
+            self._send(
+                chat_id,
+                "I couldn't start that investigation — the backend "
+                "didn't respond. Please try again shortly.",
+            )
+            return
+        session["current_mint"] = mint
+        session["current_investigation_id"] = investigation_id
+        self._store.save_session(session)
+        self._send(
+            chat_id,
+            f"Investigating {mint} — this usually takes under a minute. "
+            "I'll send the summary when it's ready.",
+        )
+        record = self._backend.wait_for_investigation(investigation_id)
+        if record is None:
+            self._send(
+                chat_id,
+                "The investigation is taking longer than expected. "
+                "It is still running — ask me again in a bit, or "
+                "open the web report once it completes.",
+            )
+            return
+        if record.get("status") == "completed":
+            # Record the completed investigation in the comparison
+            # slots (most-recent-two) so /compare works after two
+            # investigations in this chat. Additive only; the
+            # primary slot is never rebound for comparison.
+            record_completed_investigation(session, investigation_id)
+            self._store.save_session(session)
+        self._send_many(
+            chat_id,
+            format_investigation_summary(record, self._frontend_origin),
+        )
+
+    def _handle_compare(self, chat_id: int, chat_type: str) -> None:
+        if not self._compare_available:
+            self._send(chat_id, COMPARE_UNAVAILABLE_TEXT)
+            return
+        session = get_or_create_session(
+            self._store, chat_id, chat_type=chat_type
+        )
+        comparison = session.get("comparison") or {}
+        slot_a = comparison.get("slot_a")
+        slot_b = comparison.get("slot_b")
+        if not slot_a or not slot_b:
+            self._send(
+                chat_id,
+                "Comparison needs two completed investigations. "
+                "Investigate two tokens first with /investigate "
+                "<mint> — then /compare will use the two most "
+                "recent ones in this chat.",
+            )
+            return
+        try:
+            result = self._backend.create_comparison(slot_a, slot_b)
+        except BackendError:
+            self._send(
+                chat_id,
+                "I couldn't build that comparison — the backend "
+                "didn't respond. Please try again shortly.",
+            )
+            return
+        summary = result.get("difference_summary") or (
+            "Comparison built, but no difference summary was returned."
+        )
+        lines = ["Comparison", "", summary]
+        warnings = result.get("comparability_warnings") or []
+        if warnings:
+            lines.append("")
+            lines.append("Coverage notes:")
+            for warning in warnings:
+                lines.append(f"- {warning}")
+        staleness = result.get("staleness") or {}
+        note = staleness.get("note") if isinstance(staleness, dict) else ""
+        if note:
+            lines.append("")
+            lines.append(str(note))
+        self._send_many(chat_id, split_text("\n".join(lines)))
+
+    def _handle_evidence(self, chat_id: int, chat_type: str) -> None:
+        session = get_or_create_session(
+            self._store, chat_id, chat_type=chat_type
+        )
+        investigation_id = session.get("current_investigation_id")
+        if not investigation_id:
+            self._send(
+                chat_id,
+                "No investigation in this chat yet. Start one with "
+                "/investigate <mint>, then ask for /evidence.",
+            )
+            return
+        try:
+            record = self._backend.get_investigation(investigation_id)
+        except BackendError:
+            self._send(
+                chat_id,
+                "I couldn't load that investigation — the backend "
+                "didn't respond. Please try again shortly.",
+            )
+            return
+        if record is None:
+            self._send(
+                chat_id,
+                "That investigation is no longer available. Start a "
+                "new one with /investigate <mint>.",
+            )
+            return
+        self._send_many(
+            chat_id,
+            format_evidence_links(record, self._frontend_origin),
+        )
+
+    def _handle_followup(self, chat_id: int, chat_type: str, text: str) -> None:
+        session = get_or_create_session(
+            self._store, chat_id, chat_type=chat_type
+        )
+        try:
+            result = self._backend.assistant(
+                session["session_id"], text,
+                investigation_id=session.get("current_investigation_id"),
+            )
+        except BackendError:
+            self._send(
+                chat_id,
+                "I couldn't answer that — the backend didn't respond. "
+                "Please try again shortly.",
+            )
+            return
+        reply = result.get("reply") or "I couldn't produce an answer."
+        self._send_many(chat_id, format_assistant_reply(str(reply)))
+
+    # -- polling loop ---------------------------------------------------------
+
+    def run_forever(self, *, poll_timeout: int = 30) -> None:
+        """Long-poll forever. A failed poll is logged and retried;
+        the loop only exits on KeyboardInterrupt."""
+        offset: int | None = None
+        while True:
+            try:
+                updates = self._bot.get_updates(
+                    offset=offset, timeout=poll_timeout
+                )
+            except TelegramApiError as exc:
+                logger.warning(json.dumps({
+                    "event": "telegram_poll_failed",
+                    "error": str(exc),
+                }))
+                time.sleep(5)
+                continue
+            for update in updates:
+                offset = update.get("update_id", 0) + 1
+                self.handle_update(update)
+
+
+# -- entrypoint ---------------------------------------------------------------
+
+def main(argv: list[str] | None = None) -> int:
+    """Start the Telegram worker. Fails loudly when the token is
+    absent — never silently runs without it."""
+    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    if not token:
+        raise SystemExit(
+            "TELEGRAM_BOT_TOKEN is not set: the Telegram worker "
+            "cannot start without a bot token. The token is created "
+            "by the founder via BotFather and set as the "
+            "TELEGRAM_BOT_TOKEN Railway variable on the Telegram "
+            "worker service — see "
+            "tailproof-four-tracks/phase-e/TELEGRAM_SETUP_FOUNDER_STEPS.md. "
+            "The token must never appear in chat, files, or logs."
+        )
+    config = load_backend_config()
+    api_base = os.environ.get(
+        "TAILPROOF_API_BASE_URL", "http://localhost:8000"
+    )
+    backend = BackendClient(api_base)
+    try:
+        backend.health()
+    except BackendError as exc:
+        raise SystemExit(
+            f"Tailproof backend at {api_base} is not reachable "
+            f"({exc}); refusing to start the Telegram worker."
+        )
+    store = create_store(
+        config.database_url, require_postgres=config.require_postgres
+    )
+    bot_api = BotApi(token)
+    bot_username = None
+    try:
+        bot_username = bot_api.get_me().get("username")
+    except TelegramApiError as exc:
+        logger.warning(json.dumps({
+            "event": "telegram_get_me_failed",
+            "error": str(exc),
+        }))
+    worker = TelegramWorker(
+        bot_api,
+        backend,
+        store,
+        frontend_origin=config.frontend_origin,
+        config=config,
+        compare_available=backend.compare_supported(),
+        bot_username=bot_username,
+    )
+    logger.info(json.dumps({
+        "event": "telegram_worker_started",
+        "telegram_bot_token_configured": config.telegram_bot_token_configured,
+        "compare_available": worker._compare_available,
+        "store": getattr(store, "kind", "memory"),
+    }))
+    try:
+        worker.run_forever()
+    except KeyboardInterrupt:
+        logger.info(json.dumps({"event": "telegram_worker_stopped"}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

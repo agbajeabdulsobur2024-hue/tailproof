@@ -1,0 +1,209 @@
+"""CoinGecko budget + per-chat rate-limit adapter for Telegram.
+
+MERGE-TIME SEAM (explicit): the Tier 1 worker implements
+``backend/circuit_breaker.py`` on its branch with this exact
+contract::
+
+    check_coingecko_budget(config) -> {
+        "allowed": bool, "used": int | None,
+        "limit": int, "reason": str}
+    check_caller_rate(caller_key, limit_per_hour) -> {
+        "allowed": bool, "retry_after_s": int}
+
+This module is a thin adapter over those two names. It lazy-imports
+``backend.circuit_breaker`` so this package works (and tests run)
+on a branch where that module does not exist yet. When it lands,
+the merge is a one-import seam: nothing in this module changes
+except the fallback paths below stop being taken.
+
+Fallback behaviour while the module is absent:
+
+- Global budget: NO fallback. If the module is absent, or the
+  module reports usage as UNKNOWN (``used`` is None — no fresh
+  cached CoinGecko total and no live read was performed), the
+  worker refuses new investigations with a plain-language
+  message instead of burning allowance. There is no safe way to
+  guess the monthly usage.
+
+  NOTE — policy, reconciled with the Tier 1 breaker: since
+  commit 65330b1 the breaker itself REFUSES on unknown usage
+  (founder decision 4 Dec 2026: REFUSE when usage is unknown,
+  consistent across adapters and breakers). This adapter's
+  refusal is the same policy, kept as defence-in-depth:
+  Telegram is a new, unauthenticated surface (chat id is the
+  only identity), so an unknown budget must not become an open
+  tap. The earlier divergence (breaker allowed, Telegram
+  refused) is closed by the founder decision and 65330b1
+  (register TEL-2026-12-04-02).
+- Per-chat rate: an in-memory sliding-window limiter with the
+  same contract, so per-chat abuse control works without the
+  Tier 1 module. Once ``circuit_breaker`` exists, delegation
+  wins and the fallback is never used (it is process-local and
+  resets on restart; the delegated limiter is the durable one).
+
+Rate-limit decision (recorded in the decision register):
+
+- ``TELEGRAM_INVESTIGATIONS_PER_HOUR = 3`` per chat.
+- One investigation costs ~15 CoinGecko calls, so one chat can
+  burn at most 3 x 15 = 45 calls/hour, ~32,400 calls/month if
+  sustained 24/7 — ~6.5% of the 500,000/month Analyst allowance.
+  The per-chat limit bounds a single abusive chat; the global
+  circuit-breaker is the binding guard for the allowance as a
+  whole, because even 3/hour across many chats would exceed it.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections import deque
+
+# One investigation ≈ 15 CoinGecko calls (planning §1.5; a deployed
+# JOB investigation cost ~15 calls). Monthly Analyst allowance.
+COINGECKO_CALLS_PER_INVESTIGATION = 15
+COINGECKO_MONTHLY_LIMIT = 500_000
+
+# Per-chat investigation limit: 3/hour. See the module docstring
+# for the budget math.
+TELEGRAM_INVESTIGATIONS_PER_HOUR = 3
+
+
+def _load_circuit_breaker():
+    """Return the ``backend.circuit_breaker`` module, or None.
+
+    Lazy import: the module is implemented by the Tier 1 worker
+    on a parallel branch and may not exist on this branch yet.
+    ``importlib.import_module`` is used deliberately (not
+    ``from backend import circuit_breaker``): the from-import
+    falls back to a stale ``backend.circuit_breaker`` attribute
+    left on the parent package after a test removes the
+    ``sys.modules`` entry, and would silently return a dead
+    module instead of None.
+    """
+    try:
+        import importlib
+
+        return importlib.import_module("backend.circuit_breaker")
+    except ImportError:
+        return None
+
+
+# -- in-memory per-chat fallback limiter (see module docstring) --------
+
+_fallback_lock = threading.Lock()
+_fallback_windows: dict[str, deque] = {}
+
+
+def _fallback_check_caller_rate(
+    caller_key: str, limit_per_hour: int
+) -> dict:
+    """Sliding-window rate check, same contract as the Tier 1 one."""
+    now = time.monotonic()
+    window_start = now - 3600.0
+    with _fallback_lock:
+        window = _fallback_windows.setdefault(caller_key, deque())
+        while window and window[0] <= window_start:
+            window.popleft()
+        if len(window) >= limit_per_hour:
+            retry_after = int(window[0] + 3600.0 - now) + 1
+            return {"allowed": False, "retry_after_s": max(retry_after, 1)}
+        window.append(now)
+        return {"allowed": True, "retry_after_s": 0}
+
+
+def reset_fallback_rate_limits() -> None:
+    """Clear the in-memory fallback windows (tests only)."""
+    with _fallback_lock:
+        _fallback_windows.clear()
+
+
+# -- adapter ---------------------------------------------------------------
+
+def check_global_budget(config) -> dict:
+    """Global CoinGecko budget check via the Tier 1 contract.
+
+    Returns ``{"allowed", "used", "limit", "reason"}``. When the
+    circuit-breaker module is absent, or when it reports usage as
+    UNKNOWN (``used`` is None), the check refuses
+    (``allowed: False``, ``reason: "budget_unavailable"``) — the
+    Telegram worker never spends allowance it cannot see. This
+    matches the breaker's own refuse-on-unknown policy (see the
+    module docstring).
+    """
+    module = _load_circuit_breaker()
+    if module is None:
+        return {
+            "allowed": False,
+            "used": None,
+            "limit": COINGECKO_MONTHLY_LIMIT,
+            "reason": "budget_unavailable",
+        }
+    result = module.check_coingecko_budget(config)
+    used = result.get("used")
+    if used is None:
+        # Usage unknown: refuse rather than spend blind (Telegram
+        # policy — see module docstring).
+        return {
+            "allowed": False,
+            "used": None,
+            "limit": result.get("limit", COINGECKO_MONTHLY_LIMIT),
+            "reason": "budget_unavailable",
+        }
+    return {
+        "allowed": bool(result.get("allowed")),
+        "used": used,
+        "limit": result.get("limit", COINGECKO_MONTHLY_LIMIT),
+        "reason": str(result.get("reason") or ""),
+    }
+
+
+def check_chat_rate(
+    chat_id: int, *, limit_per_hour: int = TELEGRAM_INVESTIGATIONS_PER_HOUR
+) -> dict:
+    """Per-chat investigation rate check.
+
+    Delegates to ``check_caller_rate("telegram:<chat_id>", limit)``
+    when the circuit-breaker module exists; otherwise the
+    in-memory sliding-window fallback (same contract).
+    """
+    caller_key = f"telegram:{chat_id}"
+    module = _load_circuit_breaker()
+    if module is not None:
+        result = module.check_caller_rate(caller_key, limit_per_hour)
+        return {
+            "allowed": bool(result.get("allowed")),
+            "retry_after_s": int(result.get("retry_after_s", 0)),
+        }
+    return _fallback_check_caller_rate(caller_key, limit_per_hour)
+
+
+def gate_investigation(chat_id: int, config) -> tuple[bool, str | None]:
+    """Gate one new investigation for a chat.
+
+    Returns ``(allowed, refusal_message)``. The global budget is
+    checked first, then the per-chat rate. A refusal message is
+    plain language for the user, never a bare error code.
+    """
+    budget = check_global_budget(config)
+    if not budget["allowed"]:
+        if budget["reason"] == "budget_unavailable":
+            return False, (
+                "I can't start an investigation right now: the "
+                "CoinGecko usage budget is unavailable, so I won't "
+                "risk spending the monthly allowance blind. "
+                "Please try again later."
+            )
+        return False, (
+            "I can't start an investigation right now: CoinGecko "
+            "usage is close to the monthly allowance. "
+            "Please try again later."
+        )
+    rate = check_chat_rate(chat_id)
+    if not rate["allowed"]:
+        minutes = max(1, rate["retry_after_s"] // 60)
+        return False, (
+            "You've reached the investigation limit for this chat "
+            f"({TELEGRAM_INVESTIGATIONS_PER_HOUR} per hour) — "
+            f"please try again in about {minutes} minute(s)."
+        )
+    return True, None
