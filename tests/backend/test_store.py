@@ -66,6 +66,17 @@ class _FakeCursor:
             return
         if sql.startswith("INSERT INTO tailproof_transcripts"):
             record_id, payload = params[0], params[1]
+            if (
+                "ON CONFLICT" not in sql
+                and record_id in self._conn.tables["tailproof_transcripts"]
+            ):
+                # Simulate Postgres: a plain INSERT into an existing
+                # row dies on the unique violation. An INSERT ...
+                # ON CONFLICT (id) DO UPDATE upserts instead.
+                raise RuntimeError(
+                    "duplicate key value violates unique constraint"
+                    " tailproof_transcripts_pkey (simulated)"
+                )
             self._conn.tables["tailproof_transcripts"][record_id] = payload
             return
         if sql.startswith("UPDATE tailproof_transcripts SET"):

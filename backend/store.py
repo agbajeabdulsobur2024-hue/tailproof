@@ -495,7 +495,12 @@ class PostgresStore:
         ``SELECT ... FOR UPDATE`` + ``UPDATE`` in one connection /
         transaction, so concurrent appends serialise on the row
         lock and cannot lose entries or reuse a seq. The row is
-        inserted on first use. One commit for the whole append.
+        inserted on first use, with ``ON CONFLICT (id) DO UPDATE``
+        (matching ``_upsert``) as the safety net for the
+        first-insert race: two concurrent first appends can both
+        ``SELECT`` no row, and without it the loser's plain
+        ``INSERT`` would die on a unique violation. One commit for
+        the whole append.
         """
         conn = self._connect()
         try:
@@ -535,7 +540,10 @@ class PostgresStore:
                     cur.execute(
                         "INSERT INTO tailproof_transcripts"
                         " (id, data, created_at, updated_at)"
-                        " VALUES (%s, %s::jsonb, %s, %s)",
+                        " VALUES (%s, %s::jsonb, %s, %s)"
+                        " ON CONFLICT (id) DO UPDATE SET"
+                        " data = EXCLUDED.data,"
+                        " updated_at = EXCLUDED.updated_at",
                         (
                             investigation_id,
                             payload,

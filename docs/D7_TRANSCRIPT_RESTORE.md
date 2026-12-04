@@ -69,8 +69,9 @@ on mount.
    content equals the incoming message, mark that pair's assistant
    entry `superseded: true` and append ONLY the new assistant entry
    (no duplicate user entry). Otherwise (no match) append a normal
-   pair. Superseded entries are kept in the record but EXCLUDED
-   from the endpoint response. Session-messages duplicate behaviour
+   pair. Superseded entries are kept in the record — except that at
+   the 20-entry cap the oldest superseded entry may be dropped
+   first — but EXCLUDED from the endpoint response. Session-messages duplicate behaviour
    on retry is pre-existing and unchanged (out of scope).
 6. **LLM context seeding + rebind fix.** In `handle_assistant`
    after context resolution: (a) if the request's
@@ -125,6 +126,11 @@ on mount.
   `tests/backend/test_store.py` (SQL shape, serialisation, row-lock
   select, insert-then-update). Live verification against real
   Postgres happens at Railway deploy (see `backend/README.md`).
+  The first-insert race is verified only as a simulated
+  interleaving on the fake connection (a concurrent first append
+  committing between SELECT and INSERT); true
+  concurrent-transaction serialisation on the row lock needs live
+  Postgres.
 - Cross-device restore: verified single-process only (fresh
   browser profile against a seeded local backend restores the
   server transcript; see Verification below). Two real devices
@@ -137,9 +143,12 @@ on mount.
 
 - Full backend suite: see the implementation report (run with
   `~/workspace/tailproof/.venv/bin/python -m pytest`).
-- New tests: `tests/backend/test_transcript.py` (21 tests: store
-  concurrency/truncation/supersede for both stores, endpoint
-  404/`[]`/503/truncated flag, retry rule, append-failure-200,
+- New tests: `tests/backend/test_transcript.py` (27 tests: store
+  concurrency/truncation/supersede for both stores, concurrent
+  first appends, retry/new turn at the 20-entry cap dropping the
+  oldest superseded entry first, Postgres first-insert race
+  upsert, endpoint 404/`[]`/503 — including a get_transcript
+  failure — /truncated flag, retry rule, append-failure-200,
   session-save-failure-503, tool-switch attribution,
   no-investigation no-write, seeding, rebind clear, None→new-id
   not-a-clear) plus the fake-cursor extension in

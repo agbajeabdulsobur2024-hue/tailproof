@@ -4,8 +4,12 @@ Covers, per the decided design:
 
 - Store (MemoryStore + PostgresStore on the fake connection):
   concurrent appends (no lost entries, seq strictly increasing),
-  11-turn truncation (10 pairs kept, no orphan entry, seq not
-  reset), supersede flag set + excluded from the endpoint,
+  concurrent first appends (first-insert race), 11-turn
+  truncation (10 pairs kept, no orphan entry, seq not reset),
+  supersede flag set + excluded from the endpoint, retry/new
+  turn at the 20-entry cap dropping the oldest superseded entry
+  first (visible turns intact), Postgres first-insert race
+  upsert (simulated interleaving on the fake connection),
   get unknown -> None, transcript intact across engine terminal
   saves.
 - Backend: one pair appended per turn with full display fields;
@@ -19,13 +23,15 @@ Covers, per the decided design:
   rebind clears + seeds; a None -> new-id rebind mid-turn via
   investigate_token is NOT a clear.
 - Endpoint: 404 unknown investigation, [] for a known
-  investigation with no turns, 503 on store failure, entries
-  carry fallback/fallback_reason/provider/tool_calls/
+  investigation with no turns, 503 on store failure (both a
+  get_investigation failure and a get_transcript failure),
+  entries carry fallback/fallback_reason/provider/tool_calls/
   evidence_refs, ascending seq, truncated flag.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 
@@ -49,7 +55,7 @@ from test_api import (
     _test_config,
 )
 from test_assistant import RecordingProvider, ScriptedProvider
-from test_store import _FakeConnection
+from test_store import _FakeConnection, _FakeCursor
 
 
 # -- fixtures ---------------------------------------------------------------
@@ -148,6 +154,38 @@ def test_transcript_memory_concurrent_appends_no_loss():
     assert {f"answer {n}" for n in range(8)} <= contents
 
 
+def test_transcript_memory_concurrent_first_appends_no_loss():
+    """First-insert race on MemoryStore: 8 threads racing the very
+    first append for a new investigation — no lost entries, seq
+    strictly increasing from 1 (the lock-held create-or-append)."""
+    store = MemoryStore()
+    inv = "inv-concurrent-first"
+    errors: list[BaseException] = []
+
+    def _worker(n: int):
+        try:
+            store.append_transcript(inv, _pair(inv, n))
+        except BaseException as exc:  # noqa: BLE001 - collected, asserted
+            errors.append(exc)
+
+    threads = [
+        threading.Thread(target=_worker, args=(n,)) for n in range(8)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    record = store.get_transcript(inv)
+    assert record is not None
+    entries = record["entries"]
+    assert len(entries) == 16  # 8 turns x 2, under the 20-entry cap
+    assert [e["seq"] for e in entries] == list(range(1, 17))
+    contents = {e["content"] for e in entries}
+    assert {f"question {n}" for n in range(8)} <= contents
+    assert {f"answer {n}" for n in range(8)} <= contents
+
+
 def test_transcript_memory_truncation_keeps_last_10_pairs():
     """11 turns -> 10 pairs kept, no orphan entry, seq not reset."""
     store = MemoryStore()
@@ -191,6 +229,78 @@ def test_transcript_memory_supersede_flag():
 
 def test_transcript_memory_get_unknown_is_none():
     assert MemoryStore().get_transcript("missing") is None
+
+
+def _capped_record_with_superseded(store, inv):
+    """A 20-entry record with superseded entries present: 9 turns,
+    the last turn retried 3 times. Each retry supersedes the
+    previous assistant reply and appends a new one; truncation
+    drops the oldest superseded entry first, leaving 20 entries
+    with 2 superseded (the first two retries) still in the record
+    and 9 visible turns."""
+    for n in range(9):
+        store.append_transcript(inv, _pair(inv, n))
+    for k in range(3):
+        store.append_transcript(
+            inv,
+            [{"role": "assistant", "content": f"answer 8, retry {k}"}],
+            supersede_last_assistant=True,
+        )
+    record = store.get_transcript(inv)
+    assert len(record["entries"]) == 20
+    assert sum(1 for e in record["entries"] if e.get("superseded")) == 2
+    return record
+
+
+def test_transcript_retry_at_cap_drops_oldest_superseded_first():
+    """Retry at the 20-entry cap, with superseded entries already
+    present: the append drops the OLDEST superseded entry first
+    and the visible turns stay intact."""
+    store = MemoryStore()
+    inv = "inv-retry-cap"
+    _capped_record_with_superseded(store, inv)
+    record = store.append_transcript(
+        inv,
+        [{"role": "assistant", "content": "answer 8, retry 3"}],
+        supersede_last_assistant=True,
+    )
+    entries = record["entries"]
+    assert len(entries) == 20
+    contents = [e["content"] for e in entries]
+    assert "answer 8, retry 0" not in contents  # oldest superseded dropped
+    assert "answer 8, retry 1" in contents  # newer superseded kept
+    assert "answer 8, retry 2" in contents  # just superseded, kept
+    assert "answer 8, retry 3" in contents
+    # Visible history is identical (role, content) to an in-place
+    # overwrite of the last assistant reply: the 9 turns intact.
+    visible = [e for e in entries if not e.get("superseded")]
+    assert [(e["role"], e["content"]) for e in visible] == (
+        [(r, c) for n in range(8)
+         for r, c in (("user", f"question {n}"),
+                      ("assistant", f"answer {n}"))]
+        + [("user", "question 8"), ("assistant", "answer 8, retry 3")]
+    )
+
+
+def test_transcript_new_turn_at_cap_drops_superseded_first():
+    """New turn at the 20-entry cap, with superseded entries
+    present: the superseded entries are dropped first, before any
+    whole turn, and the visible 10 turns stay intact."""
+    store = MemoryStore()
+    inv = "inv-new-turn-cap"
+    _capped_record_with_superseded(store, inv)
+    record = store.append_transcript(inv, _pair(inv, 9))
+    entries = record["entries"]
+    assert len(entries) == 20
+    # Both superseded entries dropped; no whole turn was dropped.
+    assert not any(e.get("superseded") for e in entries)
+    assert [(e["role"], e["content"]) for e in entries] == (
+        [(r, c) for n in range(8)
+         for r, c in (("user", f"question {n}"),
+                      ("assistant", f"answer {n}"))]
+        + [("user", "question 8"), ("assistant", "answer 8, retry 2"),
+           ("user", "question 9"), ("assistant", "answer 9")]
+    )
 
 
 def test_transcript_survives_engine_terminal_save():
@@ -270,6 +380,60 @@ def test_transcript_postgres_truncation_and_supersede(pg_store):
     assert entries[1]["superseded"] is True
     assert entries[2]["content"] == "revised"
     assert entries[2]["superseded"] is False
+
+
+def test_transcript_postgres_first_insert_race_upserts(pg_store):
+    """Simulated losing side of the Postgres first-insert race:
+    a concurrent first append commits between our SELECT (no row)
+    and our INSERT. The INSERT ... ON CONFLICT (id) DO UPDATE
+    must succeed instead of dying on a unique violation (the fake
+    raises for a plain INSERT into an existing row).
+
+    This is a deterministic interleaving simulation, not a true
+    two-transaction concurrency test: the fake connection has no
+    row locking, so it cannot prove the SELECT ... FOR UPDATE
+    serialisation — only that the ON CONFLICT safety net holds.
+    Live concurrent-transaction behaviour needs real Postgres
+    (see docs/D7_TRANSCRIPT_RESTORE.md, "not verified locally").
+    """
+    store, conn = pg_store
+    inv = "inv-pg-first-race"
+
+    class _RacingCursor(_FakeCursor):
+        def execute(self, sql, params=None):
+            if sql.startswith(
+                "SELECT data FROM tailproof_transcripts"
+                " WHERE id = %s FOR UPDATE"
+            ):
+                super().execute(sql, params)
+                # The concurrent first append commits now, after
+                # our SELECT saw no row and before our INSERT.
+                competing = {
+                    "investigation_id": inv,
+                    "entries": [{
+                        "seq": 1, "role": "user",
+                        "content": "racing question", "ts": 1,
+                    }],
+                    "created_at": "2026-12-04T00:00:00Z",
+                    "updated_at": "2026-12-04T00:00:00Z",
+                }
+                self._conn.tables["tailproof_transcripts"][inv] = (
+                    json.dumps(competing)
+                )
+                return
+            return super().execute(sql, params)
+
+    conn.cursor = lambda: _RacingCursor(conn)
+    record = store.append_transcript(inv, _pair(inv, 0))
+    assert [e["content"] for e in record["entries"]] == [
+        "question 0", "answer 0",
+    ]
+    assert any(
+        "INSERT INTO tailproof_transcripts" in s
+        and "ON CONFLICT (id) DO UPDATE" in s
+        for s in conn.executed
+    )
+    assert store.get_transcript(inv)["entries"] == record["entries"]
 
 
 # -- backend: one pair per turn, full display fields -------------------------
@@ -402,6 +566,46 @@ def test_transcript_retry_without_match_appends_normal_pair(
     assert not any(e.get("superseded") for e in entries)
 
 
+def test_transcript_retry_at_cap_visible_turns_intact(
+    client, monkeypatch
+):
+    """Retry at the 20-entry cap over HTTP: 10 turns, then a retry
+    of the last question. The visible 10 turns stay intact and the
+    endpoint output is identical (role, content) to an in-place
+    overwrite of the last assistant reply; the superseded old
+    reply is dropped from the stored record, not merely flagged."""
+    record = _completed_investigation(client)
+    inv = record["investigation_id"]
+    body = _ask(client, monkeypatch, None, inv, "question 0")
+    session_id = body["session_id"]
+    for n in range(1, 10):
+        _ask(client, monkeypatch, session_id, inv, f"question {n}")
+    first_reply = body["reply"]
+    _ask(
+        client, monkeypatch, session_id, inv, "question 9",
+        retry=True,
+    )
+    payload = client.get(f"/api/investigations/{inv}/transcript").json()
+    entries = payload["entries"]
+    assert len(entries) == 20
+    assert payload["truncated"] is False
+    assert [e["role"] for e in entries] == ["user", "assistant"] * 10
+    assert [e["content"] for e in entries if e["role"] == "user"] == [
+        f"question {n}" for n in range(10)
+    ]
+    assert all(
+        e["content"] == first_reply
+        for e in entries if e["role"] == "assistant"
+    )
+    # The stored record dropped the just-superseded old reply
+    # (seq 20) instead of keeping it flagged: 20 entries, none
+    # superseded, seqs 1..19 + 21.
+    stored = client.store.get_transcript(inv)["entries"]
+    assert len(stored) == 20
+    assert not any(e.get("superseded") for e in stored)
+    assert [e["seq"] for e in stored] == list(range(1, 20)) + [21]
+
+
 # -- backend: failure behaviour ----------------------------------------------
 
 def test_transcript_append_failure_turn_still_200(
@@ -513,6 +717,36 @@ def test_transcript_endpoint_503_on_store_failure(tmp_path, monkeypatch):
     )
     test_client = TestClient(app)
     resp = test_client.get("/api/investigations/any-id/transcript")
+    assert resp.status_code == 503
+
+
+def test_transcript_endpoint_503_on_transcript_read_failure(
+    tmp_path, monkeypatch
+):
+    """Store failure reading the transcript itself (the
+    investigation reads fine) -> 503 via _store_503."""
+
+    class _FailingTranscriptReadStore(MemoryStore):
+        def get_transcript(self, investigation_id):
+            raise RuntimeError("transcript store down")
+
+    monkeypatch.setattr(
+        "backend.main.get_coingecko_usage_live",
+        lambda config: {"used": 4723, "limit": 500000},
+    )
+    store = _FailingTranscriptReadStore()
+    app = create_app(
+        config=_test_config(tmp_path), store=store,
+        engine_runner=_fake_runner,
+    )
+    test_client = TestClient(app)
+    record = new_investigation(JOB_MINT, None)
+    record["status"] = "completed"
+    record["report"] = _fake_report(JOB_MINT)
+    store.save_investigation(record)
+    resp = test_client.get(
+        f"/api/investigations/{record['investigation_id']}/transcript"
+    )
     assert resp.status_code == 503
 
 
