@@ -20,6 +20,14 @@ Tools (names adapted from blueprint §6 to the repository):
 - ``get_evidence(investigation_id, ref)`` — evidence entries and
   observation evidence refs matching ``ref`` (substring, case
   insensitive); ``{"found": false}`` when nothing matches.
+- ``compare_tokens(investigation_a_id, investigation_b_id)`` —
+  deterministic field-level comparison of two COMPLETED
+  investigation reports (Phase E Tier 1, compare-design §5).
+  Validates both ids, loads the stored reports, returns the
+  field-comparison rows + difference summary + warnings. It does
+  NOT run new investigations, does NOT persist a comparison
+  record (``POST /api/comparisons`` does that), and does NOT
+  invent a verdict, ranking, or score.
 """
 
 from __future__ import annotations
@@ -142,6 +150,45 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
             "liquidity_observations": observations,
         }
 
+    def compare_tokens(
+        investigation_a_id: str, investigation_b_id: str
+    ) -> dict:
+        """Deterministic comparison of two stored reports.
+
+        Validates both ids (completed investigations only),
+        computes the field-comparison rows + difference summary +
+        warnings from the stored reports. No new investigation,
+        no persisted record, no verdict, no ranking, no score.
+        """
+        from backend.comparison import (
+            ComparisonError,
+            compute_field_comparisons,
+            load_completed_investigation,
+        )
+
+        try:
+            record_a = load_completed_investigation(
+                store, investigation_a_id, "A"
+            )
+            record_b = load_completed_investigation(
+                store, investigation_b_id, "B"
+            )
+        except ComparisonError as exc:
+            return {"error": str(exc)}
+        computed = compute_field_comparisons(record_a, record_b)
+        return {
+            "investigation_a_id": investigation_a_id,
+            "investigation_b_id": investigation_b_id,
+            "mint_a": record_a.get("mint"),
+            "mint_b": record_b.get("mint"),
+            "basis": "stored-reports",
+            "status": computed["status"],
+            "field_comparisons": computed["field_comparisons"],
+            "difference_summary": computed["difference_summary"],
+            "comparability_warnings": computed["comparability_warnings"],
+            "staleness": computed["staleness"],
+        }
+
     def get_evidence(investigation_id: str, ref: str) -> dict:
         record = store.get_investigation(investigation_id)
         if record is None:
@@ -230,6 +277,26 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
                 "additionalProperties": False,
             },
             function=get_liquidity_observations,
+        ),
+        Tool(
+            name="compare_tokens",
+            description=(
+                "Compare two completed investigations' stored reports "
+                "field by field, with comparability stated for each "
+                "field. Returns field rows, a deterministic difference "
+                "summary, and comparability warnings. Runs no new "
+                "investigation and draws no verdict, ranking, or score."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "investigation_a_id": {"type": "string"},
+                    "investigation_b_id": {"type": "string"},
+                },
+                "required": ["investigation_a_id", "investigation_b_id"],
+                "additionalProperties": False,
+            },
+            function=compare_tokens,
         ),
         Tool(
             name="get_evidence",

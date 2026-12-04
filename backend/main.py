@@ -36,6 +36,19 @@ Endpoints (the frontend builds against exactly this surface):
   "evidence_refs", "provider", "fallback"}``. Session context
   (current mint/investigation) persists in the store, so a
   follow-up never requires repeating the mint.
+- ``POST /api/comparisons`` ``{"investigation_a_id",
+  "investigation_b_id"}`` → the stored comparison record
+  (Phase E Tier 1), wrapped in the shared response-contract
+  envelope (``{"data", "meta"}``). 404 for an unknown id, 400
+  for a slot that is not a completed investigation.
+- ``GET /api/comparisons/{id}`` → a stored comparison; 404 when
+  unknown. ``GET /api/comparisons`` → recent comparisons,
+  newest first (``?limit=`` default 20, max 100). Both return
+  the response-contract envelope. Comparison ``meta`` carries
+  the cached CoinGecko budget status (reported only — the
+  circuit-breaker is NOT enforced on any endpoint in Tier 1;
+  enforcement wiring into ``POST /api/investigate`` is a
+  recorded follow-up).
 
 Storage: :func:`backend.store.create_store` — ``MemoryStore``
 when ``DATABASE_URL`` is unset (local dev), ``PostgresStore``
@@ -60,7 +73,14 @@ from pydantic import BaseModel, Field
 
 from backend import __version__
 from backend.assistant import handle_assistant
+from backend.circuit_breaker import check_coingecko_budget
+from backend.comparison import (
+    ComparisonError,
+    build_comparison,
+    load_completed_investigation,
+)
 from backend.config import BackendConfig, load_backend_config
+from backend.response_contract import envelope
 from backend.engine import (
     _KEY_CACHE_TTL_S,
     _key_cache,
@@ -154,6 +174,11 @@ class AssistantRequest(BaseModel):
     message: str
     mint: str | None = None
     investigation_id: str | None = None
+
+
+class CompareRequest(BaseModel):
+    investigation_a_id: str
+    investigation_b_id: str
 
 
 # -- app factory ------------------------------------------------------------
@@ -560,6 +585,84 @@ def create_app(
             )
         except Exception as exc:  # noqa: BLE001 - store failure → 503
             raise _store_503(exc)
+
+    # -- comparisons (Phase E Tier 1, compare-design §§4–5) ------------
+    # Stored-report comparison only: zero CoinGecko calls, zero
+    # re-investigation. The response-contract envelope wraps every
+    # comparison response; meta carries the cached CoinGecko
+    # budget status (reported, not enforced — see
+    # backend/circuit_breaker.py). No refresh endpoint exists in
+    # Tier 1 (freeze-gated, explicitly excluded).
+
+    def _comparison_meta(record: dict) -> dict:
+        """Envelope meta for a comparison record."""
+        evidence = []
+        for slot in (record.get("slot_a") or {}, record.get("slot_b") or {}):
+            evidence.append({
+                "ref": slot.get("investigation_id"),
+                "source": "stored investigation report",
+            })
+        return {
+            "as_of": record.get("created_at"),
+            "coverage": (
+                "Two stored investigation reports compared as "
+                "measured; no fresh data was fetched and no "
+                "investigation was re-run."
+            ),
+            "limitations": list(record.get("comparability_warnings") or []),
+            "evidence": evidence,
+            "coingecko_budget": check_coingecko_budget(config),
+        }
+
+    @app.post("/api/comparisons", status_code=201)
+    def create_comparison(body: CompareRequest):
+        try:
+            record_a = load_completed_investigation(
+                store, body.investigation_a_id, "A"
+            )
+            record_b = load_completed_investigation(
+                store, body.investigation_b_id, "B"
+            )
+        except ComparisonError as exc:
+            raise HTTPException(
+                status_code=exc.status_code, detail=str(exc)
+            )
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        record = build_comparison(record_a, record_b)
+        try:
+            record = store.save_comparison(record)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(record, _comparison_meta(record))
+
+    @app.get("/api/comparisons/{comparison_id}")
+    def get_comparison(comparison_id: str):
+        try:
+            record = store.get_comparison(comparison_id)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        if record is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"unknown comparison: {comparison_id}",
+            )
+        return envelope(record, _comparison_meta(record))
+
+    @app.get("/api/comparisons")
+    def list_comparisons(limit: int = 20):
+        limit = max(1, min(int(limit), 100))
+        try:
+            records = store.list_comparisons(limit=limit)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(records, {
+            "coverage": (
+                "Stored comparisons, newest first; each compares two "
+                "stored investigation reports as measured."
+            ),
+            "coingecko_budget": check_coingecko_budget(config),
+        })
 
     return app
 

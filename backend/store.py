@@ -20,6 +20,21 @@ Record shapes (plain JSON-serialisable dicts, shared by both stores):
 - Session: ``session_id``, ``current_mint``,
   ``current_investigation_id``, ``messages`` (bounded list of
   ``{"role", "content"}``), ``created_at``, ``updated_at``.
+  ``comparison`` is an ADDITIVE object on the session
+  (Phase E Tier 1, compare-design §3): ``slot_a`` / ``slot_b``
+  hold investigation ids (or null), ``created_at``, ``basis``.
+  Slots are filled explicitly only — the latest investigation is
+  never silently assumed to be slot B. The primary slot
+  (``current_mint`` / ``current_investigation_id``) is untouched
+  by comparison: it stays the transcript-attribution key and the
+  LLM-context key (D7 invariant, D7-2026-12-04-01); comparison
+  is never implemented by rebinding the primary slot.
+- Comparison: ``comparison_id``, ``slot_a_investigation_id``,
+  ``slot_b_investigation_id``, ``slot_a`` / ``slot_b`` metadata,
+  ``basis``, ``status`` (``complete`` | ``partial``),
+  ``field_comparisons``, ``difference_summary``,
+  ``comparability_warnings``, ``staleness``, ``created_at``,
+  ``updated_at``. See :mod:`backend.comparison`.
 """
 
 from __future__ import annotations
@@ -57,15 +72,66 @@ def new_investigation(mint: str, pool: str | None) -> dict:
 
 
 def new_session() -> dict:
-    """A fresh assistant session with no token context yet."""
+    """A fresh assistant session with no token context yet.
+
+    The ``comparison`` object is additive (Phase E Tier 1):
+    slots hold investigation ids, never mints, and are filled
+    explicitly only. ``current_mint`` /
+    ``current_investigation_id`` keep their existing meaning.
+    """
     now = _now_iso()
     return {
         "session_id": uuid.uuid4().hex,
         "current_mint": None,
         "current_investigation_id": None,
+        "comparison": {
+            "slot_a": None,
+            "slot_b": None,
+            "created_at": now,
+            "basis": "stored-reports",
+        },
         "messages": [],
         "created_at": now,
         "updated_at": now,
+    }
+
+
+def set_comparison_slots(
+    session: dict,
+    slot_a_id: str | None,
+    slot_b_id: str | None,
+    *,
+    basis: str = "stored-reports",
+) -> dict:
+    """Set the session's comparison slots explicitly (in place).
+
+    Only ever called on an explicit compare request (the user
+    asked to compare two investigations, or the assistant ran
+    ``compare_tokens`` for two ids). Never called implicitly from
+    the latest investigation, and never touches the primary slot
+    (D7 invariant: the primary slot is the transcript-attribution
+    and LLM-context key). Returns the session.
+    """
+    session["comparison"] = {
+        "slot_a": slot_a_id,
+        "slot_b": slot_b_id,
+        "created_at": _now_iso(),
+        "basis": basis,
+    }
+    return session
+
+
+def comparison_slots(session: dict) -> dict:
+    """The session's comparison slots, tolerating old records.
+
+    Sessions created before Phase E Tier 1 have no ``comparison``
+    key; they read as two empty slots rather than failing.
+    """
+    comparison = session.get("comparison") or {}
+    return {
+        "slot_a": comparison.get("slot_a"),
+        "slot_b": comparison.get("slot_b"),
+        "basis": comparison.get("basis") or "stored-reports",
     }
 
 
@@ -77,6 +143,9 @@ class Store(Protocol):
     def list_investigations(self, limit: int = 20) -> list[dict]: ...
     def save_session(self, record: dict) -> dict: ...
     def get_session(self, session_id: str) -> dict | None: ...
+    def save_comparison(self, record: dict) -> dict: ...
+    def get_comparison(self, comparison_id: str) -> dict | None: ...
+    def list_comparisons(self, limit: int = 20) -> list[dict]: ...
 
 
 class MemoryStore:
@@ -88,6 +157,7 @@ class MemoryStore:
         self._lock = threading.Lock()
         self._investigations: dict[str, dict] = {}
         self._sessions: dict[str, dict] = {}
+        self._comparisons: dict[str, dict] = {}
 
     def save_investigation(self, record: dict) -> dict:
         record = dict(record)
@@ -122,6 +192,27 @@ class MemoryStore:
             record = self._sessions.get(session_id)
             return dict(record) if record is not None else None
 
+    def save_comparison(self, record: dict) -> dict:
+        record = dict(record)
+        record["updated_at"] = _now_iso()
+        with self._lock:
+            self._comparisons[record["comparison_id"]] = record
+            return dict(record)
+
+    def get_comparison(self, comparison_id: str) -> dict | None:
+        with self._lock:
+            record = self._comparisons.get(comparison_id)
+            return dict(record) if record is not None else None
+
+    def list_comparisons(self, limit: int = 20) -> list[dict]:
+        with self._lock:
+            ordered = sorted(
+                self._comparisons.values(),
+                key=lambda r: r["created_at"],
+                reverse=True,
+            )
+            return [dict(r) for r in ordered[:limit]]
+
     def ping(self) -> bool:
         """In-process store: always available."""
         return True
@@ -142,6 +233,12 @@ CREATE TABLE IF NOT EXISTS tailproof_investigations (
     updated_at TIMESTAMPTZ NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tailproof_sessions (
+    id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tailproof_comparisons (
     id TEXT PRIMARY KEY,
     data JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
@@ -315,6 +412,40 @@ class PostgresStore:
         finally:
             conn.close()
         return self._decode(row[0]) if row else None
+
+    def save_comparison(self, record: dict) -> dict:
+        return self._upsert(
+            "tailproof_comparisons", record["comparison_id"], record
+        )
+
+    def get_comparison(self, comparison_id: str) -> dict | None:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_comparisons WHERE id = %s",
+                    (comparison_id,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._decode(row[0]) if row else None
+
+    def list_comparisons(self, limit: int = 20) -> list[dict]:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_comparisons"
+                    " ORDER BY created_at DESC LIMIT %s",
+                    (limit,),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [self._decode(row[0]) for row in rows]
 
 
 def create_store(database_url: str | None, *, require_postgres: bool = False) -> Store:

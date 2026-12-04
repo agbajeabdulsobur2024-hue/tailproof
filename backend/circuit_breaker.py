@@ -1,0 +1,153 @@
+"""CoinGecko budget circuit-breaker + per-caller rate limits.
+
+Phase E Tier 1 (roadmap 1.2; design in
+``tailproof-four-tracks/phase-e/telegram-api-mcp-planning.md``
+§§1.5/2.3). Shared by every outward-facing interface (web,
+Telegram, public API, MCP) — build once, inherit everywhere.
+
+Contract (the Telegram worker codes against exactly this):
+
+- ``check_coingecko_budget(config)`` → ``{"allowed": bool,
+  "used": int | None, "limit": int, "reason": str}``. Reads
+  CACHED CoinGecko usage only — the same read pattern as
+  ``backend.main._cached_coingecko_usage`` (fresh cache entry or
+  None). It NEVER triggers a live ``/key`` call and never changes
+  the cache. When no fresh cached value exists, usage is
+  UNKNOWN and the breaker REFUSES new spend (founder decision
+  4 Dec 2026: refuse when usage is unknown — the safer behaviour,
+  consistent across Tier 1 and Telegram; the previous allow-on-
+  unknown policy is superseded). When a cached value exists and
+  usage is at or above 90% of the monthly allowance, the breaker
+  refuses.
+- ``check_caller_rate(caller_key, limit_per_hour)`` → ``{"allowed":
+  bool, "retry_after_s": int}``. In-memory per-caller sliding
+  window (1 hour). ``retry_after_s`` is 0 when allowed, else the
+  seconds until the oldest call in the window expires.
+
+Wiring status (Tier 1): the breaker is used to REPORT budget
+status in the new comparison endpoints' ``meta`` only. It is
+NOT wired into ``POST /api/investigate`` — enforcement wiring
+there is a recorded follow-up (see the register entry
+PHE-2026-12-04-02), because blocking investigations changes
+live behaviour and belongs with the Telegram/API rollout that
+needs it.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections import deque
+
+# Monthly CoinGecko allowance (Analyst plan). Also the default
+# ``limit`` reported by /health when no cached value exists.
+COINGECKO_MONTHLY_LIMIT = 500_000
+
+# Refuse new spend at or above 90% of the monthly allowance.
+# The threshold is a stated policy, not a measured fact: at 90%
+# the remaining 10% (~50k calls, ~3,300 investigations at ~15
+# calls each) is held back so one caller cannot burn the month.
+BUDGET_REFUSE_FRACTION = 0.90
+
+_RATE_WINDOW_S = 3600.0
+
+_rate_lock = threading.Lock()
+# caller_key -> deque of monotonic timestamps of allowed calls.
+_rate_calls: dict[str, deque] = {}
+
+
+def check_coingecko_budget(config) -> dict:
+    """Cached-only CoinGecko budget check.
+
+    ``config`` is a :class:`backend.config.BackendConfig` (only its
+    existence is needed today — the limit comes from the cached
+    usage value when present, else ``COINGECKO_MONTHLY_LIMIT``).
+    Never a live ``/key`` call: the no-live-cost rule (E2) holds.
+    Unknown usage REFUSES new spend (founder decision 4 Dec 2026):
+    an unknown budget must not become an open tap.
+    """
+    from backend.engine import (
+        _KEY_CACHE_TTL_S,
+        _key_cache,
+        _key_cache_lock,
+    )
+
+    now = time.monotonic()
+    with _key_cache_lock:
+        if (
+            _key_cache["value"] is not None
+            and now - _key_cache["at"] < _KEY_CACHE_TTL_S
+        ):
+            usage = dict(_key_cache["value"])
+        else:
+            usage = None
+    if usage is None:
+        return {
+            "allowed": False,
+            "used": None,
+            "limit": COINGECKO_MONTHLY_LIMIT,
+            "reason": (
+                "CoinGecko usage unknown: no fresh cached value "
+                "exists and no live read was performed. New spend "
+                "is refused until usage is known."
+            ),
+        }
+    used = usage.get("used")
+    limit = usage.get("limit") or COINGECKO_MONTHLY_LIMIT
+    if used is None:
+        return {
+            "allowed": False,
+            "used": None,
+            "limit": limit,
+            "reason": (
+                "CoinGecko usage unknown: the cached value carries "
+                "no usable total and no live read was performed. "
+                "New spend is refused until usage is known."
+            ),
+        }
+    if used >= BUDGET_REFUSE_FRACTION * limit:
+        return {
+            "allowed": False,
+            "used": used,
+            "limit": limit,
+            "reason": (
+                f"CoinGecko usage is at or above 90% of the monthly "
+                f"allowance ({used}/{limit}); new spend is refused."
+            ),
+        }
+    return {
+        "allowed": True,
+        "used": used,
+        "limit": limit,
+        "reason": (
+            f"CoinGecko usage {used}/{limit} is below 90% of the "
+            "monthly allowance."
+        ),
+    }
+
+
+def check_caller_rate(caller_key: str, limit_per_hour: int) -> dict:
+    """In-memory per-caller rate limit (sliding 1-hour window).
+
+    Returns ``{"allowed": bool, "retry_after_s": int}``. An allowed
+    call is recorded; a refused call is not. ``limit_per_hour``
+    must be positive; a non-positive limit refuses everything.
+    """
+    if limit_per_hour <= 0:
+        return {"allowed": False, "retry_after_s": 0}
+    now = time.monotonic()
+    with _rate_lock:
+        calls = _rate_calls.setdefault(caller_key, deque())
+        while calls and now - calls[0] >= _RATE_WINDOW_S:
+            calls.popleft()
+        if len(calls) >= limit_per_hour:
+            retry_after = int(_RATE_WINDOW_S - (now - calls[0])) + 1
+            return {"allowed": False, "retry_after_s": max(retry_after, 1)}
+        calls.append(now)
+        return {"allowed": True, "retry_after_s": 0}
+
+
+def reset_rate_limits() -> None:
+    """Clear all recorded per-caller calls. Tests only."""
+    with _rate_lock:
+        _rate_calls.clear()

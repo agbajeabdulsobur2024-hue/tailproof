@@ -47,10 +47,19 @@ close the gap — never invent certainty:
 - what changed recently: UNKNOWN / partial — the engine covers a
   single window (creation → creation+24h + one Route C
   measurement); multi-window comparison is Phase C work.
-- compare two tokens: P1, not built — without a second completed
-  investigation in the session the assistant must not invent a
-  comparison; with two, it compares only fields both reports
-  establish.
+- compare two tokens: built in Phase E Tier 1 (the
+  ``compare_tokens`` tool + ``POST /api/comparisons``). With two
+  completed investigations in the session's comparison slots
+  (``session["comparison"]`` — slot A / slot B, additive, never
+  the primary slot), it compares only fields both reports
+  establish, with comparability stated per field; without two,
+  it must not invent a comparison. Inside a comparison, "the
+  first one" / "the second one" resolve to slot A / slot B; an
+  unqualified "its liquidity" is ambiguous and must be
+  clarified, not guessed. Comparison turns attribute to the
+  primary investigation's transcript; /compare itself computes
+  from stored reports, not transcripts (D7 invariant,
+  D7-2026-12-04-01).
 - unusual volume / rising or disappearing liquidity: answer only
   from what the report establishes (observed figures, PARTIAL /
   EXACT labels, ``verdict_reason``); unusual-ness is not a
@@ -348,6 +357,7 @@ _CATEGORY_TOOLS: dict[str, tuple[str, ...]] = {
     ),
     "comparison": (
         "investigate_token",
+        "compare_tokens",
         "get_market_overview",
         "get_liquidity_observations",
     ),
@@ -456,14 +466,19 @@ _ROUTING_HINTS: dict[str, str] = {
         "summary or in a tool result."
     ),
     "comparison": (
-        "Question type: comparison. Comparison is a P1 capability, "
-        "not built in this milestone, and only one investigation "
-        "is in context. Do NOT invent a comparison: say a second "
-        "completed investigation is needed and invite the user to "
-        "send the second token's mint. If the user supplies a "
-        "second mint, call investigate_token for it; compare only "
-        "fields both completed reports establish, with evidence "
-        "refs for each."
+        "Question type: comparison. If the context note names "
+        "comparison slots A and B, call compare_tokens with those "
+        "investigation ids and ground your answer in its field "
+        "rows, difference summary, and warnings — compare only "
+        "fields both completed reports establish, state "
+        "comparability per field, and draw no verdict, ranking, "
+        "or score. If no slots are set, say a second completed "
+        "investigation is needed and invite the user to send the "
+        "second token's mint; do NOT invent a comparison. "
+        "'The first one' means slot A, 'the second one' means "
+        "slot B; an unqualified 'its liquidity' or 'its volume' "
+        "inside a comparison is ambiguous — ask which token is "
+        "meant instead of guessing."
     ),
 }
 
@@ -1023,9 +1038,27 @@ def _deterministic_reply(
     # that no comparison can be made from one report. No
     # comparison is ever invented: comparison is P1, not built,
     # and the session holds one investigation in context.
+    # A comparison question with both slots set is answered from
+    # the stored reports' deterministic comparison — no generated
+    # claims, no verdict. Without slots, the existing path below
+    # quotes the one available report and states the limit.
     comparison = primary == "comparison"
     if comparison:
+        comp_text, comp_refs = _deterministic_comparison_reply(
+            store, session
+        )
+        if comp_text is not None:
+            return label + "\n\n" + comp_text, comp_refs
         tied = ["general"]
+    # An unqualified field question inside a comparison ("its
+    # liquidity", "the volume") names no slot: clarify, do not
+    # guess which report to quote. Only when both slots are set —
+    # otherwise the primary slot resolves "its" as before.
+    if (
+        primary in ("liquidity", "volume-market", "identity")
+        and _comparison_ambiguous(store, session, message)
+    ):
+        return label + "\n\n" + _COMPARISON_AMBIGUOUS_NOTE, []
     from tailproof.ai.fallback import DeterministicFallback
 
     filtered = _filtered_report(
@@ -1057,6 +1090,181 @@ def _deterministic_reply(
     if note:
         text += "\n\n" + note
     return _attach_evidence_refs(record, report, primary, text)
+
+
+# -- comparison referents (Phase E Tier 1, compare-design §3) -----------
+#
+# The session carries an ADDITIVE ``comparison`` object (slot A /
+# slot B, investigation ids). The primary slot
+# (``current_mint`` / ``current_investigation_id``) is NEVER
+# rebound for a comparison (D7 invariant, D7-2026-12-04-01): it
+# stays the transcript-attribution key and the LLM-context key.
+# Slots are filled explicitly only — by an explicit compare
+# request, or by a successful ``compare_tokens`` tool call (see
+# ``execute_tool`` in ``handle_assistant``).
+
+_COMPARISON_AMBIGUOUS_NOTE = (
+    "This conversation is comparing two tokens, and the question "
+    "does not say which one it is about. Please say whether you "
+    "mean the first one (slot A) or the second one (slot B) — I "
+    "will not guess, because the two reports may say different "
+    "things."
+)
+
+# Phrases that name a comparison slot explicitly.
+_SLOT_A_PATTERNS = (r"\bfirst (one|token)\b", r"\bslot a\b")
+_SLOT_B_PATTERNS = (r"\bsecond (one|token)\b", r"\bslot b\b")
+
+# Field words whose unqualified use inside a comparison is
+# ambiguous ("its liquidity", "the volume", "what is the price").
+_COMPARISON_FIELD_PATTERNS = (
+    r"\bliquid",
+    r"\bvolume\b",
+    r"\btrade",
+    r"\bprice\b",
+    r"\bpool",
+    r"\bidentit",
+    r"\bname\b",
+    r"\bsymbol\b",
+    r"\bmarket\b",
+)
+
+
+def _session_comparison_slots(session: dict) -> dict:
+    """The session's comparison slots (empty when never set)."""
+    from backend.store import comparison_slots
+
+    return comparison_slots(session)
+
+
+def _comparison_referent(message: str) -> str | None:
+    """Which comparison slot a message names: "a", "b", or None."""
+    text = (message or "").lower()
+    if any(re.search(p, text) for p in _SLOT_A_PATTERNS):
+        return "a"
+    if any(re.search(p, text) for p in _SLOT_B_PATTERNS):
+        return "b"
+    return None
+
+
+def _comparison_context_note(session: dict, store) -> str | None:
+    """System note carrying the slot A/B labels for the LLM path.
+
+    Returns None when the session has no complete pair of slots.
+    The note names each slot's token and investigation id (so the
+    model can call ``compare_tokens`` with them) and states the
+    referent + clarification rules.
+    """
+    slots = _session_comparison_slots(session)
+    if not slots["slot_a"] or not slots["slot_b"]:
+        return None
+    record_a = store.get_investigation(slots["slot_a"])
+    record_b = store.get_investigation(slots["slot_b"])
+    if record_a is None or record_b is None:
+        return None
+
+    def _label(record: dict) -> str:
+        report = record.get("report") or {}
+        identity = report.get("identity") or {}
+        name = identity.get("symbol") or identity.get("name") or ""
+        mint = record.get("mint") or ""
+        return (
+            f"{name + ' ' if name else ''}({mint[:8]}…)"
+            if mint
+            else (name or "unknown token")
+        )
+
+    return (
+        "Comparison in this conversation: slot A is "
+        f"{_label(record_a)} (investigation {slots['slot_a']}); "
+        f"slot B is {_label(record_b)} (investigation "
+        f"{slots['slot_b']}). 'The first one' / 'first token' means "
+        "slot A; 'the second one' / 'second token' means slot B. "
+        "To compare them, call compare_tokens with those two "
+        "investigation ids. An unqualified 'its liquidity', 'its "
+        "volume', or similar inside this comparison is ambiguous — "
+        "ask which token is meant instead of guessing."
+    )
+
+
+def _comparison_ambiguous(store, session: dict, message: str) -> bool:
+    """True when a field question inside a comparison names no slot.
+
+    Both slots must be set (otherwise the primary slot resolves
+    "its"), the message must ask about a compared field, and it
+    must name no referent: no slot phrase, no "both"/"each", no
+    comparison word, and neither slot's mint, symbol, or name.
+    """
+    slots = _session_comparison_slots(session)
+    if not slots["slot_a"] or not slots["slot_b"]:
+        return False
+    text = (message or "").lower()
+    if not any(re.search(p, text) for p in _COMPARISON_FIELD_PATTERNS):
+        return False
+    if _comparison_referent(message) is not None:
+        return False
+    if re.search(r"\b(compar\w*|both|each|versus|vs)\b", text):
+        return False
+    for slot_id in (slots["slot_a"], slots["slot_b"]):
+        record = store.get_investigation(slot_id)
+        if record is None:
+            continue
+        mint = (record.get("mint") or "").lower()
+        if mint and mint in text:
+            return False
+        identity = (record.get("report") or {}).get("identity") or {}
+        for token in (
+            (identity.get("symbol") or ""),
+            (identity.get("name") or ""),
+        ):
+            if token and len(token) >= 2 and token.lower() in text:
+                return False
+    return True
+
+
+def _deterministic_comparison_reply(store, session: dict):
+    """Deterministic comparison reply from the stored reports.
+
+    Returns ``(text, evidence_refs)`` when both comparison slots
+    are set and both investigations are completed, else
+    ``(None, [])`` so the caller falls back to the single-report
+    path. The text is the deterministic difference summary plus
+    one line per field row — no generated claims, no verdict.
+    """
+    from backend.comparison import (
+        ComparisonError,
+        compute_field_comparisons,
+        load_completed_investigation,
+    )
+
+    slots = _session_comparison_slots(session)
+    if not slots["slot_a"] or not slots["slot_b"]:
+        return None, []
+    try:
+        record_a = load_completed_investigation(store, slots["slot_a"], "A")
+        record_b = load_completed_investigation(store, slots["slot_b"], "B")
+    except ComparisonError:
+        return None, []
+    computed = compute_field_comparisons(record_a, record_b)
+    lines = [computed["difference_summary"], ""]
+    for row in computed["field_comparisons"]:
+        line = (
+            f"- {row['field']}: A {row['value_a']} vs B {row['value_b']} "
+            f"— comparable: {row['comparable']}"
+        )
+        if row["comparable"] != "yes" and row["comparability_reason"]:
+            line += f" ({row['comparability_reason']})"
+        elif row["difference"]:
+            line += f" (difference: {row['difference']})"
+        lines.append(line)
+    refs = []
+    for record in (record_a, record_b):
+        refs.extend(
+            _deduped_evidence_refs(record, record.get("report") or {})
+        )
+    seen: set[str] = set()
+    deduped = [r for r in refs if not (r in seen or seen.add(r))]
+    return "\n".join(lines), deduped
 
 
 # -- main handler ------------------------------------------------------------
@@ -1145,6 +1353,11 @@ def handle_assistant(store, tools, session, message, mint, investigation_id):
             f"{session.get('current_investigation_id') or 'none'}."
         )
         messages.append({"role": "system", "content": context_note})
+        comparison_note = _comparison_context_note(session, store)
+        if comparison_note:
+            messages.append(
+                {"role": "system", "content": comparison_note}
+            )
         if primary != "general" and primary in _ROUTING_HINTS:
             messages.append(
                 {"role": "system", "content": _ROUTING_HINTS[primary]}
@@ -1196,6 +1409,24 @@ def handle_assistant(store, tools, session, message, mint, investigation_id):
                 ]
                 session["current_mint"] = result.get(
                     "mint", session.get("current_mint")
+                )
+            if (
+                call.name == "compare_tokens"
+                and isinstance(result, dict)
+                and "error" not in result
+                and result.get("investigation_a_id")
+                and result.get("investigation_b_id")
+            ):
+                # Explicit compare request: fill the session's
+                # comparison slots with the two ids just compared.
+                # Additive only — the primary slot is never
+                # rebound (D7 invariant, D7-2026-12-04-01).
+                from backend.store import set_comparison_slots
+
+                set_comparison_slots(
+                    session,
+                    result["investigation_a_id"],
+                    result["investigation_b_id"],
                 )
             return result
 
