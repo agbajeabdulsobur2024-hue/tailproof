@@ -24,6 +24,7 @@ CoinGecko calls + ~20 RPC calls.
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -39,6 +40,15 @@ from tailproof.liquidity.route_c import (
 from tailproof.providers.coingecko.client import build_client
 from tailproof.providers.coingecko.errors import CoinGeckoError
 from tailproof.providers.solana_rpc.client import SolanaRpcClient
+
+# Live-data gate (BEI-2026-12-04-01): these tests make real CoinGecko
+# calls. They run ONLY with TAILPROOF_LIVE_TEST=1 — the default suite
+# must never spend live calls (CoinGecko freeze). The helper-presence
+# skip inside the fixture remains as a second layer.
+pytestmark = pytest.mark.skipif(
+    os.environ.get("TAILPROOF_LIVE_TEST") != "1",
+    reason="live Route C accuracy test: set TAILPROOF_LIVE_TEST=1 to run",
+)
 
 HELPER = "/home/hatch/workspace/custom-connectors/custom.coingecko/bin/coingecko.py"
 
