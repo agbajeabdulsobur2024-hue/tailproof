@@ -288,8 +288,8 @@ export interface ModeFinding {
   title: string;
   /** Evidence ref (E1–E5) carried visibly in BOTH modes. */
   evidenceRef: string;
-  /** Report section the ref resolves to (#des / #pools / #mkt /
-   *  #liq / #evid in the live app). */
+  /** Report section the ref resolves to (#overview / #liquidity /
+   *  #liq / #trading / #evidence in the live app). */
   evidenceHref: string;
   /** Provenance — source + timestamp — carried visibly in BOTH
    *  modes. Understand must not simplify a CoinGecko market
@@ -391,7 +391,7 @@ export function buildModeFindings(report: CheckReport): ModeFinding[] {
     level: "VERIFIED",
     title: "Token identity (mint)",
     evidenceRef: "E1",
-    evidenceHref: "#des",
+    evidenceHref: "#overview",
     provenance: {
       kind: "coingecko",
       label: `CoinGecko market data (get_token) · ${checkedLabel}`,
@@ -449,7 +449,7 @@ export function buildModeFindings(report: CheckReport): ModeFinding[] {
     level: "UNKNOWN",
     title: "Whether this mint is the original token or a copycat",
     evidenceRef: "E1",
-    evidenceHref: "#des",
+    evidenceHref: "#overview",
     provenance: {
       kind: "engine",
       label: "Tailproof engine assessment · no external source establishes originality",
@@ -507,7 +507,7 @@ export function buildModeFindings(report: CheckReport): ModeFinding[] {
     level: "OBSERVED",
     title: "Pool set — identified vs measured",
     evidenceRef: "E2",
-    evidenceHref: "#pools",
+    evidenceHref: "#liquidity",
     provenance: {
       kind: "coingecko",
       label: `CoinGecko pool discovery (get_token_pools) · ${checkedLabel} · provider-bounded`,
@@ -781,7 +781,7 @@ export function buildModeFindings(report: CheckReport): ModeFinding[] {
       level: "OBSERVED",
       title: "Trading activity — first 24 hours, measured pool",
       evidenceRef: "E5",
-      evidenceHref: "#mkt",
+      evidenceHref: "#trading",
       provenance: {
         kind: "coingecko",
         label: `CoinGecko market observation (trades/range) · ${checkedLabel} · page-capped`,
@@ -865,7 +865,7 @@ export function buildModeFindings(report: CheckReport): ModeFinding[] {
       level: "UNKNOWN",
       title: "Trading activity — first 24 hours, measured pool",
       evidenceRef: "E5",
-      evidenceHref: "#mkt",
+      evidenceHref: "#trading",
       provenance: {
         kind: "coingecko",
         label: `CoinGecko market observation (trades/range) · ${checkedLabel}`,
@@ -895,7 +895,7 @@ export function buildModeFindings(report: CheckReport): ModeFinding[] {
     level: "UNKNOWN",
     title: "What remains unknown",
     evidenceRef: "E2 · E5",
-    evidenceHref: "#evid",
+    evidenceHref: "#evidence",
     provenance: {
       kind: "engine",
       label: `Stated from the investigation record · checked ${formatGeneratedAt(asUtcIso(generatedAt))}`,

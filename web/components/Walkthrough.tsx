@@ -508,9 +508,11 @@ export function WalkthroughCard() {
             </div>
           )}
 
-          {/* Counter + primary action + skip. The primary action is
-              the single permitted glow (doc 06 §5.4: 0 8px 28px
-              amber at 28%) — solid amber, never a gradient. */}
+          {/* Counter + primary action + skip. No glow here: the
+              one-glow-per-screen rule (globals.css
+              --shadow-glow-primary) puts the single permitted glow
+              on the shell <GO> only (F1) — solid amber, never a
+              gradient. */}
           <p className="mt-4 text-center font-mono text-xs text-fg-faint tabular-nums">
             {stage + 1} of {total}
           </p>
@@ -518,7 +520,6 @@ export function WalkthroughCard() {
             type="button"
             onClick={next}
             className="mt-2 flex min-h-12 w-full touch-manipulation items-center justify-center gap-2 bg-accent px-4 py-2 text-sm font-extrabold text-accent-ink select-none"
-            style={{ boxShadow: "0 8px 28px rgba(255,160,40,0.28)" }}
           >
             {isLast ? "Got it — let's go" : "Next →"}
           </button>
