@@ -72,20 +72,20 @@ Evidence index is not a badge wall. It is the route from each claim to source, m
 
 ## Eight-screen prototype map
 
-The eight-screen product set is composed from the existing home route plus the investigation workspace. Each screen must be accepted at desktop and mobile breakpoints. The interactive implementation at `/prototype` covers screens 2–8; the existing `web/app/page.tsx` remains screen 1 and retains the live mint-entry/recent-investigations flow:
+The eight-screen set is composed from the existing product routes and in-context states. Each screen must be accepted at desktop and mobile breakpoints. No duplicate demo route is used; the real investigation page and its existing data-backed components are the implementation surface:
 
 | Screen | Desktop composition | Mobile composition | Interaction |
 |---|---|---|---|
-| 1 Home / start | Full-width product proposition, mint entry, replay notice, capability preview | Stacked proposition and compact mint form | Start investigation / open replay |
+| 1 Home / start | Existing research-led home, mint entry, replay notice, capability coverage and recent investigations | Existing responsive home flow and mobile navigation | Start investigation / open worked example |
 | 2 Workspace / overview | Persistent identity header, left investigation rail, central findings and metrics | Horizontal two-column section rail becomes compact 2-column navigation; cards stack | Switch area, open finding |
-| 3 Verify / evidence | Same workspace with technical record drawer and source index | Full-height evidence drawer, horizontally scrollable technical rows | Open E1/E2/E5; copy identifiers; explorer link |
-| 4 Investigator / guided flow | Contextual side drawer with four-stage progress and next/back | Full-screen sheet with stage progress and clear close/continue | Progress, skip, re-enter |
-| 5 Liquidity detail | Pool table, measured boundary evidence and method explanation | Horizontally scrollable pool table and stacked method notes | Select E2 |
-| 6 Holders unavailable | Deliberate unavailable state and future data requirements | Stacked explanation and requirements | No fake chart |
-| 7 Trading detail | Aggregate window totals, completeness and E5 evidence route | Stacked totals and clear partial-coverage notice | Inspect E5 |
-| 8 Wallet relationships | Planned capability contract and graph interaction requirements | Stacked capability cards; no fake graph | No fabricated graph; explain requirements |
+| 3 Verify / evidence | Same findings with technical detail expanded in place and evidence index | Same mode switch and in-place details | Switch mode; inspect E4/E5 and copy identifiers |
+| 4 Investigator / guided flow | Contextual learning card anchored to the current report section | Bottom-sheet walkthrough with same stage copy | Progress, skip, re-enter, demo |
+| 5 Liquidity detail | Pool comparison and contextual pool deep-dive panel | Bottom-sheet pool detail | Select a real pool, inspect its joined observation |
+| 6 Holders unavailable | Explicit no-census state, no fabricated distribution chart | Same text state in single column | Explain what cannot be concluded |
+| 7 Trading detail | Bounded market summary, completeness, stored evidence records | Responsive stacked summary and record list | Inspect E5 and actual stored records |
+| 8 Wallet relationships | Explicit not-established state; any future graph stays gated on transfer evidence | Same no-data state, no decorative graph | Explain evidence needed; no fabricated nodes/edges |
 
-The current implementation is an interactive responsive investigation prototype at `web/app/prototype/page.tsx` for screens 2–8. Screen 1 remains the existing home route at `web/app/page.tsx`. The investigation prototype uses only the documented JOB replay figures and clearly labels them as a stored replay. A–F navigation, Understand/Verify, the evidence drawer and the guided walkthrough are interactive. The existing production routes are not replaced by this prototype.
+The current implementation surface is the real app: `web/app/page.tsx`, `web/app/investigations/[id]/page.tsx`, `web/components/InvestigationPage.tsx`, `InvestigationWorkspace.tsx`, `ReportView.tsx`, `DetailPanel.tsx`, `UnderstandVerify.tsx`, `Walkthrough.tsx`, and `SpineRail.tsx`. The existing implementation already provides a data-backed A–F spine, Understand/Verify mode, contextual four-stage learning walkthrough, pool/evidence/record detail panel, and investigation assistant. JOB-specific values are derived from the seeded investigation record and labelled as a replay. The temporary standalone `/prototype` page was removed because it contained hardcoded illustrative identifiers that were not independently sourced from the actual JOB record; it must not be treated as a valid implementation or source of evidence.
 
 ## Visual analytics and interaction specification
 
@@ -169,4 +169,4 @@ This prototype and specification are not a production release. Before merge/depl
 3. Verify all eight responsive screen states at desktop and mobile widths.
 4. Test mode switching preserves area, scroll, selected record and verdict.
 5. Test all evidence links and copied identifiers against stored records.
-6. Confirm the prototype route is not exposed as a production product surface until approved.
+6. Verify all JOB-specific values are derived from the seeded report, not copied into a parallel mock.
