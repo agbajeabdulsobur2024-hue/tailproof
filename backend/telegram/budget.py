@@ -25,14 +25,16 @@ Fallback behaviour while the module is absent:
   message instead of burning allowance. There is no safe way to
   guess the monthly usage.
 
-  NOTE — deliberate divergence from the Tier 1 breaker: the
-  breaker itself ALLOWS on unknown usage ("it reports, it does
-  not block on ignorance"). The Telegram worker is stricter:
+  NOTE — policy, reconciled with the Tier 1 breaker: since
+  commit 65330b1 the breaker itself REFUSES on unknown usage
+  (founder decision 4 Dec 2026: REFUSE when usage is unknown,
+  consistent across adapters and breakers). This adapter's
+  refusal is the same policy, kept as defence-in-depth:
   Telegram is a new, unauthenticated surface (chat id is the
   only identity), so an unknown budget must not become an open
-  tap. This Telegram-side policy lives in this adapter only; it
-  does not change the breaker, and the coordinator should
-  reconcile the two policies at merge (register TEL-2026-12-04-02).
+  tap. The earlier divergence (breaker allowed, Telegram
+  refused) is closed by the founder decision and 65330b1
+  (register TEL-2026-12-04-02).
 - Per-chat rate: an in-memory sliding-window limiter with the
   same contract, so per-chat abuse control works without the
   Tier 1 module. Once ``circuit_breaker`` exists, delegation
@@ -124,9 +126,9 @@ def check_global_budget(config) -> dict:
     circuit-breaker module is absent, or when it reports usage as
     UNKNOWN (``used`` is None), the check refuses
     (``allowed: False``, ``reason: "budget_unavailable"``) — the
-    Telegram worker never spends allowance it cannot see. See
-    the module docstring for the deliberate divergence from the
-    breaker's own allow-on-unknown policy.
+    Telegram worker never spends allowance it cannot see. This
+    matches the breaker's own refuse-on-unknown policy (see the
+    module docstring).
     """
     module = _load_circuit_breaker()
     if module is None:
