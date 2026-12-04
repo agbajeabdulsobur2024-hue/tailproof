@@ -18,22 +18,6 @@ experiment verdict is INCONCLUSIVE — see `docs/RESEARCH_STATUS.md`.
 Market data in this product is powered by CoinGecko.
 Powered by CoinGecko (https://www.coingecko.com).
 
-## Screenshots
-
-Rendered 4 Dec 2026 from commit `80eb98a`, showing the seeded JOB record
-from 3 Dec 2026. Market figures are cached from that investigation, not
-live. No mockups — these are the real app.
-
-![Home page, desktop](docs/screenshots/home-desktop.png)
-*Home — paste a mint, ask a question, or open the worked example.*
-
-![JOB investigation report, desktop](docs/screenshots/investigation-desktop.png)
-*Investigation report — verdict, findings with classifications, evidence
-index, and the Ask assistant panel. Walkthrough card open on first visit.*
-
-![Home page, mobile](docs/screenshots/home-mobile.png)
-*Home on mobile — same journey, single column, bottom navigation.*
-
 ## What it does
 
 1. **Paste a mint.** One Solana token mint address is the whole starting point.
@@ -242,13 +226,11 @@ by design. See `docs/ARCHITECTURE_DEPLOYMENT_UI_BRIEF.md`.
 
 ## Demo video
 
-≤3 minutes, script and shot list at `docs/DEMO_VIDEO_SCRIPT.md`. Video link
-to follow once recorded.
+Demo video (≤3 minutes) link will be added once the video is recorded.
 
 ## Layout
 
 - `docs/` — product, architecture, research status, data sources, decisions.
-- `docs/screenshots/` — screenshots of the live app (this README).
 - `research/` — imported prior research (frozen, with provenance).
 - `src/tailproof/` — providers (CoinGecko, Solana RPC), liquidity (Route C),
   identity, experiments, population, config. The engine is stdlib-only.
