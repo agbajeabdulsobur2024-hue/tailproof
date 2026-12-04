@@ -24,7 +24,7 @@ Hard rules (from the design; violations are defects, not gaps):
 - NO refresh: there is no re-investigation path here. ``basis``
   is ``stored-reports`` unless the caller explicitly passes
   ``fresh-reinvestigation`` (no caller does in Tier 1; the
-  refresh endpoint is freeze-gated and excluded from this build).
+  refresh endpoint is excluded from this build).
 
 Field rows (§4.2): ``field``, ``value_a`` / ``value_b``,
 ``comparable`` (``yes`` / ``no`` / ``partial``),

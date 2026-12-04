@@ -8,11 +8,15 @@ Endpoints (the frontend builds against exactly this surface):
   "database": {"status": "ok" | "unavailable" | "not_configured"}}``.
   The CoinGecko monthly total is NEVER read live by default
   (no-live-cost mode, E2, 3 Dec 2026): it comes from the existing
-  usage cache when a fresh value is present, and otherwise
-  ``coingecko`` reports ``{"status": "unavailable",
-  "limit": 500000, "used": null}`` — never a faked number and
-  never a live ``/key`` call. The live read is re-enabled only
-  with ``TAILPROOF_HEALTH_LIVE_USAGE=1``
+  usage cache when a fresh live value is present; otherwise the
+  persisted last-known snapshot is reported labelled
+  ``"snapshot"`` (within its 1-hour freshness window) or
+  ``"stale"`` (past it, with its observation time) — never
+  presented as live — and ``coingecko`` reports
+  ``{"status": "unavailable", "limit": 500000, "used": null}``
+  when nothing is known (founder decision 2, FD-2026-12-04-05).
+  The live read is re-enabled only with
+  ``TAILPROOF_HEALTH_LIVE_USAGE=1``
   (``BackendConfig.health_live_usage``). ``store`` names the
   active storage backend so a production deploy can be
   distinguished from a MemoryStore fallback at a glance.
@@ -105,12 +109,10 @@ from backend.comparison import (
 from backend.config import BackendConfig, load_backend_config
 from backend.response_contract import envelope
 from backend.engine import (
-    _KEY_CACHE_TTL_S,
-    _key_cache,
-    _key_cache_lock,
-    CoinGeckoFrozenError,
+    coingecko_usage_status,
     get_coingecko_usage_live,
     run_investigation,
+    seed_coingecko_usage_cache,
 )
 from backend.store import create_store, new_investigation, new_session
 from backend.task_service import recover_tasks
@@ -180,28 +182,6 @@ def _queue_status(store) -> dict:
         return dict(queue_stats())
     except Exception:  # noqa: BLE001 - health must never fail here
         return {"status": "unavailable"}
-
-
-def _cached_coingecko_usage() -> dict | None:
-    """Fresh cached CoinGecko usage, or None when none exists.
-
-    Read-only view of the usage cache owned by :mod:`backend.engine`
-    — this never triggers a live ``/key`` call and never changes the
-    cache (``backend/engine.py`` is untouched; the cache is read,
-    not modified). A stale entry (older than the cache TTL) counts
-    as absent: reporting an old monthly total as current would
-    mislead, so /health reports unavailable instead.
-    """
-    now = time.monotonic()
-    with _key_cache_lock:
-        if (
-            _key_cache["value"] is not None
-            and now - _key_cache["at"] < _KEY_CACHE_TTL_S
-        ):
-            return dict(_key_cache["value"])
-    return None
-
-
 # -- request bodies ---------------------------------------------------------
 
 class InvestigateRequest(BaseModel):
@@ -269,15 +249,6 @@ def _plain_investigation_error(exc: BaseException) -> str:
         # what still works.
         return (
             f"{exc} Past investigations and their reports are "
-            "still available."
-        )
-    if isinstance(exc, CoinGeckoFrozenError):
-        # Freeze refusal (BEI-2026-12-04-01): the investigation was
-        # refused before any live call, not failed mid-run. The
-        # message names the standing state and what still works.
-        return (
-            "Live investigations are paused while CoinGecko access "
-            "is frozen. Past investigations and their reports are "
             "still available."
         )
     if "not a discovered base-side pool" in message:
@@ -401,6 +372,24 @@ def create_app(
     # by construction (a fresh process has no background threads).
     # See _reconcile_running_investigations.
     _reconcile_running_investigations(store)
+    # Usage-cache seeding (founder decision 2, FD-2026-12-04-05):
+    # the in-memory usage cache starts empty after a restart, and
+    # the breaker refuses new spend until a live /key read
+    # repopulates it. Seed from the persisted last-known snapshot
+    # when it is within the freshness window. Best-effort: seeding
+    # never fails startup, and a stale snapshot is never seeded
+    # as live usage (see backend/engine.py).
+    try:
+        seed_outcome = seed_coingecko_usage_cache(config)
+        logger.info(json.dumps({
+            "event": "usage_cache_seed",
+            **seed_outcome,
+        }))
+    except Exception as exc:  # noqa: BLE001 - seeding never fails startup
+        logger.warning(json.dumps({
+            "event": "usage_cache_seed_failed",
+            "error": str(exc) or exc.__class__.__name__,
+        }))
     # WS1 durable task recovery (spec §7.1, §12 WS1 step 8):
     # reclaim expired leases, re-queue unfinished tasks from
     # their checkpoints, re-enqueue queued tasks that lost their
@@ -593,22 +582,26 @@ def create_app(
         # a live CoinGecko /key call by default — a health-check loop
         # used to burn one credit per fresh process (the +2 credits
         # in Track 1's verification). Usage comes from the existing
-        # cache when a fresh value is present; otherwise it reports
-        # unavailable rather than calling live. The live read is
+        # cache when a fresh live value is present; otherwise it
+        # reports the persisted last-known snapshot labelled
+        # "snapshot" (within its freshness window) or "stale"
+        # (past it, with its observation time) — never presented
+        # as live — or "unavailable" when nothing is known
+        # (founder decision 2, FD-2026-12-04-05). The live read is
         # re-enabled only with TAILPROOF_HEALTH_LIVE_USAGE=1
         # (config.health_live_usage).
         if config.health_live_usage:
             usage = get_coingecko_usage_live(config)
+            if usage is None:
+                coingecko = {
+                    "status": "unavailable",
+                    "used": None,
+                    "limit": 500000,
+                }
+            else:
+                coingecko = {"used": usage["used"], "limit": usage["limit"]}
         else:
-            usage = _cached_coingecko_usage()
-        if usage is None:
-            coingecko = {
-                "status": "unavailable",
-                "used": None,
-                "limit": 500000,
-            }
-        else:
-            coingecko = {"used": usage["used"], "limit": usage["limit"]}
+            coingecko = coingecko_usage_status(config)
         return {
             "status": "ok",
             "version": __version__,
@@ -717,7 +710,7 @@ def create_app(
     # comparison response; meta carries the cached CoinGecko
     # budget status (reported, not enforced — see
     # backend/circuit_breaker.py). No refresh endpoint exists in
-    # Tier 1 (freeze-gated, explicitly excluded).
+    # Tier 1 (explicitly excluded).
 
     def _comparison_meta(record: dict) -> dict:
         """Envelope meta for a comparison record."""

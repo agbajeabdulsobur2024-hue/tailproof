@@ -28,8 +28,8 @@ history, comparison and share-link — on desktop and mobile.
   (deterministic fallback). If only one state is available, run the
   matching step and record the other as not run, not as passed.
 - Known record, not live data: the seeded JOB replay is a cached
-  2026-12-03 record. A CoinGecko freeze is in force — no fresh
-  investigation is expected to run live during the pass.
+  2026-12-03 record. Fresh investigations may run live during the
+  pass; the replay itself never presents cached figures as live.
 
 ## What changed since the previous script (D-2 + re-entry + labels)
 

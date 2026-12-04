@@ -128,6 +128,7 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
             "mint": report.get("mint"),
             "verdict": report.get("verdict"),
             "verdict_reason": report.get("verdict_reason"),
+            "attribution": report.get("attribution"),
             "identity": {
                 "name": identity.get("name"),
                 "symbol": identity.get("symbol"),
@@ -147,6 +148,7 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
         return {
             "mint": report.get("mint"),
             "verdict": report.get("verdict"),
+            "attribution": report.get("attribution"),
             "liquidity_observations": observations,
         }
 

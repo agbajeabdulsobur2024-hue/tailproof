@@ -123,6 +123,35 @@ def _find_post_t_anchor(
     return None
 
 
+def _collect_solana_mint_evidence(rpc, mint: str) -> dict | None:
+    """Independent Solana mint facts when CoinGecko is unavailable.
+
+    Founder decision 4 (FD-2026-12-04-05): when CoinGecko cannot
+    establish pools, collect the on-chain mint facts the RPC can
+    actually verify (supply, decimals, mint/freeze authority).
+    This complements CoinGecko; it does not replace it — no pool
+    discovery or market intelligence comes from this path.
+
+    Never raises: an RPC failure is returned as
+    ``{"error": <plain-language reason>}``, and a client without
+    the lookup returns None. Missing data is never a zero or a
+    fabricated authority.
+    """
+    get_mint_info = getattr(rpc, "get_mint_info", None)
+    if not callable(get_mint_info):
+        return None
+    try:
+        info = get_mint_info(mint)
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "Solana mint lookup failed for mint %s: %s", mint, exc,
+        )
+        return {"error": "Solana mint lookup failed"}
+    if info is None:
+        return {"error": "Solana mint account was not established"}
+    return dict(info)
+
+
 def store_report(
     store: EvidenceStore, mint: str, report: CheckReport
 ) -> tuple[dict, dict]:
@@ -223,10 +252,17 @@ def check_mint(
     )
     if resolution.pools_error:
         _say(f"POOL DISCOVERY FAILED: {resolution.pools_error}")
+        # Solana continuation (founder decision 4,
+        # FD-2026-12-04-05): CoinGecko could not establish pools,
+        # so collect the independent on-chain mint facts the RPC
+        # can verify. The report still records the CoinGecko
+        # failure and claims no market intelligence from it.
+        solana_mint = _collect_solana_mint_evidence(rpc, mint)
         report = build_report(
             resolution=resolution, market_summaries=[],
             observations=[], evidence_entries=[],
             errors=[resolution.pools_error],
+            solana_mint=solana_mint,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
