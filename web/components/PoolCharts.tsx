@@ -700,8 +700,20 @@ export function PoolComparisonChart({
   generatedAt: string;
   onSelectPool: (poolAddress: string) => void;
 }) {
-  const identifiedOnly = pools.filter((p) => !p.measurable_candidate);
-  const measuredCount = pools.filter((p) => p.measurable_candidate).length;
+  // A measurable candidate is not itself a successful measurement.
+  // Count a pool as measured only when its matching observation carries
+  // a usable figure. Keep the selected candidate separate from the
+  // other identified-only pools if the measurement failed or is unknown.
+  const identifiedOnly = pools.filter((p) => p.address !== measured?.address);
+  const hasUsableMeasurement = Boolean(
+    measured &&
+      measuredObs &&
+      !measuredObs.error &&
+      measuredObs.classification &&
+      measuredObs.classification !== "UNAVAILABLE" &&
+      measuredObs.boundary_liquidity_usd !== null,
+  );
+  const measuredCount = hasUsableMeasurement ? 1 : 0;
   const identifiedGroups = groupByProgram(identifiedOnly);
   return (
     <figure aria-label="Pool comparison — measured vs identified-only">
@@ -714,10 +726,14 @@ export function PoolComparisonChart({
           </span>
         }
       >
-        One measured pool, shown in full. The other {identifiedOnly.length}{" "}
-        are grouped by venue with their creation dates — their venue
-        and creation time were retrieved; no liquidity figure was
-        retrieved for them, so no bar is drawn for them.
+        {hasUsableMeasurement
+          ? "One pool has a usable boundary-liquidity measurement."
+          : measured
+            ? "A pool was selected for measurement, but no usable boundary-liquidity figure is available."
+            : "No usable boundary-liquidity measurement is available."}{" "}
+        The other {identifiedOnly.length} identified pools are grouped
+        by venue with their creation dates; no liquidity figure was
+        retrieved for them.
       </ChartTitle>
 
       <div className="space-y-6">
@@ -742,23 +758,23 @@ export function PoolComparisonChart({
                   </span>
                 </span>
                 <span className="flex items-center gap-2">
-                  <Badge variant="accent">EXACT</Badge>
+                  {measuredObs?.classification === "EXACT" ? (
+                    <Badge variant="accent">EXACT</Badge>
+                  ) : measuredObs?.classification ? (
+                    <Badge variant="default">{measuredObs.classification}</Badge>
+                  ) : (
+                    <Badge variant="muted">UNKNOWN</Badge>
+                  )}
                   <span aria-hidden className="text-xs text-accent">
                     Open pool investigation →
                   </span>
                 </span>
               </span>
-              {/* The one measured bar. Amber = measured (segment
-                  decision, 4 Dec 2026). Full track width: it marks
-                  the single measured pool, not a share. */}
-              <span
-                className="mt-2 block h-3.5 w-full bg-accent"
-                role="img"
-                aria-label="Measured pool — boundary liquidity bar"
-              />
-              <span className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs text-fg-muted">
+              <span className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs text-fg-muted">
                 <span className="font-mono text-sm font-medium text-fg tabular-nums">
-                  <MeasuredPoolFigure obs={measuredObs} />
+                  {hasUsableMeasurement
+                    ? <MeasuredPoolFigure obs={measuredObs} />
+                    : "No usable boundary-liquidity figure"}
                 </span>
                 <span title={measured.pool_created_at ? formatUtc(measured.pool_created_at) : undefined}>
                   Created{" "}
