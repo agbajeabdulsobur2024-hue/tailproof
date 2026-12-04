@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { JOB_INVESTIGATION_ID, MintForm } from "@/components/MintForm";
+import { JOB_INVESTIGATION_ID } from "@/lib/constants";
+import { MintForm } from "@/components/MintForm";
 import { RecentInvestigations } from "@/components/RecentInvestigations";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
