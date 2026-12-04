@@ -156,6 +156,17 @@ export function MintForm() {
       >
         Try the JOB demo token — a completed example investigation
       </button>
+
+      {/* CoinGecko freeze (founder stop order, 3 Dec 2026; centrality
+          decision 4 Dec 2026): no live investigation can run while
+          it stands. The JOB demo replays a stored record — cached
+          CoinGecko data from 3 Dec 2026, not live, not current
+          market activity. */}
+      <p className="border border-line bg-surface-2 px-3 py-2 text-xs leading-relaxed text-fg-muted">
+        CoinGecko freeze in force — a new investigation cannot run
+        until it lifts. The JOB demo replays a stored record (checked
+        3 Dec 2026), not live data.
+      </p>
     </form>
   );
 }

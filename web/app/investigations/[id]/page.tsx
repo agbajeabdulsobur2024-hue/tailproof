@@ -62,7 +62,9 @@ async function InvestigationRouteInner({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <InvestigationPage id={id} />;
+  // Keyed by id: navigating to a different investigation remounts
+  // the page with fresh polling/mode/selection state.
+  return <InvestigationPage key={id} id={id} />;
 }
 
 export default function InvestigationRoute({

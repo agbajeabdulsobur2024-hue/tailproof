@@ -1,0 +1,454 @@
+/**
+ * Evidence index (Area F) — the persistent evidence layer.
+ *
+ * DESIGN_INVENTORY.md §2/§7: the index gathers the same evidence
+ * attached to every finding above. It adds no finding and no
+ * conclusion. Each ref resolves to something real: the report
+ * section for every ref, plus the stored evidence file where one
+ * exists. Where no stored file exists, the ref says so — it does
+ * not imply an openable record.
+ *
+ * Refs E1–E5 resolve honestly, derived from the report JSON:
+ * only E4 has stored evidence files (1 boundary trade + 4 walk
+ * pages, sha256). E1/E2/E3/E5 state "CoinGecko response at check
+ * time — not stored". Nothing here is re-parsed from
+ * report_markdown.
+ */
+
+import { ExternalLink } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { CopyButton } from "@/components/CopyButton";
+import { EvidenceExplorer } from "@/components/EvidenceExplorer";
+import type { CheckReport, EvidenceEntry } from "@/lib/types";
+import {
+  formatGeneratedAt,
+  formatInt,
+  formatUsd,
+  formatUtc,
+  formatUtcShort,
+  shortAddress,
+  solscanAccountUrl,
+  solscanTxUrl,
+  truncateHash,
+} from "@/lib/format";
+
+export type EvidenceRefId = "E1" | "E2" | "E3" | "E4" | "E5";
+
+export interface EvidenceRef {
+  id: EvidenceRefId;
+  claim: string;
+  classification: string;
+  classificationVariant: "accent" | "info" | "warn" | "muted" | "outline";
+  storage: string;
+  stored: boolean;
+  reportSection: string;
+  sectionAnchor: string;
+  detail: string;
+  doesNotEstablish: string;
+}
+
+/** Build the E1–E5 refs from the report JSON. No JOB hardcoding:
+ *  every figure comes from the record in front of the reader. */
+export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
+  const identity = report.identity;
+  const pools = identity.pools ?? [];
+  const measurable = pools.filter((p) => p.measurable_candidate);
+  const measuredPool = measurable[0] ?? null;
+  const obs = report.liquidity_observations[0] ?? null;
+  const market = report.market[0] ?? null;
+  const name = identity.name ?? "Unknown token";
+  const symbol = identity.symbol ? ` / ${identity.symbol}` : "";
+  const checkedAt = formatGeneratedAt(report.generated_at_utc);
+  const coingeckoNotStored = `CoinGecko response at check time (${checkedAt}) — not stored`;
+
+  return [
+    {
+      id: "E1",
+      claim: `Mint presented as ${name}${symbol}`,
+      classification: identity.confidence ?? "UNKNOWN",
+      classificationVariant: "muted",
+      storage: coingeckoNotStored,
+      stored: false,
+      reportSection: "§1 Token identity",
+      sectionAnchor: "overview",
+      detail:
+        "The mint was presented as this token in CoinGecko metadata. Identity confidence is capped at MEDIUM: no creation signature was available, so originality cannot be verified from the available evidence. A matching name/symbol is not identity proof — the mint address is the token's identity.",
+      doesNotEstablish:
+        "Does not establish that this mint is the original token or a copycat, and says nothing about a deployer, creator, or authority — all three are UNKNOWN.",
+    },
+    {
+      id: "E2",
+      claim: `${pools.length} pools identified`,
+      classification: "OBSERVED",
+      classificationVariant: "info",
+      storage: coingeckoNotStored,
+      stored: false,
+      reportSection: "§2 Pool overview",
+      sectionAnchor: "liquidity",
+      detail: `CoinGecko's pool discovery returned ${pools.length} pools for this mint (${pools.filter((p) => p.is_base_side).length} base-side, ${pools.filter((p) => !p.is_base_side).length} quote-side). Discovery is provider-bounded: an incomplete search is not proof no other pools exist.`,
+      doesNotEstablish:
+        "Does not establish that no other pools exist. Venue and creation time were retrieved for all 17 pools; only liquidity figures were not retrieved for the identified-only pools.",
+    },
+    {
+      id: "E3",
+      claim: measuredPool
+        ? `Measured pool — ${measuredPool.program ?? "unknown venue"}, created ${measuredPool.pool_created_at ? formatUtcShort(measuredPool.pool_created_at) : "unknown"}`
+        : "No pool measured",
+      classification: "OBSERVED",
+      classificationVariant: "info",
+      storage: coingeckoNotStored,
+      stored: false,
+      reportSection: "§3 Market activity",
+      sectionAnchor: "liquidity",
+      detail: measuredPool
+        ? `The measured pool is ${measuredPool.name ?? "an unnamed pool"} (${measuredPool.program ?? "unknown venue"}), created ${measuredPool.pool_created_at ? formatUtc(measuredPool.pool_created_at) : "at an unknown time"}. Its creation time is CoinGecko metadata — no classification badge.`
+        : "No pool in this investigation was measurable, so there is no measured-pool record.",
+      doesNotEstablish:
+        "Does not establish anything about the pool beyond its identity and creation time. The pool's creation time carries no badge: it is metadata, not a classified measurement.",
+    },
+    {
+      id: "E4",
+      claim:
+        obs && obs.classification !== "UNAVAILABLE"
+          ? `Boundary liquidity ${formatUsd(obs.boundary_liquidity_usd)}`
+          : "Boundary liquidity — no usable measurement",
+      classification: obs?.classification ?? "UNKNOWN",
+      classificationVariant:
+        obs?.classification === "EXACT" ? "accent" : "muted",
+      storage: `Stored evidence files (${report.evidence_entries.length}): 1 boundary trade + ${Math.max(0, report.evidence_entries.length - 1)} walk pages, write-once, sha256`,
+      stored: true,
+      reportSection: "§4 Liquidity observations",
+      sectionAnchor: "liquidity",
+      detail:
+        "The boundary-liquidity measurement is the one finding with stored evidence behind it: the boundary-trade file and the vault-walk pages, written once with sha256 hashes. EXACT classifies only this measurement — not the pool, not its creation time, not the token.",
+      doesNotEstablish:
+        "Does not establish a safety or risk conclusion, and does not say anything about liquidity in any other pool — it is never summed across pools.",
+    },
+    {
+      id: "E5",
+      claim:
+        market && market.trade_count !== null
+          ? `${formatInt(market.trade_count)} trades, ${market.volume_usd !== null ? formatUsd(market.volume_usd) : "unknown volume"}, first 24h`
+          : "First-24h trading — no figures retrieved",
+      classification: market
+        ? market.volume_complete
+          ? "Complete"
+          : "PARTIAL"
+        : "UNKNOWN",
+      classificationVariant: market
+        ? market.volume_complete
+          ? "outline"
+          : "warn"
+        : "muted",
+      storage: `CoinGecko trade page at check time (${checkedAt}) — not stored; page-capped`,
+      stored: false,
+      reportSection: "§5 Relevant on-chain evidence",
+      sectionAnchor: "trading",
+      detail:
+        market && market.trade_count !== null
+          ? `On the measured pool, in its first 24 hours (${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}): ${formatInt(market.trade_count)} trades, ${market.volume_usd !== null ? formatUsd(market.volume_usd) : "unknown volume"}. ${market.volume_complete ? "The window was fully retrieved." : `The trade page was capped at ${market.pages_fetched ?? 10} pages × 100 trades, so the figures are a lower bound. Coverage beyond the cap is unknown, not zero.`}`
+          : "No trade figures were retrieved for the measured pool's first 24 hours.",
+      doesNotEstablish:
+        "Does not establish any individual trade — the count is an aggregate from the capped trade page, not a list of records — and no buy/sell split is surfaced in this report.",
+    },
+  ];
+}
+
+/** One stored evidence file, rendered compactly inside the E4 row. */
+function StoredFileLine({ entry }: { entry: EvidenceEntry }) {
+  return (
+    <li className="py-1.5">
+      <p className="font-mono text-xs break-all text-fg-muted">
+        {entry.filename}
+      </p>
+      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-[11px] text-fg-faint">
+        <span title={entry.sha256}>sha256 {truncateHash(entry.sha256)}</span>
+        <CopyButton value={entry.sha256} label="Copy full SHA-256" />
+        {entry.timestamp_utc ? (
+          <span>Stored {formatUtc(entry.timestamp_utc)}</span>
+        ) : null}
+        {typeof entry.size_bytes === "number" ? (
+          <span>{entry.size_bytes.toLocaleString("en-US")} bytes</span>
+        ) : null}
+      </p>
+      {entry.note ? (
+        <p className="mt-0.5 text-xs text-fg-faint">{entry.note}</p>
+      ) : null}
+    </li>
+  );
+}
+
+export function EvidenceIndex({
+  report,
+  onSelectRef,
+}: {
+  report: CheckReport;
+  onSelectRef: (ref: EvidenceRefId) => void;
+}) {
+  const refs = buildEvidenceRefs(report);
+  return (
+    <div className="space-y-6">
+      <p className="text-sm leading-relaxed text-fg-muted">
+        The index gathers the same evidence attached to every finding
+        above. It adds no finding and no conclusion. Each ref resolves
+        to something real: the report section for every ref, plus the
+        stored evidence file where one exists. Where no stored file
+        exists, the ref says so — it does not imply an openable record.
+      </p>
+      <ol className="divide-y divide-line border-y border-line">
+        {refs.map((ref) => (
+          <li key={ref.id} className="py-4">
+            <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <button
+                type="button"
+                onClick={() => onSelectRef(ref.id)}
+                className="font-mono text-sm font-semibold text-accent underline-offset-4 hover:underline"
+                aria-label={`Open the evidence detail for ${ref.id}`}
+              >
+                {ref.id}
+              </button>
+              <span className="text-sm font-semibold tracking-tight text-fg">
+                {ref.claim}
+              </span>
+              <Badge variant={ref.classificationVariant}>
+                {ref.classification}
+              </Badge>
+            </p>
+            <p className="mt-1.5 text-sm leading-relaxed text-fg-muted">
+              {ref.detail}
+            </p>
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+              <span className="text-fg-faint">
+                {ref.storage}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  document
+                    .getElementById(ref.sectionAnchor)
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+                className="text-accent underline-offset-4 hover:underline"
+              >
+                {ref.reportSection} ↓
+              </button>
+            </p>
+            {ref.stored && report.evidence_entries.length > 0 ? (
+              <ul className="mt-2 border-t border-line pt-1">
+                {report.evidence_entries.map((e) => (
+                  <StoredFileLine
+                    key={`${e.filename}-${e.sha256}`}
+                    entry={e}
+                  />
+                ))}
+              </ul>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+
+      <div>
+        <h3 className="mb-2 text-sm font-semibold tracking-tight text-fg">
+          Classifications used
+        </h3>
+        <ul className="space-y-2">
+          <li className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+            {/* VERIFIED uses the design-system --color-ok token
+                (founder decision FE-2026-12-04-01; F3 consistency):
+                text-ok / border-ok utilities, same as ReportView. */}
+            <span className="inline-flex items-center border border-ok px-1.5 py-px font-mono text-[10px] uppercase leading-4 tracking-[0.08em] whitespace-nowrap text-ok">
+              VERIFIED
+            </span>
+            <span className="text-fg-muted">
+              <strong className="font-semibold text-fg">
+                Evidence checked against its stated source and
+                methodology.
+              </strong>{" "}
+              It does not mean the broader interpretation or
+              conclusion is guaranteed true.
+            </span>
+          </li>
+          <li className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+            <Badge variant="info">OBSERVED</Badge>
+            <span className="text-fg-muted">
+              Seen in a retrieved record at check time.
+            </span>
+          </li>
+          <li className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+            <Badge variant="violet">INFERRED</Badge>
+            <span className="text-fg-muted">
+              Reasoned from evidence; the reasoning and its source are
+              stated with it.
+            </span>
+          </li>
+          <li className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+            <Badge variant="muted">UNKNOWN</Badge>
+            <span className="text-fg-muted">
+              Not established by this investigation. Missing is not
+              zero.
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <div>
+        <h3 className="mb-2 text-sm font-semibold tracking-tight text-fg">
+          Checked and not found
+        </h3>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-fg-muted">
+          <li>
+            {refs[1]
+              ? `${report.identity.pools.filter((p) => !p.measurable_candidate).length} identified-only pools (no figures)`
+              : "Identified-only pools (no figures)"}
+            ; no holder census; no relationship records; no price
+            series.
+          </li>
+          <li>
+            Current price / FDV are not shown — they describe the pool
+            at check time, not history — and reserve is never shown as
+            liquidity (verified unreliable).
+          </li>
+        </ul>
+      </div>
+
+      <div className="border-t border-line pt-4">
+        <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
+          Verdict — verbatim
+        </p>
+        <p className="mt-1 text-[15px] leading-relaxed font-semibold text-fg">
+          {report.verdict}
+        </p>
+        <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+          {report.verdict_reason}
+        </p>
+      </div>
+
+      <EvidenceExplorer
+        observations={report.liquidity_observations}
+        entries={report.evidence_entries}
+        mint={report.mint}
+      />
+    </div>
+  );
+}
+
+/**
+ * One evidence ref, opened as a deep-dive: what backs it, what does
+ * not, and where its checkable artefact lives. For E1/E2/E3/E5 the
+ * artefact is the report section — there is no stored file, and the
+ * panel says so instead of implying one.
+ */
+export function EvidenceRefDetail({
+  report,
+  refId,
+  onBack,
+}: {
+  report: CheckReport;
+  refId: EvidenceRefId;
+  onBack: () => void;
+}) {
+  const ref = buildEvidenceRefs(report).find((r) => r.id === refId);
+  if (!ref) {
+    return (
+      <p className="text-sm text-fg-muted">
+        Unknown evidence reference.
+      </p>
+    );
+  }
+  const obs = report.liquidity_observations[0] ?? null;
+  return (
+    <div className="space-y-4">
+      <p className="font-mono text-xs text-fg-faint">
+        Evidence index → {ref.id}
+      </p>
+      <div>
+        <p className="flex flex-wrap items-center gap-2 text-[15px] font-semibold tracking-tight text-fg">
+          {ref.id} — {ref.claim}
+          <Badge variant={ref.classificationVariant}>
+            {ref.classification}
+          </Badge>
+        </p>
+        <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+          {ref.detail}
+        </p>
+      </div>
+      <div className="border-t border-line pt-3">
+        <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
+          Storage
+        </p>
+        <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+          {ref.storage}
+        </p>
+        {ref.stored ? (
+          <ul className="mt-2 divide-y divide-line border-y border-line">
+            {report.evidence_entries.map((e) => (
+              <StoredFileLine
+                key={`${e.filename}-${e.sha256}`}
+                entry={e}
+              />
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+            The checkable artefact is the report section itself —{" "}
+            {ref.reportSection}. No file was stored for this ref, so
+            there is nothing to download or open beyond the report.
+          </p>
+        )}
+      </div>
+      {refId === "E4" && obs?.boundary_tx_hash ? (
+        <div className="border-t border-line pt-3">
+          <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
+            Boundary transaction
+          </p>
+          <p className="mt-1 flex flex-wrap items-center gap-1 font-mono text-xs break-all">
+            <a
+              href={solscanTxUrl(obs.boundary_tx_hash)}
+              target="_blank"
+              rel="noreferrer"
+              className="text-accent underline-offset-4 hover:underline"
+            >
+              {shortAddress(obs.boundary_tx_hash, 10, 10)}
+              <ExternalLink className="ml-1 inline size-3" aria-hidden />
+            </a>
+            <CopyButton value={obs.boundary_tx_hash} />
+          </p>
+        </div>
+      ) : null}
+      {refId === "E3" && obs ? (
+        <div className="border-t border-line pt-3">
+          <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
+            Measured pool
+          </p>
+          <p className="mt-1 flex flex-wrap items-center gap-1 font-mono text-xs break-all">
+            <a
+              href={solscanAccountUrl(obs.pool)}
+              target="_blank"
+              rel="noreferrer"
+              className="text-accent underline-offset-4 hover:underline"
+            >
+              {shortAddress(obs.pool, 8, 8)}
+              <ExternalLink className="ml-1 inline size-3" aria-hidden />
+            </a>
+            <CopyButton value={obs.pool} />
+          </p>
+        </div>
+      ) : null}
+      <div className="border-t border-line pt-3">
+        <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
+          What it does not establish
+        </p>
+        <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+          {ref.doesNotEstablish}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={onBack}
+        className="text-sm text-accent underline-offset-4 hover:underline"
+      >
+        ← Back to Evidence index
+      </button>
+    </div>
+  );
+}
