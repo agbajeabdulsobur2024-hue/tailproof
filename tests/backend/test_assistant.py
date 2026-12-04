@@ -1083,6 +1083,9 @@ def test_assistant_completed_investigation_different_mint_still_offers_investiga
     second ("compare A and B"); investigate_token must stay
     offered so the model can start the second token's
     investigation — the comparison routing hint tells it to.
+    compare_tokens is offered too (Phase E Tier 1): once both
+    investigations exist, the model can compare the stored
+    reports instead of starting a third run.
     """
     record = _completed_investigation(client)
     inv = record["investigation_id"]
@@ -1118,6 +1121,7 @@ def test_assistant_completed_investigation_different_mint_still_offers_investiga
     assert body["fallback"] is False
     assert _offered_tool_names(provider) == {
         "investigate_token",
+        "compare_tokens",
         "get_market_overview",
         "get_liquidity_observations",
     }
