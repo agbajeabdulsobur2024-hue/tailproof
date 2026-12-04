@@ -121,8 +121,8 @@ interface WalkthroughContextValue {
   /** Open the four-stage demonstration (seeded JOB, labelled). */
   openDemonstration: () => void;
   /** Re-open the live walkthrough on demand (the "How to
-   *  investigate" re-entry point — founder decision pending; the
-   *  provider exposes it, no link renders it by default). */
+   *  investigate" re-entry point — founder decision 4 Dec 2026
+   *  ~15:08 WAT, approved; rendered by WalkthroughReentryLink). */
   reopen: () => void;
   /** Switch the Understand/Verify mode (stage 4 try-it). Wired by
    *  the integration agent from UnderstandVerifyProvider. */
@@ -560,6 +560,34 @@ export function WalkthroughDemoLink({ className }: { className?: string }) {
       )}
     >
       See a worked example — JOB, investigated 2026-12-03
+    </button>
+  );
+}
+
+/**
+ * "How to investigate" — the re-entry link for the live four-stage
+ * walkthrough (founder decision 4 Dec 2026 ~15:08 WAT). Renders
+ * only once the live walkthrough has been seen and no card is
+ * currently showing (`seen && stage === null`): before the first
+ * run there is nothing to re-enter (the tour auto-shows), and while
+ * the card is open the link would be redundant. Replays the live
+ * tour from Identify on the current investigation's actual data —
+ * it does not touch the once-only flag or the auto-show guards, so
+ * a replay can never cause an auto-restart on later visits.
+ * Discreet by design: a small muted text link — not a button, not
+ * amber, not prominent.
+ */
+export function WalkthroughReentryLink() {
+  const { reopen, seen, stage } = useWalkthrough();
+  if (!seen || stage !== null) return null;
+  return (
+    <button
+      type="button"
+      onClick={reopen}
+      aria-label="Replay the How to investigate walkthrough"
+      className="min-h-11 touch-manipulation text-xs text-fg-muted underline-offset-4 hover:text-fg hover:underline"
+    >
+      How to investigate
     </button>
   );
 }

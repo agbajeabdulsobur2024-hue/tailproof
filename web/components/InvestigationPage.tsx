@@ -18,6 +18,7 @@ import {
   WalkthroughCard,
   WalkthroughDemoLink,
   WalkthroughProvider,
+  WalkthroughReentryLink,
 } from "@/components/Walkthrough";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -107,10 +108,10 @@ const EXAMPLE_QUESTION =
  * per-investigation, per-session). The inner page reads the mode
  * from that provider; the walkthrough provider sits inside it so
  * stage 4's "Switch to Verify" / "Back to Understand" try-it
- * buttons drive the same mode state. No re-entry link is rendered:
- * the provider exposes reopen(), but the founder decision on the
- * "How to investigate" re-entry link is still pending, so no link
- * renders it by default.
+ * buttons drive the same mode state. The "How to investigate"
+ * re-entry link (WalkthroughReentryLink) renders in the workspace
+ * header slot: the founder approved it 4 Dec 2026 ~15:08 WAT, and
+ * it replays the live walkthrough from Identify on demand.
  */
 export default function InvestigationPage({
   id,
@@ -650,6 +651,7 @@ function InvestigationPageInner({
                       <>
                         <WalkthroughCard />
                         <WalkthroughDemoLink />
+                        <WalkthroughReentryLink />
                       </>
                     )
                   }
