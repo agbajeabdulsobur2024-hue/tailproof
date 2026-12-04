@@ -596,16 +596,31 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
 
   const identity = report.identity;
   const pools = identity.pools ?? [];
-  const measurable = pools.filter((p) => p.measurable_candidate);
-  const selectedPool = measurable[0] ?? null;
+  // Select a pool only when its own candidate has a usable, classified
+  // observation. Candidate order is not evidence and array position
+  // must never attach a measurement to a different pool.
+  const measuredPair = report.liquidity_observations
+    .map((observation) => ({
+      observation,
+      pool: pools.find(
+        (pool) =>
+          pool.address === observation.pool && pool.measurable_candidate,
+      ) ?? null,
+    }))
+    .find(
+      ({ observation, pool }) =>
+        pool !== null &&
+        !observation.error &&
+        Boolean(observation.classification) &&
+        observation.classification !== "UNAVAILABLE" &&
+        observation.boundary_liquidity_usd !== null,
+    );
+  const selectedPool = measuredPair?.pool ?? null;
   const generatedAt = report.generated_at_utc;
-  const market = report.market[0] ?? null;
-  // The overview must cite the observation for its pool, not whichever
-  // observation happens to appear first in the backend array.
-  const liquidity = selectedPool
-    ? report.liquidity_observations.find((o) => o.pool === selectedPool.address) ?? null
-    : null;
-
+  const market = report.market.find((item) =>
+    selectedPool ? item.pool === selectedPool.address : false,
+  ) ?? null;
+  const liquidity = measuredPair?.observation ?? null;
   const overviewParts: React.ReactNode[] = [
     <>
       Identity{" "}
@@ -894,24 +909,38 @@ export function ReportView({
 
   const identity = report.identity;
   const pools = identity.pools ?? [];
-  const measurable = pools.filter((p) => p.measurable_candidate);
-  const measuredPool = measurable[0] ?? null;
-  // Never attach an unrelated observation to the selected pool. The
-  // pool address is the join key; no positional fallback is safe.
-  const measuredObs = measuredPool
-    ? report.liquidity_observations.find((o) => o.pool === measuredPool.address) ?? null
-    : null;
-  const hasUsableMeasurement = Boolean(
-    measuredObs &&
-      !measuredObs.error &&
-      measuredObs.classification &&
-      measuredObs.classification !== "UNAVAILABLE" &&
-      measuredObs.boundary_liquidity_usd !== null,
-  );
-  const market = report.market[0] ?? null;
+  // Candidate selection is not a successful measurement. Use a valid
+  // observation joined to its exact pool address for all downstream
+  // liquidity and market rendering.
+  const measuredPair = report.liquidity_observations
+    .map((observation) => ({
+      observation,
+      pool: pools.find(
+        (pool) =>
+          pool.address === observation.pool && pool.measurable_candidate,
+      ) ?? null,
+    }))
+    .find(
+      ({ observation, pool }) =>
+        pool !== null &&
+        !observation.error &&
+        Boolean(observation.classification) &&
+        observation.classification !== "UNAVAILABLE" &&
+        observation.boundary_liquidity_usd !== null,
+    );
+  const measuredPool = measuredPair?.pool ?? null;
+  const measuredObs = measuredPair?.observation ?? null;
+  const hasUsableMeasurement = measuredPair !== undefined;
+  const market = report.market.find((item) =>
+    measuredPool ? item.pool === measuredPool.address : false,
+  ) ?? null;
   const generatedAt = report.generated_at_utc;
-  const identifiedOnlyCount = pools.length - (measuredPool ? 1 : 0);
-
+  const measuredPoolAddresses = new Set(
+    measuredPair ? [measuredPair.pool.address] : [],
+  );
+  const identifiedOnlyCount = pools.filter(
+    (pool) => !measuredPoolAddresses.has(pool.address),
+  ).length;
   /* Findings, synthesised from the engine report (existing logic,
      unchanged in substance): identity, pool set, then one row per
      liquidity observation. */
