@@ -68,10 +68,11 @@ token identity, pool discovery and market intelligence.
   GROKTIMUS, boundary liquidity **$84,453.72 EXACT**. The worked example
   (JOB, 3 Dec 2026) measured boundary liquidity **$131,859.82 EXACT**,
   999 trades / **$53,796.66 PARTIAL** in its first 24 hours.
-- **Freeze:** the former global freeze guard is being removed following the
-  founder's 4 Dec 2026 decision — that removal is implemented and awaiting
-  merge, not yet deployed. Live investigations ran on the deployed app on
-  4 Dec 2026; the breaker above remains the cost control.
+- **Freeze:** the former global freeze guard was removed (merged 5 Dec 2026,
+  commit `d0475d3`) following the founder's 4 Dec 2026 decision — CoinGecko
+  is never deliberately blocked, frozen or disabled by Tailproof. Live
+  investigations ran on the deployed app on 4 Dec 2026; the breaker above
+  remains the cost control.
 
 Powered by CoinGecko (https://www.coingecko.com). CoinGecko-derived market
 data is attributed wherever it is shown; Solana evidence is labelled as
@@ -164,20 +165,20 @@ product work.
   modes, four-stage walkthrough, fixed worked-example links; autonomous-agent
   current-state mapping (WS0); bounded live verification (ABR, GROKTIMUS);
   identity-strip removal.
+- **5 Dec 2026:** WS1 durable task foundation merged (objective/task model,
+  13-state machine, durable queue, atomic claiming, leases, checkpoints,
+  recovery, idempotency; suite green, 1,184 passed, 1,187 with the
+  live-Postgres flag); WS4 provider resilience merged (freeze guard removed
+  — CoinGecko is never deliberately blocked, frozen or disabled; usage-cache
+  seeding from a persisted snapshot; Solana mint-facts continuation on
+  pool-discovery failure; "Powered by CoinGecko" attribution in stored
+  reports; stale freeze banner corrected).
 
 ## In progress — not yet shipped
 
-These are implemented and tested on branches, awaiting merge. They are not
-in the deployed app and not described as shipped anywhere above.
+The following workstreams are not in the deployed app and are not described
+as shipped anywhere above.
 
-- **WS1 — durable task foundation:** objective/task model, state machine,
-  durable queue, leases, checkpoints, recovery, idempotency. Branch
-  `feat/ws1-durable-tasks`, suite green (1,184 passed; 1,187 with the
-  live-Postgres flag). Merge approval pending.
-- **WS4 — provider resilience:** freeze-guard removal, usage-cache seeding,
-  Solana continuation (mint facts), CoinGecko attribution in stored reports.
-  Branch `fix/ws4-provider-resilience`. Merges after WS1 (rebase conflict in
-  `backend/main.py`, both sides additive).
 - **Future workstreams:** WS2 autonomous runtime, WS3 evidence and memory
   continuity, WS5 monitoring, WS6 web/Telegram/API/MCP integration, WS7
   evaluation and production verification. Monitoring, public API and MCP are
