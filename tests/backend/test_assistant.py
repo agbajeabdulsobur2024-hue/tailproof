@@ -360,7 +360,17 @@ def test_assistant_no_provider_recent_change_is_unknown(
 def test_assistant_no_provider_comparison_needs_second_investigation(
     client, monkeypatch
 ):
-    """Comparison is P1: no invented comparison from one report."""
+    """Comparison is P1: no invented comparison from one report —
+    but the one available report's findings are still quoted.
+
+    Early-return correction (4 Dec 2026): a comparison question
+    with one completed investigation in context used to return
+    only the refusal template with empty evidence refs,
+    discarding the report's substantive findings. Now the reply
+    states the second investigation is missing, refuses to
+    invent a comparison, AND quotes the available report with
+    its evidence refs.
+    """
     monkeypatch.setattr(
         "backend.assistant._load_provider", lambda: None
     )
@@ -377,6 +387,56 @@ def test_assistant_no_provider_comparison_needs_second_investigation(
     assert body["fallback"] is True
     assert "two completed investigations" in body["reply"]
     assert "will not invent a comparison" in body["reply"]
+    # The available report's findings are preserved, not discarded.
+    assert "999 trades" in body["reply"]
+    assert "131859.82" in body["reply"]
+    assert body["evidence_refs"]
+
+
+def test_assistant_no_provider_comparison_two_tokens_one_investigated(
+    client, monkeypatch
+):
+    """Genuine two-token comparison, one investigated: quote the
+    one report, state the second is unavailable, invent nothing.
+    """
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: None
+    )
+    record = _completed_investigation(client)
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": record["investigation_id"],
+            "message": f"Compare {JOB_MINT} with {OTHER_MINT}.",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is True
+    assert "two completed investigations" in body["reply"]
+    assert "will not invent a comparison" in body["reply"]
+    assert "999 trades" in body["reply"]
+    assert body["evidence_refs"]
+
+
+def test_assistant_no_provider_comparison_no_investigation(
+    client, monkeypatch
+):
+    """Incomplete comparison: no investigation in context, so there
+    is nothing to quote — and nothing is invented to fill the gap.
+    """
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: None
+    )
+    resp = client.post(
+        "/api/assistant",
+        json={"message": "Compare these two tokens."},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is True
+    assert "No investigation is in context" in body["reply"]
+    assert "999 trades" not in body["reply"]
     assert body["evidence_refs"] == []
 
 
