@@ -83,6 +83,7 @@ function parseCommand(raw: string, investigationId: string | null): CommandActio
 
   if (!second) {
     if (firstUpper === "MON") return { kind: "route", href: "/#recent" };
+    if (firstUpper === "HIST") return { kind: "route", href: "/history" };
     if (firstUpper === "HELP") return { kind: "route", href: "/#about" };
     if (FN_ANCHOR[firstUpper]) {
       if (!investigationId) {
@@ -104,9 +105,9 @@ function parseCommand(raw: string, investigationId: string | null): CommandActio
     );
   }
   const secondUpper = second.toUpperCase();
-  if (secondUpper === "MON" || secondUpper === "HELP") {
+  if (secondUpper === "MON" || secondUpper === "HIST" || secondUpper === "HELP") {
     return hint(
-      "MON and HELP are for the home screen. Type a mint with DES, MKT, POOL, LIQ, EVID or ASK to open a section.",
+      "MON, HIST and HELP are navigation commands. Type a mint with DES, MKT, POOL, LIQ, EVID or ASK to open a section.",
     );
   }
   if (!FN_ANCHOR[secondUpper]) {
@@ -352,6 +353,23 @@ function CommandBar() {
             recent
           </span>
         </Link>
+        {/* History link (WS3: the AppNav History-link idea, carried
+            into the terminal's own nav — no sidebar, D-33). Wears
+            amber on /history like an active function code. */}
+        <Link
+          href="/history"
+          aria-current={pathname === "/history" ? "page" : undefined}
+          className={
+            pathname === "/history"
+              ? "shrink-0 border-b-2 border-accent px-1.5 py-1 font-bold text-accent"
+              : "shrink-0 border-b-2 border-transparent px-1.5 py-1 text-fg-muted hover:text-fg"
+          }
+        >
+          HIST
+          <span className="ml-1.5 hidden font-normal normal-case text-fg-faint lg:inline">
+            history
+          </span>
+        </Link>
         <Link
           href="/#about"
           className="shrink-0 border-b-2 border-transparent px-1.5 py-1 text-fg-muted hover:text-fg"
@@ -436,7 +454,9 @@ function MobileNav() {
         : hash === "#about"
           ? "About"
           : "Investigate"
-      : null;
+      : pathname === "/history"
+        ? "History"
+        : null;
   return (
     <nav
       className="fixed inset-x-0 bottom-0 z-40 flex items-stretch justify-around border-t border-line bg-surface-2 pb-[env(safe-area-inset-bottom)] md:hidden"
@@ -445,6 +465,7 @@ function MobileNav() {
       {[
         { href: "/", label: "Investigate" },
         { href: "/#recent", label: "Recent" },
+        { href: "/history", label: "History" },
         { href: "/#about", label: "About" },
       ].map(({ href, label }) => {
         const active = mobileActive === label;
@@ -476,6 +497,7 @@ function MobileNavFallback() {
       {[
         { href: "/", label: "Investigate" },
         { href: "/#recent", label: "Recent" },
+        { href: "/history", label: "History" },
         { href: "/#about", label: "About" },
       ].map(({ href, label }) => (
         <Link
