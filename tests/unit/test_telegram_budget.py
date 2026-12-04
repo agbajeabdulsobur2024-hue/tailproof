@@ -215,3 +215,104 @@ def test_adapter_delegates_to_real_circuit_breaker(monkeypatch):
     assert config.telegram_bot_token_configured is True
     # The value itself is never on the config object.
     assert not hasattr(config, "telegram_bot_token")
+
+
+# -- API /health as the source of truth (BRK-2026-12-04-01) --------------
+
+
+class _FakeBackend:
+    """Minimal backend client stub: health() returns a fixed payload."""
+
+    def __init__(self, payload=None, *, raises=False):
+        self.payload = payload
+        self.raises = raises
+
+    def health(self):
+        if self.raises:
+            raise RuntimeError("backend down")
+        return self.payload
+
+
+def test_gate_reads_usage_from_api_health():
+    # The worker's own process never populates the in-process usage
+    # cache, so the gate reads the API's /health instead.
+    backend = _FakeBackend(
+        {"status": "ok", "coingecko": {"used": 5714, "limit": 500000}}
+    )
+    result = check_global_budget(None, backend=backend)
+    assert result == {
+        "allowed": True,
+        "used": 5714,
+        "limit": 500000,
+        "reason": (
+            "CoinGecko usage 5714/500000 is below 90% of the "
+            "monthly allowance."
+        ),
+    }
+
+
+def test_gate_refuses_when_api_health_reports_unknown_usage():
+    for payload in (
+        {"status": "ok", "coingecko": {"used": None, "limit": 500000}},
+        {"status": "ok"},
+    ):
+        backend = _FakeBackend(payload)
+        result = check_global_budget(None, backend=backend)
+        assert result["allowed"] is False
+        assert result["used"] is None
+        assert result["reason"] == "budget_unavailable"
+
+
+def test_gate_refuses_when_api_health_reports_exhausted_usage():
+    backend = _FakeBackend(
+        {"status": "ok", "coingecko": {"used": 480000, "limit": 500000}}
+    )
+    result = check_global_budget(None, backend=backend)
+    assert result["allowed"] is False
+    assert "90%" in result["reason"]
+
+
+def test_gate_refuses_when_api_health_fails():
+    backend = _FakeBackend(raises=True)
+    result = check_global_budget(None, backend=backend)
+    assert result["allowed"] is False
+    assert result["used"] is None
+    assert result["reason"] == "budget_unavailable"
+
+
+def test_gate_without_backend_refuses_when_in_process_cache_empty(monkeypatch):
+    # Documents the worker-process gap: without a backend client
+    # the in-process check applies, and the worker's process never
+    # populates its usage cache — so the gate refuses. The worker
+    # must pass its BackendClient (see the /health tests above).
+    from backend import circuit_breaker
+    from backend.engine import _key_cache, _key_cache_lock
+
+    _install(monkeypatch, circuit_breaker)
+    with _key_cache_lock:
+        _key_cache["value"] = None
+        _key_cache["at"] = 0.0
+    try:
+        result = check_global_budget(None)
+    finally:
+        with _key_cache_lock:
+            _key_cache["value"] = None
+            _key_cache["at"] = 0.0
+    assert result["allowed"] is False
+    assert result["used"] is None
+
+
+def test_gate_investigation_allows_with_known_api_usage():
+    backend = _FakeBackend(
+        {"status": "ok", "coingecko": {"used": 5714, "limit": 500000}}
+    )
+    allowed, refusal = gate_investigation(999111, None, backend=backend)
+    assert allowed is True
+    assert refusal is None
+
+
+def test_gate_investigation_refuses_with_unknown_api_usage():
+    backend = _FakeBackend({"status": "ok"})
+    allowed, refusal = gate_investigation(999112, None, backend=backend)
+    assert allowed is False
+    assert "budget is unavailable" in refusal

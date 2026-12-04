@@ -35,6 +35,16 @@ Fallback behaviour while the module is absent:
   tap. The earlier divergence (breaker allowed, Telegram
   refused) is closed by the founder decision and 65330b1
   (register TEL-2026-12-04-02).
+
+  Production note (BRK-2026-12-04-01): the worker's own
+  process never populates the in-process usage cache, so the
+  in-process check would refuse EVERY investigation, even when
+  usage is known and fine. In production the worker passes its
+  BackendClient to ``check_global_budget`` /
+  ``gate_investigation``, which read the API's /health
+  (cached-only, no live /key call) as the source of truth for
+  usage. The in-process path remains for unit tests and the
+  no-API case.
 - Per-chat rate: an in-memory sliding-window limiter with the
   same contract, so per-chat abuse control works without the
   Tier 1 module. Once ``circuit_breaker`` exists, delegation
@@ -148,17 +158,75 @@ def reset_fallback_rate_limits() -> None:
 
 # -- adapter ---------------------------------------------------------------
 
-def check_global_budget(config) -> dict:
+def check_global_budget(config, *, backend=None) -> dict:
     """Global CoinGecko budget check via the Tier 1 contract.
 
-    Returns ``{"allowed", "used", "limit", "reason"}``. When the
-    circuit-breaker module is absent, or when it reports usage as
-    UNKNOWN (``used`` is None), the check refuses
+    Returns ``{"allowed", "used", "limit", "reason"}``.
+
+    When a backend client is given (the Telegram worker's
+    ``BackendClient``), the API's /health is the source of
+    truth for usage: the worker's own process has no live usage
+    source — its in-process ``_key_cache`` is never populated,
+    so the in-process check would refuse EVERY investigation,
+    even when usage is known and fine. /health is cached-only
+    (no live /key call by default), so consulting it costs no
+    CoinGecko credits. A /health failure refuses (fail closed:
+    an unverifiable budget must not become an open tap).
+
+    Without a backend client, falls back to the in-process
+    check (unit tests and the no-API path). When the
+    circuit-breaker module is absent, or when it reports usage
+    as UNKNOWN (``used`` is None), the check refuses
     (``allowed: False``, ``reason: "budget_unavailable"``) — the
     Telegram worker never spends allowance it cannot see. This
     matches the breaker's own refuse-on-unknown policy (see the
     module docstring).
     """
+    if backend is not None:
+        try:
+            payload = backend.health()
+        except Exception:  # noqa: BLE001 - fail closed on any health failure
+            return {
+                "allowed": False,
+                "used": None,
+                "limit": COINGECKO_MONTHLY_LIMIT,
+                "reason": "budget_unavailable",
+            }
+        coingecko = (payload or {}).get("coingecko") or {}
+        used = coingecko.get("used")
+        limit = coingecko.get("limit") or COINGECKO_MONTHLY_LIMIT
+        if used is None:
+            return {
+                "allowed": False,
+                "used": None,
+                "limit": limit,
+                "reason": "budget_unavailable",
+            }
+        module = _load_circuit_breaker()
+        fraction = (
+            getattr(module, "BUDGET_REFUSE_FRACTION", 0.90)
+            if module is not None
+            else 0.90
+        )
+        if used >= fraction * limit:
+            return {
+                "allowed": False,
+                "used": used,
+                "limit": limit,
+                "reason": (
+                    "CoinGecko usage is at or above 90% of the monthly "
+                    f"allowance ({used}/{limit}); new spend is refused."
+                ),
+            }
+        return {
+            "allowed": True,
+            "used": used,
+            "limit": limit,
+            "reason": (
+                f"CoinGecko usage {used}/{limit} is below 90% of the "
+                "monthly allowance."
+            ),
+        }
     module = _load_circuit_breaker()
     if module is None:
         return {
@@ -252,14 +320,19 @@ def check_channel_rate(
     return _fallback_check_caller_rate(caller_key, limit_per_hour)
 
 
-def gate_investigation(chat_id: int, config) -> tuple[bool, str | None]:
+def gate_investigation(
+    chat_id: int, config, *, backend=None
+) -> tuple[bool, str | None]:
     """Gate one new investigation for a chat.
 
     Returns ``(allowed, refusal_message)``. The global budget is
     checked first, then the per-chat rate. A refusal message is
-    plain language for the user, never a bare error code.
+    plain language for the user, never a bare error code. When a
+    backend client is given, the global budget is read from the
+    API's /health (see :func:`check_global_budget`); without
+    one, the in-process check applies.
     """
-    budget = check_global_budget(config)
+    budget = check_global_budget(config, backend=backend)
     if not budget["allowed"]:
         if budget["reason"] == "budget_unavailable":
             return False, (

@@ -41,7 +41,12 @@ from backend.config import BackendConfig
 from backend.main import create_app
 from backend.store import MemoryStore
 from backend.telegram.bot_api import BotApi
-from backend.telegram.worker import BackendClient, TelegramWorker
+from backend.telegram.worker import (
+    BackendClient,
+    BackendError,
+    BudgetRefusedError,
+    TelegramWorker,
+)
 from test_telegram_routing import FakeTransport
 
 ORIGIN = "https://tailproof.example"
@@ -183,6 +188,39 @@ def test_full_conversation_against_real_api(live):
         assert resp.status_code == 200
         entries = resp.json()["entries"]
         assert len(entries) >= 2, entries
+
+
+def test_backend_client_investigate_maps_budget_refusal_to_typed_error():
+    """BRK-2026-12-04-01: a 503 whose detail starts with
+    "CoinGecko usage" is the breaker's refusal, not a generic
+    backend failure — the worker answers honestly from it."""
+
+    def request(method, path, payload):
+        assert (method, path) == ("POST", "/api/investigate")
+        return 503, {
+            "detail": "CoinGecko usage unknown: no fresh cached value exists."
+        }
+
+    client = BackendClient("http://testserver", request_fn=request)
+    with pytest.raises(BudgetRefusedError, match="CoinGecko usage unknown"):
+        client.investigate(MINT_A)
+
+
+def test_backend_client_investigate_other_503_is_generic_error():
+    def request(method, path, payload):
+        return 503, {"detail": "store unavailable"}
+
+    client = BackendClient("http://testserver", request_fn=request)
+    with pytest.raises(BackendError, match="/api/investigate returned 503"):
+        client.investigate(MINT_A)
+
+
+def test_backend_client_investigate_returns_id_on_202():
+    def request(method, path, payload):
+        return 202, {"investigation_id": "abc123", "status": "running"}
+
+    client = BackendClient("http://testserver", request_fn=request)
+    assert client.investigate(MINT_A) == "abc123"
 
 
 def test_backend_client_prepends_http_when_base_has_no_scheme(monkeypatch):

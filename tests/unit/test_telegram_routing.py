@@ -50,7 +50,10 @@ class FakeBackend:
         self._next = 0
 
     def health(self):
-        return {"status": "ok"}
+        # The worker's budget gate reads usage from the API's
+        # /health (BRK-2026-12-04-01): a known usage below the
+        # 90% breaker threshold, so happy-path tests are allowed.
+        return {"status": "ok", "coingecko": {"used": 100, "limit": 500000}}
 
     def investigate(self, mint):
         self.investigate_calls.append(mint)
@@ -187,29 +190,38 @@ def test_investigate_happy_path_sends_summary(worker_env):
     assert session["current_investigation_id"] == "inv1"
 
 
-def test_investigate_refused_when_budget_denied(worker_env, breaker, monkeypatch):
+def test_investigate_refused_when_budget_denied(worker_env):
+    # BRK-2026-12-04-01: the gate reads the API's /health, not the
+    # in-process breaker — an exhausted usage there refuses.
     worker, transport, backend, _ = worker_env
-    breaker.budget_allowed = False
+    backend.health = lambda: {
+        "status": "ok",
+        "coingecko": {"used": 480000, "limit": 500000},
+    }
     worker.handle_update(_message(111, f"/investigate {MINT}"))
     assert "monthly allowance" in transport.sent[0]
     assert backend.investigate_calls == []
 
 
-def test_investigate_refused_when_budget_unknown(monkeypatch):
-    # No circuit-breaker module at all: budget unknown → refuse.
-    from backend.telegram import budget as budget_module
-
-    monkeypatch.setattr(budget_module, "_load_circuit_breaker", lambda: None)
+def test_investigate_refused_when_budget_unknown():
+    # BRK-2026-12-04-01: the gate reads the API's /health as the
+    # source of truth. When /health carries no known usage, the
+    # gate refuses before any backend call — the API's own 503 is
+    # only the race backstop. (The in-process no-module path is
+    # covered at the adapter level in test_telegram_budget.py.)
     transport = FakeTransport()
+    backend = FakeBackend()
+    backend.health = lambda: {"status": "ok"}  # no coingecko block
     worker = TelegramWorker(
         BotApi("fake-token", request_fn=transport),
-        FakeBackend(),
+        backend,
         MemoryStore(),
         frontend_origin=ORIGIN,
         config=None,
     )
     worker.handle_update(_message(111, f"/investigate {MINT}"))
     assert "budget is unavailable" in transport.sent[0]
+    assert backend.investigate_calls == []
 
 
 def test_followup_routes_to_assistant_with_chat_session(worker_env):
