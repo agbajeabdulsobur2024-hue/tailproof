@@ -44,6 +44,7 @@ export function RecentInvestigations({
   /** Backend 503 detail when the store is down; generic text otherwise. */
   unavailableDetail?: string | null;
 }) {
+  const hasItems = !unavailable && items !== null && items.length > 0;
   return (
     <section id="recent" aria-label="Recent investigations" className="scroll-mt-20">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -99,6 +100,16 @@ export function RecentInvestigations({
             </li>
           ))}
         </ul>
+      )}
+      {hasItems && (
+        <p className="mt-4">
+          <Link
+            href="/history"
+            className="text-accent underline-offset-4 hover:underline"
+          >
+            See all recent investigations →
+          </Link>
+        </p>
       )}
     </section>
   );

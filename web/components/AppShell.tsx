@@ -7,39 +7,37 @@ import { usePathname } from "next/navigation";
 /**
  * Clean site header (approved research-led redesign, PROPOSAL.md /
  * home-desktop.html + workspace-desktop.html): wordmark "TAILPROOF."
- * + Investigate / Recent / History / About. No command line, no
- * function codes, no clock, no investigation-id chip. The header is
- * static (prototype), not sticky; the D-33 obsidian ground + amber
- * accent come from the body's layered background (globals.css) and
- * the design tokens — the shell root is transparent so that
- * background shows through.
+ * + Investigate / Recent / About — exactly the prototype's nav, no
+ * History item. No command line, no function codes, no clock, no
+ * investigation-id chip. The header is static (prototype), not
+ * sticky; the D-33 obsidian ground + amber accent come from the
+ * body's layered background (globals.css) and the design tokens —
+ * the shell root is transparent so that background shows through.
  *
- * History is in the header although the prototype's nav lists only
- * Investigate / Recent / About: the shipped /history page has no
- * other desktop link (the Recent section does not link to it), so
- * dropping it would strand the route on desktop. The mobile bottom
- * nav already lists the same four items.
+ * The /history page stays reachable from the home page's Recent
+ * section ("See all recent investigations →"), the prototype's own
+ * pattern — so no nav item is needed for it. The mobile bottom nav
+ * lists the same three items.
  *
  * Active state follows the pathname + hash: Investigate is active on
- * / and on investigation/compare routes, Recent on /#recent, History
- * on /history, About on /#about. The header reads the URL, so it
- * lives behind a Suspense boundary (same pattern as the footer and
- * the mobile nav).
+ * / and on investigation/compare routes, Recent on /#recent, About
+ * on /#about. On /history no item is active. The header reads the
+ * URL, so it lives behind a Suspense boundary (same pattern as the
+ * footer and the mobile nav).
  */
 
 const NAV_ITEMS = [
   { href: "/", label: "Investigate", key: "investigate" },
   { href: "/#recent", label: "Recent", key: "recent" },
-  { href: "/history", label: "History", key: "history" },
   { href: "/#about", label: "About", key: "about" },
 ] as const;
 
 type NavKey = (typeof NAV_ITEMS)[number]["key"];
 
-function activeNav(pathname: string | null, hash: string): NavKey {
+function activeNav(pathname: string | null, hash: string): NavKey | null {
   if (hash === "#recent") return "recent";
   if (hash === "#about") return "about";
-  if (pathname === "/history") return "history";
+  if (pathname === "/history") return null;
   return "investigate";
 }
 
@@ -158,7 +156,7 @@ function ShellFooterFallback() {
  *  + aria-current. Reads pathname + hash, so it renders behind a
  *  Suspense boundary like the footer.
  *
- *  360px fix (handover known defect): the four links are flex-1,
+ *  360px fix (handover known defect): the three links are flex-1,
  *  and a flex item's min-width:auto floor is its mono label's
  *  min-content width — on a narrow viewport (or a wider fallback
  *  mono, or scaled text) the row's floor exceeded the viewport and
@@ -182,9 +180,7 @@ function MobileNav() {
         : hash === "#about"
           ? "About"
           : "Investigate"
-      : pathname === "/history"
-        ? "History"
-        : null;
+      : null;
   return (
     <nav
       className="fixed inset-x-0 bottom-0 z-40 flex w-full items-stretch justify-around overflow-hidden border-t border-line bg-surface-2 pb-[env(safe-area-inset-bottom)] md:hidden"
@@ -193,7 +189,6 @@ function MobileNav() {
       {[
         { href: "/", label: "Investigate" },
         { href: "/#recent", label: "Recent" },
-        { href: "/history", label: "History" },
         { href: "/#about", label: "About" },
       ].map(({ href, label }) => {
         const active = mobileActive === label;
@@ -225,7 +220,6 @@ function MobileNavFallback() {
       {[
         { href: "/", label: "Investigate" },
         { href: "/#recent", label: "Recent" },
-        { href: "/history", label: "History" },
         { href: "/#about", label: "About" },
       ].map(({ href, label }) => (
         <Link
