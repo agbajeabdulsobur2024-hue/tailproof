@@ -768,10 +768,20 @@ export function PoolComparisonChart({
                   </span>
                 </span>
                 <span className="flex items-center gap-2">
-                  {measuredObs?.classification === "EXACT" ? (
-                    <Badge variant="accent">EXACT</Badge>
-                  ) : measuredObs?.classification ? (
-                    <Badge variant="default">{measuredObs.classification}</Badge>
+                  {measuredObs?.classification ? (
+                    <Badge
+                      variant={
+                        measuredObs.classification === "EXACT"
+                          ? "accent"
+                          : measuredObs.classification === "PARTIAL"
+                            ? "warn"
+                            : measuredObs.classification === "APPROXIMATE"
+                              ? "outline"
+                              : "muted"
+                      }
+                    >
+                      {measuredObs.classification}
+                    </Badge>
                   ) : (
                     <Badge variant="muted">UNKNOWN</Badge>
                   )}
