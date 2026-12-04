@@ -98,12 +98,18 @@ price history. Current reserve is not promoted as liquidity.
 
 - Source-level review and GitHub diff inspection: completed.
 - Backend/API/evidence-model changes: none.
-- TypeScript, ESLint, Next.js production build: **not run in this
-  environment**. The repository has no checked-in GitHub Actions
-  workflow to execute these checks remotely.
-- Browser acceptance at desktop/mobile breakpoints: **not run**.
-  The existing browser acceptance script remains the required
-  follow-up gate.
+- TypeScript (`npx tsc --noEmit`): **PASS**.
+- ESLint (`npm run lint`): **PASS**.
+- Next.js production build (`npm run build`): **PASS**.
+- GitHub Actions run 47376286979 on the merged branch commit: **SUCCESS**.
+- `npm ci` completed from the committed lockfile.
+- Browser acceptance at desktop/mobile breakpoints: **NOT RUN**. No
+  browser/e2e acceptance script or test suite is checked into this
+  repository; the earlier 40/40 result applies to the then-current
+  `main` commit, not this complete branch.
+- No backend, API contract, engine, evidence-classification, verdict,
+  credential, or deployment changes were made.
 
-Do not merge or deploy this branch until the frontend build, lint,
-and browser acceptance pass have been run against the exact branch.
+Keep this PR in draft until the eight responsive states are inspected
+in a real browser at desktop and mobile widths, Understand/Verify
+state preservation is confirmed, and evidence links are exercised.
