@@ -99,6 +99,7 @@ export function InvestigationWorkspace({
       (o) =>
         candidates.some((p) => p.address === o.pool) &&
         !o.error &&
+        Boolean(o.classification) &&
         o.classification !== "UNAVAILABLE" &&
         o.boundary_liquidity_usd !== null,
     ).length;
