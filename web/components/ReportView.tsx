@@ -933,16 +933,19 @@ export function ReportView({
   const measuredPool = measuredPair?.pool ?? null;
   const measuredObs = measuredPair?.observation ?? null;
   const hasUsableMeasurement = measuredPair !== undefined;
-  const selectedCandidate = measuredPool ?? pools.find((pool) => pool.measurable_candidate) ?? null;
+  const selectedCandidate = pools.find((pool) => pool.measurable_candidate) ?? null;
+  const selectedCandidateObservation = selectedCandidate
+    ? report.liquidity_observations.find((observation) => observation.pool === selectedCandidate.address) ?? null
+    : null;
   const market = report.market.find((item) =>
     selectedCandidate ? item.pool === selectedCandidate.address : false,
   ) ?? null;
   const generatedAt = report.generated_at_utc;
-  const measuredPoolAddresses = new Set(
-    measuredPair?.pool ? [measuredPair.pool.address] : [],
+  const selectedCandidateAddresses = new Set(
+    selectedCandidate ? [selectedCandidate.address] : [],
   );
   const identifiedOnlyCount = pools.filter(
-    (pool) => !measuredPoolAddresses.has(pool.address),
+    (pool) => !selectedCandidateAddresses.has(pool.address),
   ).length;
   /* Findings, synthesised from the engine report (existing logic,
      unchanged in substance): identity, pool set, then one row per
@@ -1337,8 +1340,8 @@ export function ReportView({
 
         <PoolComparisonChart
           pools={pools}
-          measured={measuredPool}
-          measuredObs={measuredObs}
+          measured={selectedCandidate}
+          measuredObs={selectedCandidateObservation}
           generatedAt={generatedAt}
           onSelectPool={onSelectPool}
         />
@@ -1405,7 +1408,7 @@ export function ReportView({
         {market ? (
           <>
             <p className="text-sm leading-relaxed text-fg-muted">
-              On the measured pool, in its first 24 hours (
+              {measuredPool ? "On the measured pool" : "On the selected pool candidate"}, in its first 24 hours (
               <span title={`${formatUtc(market.from_iso)} → ${formatUtc(market.to_iso)}`}>
                 {formatUtcShort(market.from_iso)} →{" "}
                 {formatUtcShort(market.to_iso)}
