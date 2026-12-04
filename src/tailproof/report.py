@@ -202,6 +202,16 @@ class LiquidityObservation:
     unknown_event_count: int | None = None
     error: str | None = None
     evidence_refs: list[str] = field(default_factory=list)
+    # On-chain locators (BEI-2026-12-04-01): the boundary slot,
+    # block time, and vault addresses used to be dropped from the
+    # report JSON — they survived only inside the stored raw-tx
+    # file in the evidence store, so the UI/AI could not show or
+    # link them. They are carried here now (None when the
+    # measurement failed or the RPC did not return them).
+    boundary_slot: int | None = None
+    boundary_block_time: int | None = None
+    sol_vault: str | None = None
+    token_vault: str | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -223,6 +233,10 @@ class LiquidityObservation:
             "unknown_event_count": self.unknown_event_count,
             "error": self.error,
             "evidence_refs": list(self.evidence_refs),
+            "boundary_slot": self.boundary_slot,
+            "boundary_block_time": self.boundary_block_time,
+            "sol_vault": self.sol_vault,
+            "token_vault": self.token_vault,
         }
 
 
@@ -811,6 +825,132 @@ def build_report(
     lines.extend(findings)
     lines.append("")
 
+    # Structured findings (BEI-2026-12-04-01): the §6 findings above
+    # exist only as Markdown strings. The assistant fallback and the
+    # Understand/Verify experience need them as data — same label,
+    # subject, text, and evidence refs — so both modes can show
+    # identical findings from the report JSON instead of re-parsing
+    # prose. Built from the same inputs as the §6 lines above (same
+    # branches, same values); a test asserts the two agree in count
+    # and label order so they cannot drift silently. The evidence
+    # refs are the real refs where they exist (observation refs,
+    # pool addresses); the identity finding's evidence is the
+    # CoinGecko token→pools response, which is not stored as a file,
+    # so its refs list is empty and the text names the source.
+    structured_findings: list[dict] = []
+    if resolution.confidence is Confidence.UNRESOLVED:
+        structured_findings.append({
+            "label": "UNKNOWN",
+            "subject": "token identity",
+            "text": (
+                "the mint could not be resolved to a single token "
+                "with attested pools."
+            ),
+            "evidence_refs": [],
+            "limitation": "no downstream conclusion is possible.",
+        })
+    else:
+        structured_findings.append({
+            "label": "VERIFIED",
+            "subject": "token identity (mint)",
+            "text": (
+                "the mint address is the token's identity, with "
+                f"{len(resolution.base_side_pools)} base-side pool(s) "
+                "returned by CoinGecko."
+            ),
+            "evidence_refs": [],
+            "limitation": "name/symbol matching is not identity proof.",
+        })
+        # C4 F2: the originality question is a separate finding from
+        # the identity fact — the mint IS the token (verified), but
+        # whether it is the original rather than a copycat is capped
+        # at MEDIUM with no creation signature (unknown).
+        confidence = (
+            resolution.confidence.value
+            if resolution.confidence
+            else "UNKNOWN"
+        )
+        structured_findings.append({
+            "label": "UNKNOWN",
+            "subject": (
+                "whether this mint is the original token or a copycat"
+            ),
+            "text": (
+                f"confidence {confidence}; it is capped at MEDIUM "
+                "because no creation signature was available, so "
+                "originality cannot be verified from the available "
+                "evidence. No originality claim is made."
+            ),
+            "evidence_refs": [],
+            "limitation": None,
+        })
+    if resolution.pools:
+        structured_findings.append({
+            "label": "OBSERVED",
+            "subject": "pool set",
+            "text": (
+                f"{len(resolution.pools)} pool(s) discovered, of which "
+                f"{len(resolution.measurable_candidates)} are D-19 "
+                "measurable candidates."
+            ),
+            "evidence_refs": [p.address for p in resolution.pools],
+            "limitation": (
+                "the search is provider-bounded; an incomplete search "
+                "is not proof no other pools exist."
+            ),
+        })
+    for obs in observations:
+        if obs.error:
+            structured_findings.append({
+                "label": "UNKNOWN",
+                "subject": f"liquidity for {obs.pool}",
+                "text": (
+                    f"the measurement failed ({obs.error}). No "
+                    "liquidity figure is reported for this pool."
+                ),
+                "evidence_refs": [],
+                "limitation": None,
+            })
+        elif obs.classification == "EXACT":
+            structured_findings.append({
+                "label": "VERIFIED",
+                "subject": f"boundary liquidity for {obs.pool}",
+                "text": (
+                    f"{obs.boundary_liquidity_usd} USD at the boundary "
+                    f"transaction {obs.boundary_tx_hash}, classified "
+                    f"EXACT under rules {obs.classification_version}."
+                ),
+                "evidence_refs": list(obs.evidence_refs),
+                "limitation": (
+                    "the boundary balance is the liquidity seconds "
+                    "before T as verified by the intervening walk; it "
+                    "is a measurement, not a safety claim."
+                ),
+            })
+        else:
+            structured_findings.append({
+                "label": "OBSERVED",
+                "subject": f"boundary liquidity for {obs.pool}",
+                "text": (
+                    f"{obs.boundary_liquidity_usd or 'UNKNOWN'} USD at "
+                    f"{obs.boundary_tx_hash or 'no boundary trade'}, "
+                    f"classified {obs.classification or 'UNCLASSIFIED'}."
+                ),
+                "evidence_refs": list(obs.evidence_refs),
+                "limitation": (
+                    "a non-EXACT measurement cannot support a "
+                    "conclusion beyond insufficient evidence."
+                ),
+            })
+    if not structured_findings:
+        structured_findings.append({
+            "label": "UNKNOWN",
+            "subject": "no findings",
+            "text": "nothing was established.",
+            "evidence_refs": [],
+            "limitation": None,
+        })
+
     # 7. Unknowns and limitations
     lines.append("## 7. Unknowns and limitations")
     lines.append("")
@@ -989,6 +1129,7 @@ def build_report(
         "identity": resolution.to_dict(),
         "market": [s.to_dict() for s in market_summaries],
         "liquidity_observations": [o.to_dict() for o in observations],
+        "findings": structured_findings,
         "errors": errors,
         "evidence_entries": evidence_entries,
     }

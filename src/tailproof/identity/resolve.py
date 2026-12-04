@@ -49,6 +49,7 @@ from .lineage import (
     PoolRecord,
     TokenRecord,
     assess_confidence,
+    validate_mint_address,
 )
 
 __all__ = [
@@ -209,6 +210,11 @@ class TokenResolution:
     token_lookup_error: str | None = None
     pools_error: str | None = None
     pools_complete: bool = True
+    # Pages the provider returned while discovering pools (None when
+    # discovery failed before any page). The client computes it; the
+    # resolver used to drop it, so coverage could only be stated in
+    # report wording, never in data (BEI-2026-12-04-01).
+    pages_fetched: int | None = None
 
     @property
     def confidence(self) -> Confidence | None:
@@ -226,6 +232,27 @@ class TokenResolution:
     def measurable_candidates(self) -> list[DiscoveredPool]:
         return [p for p in self.pools if p.measurable_candidate]
 
+    @property
+    def base_side_count(self) -> int:
+        return len(self.base_side_pools)
+
+    @property
+    def quote_side_count(self) -> int:
+        return len(self.quote_side_pools)
+
+    @property
+    def measurable_count(self) -> int:
+        return len(self.measurable_candidates)
+
+    @property
+    def identified_only_count(self) -> int:
+        """Pools discovered but never measured (len − measurable).
+
+        Consumers used to recompute this from the pool list; the
+        aggregate now travels in the data so coverage is explicit.
+        """
+        return len(self.pools) - len(self.measurable_candidates)
+
     def to_dict(self) -> dict:
         return {
             "mint": self.mint,
@@ -236,6 +263,11 @@ class TokenResolution:
                 self.record.confidence.value if self.record.confidence else None
             ),
             "pools": [p.to_dict() for p in self.pools],
+            "base_side_count": self.base_side_count,
+            "quote_side_count": self.quote_side_count,
+            "measurable_count": self.measurable_count,
+            "identified_only_count": self.identified_only_count,
+            "pages_fetched": self.pages_fetched,
             "launchpad_hint": self.launchpad_hint,
             "launchpad_note": self.launchpad_note,
             "token_lookup_error": self.token_lookup_error,
@@ -279,7 +311,11 @@ def resolve_token(
     """
     if not isinstance(mint, str) or not mint.strip():
         raise ValueError("mint must be a non-empty token address")
-    mint = mint.strip()
+    # Full base58/length validation (BEI-2026-12-04-01): the resolver
+    # used to accept any non-empty string and let a malformed mint
+    # reach CoinGecko as a 400/404. check_mint validates first, but
+    # any direct caller bypassed it.
+    mint = validate_mint_address(mint)
 
     name: str | None = None
     symbol: str | None = None
@@ -300,6 +336,7 @@ def resolve_token(
     pools: list[DiscoveredPool] = []
     pools_error: str | None = None
     pools_complete = True
+    pages_fetched: int | None = None
     try:
         result: TokenPoolsResult = client.get_token_pools(
             mint, network=network, max_pages=max_pool_pages
@@ -311,6 +348,7 @@ def resolve_token(
         pools.sort(key=lambda p: (p.pool_created_at is None,
                                   p.pool_created_at or ""))
         pools_complete = result.complete
+        pages_fetched = result.pages_fetched
     except (CoinGeckoError, ValueError) as exc:
         logger.warning(
             "pool discovery failed for mint %s: %s", mint, exc,
@@ -345,4 +383,5 @@ def resolve_token(
         token_lookup_error=token_error,
         pools_error=pools_error,
         pools_complete=pools_complete,
+        pages_fetched=pages_fetched,
     )

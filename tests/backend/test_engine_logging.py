@@ -39,6 +39,12 @@ def _stub_engine(monkeypatch, progress_lines):
             ),
             selected_pool=SimpleNamespace(address="PoolAddr111111111111"),
             evidence_entries=[],
+            # run_investigation propagates the engine's own status
+            # (BEI-2026-12-04-01): the stub must carry it, plus the
+            # report file refs, like a real CheckOutcome.
+            status="completed",
+            exit_code=0,
+            report_entries=[],
         )
 
     monkeypatch.setattr(engine_mod, "check_mint", _fake_check_mint)
@@ -66,6 +72,10 @@ def test_run_investigation_logs_engine_progress(
     tmp_path, monkeypatch, caplog
 ):
     """Each engine stage line reaches the server log with the mint."""
+    # Freeze guard (BEI-2026-12-04-01): run_investigation refuses
+    # unless live CoinGecko is explicitly allowed. This is an
+    # offline stubbed-engine test, so the test authorises it.
+    monkeypatch.setenv("TAILPROOF_ALLOW_LIVE_COINGECKO", "1")
     caplog.set_level(logging.INFO, logger="tailproof.backend")
     _stub_engine(monkeypatch, [
         "Resolving identity and discovering pools for test",

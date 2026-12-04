@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 
@@ -32,9 +33,44 @@ from tailproof.service import check_mint
 
 from .config import BackendConfig
 
-__all__ = ["get_coingecko_usage_live", "run_investigation"]
+__all__ = [
+    "CoinGeckoFrozenError",
+    "get_coingecko_usage_live",
+    "live_coingecko_allowed",
+    "run_investigation",
+]
 
 logger = logging.getLogger("tailproof.backend")
+
+# CoinGecko freeze (BEI-2026-12-04-01; founder directive 4 Dec 2026).
+# Live CoinGecko calls are refused by default. A run may proceed
+# only when TAILPROOF_ALLOW_LIVE_COINGECKO=1 is explicitly set —
+# lifting the freeze is a founder-authorised deployment change, not
+# a code default. The guard sits here, before any client is built,
+# so every engine entry point (API, assistant tool, CLI caller of
+# run_investigation) is covered by the same check; the check raises
+# before load_config/build_client, so a frozen attempt spends zero
+# calls and touches no provider.
+_ALLOW_LIVE_COINGECKO_ENV = "TAILPROOF_ALLOW_LIVE_COINGECKO"
+
+#: Plain-language kind carried when a run is refused while frozen.
+#: The API maps this exact exception to a plain-language record
+#: error (see backend/main.py _plain_investigation_error); the
+#: raw string never reaches the user.
+COINGECKO_FROZEN_MESSAGE = (
+    "Live investigations are paused while CoinGecko access is "
+    "frozen. Past investigations and their reports are still "
+    "available."
+)
+
+
+class CoinGeckoFrozenError(RuntimeError):
+    """Raised when a live investigation is attempted while frozen."""
+
+
+def live_coingecko_allowed() -> bool:
+    """True only when live CoinGecko calls are explicitly allowed."""
+    return os.environ.get(_ALLOW_LIVE_COINGECKO_ENV) == "1"
 
 _COINGECKO_LIMIT = 500_000
 _KEY_CACHE_TTL_S = 60.0
@@ -80,13 +116,18 @@ def run_investigation(
 ) -> dict:
     """Run one investigation through the shared engine.
 
-    Returns the investigation record fields (status ``completed``,
-    verdict, report Markdown + JSON, evidence entries, CoinGecko
-    calls this run). Raises ``ValueError`` for caller-input errors
-    (unknown or unmeasurable requested pool) and propagates engine
-    failures — the caller marks the investigation ``failed``.
-    The mint is validated by the API layer before this is called.
+    Returns the investigation record fields (status ``completed``
+    or ``could_not_run``, verdict, report Markdown + JSON, evidence
+    entries, CoinGecko calls this run). Raises ``ValueError`` for
+    caller-input errors (unknown or unmeasurable requested pool),
+    ``CoinGeckoFrozenError`` when live CoinGecko access is frozen,
+    and propagates engine failures — the caller marks the
+    investigation ``failed``. The mint is validated by the API
+    layer before this is called.
     """
+    # Freeze guard (BEI-2026-12-04-01): before any client is built.
+    if not live_coingecko_allowed():
+        raise CoinGeckoFrozenError(COINGECKO_FROZEN_MESSAGE)
     cfg = load_config()
     cg = build_client(accounting_path=config.accounting_path)
     rpc = SolanaRpcClient(cfg.solana_rpc_url)
@@ -121,13 +162,30 @@ def run_investigation(
     assert report is not None  # the engine always stores a report
     selected = outcome.selected_pool
     return {
-        "status": "completed",
+        # Propagate the engine's own status (BEI-2026-12-04-01):
+        # pool-discovery failure returns "could_not_run" from
+        # check_mint; hardcoding "completed" here used to report
+        # a check that could not run as completed. The record
+        # still carries the report (the engine writes one even
+        # when it could not run), so callers can show it.
+        "status": outcome.status,
+        "exit_code": outcome.exit_code,
         "pool": getattr(selected, "address", None) or pool,
         "verdict": report.verdict,
         "verdict_reason": report.verdict_reason,
         "report_markdown": report.markdown,
         "report": report.data,
         "evidence_entries": list(outcome.evidence_entries),
+        # Report file refs (BEI-2026-12-04-01): store_report's
+        # md+json entries used to stop at the evidence-dir ledger
+        # and never reach the stored record, so the record's
+        # evidence pointed at files with no reverse lookup. The
+        # record now carries them (filename, sha256, timestamp).
+        "report_entries": (
+            list(outcome.report_entries)
+            if outcome.report_entries is not None
+            else []
+        ),
         "coingecko_calls_this_run": calls_this_run,
         "error": None,
     }

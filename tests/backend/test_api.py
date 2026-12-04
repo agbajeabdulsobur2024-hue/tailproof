@@ -22,6 +22,12 @@ from backend.store import MemoryStore, new_investigation
 
 JOB_MINT = "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump"
 JOB_POOL = "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8"
+# Real JOB boundary tx (3 Dec 2026 live measurement). Test fakes that
+# assert the $131,859.82 figure must cite this hash, not a fabrication
+# (BEI-2026-12-04-01).
+JOB_BOUNDARY_TX = (
+    "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp"
+)
 
 
 def _fake_report(mint: str) -> dict:
@@ -58,14 +64,22 @@ def _fake_report(mint: str) -> dict:
                 "trade_count": 999,
                 "volume_usd": "53796.66",
                 "volume_complete": False,
-                "volume_data_quality": "PARTIAL",
+                # Real JOB value is "ok" ("PARTIAL" is not a real
+                # TradesResult value — BEI-2026-12-04-01). "ok" only
+                # means no trades were skipped for missing volume;
+                # completeness is carried by volume_complete=false.
+                "volume_data_quality": "ok",
             }
         ],
         "liquidity_observations": [
             {
                 "pool": JOB_POOL,
                 "token_mint": mint,
-                "boundary_tx_hash": "52uZBtUyRxXGtestboundarytxhash",
+                # Real JOB boundary tx (BEI-2026-12-04-01): the fake
+                # used a fabricated hash while asserting the real
+                # $131,859.82 figure. The fake is labelled fake by
+                # its report markdown; its refs must not be.
+                "boundary_tx_hash": JOB_BOUNDARY_TX,
                 "boundary_liquidity_usd": "131859.82",
                 "side_gap_pct": "1.45",
                 "classification": "EXACT",
@@ -77,7 +91,7 @@ def _fake_report(mint: str) -> dict:
                 "unknown_event_count": 0,
                 "error": None,
                 "evidence_refs": [
-                    "boundary tx 52uZBtUyRxXGtestboundarytxhash",
+                    f"boundary tx {JOB_BOUNDARY_TX}",
                     f"pool {JOB_POOL}",
                 ],
             }
