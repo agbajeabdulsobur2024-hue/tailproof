@@ -259,7 +259,7 @@ function Tag({
   tone,
   children,
 }: {
-  tone: "exact" | "partial" | "unknown";
+  tone: "exact" | "partial" | "approximate" | "unknown";
   children: ReactNode;
 }) {
   return (
@@ -269,7 +269,9 @@ function Tag({
           ? "font-mono text-xs font-semibold text-accent"
           : tone === "partial"
             ? "font-mono text-xs font-semibold text-warn"
-            : "font-mono text-xs font-semibold text-fg-faint"
+            : tone === "approximate"
+              ? "font-mono text-xs font-semibold text-fg-muted"
+              : "font-mono text-xs font-semibold text-fg-faint"
       }
     >
       {children}
@@ -310,10 +312,18 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
     measured && measured.liquidityUsd
       ? formatBoundaryLiquidity(measured.liquidityUsd, measured.classification)
       : null;
+  const liquidityTone =
+    measured?.classification === "EXACT"
+      ? "exact"
+      : measured?.classification === "PARTIAL"
+        ? "partial"
+        : measured?.classification === "APPROXIMATE"
+          ? "approximate"
+          : "unknown";
 
   const scopeParts: string[] = ["where the token trades"];
   if (data.tradeCount !== null) scopeParts.push("how much trading was measured");
-  if (measured) scopeParts.push("how much liquidity was measured in the one measurable pool");
+  if (measured) scopeParts.push("the selected pool’s boundary-liquidity measurement");
   const scope =
     scopeParts.length > 1
       ? `${scopeParts.slice(0, -1).join(", ")} and ${scopeParts[scopeParts.length - 1]}`
@@ -399,7 +409,7 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
                 ? ` created ${formatUtcShort(asUtcIso(measured.createdAt))}`
                 : ""}{" "}
               at <Mono>{liquidityFigure}</Mono>{" "}
-              <Tag tone="exact">{measured.classification ?? "Unknown"}</Tag>
+              <Tag tone={liquidityTone}>{measured.classification ?? "Unknown"}</Tag>
             </>
           ) : data.poolsSelectedForMeasurement > 0 ? (
             ": the selected candidate did not produce a usable classified figure — liquidity is unknown, not zero"
@@ -456,9 +466,9 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
         <>
           This is Tailproof&apos;s plain-language reading of the
           investigation. Every claim carries a label showing how solid
-          it is: EXACT means the figure passed the checks; PARTIAL
-          means it is a lower bound, not a complete total; UNKNOWN
-          means it was not established at all.
+          it is: EXACT means the figure passed the stated checks; PARTIAL
+          means the result is incomplete; APPROXIMATE means it is an
+          estimate; UNKNOWN means it was not established at all.
         </>
       ),
       whatDoes: (
@@ -473,7 +483,7 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
           {measured && liquidityFigure ? (
             <>
               Boundary liquidity is <Mono>{liquidityFigure}</Mono>,
-              marked <Tag tone="exact">{measured.classification ?? "EXACT"}</Tag>{" "}
+              marked <Tag tone={liquidityTone}>{measured.classification ?? "Unknown"}</Tag>{" "}
               (under rules {measured.rulesVersion ?? "unknown"}).{" "}
             </>
           ) : (
@@ -507,7 +517,7 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
           {measured && liquidityFigure ? (
             <>
               <Mono>{liquidityFigure}</Mono>{" "}
-              <Tag tone="exact">{measured.classification ?? "EXACT"}</Tag>{" "}
+              <Tag tone={liquidityTone}>{measured.classification ?? "Unknown"}</Tag>{" "}
               (on-chain) · verdict: no risk conclusion drawn
             </>
           ) : (
