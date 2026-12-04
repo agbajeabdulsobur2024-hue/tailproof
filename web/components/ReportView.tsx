@@ -1351,9 +1351,27 @@ export function ReportView({
 
         {measuredObs ? (
           <LiquidityObservationView obs={measuredObs} mode={mode} />
+        ) : selectedCandidateObservation ? (
+          <div className="space-y-2 border-y border-line py-3">
+            <p className="text-sm leading-relaxed text-fg-muted">
+              {selectedCandidateObservation.error
+                ? "The selected pool measurement attempt returned an error."
+                : selectedCandidateObservation.classification === "UNAVAILABLE"
+                  ? "The selected pool has an observation classified UNAVAILABLE."
+                  : "An observation exists for the selected pool, but it does not contain a usable classified boundary-liquidity figure."}
+              {" "}No liquidity amount is reported; missing or unusable evidence is not zero.
+            </p>
+            {selectedCandidateObservation.limitation ? (
+              <p className="text-xs leading-relaxed text-fg-faint">
+                {selectedCandidateObservation.limitation}
+              </p>
+            ) : null}
+          </div>
         ) : (
           <p className="text-sm text-fg-muted">
-            No liquidity measurement was performed in this check.
+            {selectedCandidate
+              ? "No liquidity observation was returned for the selected pool candidate."
+              : "No pool was selected for a liquidity measurement in this check."}
           </p>
         )}
 
