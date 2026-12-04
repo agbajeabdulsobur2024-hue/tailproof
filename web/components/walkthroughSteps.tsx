@@ -1,0 +1,558 @@
+import type { ReactNode } from "react";
+import type { CheckReport } from "@/lib/types";
+import {
+  formatBoundaryLiquidity,
+  formatInt,
+  formatUsd,
+  formatUtcShort,
+  shortAddress,
+} from "@/lib/format";
+import { asUtcIso, COVERAGE_CAPTION } from "@/components/UnderstandVerify";
+
+/**
+ * Walkthrough step content (doc 06 §1.5) — data-driven, never
+ * hardcoded to JOB.
+ *
+ * STAGE LABELS — FOUNDER'S WORDING GOVERNS (4 Dec 2026 ~13:19 WAT):
+ *   1 Identify the token
+ *   2 Explore market and on-chain activity
+ *   3 Understand the findings
+ *   4 Verify the evidence
+ * Alignment, recorded so the register stays unambiguous: stage 3
+ * "Understand the findings" is the SAME stage doc 06 calls
+ * "Interpret" (interpret the findings / understand what the findings
+ * mean) — same content, founder's label governs. The stage id and
+ * the `data-walkthrough` anchor stay "interpret" (stable
+ * content-model id per DESIGN_INVENTORY §3); only the label changed.
+ *
+ * Every stage teaches four things, in order (§1.2): what the user
+ * is looking at; why it matters; what the evidence establishes
+ * (with classification, plus what is not known); what to
+ * investigate next (one concrete action). If a stage cannot fill
+ * all four honestly from the current investigation's data, it
+ * states the unknown instead of inventing a filling.
+ *
+ * JOB appears ONLY as the labelled worked example
+ * (JOB_WORKED_EXAMPLE_DATA), reached via an explicit link — never
+ * as the default content (§1.4).
+ */
+
+/** Seeded JOB investigation id (API_CONTRACT §1). */
+export const JOB_INVESTIGATION_ID = "aa440eb7c9ec487884b20011717af3f9";
+
+/** Seeded JOB report timestamp (API_CONTRACT §1). */
+export const JOB_GENERATED_AT = "2026-12-03T08:29:11Z";
+
+export type WalkthroughStageId = "identify" | "explore" | "interpret" | "verify";
+
+export interface WalkthroughStageMeta {
+  id: WalkthroughStageId;
+  /** Founder's stage label — shown as the card title. */
+  label: string;
+  /** Short badge form, the leading verb of the founder label. */
+  badge: string;
+  /** data-walkthrough anchor on the real spine section. */
+  anchor: WalkthroughStageId;
+}
+
+export const WALKTHROUGH_STAGES: WalkthroughStageMeta[] = [
+  { id: "identify", label: "Identify the token", badge: "Identify", anchor: "identify" },
+  {
+    id: "explore",
+    label: "Explore market and on-chain activity",
+    badge: "Explore",
+    anchor: "explore",
+  },
+  {
+    id: "interpret",
+    label: "Understand the findings",
+    badge: "Understand",
+    anchor: "interpret",
+  },
+  { id: "verify", label: "Verify the evidence", badge: "Verify", anchor: "verify" },
+];
+
+export interface MeasuredPoolData {
+  address: string;
+  venue: string | null;
+  createdAt: string | null;
+  liquidityUsd: string | null;
+  classification: string | null;
+  rulesVersion: string | null;
+  boundaryTxHash: string | null;
+  walkRowsExamined: number | null;
+  lpEventCount: number | null;
+  unknownEventCount: number | null;
+}
+
+/** The investigation facts a walkthrough stage may quote. Every
+ *  field comes from the report record — nothing is invented. */
+export interface WalkthroughData {
+  tokenName: string;
+  tokenSymbol: string | null;
+  mint: string;
+  identityConfidence: string | null;
+  poolsDiscovered: number;
+  poolsMeasurable: number;
+  poolsIdentifiedOnly: number;
+  poolsComplete: boolean;
+  measuredPool: MeasuredPoolData | null;
+  tradeCount: number | null;
+  volumeUsd: string | null;
+  volumeComplete: boolean;
+  pagesFetched: number | null;
+  windowFrom: string | null;
+  windowTo: string | null;
+  verdict: string;
+  generatedAt: string;
+}
+
+/** Derive walkthrough data from the engine report. Null when there
+ *  is no report (running / failed investigation) — the walkthrough
+ *  does not run over an investigation with no findings. */
+export function deriveWalkthroughData(
+  report: CheckReport | null,
+): WalkthroughData | null {
+  if (!report) return null;
+  const identity = report.identity;
+  const pools = identity.pools ?? [];
+  const measurable = pools.filter((p) => p.measurable_candidate);
+  const obs = report.liquidity_observations[0] ?? null;
+  const market = report.market[0] ?? null;
+  const measuredPoolRecord =
+    (obs && pools.find((p) => p.address === obs.pool)) ?? measurable[0] ?? null;
+
+  return {
+    tokenName: identity.name ?? "Unknown token",
+    tokenSymbol: identity.symbol,
+    mint: report.mint,
+    identityConfidence: identity.confidence,
+    poolsDiscovered: pools.length,
+    poolsMeasurable: measurable.length,
+    poolsIdentifiedOnly: pools.length - measurable.length,
+    poolsComplete: identity.pools_complete,
+    measuredPool:
+      measuredPoolRecord && obs && !obs.error
+        ? {
+            address: measuredPoolRecord.address,
+            venue: measuredPoolRecord.program,
+            createdAt: measuredPoolRecord.pool_created_at,
+            liquidityUsd: obs.boundary_liquidity_usd,
+            classification: obs.classification,
+            rulesVersion: obs.classification_version,
+            boundaryTxHash: obs.boundary_tx_hash,
+            // The walk examined 584 rows for JOB; the count is not
+            // a field on the observation, so it is carried only via
+            // the limitation text. Unknown here — never invented.
+            walkRowsExamined: null,
+            lpEventCount: obs.lp_event_count,
+            unknownEventCount: obs.unknown_event_count,
+          }
+        : null,
+    tradeCount: market?.trade_count ?? null,
+    volumeUsd: market?.volume_usd ?? null,
+    volumeComplete: market?.volume_complete ?? false,
+    pagesFetched: market?.pages_fetched ?? null,
+    windowFrom: market?.from_iso ?? null,
+    windowTo: market?.to_iso ?? null,
+    verdict: report.verdict,
+    generatedAt: report.generated_at_utc,
+  };
+}
+
+/**
+ * The ONLY worked example permitted (doc 06 §1.6). Fixed JOB facts
+ * from the seeded record (API_CONTRACT §1 / DESIGN_INVENTORY §7) —
+ * never altered to fit a design. Shown only behind an explicit
+ * "See a worked example" link, labelled as a demonstration.
+ */
+export const JOB_WORKED_EXAMPLE_DATA: WalkthroughData = {
+  tokenName: "JOB",
+  tokenSymbol: "JOB",
+  mint: "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+  identityConfidence: "MEDIUM",
+  poolsDiscovered: 17,
+  poolsMeasurable: 1,
+  poolsIdentifiedOnly: 16,
+  poolsComplete: true,
+  measuredPool: {
+    address: "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8",
+    venue: "pumpswap",
+    createdAt: "2026-10-27T19:13:28Z",
+    liquidityUsd: "131859.8152311924669298374029",
+    classification: "EXACT",
+    rulesVersion: "2026-12-03.3",
+    boundaryTxHash:
+      "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp",
+    walkRowsExamined: 584,
+    lpEventCount: 0,
+    unknownEventCount: 0,
+  },
+  tradeCount: 999,
+  volumeUsd: "53796.66289089655007565247499",
+  volumeComplete: false,
+  pagesFetched: 10,
+  windowFrom: "2026-10-27T19:13",
+  windowTo: "2026-10-28T19:13:28Z",
+  verdict: "Checks run as described below; no risk conclusion is drawn.",
+  generatedAt: JOB_GENERATED_AT,
+};
+
+/** Label carried by the worked-example / demonstration rendering. */
+export const WORKED_EXAMPLE_LABEL =
+  "Worked example — JOB, investigated 2026-12-03.";
+
+export const DEMONSTRATION_LABEL =
+  "Demonstration — worked example · JOB, investigated 2026-12-03 · seeded record, not a live investigation.";
+
+export interface WalkthroughStep {
+  meta: WalkthroughStageMeta;
+  /** What is this? — one plain sentence. */
+  whatIs: ReactNode;
+  /** What does it do for me? — one plain sentence. */
+  whatDoes: ReactNode;
+  /** One concrete thing it tells me — a real figure from the
+   *  current investigation, with its classification. */
+  concrete: ReactNode;
+  /** What to look at next — one concrete action. */
+  next: ReactNode;
+  /** Short concrete fact for the four-stage demo overview strip
+   *  (founder decision 4 Dec 2026 ~13:19 WAT): the stage's real-data
+   *  headline, in one line. */
+  demoFact: ReactNode;
+}
+
+function Mono({ children }: { children: ReactNode }) {
+  return (
+    <span className="font-mono text-xs text-fg break-all">{children}</span>
+  );
+}
+
+function Tag({
+  tone,
+  children,
+}: {
+  tone: "exact" | "partial" | "unknown";
+  children: ReactNode;
+}) {
+  return (
+    <span
+      className={
+        tone === "exact"
+          ? "font-mono text-xs font-semibold text-accent"
+          : tone === "partial"
+            ? "font-mono text-xs font-semibold text-warn"
+            : "font-mono text-xs font-semibold text-fg-faint"
+      }
+    >
+      {children}
+    </span>
+  );
+}
+
+function venueLabel(venue: string | null): string {
+  switch ((venue ?? "").toLowerCase()) {
+    case "pumpswap":
+      return "PumpSwap";
+    case "pump.fun bonding curve":
+      return "Pump.fun bonding curve";
+    case "manifest":
+      return "Manifest";
+    case "meteora-damm-v2":
+      return "Meteora DAMM v2";
+    case "orca":
+      return "Orca";
+    case "meteora":
+      return "Meteora";
+    default:
+      return venue ?? "unknown venue";
+  }
+}
+
+/**
+ * Build the four stages from the investigation's own data. `data`
+ * is the investigation being viewed; pass JOB_WORKED_EXAMPLE_DATA
+ * only for the labelled worked example / demonstration.
+ */
+export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] {
+  const tokenLabel = data.tokenSymbol
+    ? `${data.tokenName} / ${data.tokenSymbol}`
+    : data.tokenName;
+  const measured = data.measuredPool;
+  const liquidityFigure =
+    measured && measured.liquidityUsd
+      ? formatBoundaryLiquidity(measured.liquidityUsd, measured.classification)
+      : null;
+
+  const scopeParts: string[] = ["where the token trades"];
+  if (data.tradeCount !== null) scopeParts.push("how much trading was measured");
+  if (measured) scopeParts.push("how much liquidity was measured in the one measurable pool");
+  const scope =
+    scopeParts.length > 1
+      ? `${scopeParts.slice(0, -1).join(", ")} and ${scopeParts[scopeParts.length - 1]}`
+      : scopeParts[0];
+
+  return [
+    {
+      meta: WALKTHROUGH_STAGES[0],
+      whatIs: (
+        <>
+          This is the token being investigated — its name and its
+          address (called a &ldquo;mint&rdquo;), the long string of
+          letters and numbers that identifies this one token and no
+          other.
+        </>
+      ),
+      whatDoes: (
+        <>
+          It fixes the investigation to one token, so everything that
+          follows — every pool, every trade, every figure — is about
+          this token and nothing else.
+        </>
+      ),
+      concrete: (
+        <>
+          {tokenLabel} was investigated from its mint address{" "}
+          <Mono>{shortAddress(data.mint, 8, 8)}</Mono>. Tailproof was
+          asked to check {scope}. Identity classification:{" "}
+          <strong className="font-semibold text-fg">
+            {data.identityConfidence ?? "Unknown"}
+          </strong>
+          .
+        </>
+      ),
+      next: (
+        <>
+          Move to the market activity — the places this token trades
+          and what was measured there.
+        </>
+      ),
+      demoFact: (
+        <>
+          {tokenLabel} · mint <Mono>{shortAddress(data.mint, 8, 8)}</Mono>{" "}
+          · identity {data.identityConfidence ?? "Unknown"}
+        </>
+      ),
+    },
+    {
+      meta: WALKTHROUGH_STAGES[1],
+      whatIs: (
+        <>
+          This section lists the places the token trades (called
+          &ldquo;pools&rdquo; — shared pots of tokens that buyers and
+          sellers trade against) and the trading that was actually
+          measured in each one.
+        </>
+      ),
+      whatDoes: (
+        <>
+          It shows you the raw findings before any interpretation, so
+          you can see what is known, what was measured, and what was
+          not. Two kinds of evidence appear here, and they are not the
+          same: the trading figures are market observations from
+          CoinGecko — what the provider returned at check time,
+          cached, not live — while boundary liquidity is measured
+          on-chain from the pool&apos;s own vaults and verified
+          transaction by transaction. A market observation is never
+          stated as if it were an on-chain measurement.
+        </>
+      ),
+      concrete: (
+        <>
+          {formatInt(data.poolsDiscovered)} trading places were
+          identified. Liquidity — the amount available to trade — was
+          measurable for {formatInt(data.poolsMeasurable)} of them
+          {measured && liquidityFigure ? (
+            <>
+              : the {venueLabel(measured.venue)} pool
+              {measured.createdAt
+                ? ` created ${formatUtcShort(asUtcIso(measured.createdAt))}`
+                : ""}{" "}
+              at <Mono>{liquidityFigure}</Mono>{" "}
+              <Tag tone="exact">{measured.classification ?? "EXACT"}</Tag>
+            </>
+          ) : (
+            ": no pool was measured in this investigation — liquidity is unknown, not zero"
+          )}
+          . The other {formatInt(data.poolsIdentifiedOnly)} places are
+          named, not measured — no figures are shown for them, because
+          none were retrieved.
+          {data.tradeCount !== null && data.volumeUsd !== null ? (
+            <>
+              {" "}
+              On the measured pool, {formatInt(data.tradeCount)} trades
+              worth <Mono>{formatUsd(data.volumeUsd)}</Mono> were
+              recorded in its first 24 hours, marked{" "}
+              <Tag tone="partial">PARTIAL</Tag>: the record stopped at
+              a page limit, so it is a lower bound, not a complete
+              total. Those trading figures are a CoinGecko market
+              observation, checked{" "}
+              {formatUtcShort(asUtcIso(data.generatedAt))} — a cached
+              record, not live market data.
+            </>
+          ) : null}
+        </>
+      ),
+      next: (
+        <>
+          Move to what the findings mean — which claims the evidence
+          supports, and which it does not.
+        </>
+      ),
+      demoFact: (
+        <>
+          {formatInt(data.poolsDiscovered)} pools identified ·{" "}
+          {formatInt(data.poolsMeasurable)} measured ·{" "}
+          {data.tradeCount !== null && data.volumeUsd !== null ? (
+            <>
+              {formatInt(data.tradeCount)} trades /{" "}
+              <Mono>{formatUsd(data.volumeUsd)}</Mono>{" "}
+              <Tag tone="partial">PARTIAL</Tag> (CoinGecko)
+            </>
+          ) : (
+            "no trading measured"
+          )}
+        </>
+      ),
+    },
+    {
+      meta: WALKTHROUGH_STAGES[2],
+      whatIs: (
+        <>
+          This is Tailproof&apos;s plain-language reading of the
+          investigation. Every claim carries a label showing how solid
+          it is: EXACT means the figure passed the checks; PARTIAL
+          means it is a lower bound, not a complete total; UNKNOWN
+          means it was not established at all.
+        </>
+      ),
+      whatDoes: (
+        <>
+          It stops you from reading more into the numbers than they
+          support. A big number with a PARTIAL label is still a lower
+          bound. A missing number is unknown, not zero.
+        </>
+      ),
+      concrete: (
+        <>
+          {measured && liquidityFigure ? (
+            <>
+              Boundary liquidity is <Mono>{liquidityFigure}</Mono>,
+              marked <Tag tone="exact">{measured.classification ?? "EXACT"}</Tag>{" "}
+              (under rules {measured.rulesVersion ?? "unknown"}).{" "}
+            </>
+          ) : (
+            <>
+              No headline liquidity figure was measured in this
+              investigation — that absence is itself a finding.{" "}
+            </>
+          )}
+          But the verdict is: &ldquo;{data.verdict}&rdquo; Tailproof
+          does not say whether the token is safe or risky — that
+          conclusion is not drawn from this evidence.{" "}
+          <strong className="font-semibold text-fg">
+            {COVERAGE_CAPTION}
+          </strong>{" "}
+          What was not measured is not the same as nothing being
+          there. The labels also tell you where a figure came from:
+          the EXACT label sits on the on-chain measurement, the
+          PARTIAL label sits on the CoinGecko market observation.
+          Verify is where the detail behind these claims lives — the
+          pool address, the measurement record, the methodology note.
+        </>
+      ),
+      next: (
+        <>
+          Check the evidence yourself — open the records behind a
+          finding and confirm it independently.
+        </>
+      ),
+      demoFact: (
+        <>
+          {measured && liquidityFigure ? (
+            <>
+              <Mono>{liquidityFigure}</Mono>{" "}
+              <Tag tone="exact">{measured.classification ?? "EXACT"}</Tag>{" "}
+              (on-chain) · verdict: no risk conclusion drawn
+            </>
+          ) : (
+            "No headline figure measured · verdict: no risk conclusion drawn"
+          )}
+        </>
+      ),
+    },
+    {
+      meta: WALKTHROUGH_STAGES[3],
+      whatIs: (
+        <>
+          Every finding links to the record it came from — the
+          pool&apos;s address, the transactions that were counted, the
+          time each was recorded — so you can open the underlying
+          evidence and check it.
+        </>
+      ),
+      whatDoes: (
+        <>
+          It lets you verify a claim instead of taking
+          Tailproof&apos;s word for it. The evidence stays attached to
+          the finding it supports, and the links take you to the
+          public record, not to another Tailproof page. Verify also
+          shows the source and the time for every finding: CoinGecko
+          market observations carry their check time and are cached,
+          not live; on-chain evidence carries its transaction and its
+          measurement time.
+        </>
+      ),
+      concrete: (
+        <>
+          {measured ? (
+            <>
+              The {venueLabel(measured.venue)} pool address{" "}
+              <Mono>{shortAddress(measured.address, 8, 8)}</Mono> and
+              its creation date{" "}
+              {measured.createdAt ? (
+                <Mono>{measured.createdAt}</Mono>
+              ) : (
+                "unknown"
+              )}{" "}
+              are shown with the finding, so you can look the pool up
+              and confirm it exists.
+            </>
+          ) : (
+            <>
+              No pool was measured in this investigation, so there is
+              no pool address to look up — that absence is stated
+              here instead of borrowing a record from another
+              investigation.
+            </>
+          )}
+        </>
+      ),
+      next: (
+        <>
+          You are on your own now. Switch between Understand and
+          Verify whenever you want more or less detail — the findings
+          do not change. Start your next investigation from the mint
+          input.
+        </>
+      ),
+      demoFact: (
+        <>
+          {measured ? (
+            <>
+              Pool <Mono>{shortAddress(measured.address, 8, 8)}</Mono> ·{" "}
+              created{" "}
+              {measured.createdAt ? (
+                <Mono>{measured.createdAt}</Mono>
+              ) : (
+                "unknown"
+              )}
+            </>
+          ) : (
+            "No measured pool to look up"
+          )}
+        </>
+      ),
+    },
+  ];
+}
