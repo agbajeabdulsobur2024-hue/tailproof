@@ -93,6 +93,7 @@ export interface WalkthroughData {
   mint: string;
   identityConfidence: string | null;
   poolsDiscovered: number;
+  poolsSelectedForMeasurement: number;
   poolsMeasurable: number;
   poolsIdentifiedOnly: number;
   poolsComplete: boolean;
@@ -138,6 +139,7 @@ export function deriveWalkthroughData(
   const market = report.market.find((item) =>
     selectedCandidate ? item.pool === selectedCandidate.address : false,
   ) ?? null;
+  const selectedCount = selectedCandidate ? 1 : 0;
   const measuredCount = measuredPair ? 1 : 0;
 
   return {
@@ -146,8 +148,9 @@ export function deriveWalkthroughData(
     mint: report.mint,
     identityConfidence: identity.confidence,
     poolsDiscovered: pools.length,
+    poolsSelectedForMeasurement: selectedCount,
     poolsMeasurable: measuredCount,
-    poolsIdentifiedOnly: pools.length - measuredCount,
+    poolsIdentifiedOnly: pools.length - selectedCount,
     poolsComplete: identity.pools_complete,
     measuredPool:
       measuredPoolRecord &&
@@ -195,6 +198,7 @@ export const JOB_WORKED_EXAMPLE_DATA: WalkthroughData = {
   mint: "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
   identityConfidence: "MEDIUM",
   poolsDiscovered: 17,
+  poolsSelectedForMeasurement: 1,
   poolsMeasurable: 1,
   poolsIdentifiedOnly: 16,
   poolsComplete: true,
@@ -382,9 +386,12 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
       ),
       concrete: (
         <>
-          {formatInt(data.poolsDiscovered)} trading places were
-          identified. Liquidity — the amount available to trade — was
-          measurable for {formatInt(data.poolsMeasurable)} of them
+          {formatInt(data.poolsDiscovered)} trading places were identified.
+          {" "}{formatInt(data.poolsSelectedForMeasurement)} pool
+          {data.poolsSelectedForMeasurement === 1 ? " was" : "s were"}
+          selected for a measurement attempt. A usable boundary-liquidity
+          measurement was completed for {formatInt(data.poolsMeasurable)}
+          of them
           {measured && liquidityFigure ? (
             <>
               : the {venueLabel(measured.venue)} pool
@@ -392,26 +399,30 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
                 ? ` created ${formatUtcShort(asUtcIso(measured.createdAt))}`
                 : ""}{" "}
               at <Mono>{liquidityFigure}</Mono>{" "}
-              <Tag tone="exact">{measured.classification ?? "EXACT"}</Tag>
+              <Tag tone="exact">{measured.classification ?? "Unknown"}</Tag>
             </>
+          ) : data.poolsSelectedForMeasurement > 0 ? (
+            ": the selected candidate did not produce a usable classified figure — liquidity is unknown, not zero"
           ) : (
-            ": no pool was measured in this investigation — liquidity is unknown, not zero"
+            ": no pool was selected for measurement — liquidity is unknown, not zero"
           )}
-          . The other {formatInt(data.poolsIdentifiedOnly)} places are
-          named, not measured — no figures are shown for them, because
-          none were retrieved.
+          . {data.poolsIdentifiedOnly > 0 ? (
+            <>
+              The other {formatInt(data.poolsIdentifiedOnly)} pools were
+              identified only; no liquidity figures were retrieved for them.
+            </>
+          ) : null}
           {data.tradeCount !== null && data.volumeUsd !== null ? (
             <>
               {" "}
-              On the measured pool, {formatInt(data.tradeCount)} trades
-              worth <Mono>{formatUsd(data.volumeUsd)}</Mono> were
-              recorded in its first 24 hours, marked{" "}
-              <Tag tone="partial">PARTIAL</Tag>: the record stopped at
-              a page limit, so it is a lower bound, not a complete
-              total. Those trading figures are a CoinGecko market
-              observation, checked{" "}
-              {formatUtcShort(asUtcIso(data.generatedAt))} — a cached
-              record, not live market data.
+              On the {measured ? "measured pool" : "selected pool candidate"},
+              {formatInt(data.tradeCount)} trades worth{" "}
+              <Mono>{formatUsd(data.volumeUsd)}</Mono> were recorded in its
+              first 24 hours, marked <Tag tone="partial">PARTIAL</Tag>: the
+              record stopped at a page limit, so it is a lower bound, not a
+              complete total. Those trading figures are a CoinGecko market
+              observation, checked {formatUtcShort(asUtcIso(data.generatedAt))}
+              — a cached record, not live market data.
             </>
           ) : null}
         </>
@@ -425,6 +436,7 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
       demoFact: (
         <>
           {formatInt(data.poolsDiscovered)} pools identified ·{" "}
+          {formatInt(data.poolsSelectedForMeasurement)} selected ·{" "}
           {formatInt(data.poolsMeasurable)} measured ·{" "}
           {data.tradeCount !== null && data.volumeUsd !== null ? (
             <>
