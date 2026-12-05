@@ -189,14 +189,20 @@ product work.
   tasks, notifications; E34–E45 all passing; suite green, 1,365 passed,
   1,374 with the live-Postgres flag; no worker loop wired in production
   yet; live liquidity movement not observable — separate future
-  workstream).
+  workstream); WS6 interface integration merged (assistant rewired
+  through durable tasks, WS3 classification surfaced on web/Telegram/
+  public API, authenticated tenant-isolated public API + MCP with the
+  surface disabled by default, Telegram /monitor, /watch, /alerts;
+  G56–G60 passing, G55 explicitly PARTIAL — the shared monitoring
+  worker and unified web/Telegram identity are outstanding follow-ups;
+  suite green, 1,427 passed, 1,439 with the live-Postgres flag).
 
 ## In progress — not yet shipped
 
 The following workstreams are not in the deployed app and are not described
 as shipped anywhere above.
 
-- **Future workstreams:** WS6 web/Telegram/API/MCP integration, WS7
+- **Future workstreams:** WS7
   evaluation and production verification. The public API and MCP stay
   closed until the authentication
   mechanism, tenant boundaries and authorisation tests are implemented and
