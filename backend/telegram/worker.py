@@ -90,6 +90,8 @@ HELP_TEXT = (
     "    (metric: price, liquidity, volume, trades; or new_pool)\n"
     "/watch — list your watches\n"
     "/alerts — recent detected changes\n"
+    "/link <code> — link this chat to your Tailproof account\\n"
+    "/unlink — remove the account link\\n"
     "/help — this message\n\n"
     "Or just ask a question about the token in this chat, "
     "for example \"What's happening with its liquidity?\" — "
@@ -610,11 +612,132 @@ class TelegramWorker:
             self._handle_monitor(chat_id, arg)
         elif command == "alerts":
             self._handle_alerts(chat_id)
+        elif command == "link":
+            self._handle_link(chat_id, chat_type, arg)
+        elif command == "unlink":
+            self._handle_unlink(chat_id, chat_type)
         else:
             self._send(
                 chat_id,
                 "I don't know that command.\n\n" + self._help_text(),
             )
+
+    # -- identity linking (G55-B) -------------------------------------------
+    # /link <code> binds this private chat to the tenant that
+    # issued the code (an authenticated API call:
+    # POST /api/identity/telegram-link). /unlink removes the
+    # binding. A linked chat's subscriptions and assistant
+    # follow-ups are owned by the tenant — the same ownership
+    # model as web/API/MCP for that user. Groups and channels
+    # can never link: many members must never act as one tenant.
+    # The code is HMAC-signed and expires after 10 minutes
+    # (backend/identity.py); without TAILPROOF_LINK_SECRET
+    # configured, linking is disabled (deny by default). The
+    # tenant id is never sent back to the chat.
+
+    def _link_secret(self) -> str:
+        config = self._config
+        if config is not None and getattr(
+            config, "telegram_link_secret", ""
+        ):
+            return str(config.telegram_link_secret)
+        return os.environ.get("TAILPROOF_LINK_SECRET", "")
+
+    def _sync_session_tenant(
+        self, chat_id: int, chat_type: str,
+    ) -> dict:
+        """Bind a chat's session to its linked tenant, if any.
+
+        The identity link is the durable binding; the session's
+        ``tenant_id`` is the same binding cached where the
+        assistant route reads it, so follow-up tasks are
+        tenant-owned. A save happens only when the binding
+        changed.
+        """
+        from backend.identity import resolve_telegram_owner
+
+        session = get_or_create_session(
+            self._store, chat_id, chat_type=chat_type,
+        )
+        owner = resolve_telegram_owner(chat_id, self._store)
+        if owner.startswith("telegram:"):
+            return session
+        if session.get("tenant_id") != owner:
+            session["tenant_id"] = owner
+            self._store.save_session(session)
+        return session
+
+    def _handle_link(
+        self, chat_id: int, chat_type: str, arg: str,
+    ) -> None:
+        from backend.identity import (
+            new_identity_link,
+            verify_telegram_link_code,
+        )
+
+        if chat_type != "private":
+            self._send(
+                chat_id,
+                "Linking works in a private chat with me — a group "
+                "has many members, so it can't act as one account.",
+            )
+            return
+        secret = self._link_secret()
+        if not secret:
+            self._send(
+                chat_id,
+                "Account linking isn't set up on this deployment yet.",
+            )
+            return
+        code = arg.split()[0] if arg.split() else ""
+        if not code:
+            self._send(
+                chat_id,
+                "Usage: /link <code>\n\nGet a link code from your "
+                "Tailproof account, then send it here. Codes expire "
+                "after 10 minutes.",
+            )
+            return
+        tenant_id = verify_telegram_link_code(code, secret)
+        if tenant_id is None:
+            self._send(
+                chat_id,
+                "That code didn't work — it may have expired, or "
+                "it isn't a link code. Get a fresh code and try again.",
+            )
+            return
+        self._store.save_identity_link(
+            new_identity_link(chat_id, tenant_id)
+        )
+        self._sync_session_tenant(chat_id, chat_type)
+        self._send(
+            chat_id,
+            "This chat is now linked to your Tailproof account. "
+            "Watches and follow-ups from here use your account, "
+            "and you can see them on the web too. Send /unlink to "
+            "remove the link.",
+        )
+
+    def _handle_unlink(self, chat_id: int, chat_type: str) -> None:
+        if chat_type != "private":
+            self._send(
+                chat_id,
+                "Linking works in a private chat with me — a group "
+                "has many members, so it can't act as one account.",
+            )
+            return
+        removed = self._store.delete_identity_link(chat_id)
+        session = get_or_create_session(
+            self._store, chat_id, chat_type=chat_type,
+        )
+        if session.pop("tenant_id", None) is not None:
+            self._store.save_session(session)
+        self._send(
+            chat_id,
+            "This chat is unlinked from your Tailproof account."
+            if removed else
+            "This chat wasn't linked to an account.",
+        )
 
     # -- monitoring (WS6, §13.3) -------------------------------------------
     # /monitor creates a WS5 subscription, /watch lists this chat's
@@ -632,9 +755,16 @@ class TelegramWorker:
         "trades": "trade_count_change_pct",
     }
 
-    @staticmethod
-    def _monitor_owner(chat_id: int) -> str:
-        return f"telegram:{chat_id}"
+    def _monitor_owner(self, chat_id: int) -> str:
+        """Owner for a chat's subscriptions (G55-B).
+
+        A linked chat resolves to its tenant, so its watches are
+        the same tenant's watches on web/API/MCP; an unlinked
+        chat keeps ``telegram:{chat_id}``.
+        """
+        from backend.identity import resolve_telegram_owner
+
+        return resolve_telegram_owner(chat_id, self._store)
 
     def _handle_monitor(self, chat_id: int, arg: str) -> None:
         if self._monitor is None:
@@ -1189,9 +1319,9 @@ class TelegramWorker:
         )
 
     def _handle_followup(self, chat_id: int, chat_type: str, text: str) -> None:
-        session = get_or_create_session(
-            self._store, chat_id, chat_type=chat_type
-        )
+        # G55-B: a linked chat's session carries the tenant, so
+        # the assistant route creates tenant-owned tasks.
+        session = self._sync_session_tenant(chat_id, chat_type)
         try:
             result = self._backend.assistant(
                 session["session_id"], text,
