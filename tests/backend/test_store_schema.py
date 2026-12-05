@@ -36,6 +36,10 @@ EXPECTED_TABLES = {
     "tailproof_tasks",
     "tailproof_task_queue",
     "tailproof_task_actions",
+    # WS3 memory (5 Dec 2026): token profiles (one row per
+    # owner+mint) + append-only investigation history.
+    "tailproof_token_profiles",
+    "tailproof_investigation_history",
 }
 
 EXPECTED_COLUMNS = ("id", "data", "created_at", "updated_at")

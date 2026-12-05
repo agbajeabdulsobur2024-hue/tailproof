@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 from ..providers.coingecko.client import (
     CoinGeckoClient,
@@ -215,6 +216,19 @@ class TokenResolution:
     # resolver used to drop it, so coverage could only be stated in
     # report wording, never in data (BEI-2026-12-04-01).
     pages_fetched: int | None = None
+    # Normalised record of the CoinGecko token→pools response this
+    # resolution was built from (WS3, §7.1 artifact hole): the
+    # endpoint, mint, network, observation time, page count,
+    # completeness flag, and the pool records exactly as returned
+    # (each pool's raw response item). None when pool discovery
+    # failed — there is no response to record, and the identity
+    # finding stays UNKNOWN with empty refs and an explicit
+    # explanation. The service layer persists this as a write-once
+    # evidence artifact; it is NOT included in to_dict() (the
+    # report JSON already lists the pools, and the artifact is
+    # referenced from the identity finding's evidence_refs and
+    # the report's evidence_entries instead).
+    pools_response: dict | None = None
 
     @property
     def confidence(self) -> Confidence | None:
@@ -337,6 +351,7 @@ def resolve_token(
     pools_error: str | None = None
     pools_complete = True
     pages_fetched: int | None = None
+    pools_response: dict | None = None
     try:
         result: TokenPoolsResult = client.get_token_pools(
             mint, network=network, max_pages=max_pool_pages
@@ -349,6 +364,26 @@ def resolve_token(
                                   p.pool_created_at or ""))
         pools_complete = result.complete
         pages_fetched = result.pages_fetched
+        # WS3 (§7.1): keep the response that was already fetched,
+        # normalised, so the service layer can persist it as a
+        # write-once evidence artifact with zero new live calls.
+        # Pool records are the raw response items as returned
+        # (TokenPool.raw); the resolver's own normalisation
+        # (base/quote split, program labels) is NOT substituted
+        # for them.
+        pools_response = {
+            "endpoint": (
+                f"/onchain/networks/{network}/tokens/{mint}/pools"
+            ),
+            "network": network,
+            "mint": mint,
+            "observed_at": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "pages_fetched": result.pages_fetched,
+            "complete": result.complete,
+            "pools": [dict(p.raw) for p in result.pools],
+        }
     except (CoinGeckoError, ValueError) as exc:
         logger.warning(
             "pool discovery failed for mint %s: %s", mint, exc,
@@ -384,4 +419,5 @@ def resolve_token(
         pools_error=pools_error,
         pools_complete=pools_complete,
         pages_fetched=pages_fetched,
+        pools_response=pools_response,
     )

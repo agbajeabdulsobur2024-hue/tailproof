@@ -243,6 +243,49 @@ def evaluate(objective, state, *, budgets_exhausted: bool = False,
     conflicts = _detect_conflicts(state.observations)
     for conflict in conflicts:
         unknowns.append(f"conflict: {conflict['detail']}")
+    # WS3 memory continuity (§8.3): the evaluator consults the
+    # memory the runtime loaded at task start. Two deterministic
+    # uses only — memory never overrides engine findings:
+    # (a) prior coverage is noted, with its observation time, so
+    # a follow-up can see what was already established and when;
+    # (b) a pool set that changed since the prior investigation
+    # is surfaced as a conflict, never silently reconciled.
+    memory = getattr(state, "memory_context", None) or {}
+    prior = (memory.get("prior_investigations") or [])
+    if prior:
+        latest = prior[0]
+        unknowns.append(
+            "prior investigation "
+            f"{latest.get('investigation_id') or latest.get('task_id')}"
+            f" observed at {latest.get('observed_at')}: "
+            "superseded observations are preserved in memory; "
+            "they are not current live values."
+        )
+        prior_pools = set(memory.get("prior_pools") or [])
+        markets = _successful(state.observations, "get_market_overview")
+        if markets and prior_pools:
+            current_pools = {
+                (p.get("address") if isinstance(p, dict) else p)
+                for p in (
+                    ((markets[-1].get("data") or {}).get("identity") or {})
+                    .get("pools") or []
+                )
+            }
+            current_pools.discard(None)
+            if current_pools and current_pools != prior_pools:
+                conflicts.append({
+                    "kind": "pool_set_changed_since_prior",
+                    "detail": (
+                        "Pools for this mint differ from the prior "
+                        "investigation remembered in memory."
+                    ),
+                    "prior_pools": sorted(prior_pools),
+                    "current_pools": sorted(current_pools),
+                })
+                unknowns.append(
+                    "conflict: Pools for this mint differ from the "
+                    "prior investigation remembered in memory."
+                )
     # Tool errors are gaps, never evidence.
     for env in state.observations:
         if env.get("status") == "failed":

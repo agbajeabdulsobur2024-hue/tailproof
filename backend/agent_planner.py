@@ -134,6 +134,13 @@ class WorkingState:
         self.unretrieved_refs: list[str] = list(
             data.get("unretrieved_refs") or []
         )
+        # WS3 memory (§8): the token profile + prior investigations
+        # loaded by the runtime at task start. A read view only —
+        # deliberately NOT serialised into to_dict()/checkpoints
+        # (it is re-loaded on resume) and never an override: memory
+        # informs planning/evaluation, the deterministic engine
+        # remains the analytical authority.
+        self.memory_context: dict | None = None
 
     def to_dict(self) -> dict:
         return {

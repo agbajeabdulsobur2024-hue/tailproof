@@ -37,8 +37,10 @@ import time
 from dataclasses import dataclass
 
 from backend.agent_budgets import BudgetTracker, resolve_budgets
+from backend.agent_classification import classify_report
 from backend.agent_evaluator import evaluate
 from backend.agent_executor import TRANSIENT_ERROR_CODES, execute_action
+from backend.agent_memory import AgentMemory, load_task_memory
 from backend.agent_objective import (
     StructuredObjective,
     interpret_objective,
@@ -117,6 +119,24 @@ class AgentRuntime:
         budgets = resolve_budgets(task.get("budgets"), task.get("constraints"))
         tracker = BudgetTracker(budgets, clock=self._clock)
         state, objective = self._load_working_state(task)
+        # WS3 memory (§8.2): load the token profile + prior
+        # investigations for this mint/owner into the working
+        # state. A read view only — it informs planning and
+        # evaluation and is re-loaded on resume, never
+        # checkpointed and never an override of engine findings.
+        # A memory-load failure never fails the task: the run
+        # proceeds without prior context and the error is
+        # recorded on the result.
+        state.memory_load_error = None
+        if objective.mint:
+            try:
+                state.memory_context = load_task_memory(
+                    self.service.store, task.get("owner") or "",
+                    objective.mint,
+                )
+            except Exception as exc:  # noqa: BLE001 - memory is advisory
+                state.memory_context = None
+                state.memory_load_error = str(exc)
         if objective.unsupported_reason:
             return self._finish_failed(
                 task_id, worker_id, state, objective, tracker,
@@ -383,14 +403,17 @@ class AgentRuntime:
 
     # -- finishing ----------------------------------------------------------
 
-    def _compose_result(self, termination: str, evaluation, state,
+    def _compose_result(self, task_id, termination: str, evaluation, state,
                         objective, tracker) -> dict:
         """Deterministic result summary from persisted observations.
 
         No model prose, no invented claim: what was observed, what
         is missing, and the action trace. Report-level evidence
-        classifications are WS3's job; this result carries
-        coverage, gaps, conflicts and unknowns.
+        classifications are WS3's job: the stored engine report
+        (when one exists) is classified here from the evaluator's
+        record, and the classified output — claims, coverage
+        matrix, completion status, action trace — rides on the
+        result. The engine verdict is carried unchanged.
         """
         market = next(
             (
@@ -446,6 +469,40 @@ class AgentRuntime:
                 "Unknowns: " + "; ".join(evaluation.unknowns) + "."
             )
         market_collected = market is not None
+        # WS3 (§7.5 items 8/11/12 + C18–C25): classify the stored
+        # engine report from the evaluator's record. The action
+        # trace prefers the WS1 action records (the durable trace)
+        # and falls back to the observation envelopes. When no
+        # report exists (investigation failed or never started)
+        # the classifier still emits completion status, gaps-as-
+        # UNKNOWNs and coverage — never a fabricated claim.
+        report_data = None
+        if state.investigation_id:
+            try:
+                record = self.service.store.get_investigation(
+                    state.investigation_id
+                )
+                report_data = (record or {}).get("report")
+            except Exception:  # noqa: BLE001 - classification is advisory
+                report_data = None
+        try:
+            stored_actions = self.service.list_actions(task_id)
+        except Exception:  # noqa: BLE001 - fall back to envelopes
+            stored_actions = []
+        observation_trace = [
+            {
+                "tool": env.get("tool_name"),
+                "status": env.get("status"),
+                "action_id": env.get("action_id"),
+            }
+            for env in state.observations
+        ]
+        classification = classify_report(
+            report_data,
+            evaluation.to_dict() if evaluation is not None else None,
+            action_trace=stored_actions or observation_trace,
+        )
+        memory_context = getattr(state, "memory_context", None)
         return {
             "objective": objective.to_dict(),
             "termination": termination,
@@ -458,14 +515,21 @@ class AgentRuntime:
             "evidence_refs": list(state.evidence_refs),
             "investigation_id": state.investigation_id,
             "investigation_status": state.investigation_status,
-            "action_trace": [
-                {
-                    "tool": env.get("tool_name"),
-                    "status": env.get("status"),
-                    "action_id": env.get("action_id"),
-                }
-                for env in state.observations
-            ],
+            "action_trace": classification["action_trace"],
+            "classification": classification,
+            "memory": {
+                "loaded": bool(
+                    memory_context
+                    and memory_context.get("has_prior_context")
+                ),
+                "prior_investigations": len(
+                    (memory_context or {}).get("prior_investigations")
+                    or []
+                ),
+                "load_error": getattr(
+                    state, "memory_load_error", None
+                ),
+            },
             "budgets_used": tracker.used(),
             "attribution": (
                 ATTRIBUTION
@@ -476,12 +540,86 @@ class AgentRuntime:
             "summary": " ".join(lines),
         }
 
+    def _record_memory(self, task_id, state, objective,
+                       evaluation) -> dict:
+        """WS3 (§8): record this run in memory on completion.
+
+        Profile (identity, pools, last refs) + one append-only
+        history row (verdict, finding labels, evidence refs).
+        Only persisted observations are recorded — never model
+        prose as fact. A memory-write failure never fails the
+        task: the outcome is recorded on the result and the run
+        stands as evaluated. Nothing is recorded when no
+        investigation exists for the task.
+        """
+        if not state.investigation_id or not objective.mint:
+            return {"recorded": False, "reason": "no investigation"}
+        task = self.service.get_task(task_id)
+        owner = (task or {}).get("owner") or ""
+        market = next(
+            (
+                env for env in state.observations
+                if env.get("tool_name") == "get_market_overview"
+                and env.get("status") == "succeeded"
+            ),
+            None,
+        )
+        market_data = (market or {}).get("data") or {}
+        identity = market_data.get("identity") or {}
+        pools = [
+            (p.get("address") if isinstance(p, dict) else p)
+            for p in (identity.get("pools") or [])
+        ]
+        pools = [p for p in pools if p]
+        finding_labels: list[str] = []
+        report_data = None
+        try:
+            record = self.service.store.get_investigation(
+                state.investigation_id
+            )
+            report_data = (record or {}).get("report")
+        except Exception:  # noqa: BLE001 - labels are best-effort
+            report_data = None
+        if isinstance(report_data, dict):
+            finding_labels = [
+                f.get("label")
+                for f in (report_data.get("findings") or [])
+                if isinstance(f, dict) and f.get("label")
+            ]
+        try:
+            outcome = AgentMemory(self.service.store).record_investigation(
+                owner=owner,
+                mint=objective.mint,
+                task_id=task_id,
+                investigation_id=state.investigation_id,
+                verdict=market_data.get("verdict"),
+                status=state.investigation_status,
+                finding_labels=finding_labels,
+                evidence_refs=list(state.evidence_refs),
+                name=identity.get("name"),
+                symbol=identity.get("symbol"),
+                decimals=identity.get("decimals"),
+                confidence=identity.get("confidence"),
+                pools=pools,
+            )
+            return {
+                "recorded": True,
+                "history_id": outcome["history"]["history_id"],
+                "pruned": outcome["pruned"],
+            }
+        except Exception as exc:  # noqa: BLE001 - never fail the task
+            return {"recorded": False, "error": str(exc)}
+
     def _finish_evaluation(self, task_id, worker_id, state, objective,
                            tracker, evaluation) -> RunOutcome:
         if evaluation.decision == "complete":
             self._move_to_evaluating(task_id, worker_id)
             result = self._compose_result(
-                "completed", evaluation, state, objective, tracker
+                task_id, "completed", evaluation, state, objective,
+                tracker,
+            )
+            result["memory_recorded"] = self._record_memory(
+                task_id, state, objective, evaluation
             )
             task = self.service.complete_task(task_id, worker_id, result)
             return RunOutcome(
@@ -492,7 +630,10 @@ class AgentRuntime:
         if evaluation.decision == "partial":
             self._move_to_evaluating(task_id, worker_id)
             result = self._compose_result(
-                "partial", evaluation, state, objective, tracker
+                task_id, "partial", evaluation, state, objective, tracker
+            )
+            result["memory_recorded"] = self._record_memory(
+                task_id, state, objective, evaluation
             )
             task = self.service.partial_task(task_id, worker_id, result)
             return RunOutcome(
@@ -502,7 +643,8 @@ class AgentRuntime:
             )
         if evaluation.decision == "needs_input":
             result = self._compose_result(
-                "needs_input", evaluation, state, objective, tracker
+                task_id, "needs_input", evaluation, state, objective,
+                tracker,
             )
             task = self._park(task_id, worker_id, "needs_user_input", result)
             return RunOutcome(
@@ -525,7 +667,7 @@ class AgentRuntime:
             unknowns=[reason],
         )
         result = self._compose_result(
-            "needs_input", evaluation, state, objective, tracker
+            task_id, "needs_input", evaluation, state, objective, tracker
         )
         task = self._park(task_id, worker_id, "needs_user_input", result)
         return RunOutcome(
@@ -538,8 +680,12 @@ class AgentRuntime:
                        tracker, kind: str, message: str,
                        evaluation=None) -> RunOutcome:
         result = self._compose_result(
-            "failed", evaluation, state, objective, tracker
+            task_id, "failed", evaluation, state, objective, tracker
         ) if evaluation is not None else None
+        if result is not None:
+            result["memory_recorded"] = self._record_memory(
+                task_id, state, objective, evaluation
+            )
         error = {"kind": kind, "message": message}
         task = self.service.fail_task(task_id, worker_id, error=error)
         return RunOutcome(

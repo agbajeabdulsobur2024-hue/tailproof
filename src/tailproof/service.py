@@ -152,6 +152,47 @@ def _collect_solana_mint_evidence(rpc, mint: str) -> dict | None:
     return dict(info)
 
 
+def _store_identity_artifact(
+    store: EvidenceStore, mint: str, pools_response: dict,
+) -> dict:
+    """Persist the CoinGecko token→pools response (WS3, §7.1).
+
+    Stores the normalised response already fetched by
+    :func:`resolve_token` — zero new live calls, no change to the
+    CoinGecko client. The stored JSON is exactly what
+    ``TokenResolution.pools_response`` carries: endpoint, mint,
+    network, observation time, pages fetched, completeness, and
+    the pool records as returned. Write-once through the
+    evidence store (never overwritten; ``verify()`` re-hashes);
+    a same-second label collision retries once after 1.1 s,
+    mirroring :func:`store_report`. Returns the entry dict
+    (filename, sha256, timestamp) for the report's evidence
+    references. Only called when a response exists — on the
+    could_not_run path there is none.
+    """
+    payload = json.dumps(pools_response, indent=2, sort_keys=True).encode()
+    pages = pools_response.get("pages_fetched")
+    for attempt in range(2):
+        try:
+            entry = store.store(
+                payload,
+                label=f"coingecko-token-pools-{mint[:8]}",
+                suffix=".json",
+                note=(
+                    "CoinGecko token→pools response for mint "
+                    f"{mint} (endpoint "
+                    f"{pools_response.get('endpoint')}, "
+                    f"{pages} page(s))"
+                ),
+            )
+            return entry.as_dict()
+        except FileExistsError:
+            if attempt == 1:
+                raise
+            time.sleep(1.1)
+    raise RuntimeError("unreachable")
+
+
 def store_report(
     store: EvidenceStore, mint: str, report: CheckReport
 ) -> tuple[dict, dict]:
@@ -241,6 +282,11 @@ def check_mint(
 
     errors: list[str] = []
     evidence_entries: list[dict] = []
+    # WS3 (§7.1): the identity finding's evidence refs. Empty on
+    # the could_not_run path (no token→pools response exists);
+    # filled after pool selection (see below) when a response was
+    # fetched and persisted as a write-once artifact.
+    identity_evidence_refs: list[str] = []
 
     _say(f"Resolving identity and discovering pools for {mint}")
     resolution = resolve_token(mint, coingecko)
@@ -263,6 +309,7 @@ def check_mint(
             observations=[], evidence_entries=[],
             errors=[resolution.pools_error],
             solana_mint=solana_mint,
+            identity_evidence_refs=identity_evidence_refs,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -293,17 +340,38 @@ def check_mint(
             key=lambda p: p.pool_created_at or "9999",
         )
         selected = candidates[0] if candidates else None
+    # WS3 (§7.1): close the CoinGecko artifact hole. The
+    # token→pools response was already fetched by resolve_token;
+    # persist it write-once now so the identity finding carries
+    # a real artifact reference. Only when a response exists:
+    # on the could_not_run path (pool discovery failed) there
+    # is none, and the identity finding stays UNKNOWN with empty
+    # refs and an explicit explanation. This sits AFTER pool
+    # selection on purpose: a caller-input error (unknown or
+    # unmeasurable requested pool) raises before anything is
+    # stored, so a rejected check leaves the evidence store
+    # empty.
+    if resolution.pools_response is not None:
+        artifact = _store_identity_artifact(
+            store, mint, resolution.pools_response
+        )
+        evidence_entries.append(artifact)
+        identity_evidence_refs = [
+            f"evidence {artifact['filename']} sha256 {artifact['sha256']}"
+        ]
     if selected is None:
         _say("no measurable pool: every discovered pool is identified, "
              "not measured (see report §2)")
         report = build_report(
             resolution=resolution, market_summaries=[],
-            observations=[], evidence_entries=[], errors=errors,
+            observations=[], evidence_entries=evidence_entries, errors=errors,
+            identity_evidence_refs=identity_evidence_refs,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
             mint=mint, status="completed", exit_code=0,
             resolution=resolution, errors=errors,
+            evidence_entries=evidence_entries,
             report=report, report_entries=entries,
         )
     _say(f"Selected pool {selected.address} "
@@ -316,12 +384,14 @@ def check_mint(
         )
         report = build_report(
             resolution=resolution, market_summaries=[],
-            observations=[], evidence_entries=[], errors=errors,
+            observations=[], evidence_entries=evidence_entries, errors=errors,
+            identity_evidence_refs=identity_evidence_refs,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
             mint=mint, status="completed", exit_code=0,
             resolution=resolution, selected_pool=selected, errors=errors,
+            evidence_entries=evidence_entries,
             report=report, report_entries=entries,
         )
 
@@ -507,6 +577,7 @@ def check_mint(
         observations=observations,
         evidence_entries=evidence_entries,
         errors=errors,
+        identity_evidence_refs=identity_evidence_refs,
     )
     entries = store_report(store, mint, report)
     return CheckOutcome(
