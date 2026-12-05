@@ -57,12 +57,15 @@ token identity, pool discovery and market intelligence.
   pool (`/onchain/networks/solana/pools/{network}/{pool}`),
   trades range (`/onchain/networks/solana/pools/{pool}/trades/range`),
   hourly OHLCV (`/onchain/networks/solana/pools/{pool}/ohlcv/hour`).
-- **Plan:** limits 500 requests/min, 500,000 calls/month (verified
-  2 Dec 2026). The plan *name* is UNRECONCILED: `/key` reports plan
-  `"Other"` while the founder describes the key as Analyst — see
-  `docs/DATA_SOURCES.md`. (The hackathon listing's complimentary Analyst
-  access is a separate key the founder has not claimed; claiming one is a
-  founder decision.)
+- **Plan:** Analyst (founder-confirmed 4 Dec 2026) — limits 500
+  requests/min, 500,000 calls/month (verified 2 Dec 2026). `/key`
+  reports plan `"Other"`, which is the endpoint's reporting label, not
+  a different plan: the claimed complimentary Analyst key is the same
+  key already connected, so the plan-name mismatch open since 2 Dec 2026
+  is closed. (The "UNRECONCILED" wording still in
+  `docs/DATA_SOURCES.md` and `docs/PRODUCT_CAPABILITY_BASELINE.md`
+  predates that confirmation and is stale — a separate doc-correction
+  item, not changed here.)
 - **Measured cost:** 16 calls per fresh investigation (ABR and GROKTIMUS,
   4 Dec 2026 — the earlier 15-call assumption was falsified by
   measurement). The key reported 6,579 used / 493,421 remaining at the
@@ -70,6 +73,11 @@ token identity, pool discovery and market intelligence.
   verification that day spent 35 calls against a 33-call budget (2 over,
   owned). Derived current use 6,595 (6,579 + the final 16-call GROKTIMUS
   run) was never observed — no closing `/key` read was taken.
+  Unattributed usage since the 5,172 reading totals 1,383 calls (542 at
+  the R4 decision + 841 more to the 6,555 reading on 4 Dec 2026); per
+  founder decision R4 (FD-2026-12-04-04) they are treated as consumed
+  but unexplained — they count against the monthly quota and must not
+  be retrospectively attributed.
 - **Budget control:** a circuit breaker refuses CoinGecko spend above 90% of
   the monthly quota and refuses when usage cannot be established; per-attempt
   accounting counts every call including retries, and `/key` usage is cached
@@ -286,6 +294,29 @@ Railway: API service `tailproof` (FastAPI, `backend/Dockerfile`), Web
 production `DATABASE_URL` is mandatory — the app fails startup rather than
 silently falling back to an in-memory store (D-30 guard). No `railway.json`
 by design. See `docs/ARCHITECTURE_DEPLOYMENT_UI_BRIEF.md`.
+
+### Health check
+
+`GET /health` (proxied at `/api/health` on the web app) reports `status`,
+`version`, `coingecko`, `store`, `database`, `queue`, `public_api` and
+`monitoring`. By default it never spends a CoinGecko call: usage comes
+from the 60 s cache or the persisted last-known snapshot, labelled
+"snapshot" or "stale" — a live `/key` read happens only with
+`TAILPROOF_HEALTH_LIVE_USAGE=1`.
+
+Deployment identification (WS7 gap 65, spec §17 ID 65) is implemented on
+branch `fix/ws7-gap65-deployment-version` (commit `927cddd`) and
+independently verified — **not merged, not deployed**. It adds an
+additive `deployment` key to `/health`: the exact deployed commit SHA,
+resolved `RAILWAY_GIT_COMMIT_SHA` → `TAILPROOF_DEPLOY_SHA` override →
+build-time `backend/VERSION` → local git HEAD → honest `"unknown"`,
+plus branch, environment, Railway environment/service/deployment ids,
+and behaviour flags — names and booleans only, no secrets. All existing
+health fields are unchanged. Two limits: the Dockerfile build-time step
+was read-verified only (no Docker binary locally), and the live check —
+deployed `deployment.commit_sha` against the Railway deploy log — is
+still outstanding; it needs the merge, a deploy, and a fresh authorised
+`/health` hit.
 
 ## Demo video
 
