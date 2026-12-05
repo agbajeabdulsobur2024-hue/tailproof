@@ -169,13 +169,13 @@ remaining gaps).
 
 ## Remaining gaps / not verified
 
-- **Live Groq planning not verified:** `LLMPlanner` is
-  exercised with scripted fake providers only (valid JSON,
-  garbage JSON, unknown tool, raising provider). Real Groq
-  JSON-plan behaviour needs a bounded live check before
-  production reliance. The deterministic planner is the
-  default and is fully tested; a provider failure always falls
-  back to it.
+- **Live Groq planning VERIFIED live 5 Dec 2026** (bounded check,
+  planning only — see "Pre-merge verification" below): the
+  `LLMPlanner` returns a valid, policy-valid plan from live Groq
+  (`openai/gpt-oss-120b`, 1,855 tokens, 1.7 s) and falls back to
+  the deterministic planner on a real provider error (live HTTP
+  404). The deterministic planner remains the default and is
+  fully tested; a provider failure always falls back to it.
 - **Assistant endpoint seam, not wiring:** `POST
   /api/assistant` still runs its own two-round Q&A loop; the
   WS6 integration point is defined (`agent_service` +
@@ -231,3 +231,130 @@ remaining gaps).
 | §16 no stop at two rounds while justified work + budget remain | PASS | 5 > 2 with budget remaining |
 | §16 stop on completion / valid stop condition | PASS | Stop-on-completion; budget-exhausted partial; needs-input park |
 | §16 invalid plans cannot execute | PASS | Policy validator + rejection recording + bounded replanning; invalid-plan runtime test |
+
+## Pre-merge verification — 5 Dec 2026 (founder-ordered)
+
+Founder, 5 Dec 2026 ~00:54 WAT: "Verify them both first,
+resolve, before merging." Both flagged items are resolved
+below. No merge, push, deploy or PR yet — merge still needs
+the founder's separate go-ahead.
+
+### Item 1 — Skip-count delta: RESOLVED, no defect, no code fix
+
+The "delta" was a **command difference, not a WS2 change**.
+Two suite commands were compared against each other:
+
+- **WS2 command** (used for the WS2 runs):
+  `pytest tests -q --ignore=tests/backend/test_live_engine.py`
+  — collects the two live Route C files, ignores the
+  live-engine test.
+- **WS4-style command** (used for the WS1/WS4 baselines of 6):
+  `pytest tests -q` with the two live Route C files excluded
+  (`test_route_c_live.py`, `test_route_c_accuracy_live.py`)
+  per the standing freeze rule, and `test_live_engine.py`
+  collected.
+
+Measured with the **same** command on both sides:
+
+| Run | Command | Result |
+| --- | --- | --- |
+| WS2 branch | WS2 command, standard | 1,251 passed / **26 skipped** / 2 warnings, 0 failures |
+| Baseline `d0475d3` | WS2 command, standard | 1,203 passed / **26 skipped** / 2 warnings, 1 failed (known flaky proxy test) |
+| WS2 branch | WS2 command, live-Postgres | 1,256 passed / **21 skipped** / 2 warnings, 0 failures |
+| Baseline `d0475d3` | WS2 command, live-Postgres | 1,208 passed / **21 skipped** / 2 warnings, 1 failed (known flaky proxy test) |
+| WS2 branch | WS4-style command, standard | 1,251 passed / **6 skipped** / 2 warnings, 0 failures |
+
+The skip lists are **identical** between the WS2 branch and
+the `d0475d3` baseline under the same command. **Zero tests
+are newly skipped by WS2.** The 47 new WS2 tests account
+exactly for the passed-count deltas (1,203 + 47 = 1,250,
+plus the flaky proxy test passing in the WS2 runs = 1,251;
+1,208 + 47 = 1,255, plus the flake passing = 1,256).
+
+The 20 = 26 − 6 decomposes exactly as two command
+differences:
+
+- **21 live Route C tests** are skipped under the WS2
+  command (files collected, tests live-gated) and absent
+  under the WS4-style command (files excluded). Each is
+  skipped by its `skipif` on `TAILPROOF_LIVE_TEST != "1"` —
+  legitimate, never run under the freeze:
+  - `tests/integration/test_route_c_accuracy_live.py:141` ×5,
+    `:163` ×5, `:188` ×5 (15; one test function each,
+    5-way parametrized)
+  - `tests/integration/test_route_c_live.py:89` ×1,
+    `:103` ×5 (6)
+- **1 live-engine test** is skipped under the WS4-style
+  command and absent under the WS2 command (file ignored):
+  `tests/backend/test_live_engine.py:30`, skipped by its
+  `skipif` on `TAILPROOF_LIVE_TEST != "1"` — legitimate.
+
+The remaining 5 skips are identical under both commands
+(all live-Postgres-gated, `TAILPROOF_LIVE_POSTGRES=1` +
+local `DATABASE_URL` unset in the standard run):
+`tests/backend/test_store_live.py:67`, `:103`;
+`tests/backend/test_store_schema.py:89`;
+`tests/integration/test_ws1_live_postgres.py:144`, `:426`.
+Under live-Postgres all 5 run and pass, leaving only the 21
+live Route C skips.
+
+**Apples-to-apples conclusion:** with the canonical
+WS4-style command (live files excluded) the WS2 branch is
+1,251 passed / **6 skipped** — the same 6 skips as the
+`d0475d3` baseline, all env-gated. No test that should run
+is being skipped; no WS2 test never executes (all 47 pass).
+No code change was needed; the resolution is this
+documentation plus the standing rule that the canonical
+suite command excludes the two live Route C files.
+
+### Item 2 — Live Groq planning: VERIFIED live, planning only
+
+Bounded live check, 5 Dec 2026 ~01:02–01:04 WAT. Live Groq
+(`GroqProvider`, model `openai/gpt-oss-120b`) through the
+repo's own provider abstraction (`tailproof.ai.providers`
+`get_provider()`); credential only as an `hsurr:` surrogate
+from the registered `custom.groq` connection, never printed
+or stored. **4 Groq calls total, all to `api.groq.com`
+only:** 2 in a first run (wasted — see the harness note),
+1 corrected planning call, 1 forced-error fallback call.
+Zero CoinGecko calls, zero investigation spend, no
+investigation started (the starter raises if called), no
+production changes.
+
+- **Planning turn (corrected run, 1 call, 1.7 s):** the model
+  returned strict JSON matching the plan schema —
+  `plan_version` 1, one action `investigate_token` with the
+  exact JOB mint from the objective
+  (`9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump`, nothing
+  invented), `reasoning_summary` "Start a background
+  investigation to generate the core report needed for all
+  remaining success criteria.", `known_gaps` the four open
+  criteria. Planner `"llm"`, no fallback, no error.
+  **Independent `PolicyValidator` validation: PASS.** 1
+  action ≤ 12 `max_tool_calls`; 0 tool calls executed
+  (planning only). Usage 1,340 prompt + 515 completion
+  (264 reasoning) = 1,855 tokens, well within the 8,000 TPM
+  free-tier budget.
+- **Fallback turn (first run, 1 call, 0.4 s):** a
+  `GroqProvider` with a bogus model id got a live HTTP 404
+  (`model_not_found`) → `LLMError` → planner
+  `"llm-fallback"` with the provider error recorded, action
+  = the deterministic first step (`investigate_token`, JOB
+  mint), exactly matching the deterministic planner.
+- **Harness note (owned):** the first run passed a plain
+  dict from `resolve_budgets()` as `budgets`;
+  `PolicyValidator` expects a `BudgetTracker` (or `None`)
+  — the runtime always passes a tracker
+  (`agent_runtime.py:118,131,263`) and the unit tests do the
+  same. Both model attempts in that run failed validation
+  with `AttributeError: 'dict' object has no attribute
+  'can_call_tool'` and fell back. That was the check
+  script's error, not a WS2 defect; the corrected re-run
+  above is the valid measurement. No WS2 code was changed.
+
+**Outcome:** live Groq planning is verified — (a) the
+returned plan is structurally valid and passes the policy
+validator, (b) deterministic fallback engages correctly on
+a real provider failure, (c) budgets are respected. WS2 is
+ready to merge on these two items; the merge itself still
+needs the founder's separate go-ahead.
