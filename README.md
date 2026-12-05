@@ -183,16 +183,22 @@ product work.
   the identity-finding evidence gap; cross-investigation memory continuity
   with token profiles and append-only history; "continue" resolves with
   zero additional tool calls; C18–C25 all passing; suite green, 1,314
-  passed, 1,321 with the live-Postgres flag).
+  passed, 1,321 with the live-Postgres flag); WS5 autonomous monitoring merged
+  (subscriptions with deterministic baselines, scheduled observations,
+  deterministic threshold detection, dedup + 1-hour cooldown, follow-up
+  tasks, notifications; E34–E45 all passing; suite green, 1,365 passed,
+  1,374 with the live-Postgres flag; no worker loop wired in production
+  yet; live liquidity movement not observable — separate future
+  workstream).
 
 ## In progress — not yet shipped
 
 The following workstreams are not in the deployed app and are not described
 as shipped anywhere above.
 
-- **Future workstreams:** WS5 monitoring, WS6 web/Telegram/API/MCP integration, WS7
-  evaluation and production verification. Monitoring, public API and MCP are
-  future work — the public API and MCP stay closed until the authentication
+- **Future workstreams:** WS6 web/Telegram/API/MCP integration, WS7
+  evaluation and production verification. The public API and MCP stay
+  closed until the authentication
   mechanism, tenant boundaries and authorisation tests are implemented and
   verified (founder decision 6, 4 Dec 2026).
 
