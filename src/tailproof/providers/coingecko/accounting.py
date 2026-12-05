@@ -60,18 +60,37 @@ stays exact: ``ledger live cost + trimmed live cost ==
 total_calls``. Trimming drops old per-request detail only —
 the aggregate usage position is never reduced by a trim.
 
-Thread-safety: counters, sequence assignment and the ledger
-append happen under one lock; the state-file rewrite happens
-outside it, as before.
+Thread-safety: counters, sequence assignment, the ledger append
+and the state-file rewrite happen under one per-instance lock
+AND one cross-instance exclusive file lock (``flock`` on a
+sibling ``.lock`` file) — so two ``RequestAccounting`` objects
+sharing one path in the same process (e.g. a live client's
+instance racing a fresh instance built by a cached ``/key``
+read or a budget-refusal record) cannot issue the same
+sequence: the writer re-reads the on-disk state under the file
+lock before assigning ``seq``, so the sequence is allocated
+atomically across instances — and across processes, too.
+Instances without a state path (in-memory only) rely on the
+per-instance lock alone; on non-POSIX platforms without
+``fcntl`` the file lock is unavailable and the instance lock
+is the only protection (logged once per failure, never fatal).
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
+import os
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
+
+try:  # POSIX-only: flock is what makes seq allocation atomic
+    # across instances (and processes) sharing one accounting path.
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX platforms
+    fcntl = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
 
@@ -165,6 +184,15 @@ class RequestAccounting:
         )
         self.max_ledger_records = max_ledger_records
         self._lock = threading.Lock()
+        # Sibling lock file for cross-instance atomicity (WS7 GAP 52
+        # concurrency fix): two instances on one path serialize
+        # sequence assignment through it. No state path means no
+        # durable sharing, so no lock file either.
+        self._lock_path = (
+            self.state_path.with_name(self.state_path.name + ".lock")
+            if self.state_path
+            else None
+        )
         self.total_calls = 0
         self.calls_by_endpoint: dict[str, int] = {}
         self.calls_by_status: dict[str, int] = {}
@@ -235,6 +263,139 @@ class RequestAccounting:
         # already exists in the surviving ledger.
         self._request_seq = max(self._request_seq, max_seq)
         self._records = records[-_MAX_MEMORY_RECORDS:]
+
+    # -- cross-instance atomicity (WS7 GAP 52 concurrency fix) --------
+    @contextlib.contextmanager
+    def _cross_instance_lock(self):
+        """Exclusive lock shared by every instance on this path.
+
+        ``flock`` on a sibling ``.lock`` file: held across the
+        refresh + sequence assignment + ledger append + state
+        save in :meth:`record_request`, so two instances (or two
+        processes) sharing one accounting path cannot interleave
+        a sequence assignment. Lock order is always instance lock
+        first, file lock second — no path takes them in the
+        opposite order, so no deadlock. Best-effort: if the lock
+        file cannot be created or locked (read-only dir,
+        non-POSIX platform), recording still proceeds under the
+        per-instance lock alone and the failure is logged —
+        accounting must never fail a request.
+        """
+        if self._lock_path is None or fcntl is None:
+            yield
+            return
+        fd = None
+        try:
+            self._lock_path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(self._lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except OSError as exc:
+            logger.warning(
+                "coingecko accounting lock unavailable (%s); "
+                "recording under the per-instance lock only",
+                exc,
+            )
+            if fd is not None:
+                os.close(fd)
+            yield
+            return
+        try:
+            yield
+        finally:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            os.close(fd)
+
+    def _ledger_max_seq(self) -> int:
+        """Highest ``seq`` in the ledger file (0 when unreadable).
+
+        The ledger is append-only with monotonically increasing
+        ``seq``, so the last valid line carries the maximum; only
+        the tail of the file is read, falling back to a full scan
+        when no valid line is found in it (e.g. a corrupt tail).
+        Never raises.
+        """
+        if self.ledger_path is None or not self.ledger_path.exists():
+            return 0
+        try:
+            size = self.ledger_path.stat().st_size
+            with self.ledger_path.open("rb") as handle:
+                handle.seek(max(0, size - 65536))
+                tail = handle.read().splitlines()
+            for line in reversed(tail):
+                try:
+                    entry = json.loads(line)
+                except (json.JSONDecodeError, ValueError):
+                    continue
+                if isinstance(entry, dict) and "seq" in entry:
+                    try:
+                        return int(entry["seq"])
+                    except (TypeError, ValueError):
+                        continue
+            if size <= 65536:
+                return 0
+            # Tail held no valid line but the file is larger:
+            # full scan (rare; only on a corrupt tail).
+            max_seq = 0
+            for line in self.ledger_path.read_text().splitlines():
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(entry, dict) and "seq" in entry:
+                    try:
+                        max_seq = max(max_seq, int(entry["seq"]))
+                    except (TypeError, ValueError):
+                        continue
+            return max_seq
+        except OSError:
+            return 0
+
+    def _refresh_from_disk(self) -> None:
+        """Adopt the newest on-disk state before assigning a seq.
+
+        Must be called holding both locks (see
+        :meth:`record_request`). Another instance sharing this
+        path may have recorded since this instance last wrote:
+        without the refresh, this instance would assign a ``seq``
+        — and totals — from its stale in-memory state and could
+        duplicate an id the other instance already issued. The
+        on-disk state file is authoritative for totals (every
+        record saves it under the same lock); the ledger floors
+        the sequence even when the state file is missing or
+        corrupt, so an id is never reused. The in-memory record
+        tail is deliberately NOT reloaded here: it is this
+        instance's read cache for its own recent records (the
+        durable ledger file is authoritative, and a fresh
+        instance loads the full tail at construction). A missing
+        or corrupt state file leaves the in-memory totals
+        untouched — the pre-existing lost-state rule (totals
+        restart from zero) applies to a fresh instance loading
+        that state, not to a live instance mid-run.
+        """
+        if self.state_path is not None and self.state_path.exists():
+            try:
+                data = json.loads(self.state_path.read_text())
+            except (json.JSONDecodeError, OSError):
+                data = None
+            if isinstance(data, dict):
+                self.total_calls = int(data.get("total_calls", 0))
+                self.calls_by_endpoint = dict(
+                    data.get("calls_by_endpoint", {})
+                )
+                self.calls_by_status = dict(data.get("calls_by_status", {}))
+                self._request_seq = int(data.get("request_seq", 0))
+                self.requests_total = int(data.get("requests_total", 0))
+                self.requests_by_outcome = dict(
+                    data.get("requests_by_outcome", {})
+                )
+                self.trimmed_records = int(data.get("trimmed_records", 0))
+                self.trimmed_live_calls = int(
+                    data.get("trimmed_live_calls", 0)
+                )
+        self._request_seq = max(self._request_seq, self._ledger_max_seq())
 
     def _append_ledger(self, record: dict) -> None:
         """Append one record line to the ledger file (best-effort).
@@ -358,7 +519,19 @@ class RequestAccounting:
         if cost_calls < 0:
             raise ValueError("cost_calls must be >= 0")
         live = source == "live"
-        with self._lock:
+        with self._lock, self._cross_instance_lock():
+            # Cross-instance atomicity (WS7 GAP 52 concurrency
+            # fix): refresh from disk BEFORE assigning the
+            # sequence, so a second instance on this path — a
+            # fresh one built by a cached /key read or a budget
+            # refusal, or the live client's own instance after
+            # another writer — can never reissue a seq this
+            # instance has already used, and totals can never be
+            # overwritten from a stale base. The state save stays
+            # inside both locks (previously it ran outside the
+            # instance lock, so two writers could also clobber
+            # the shared .tmp file or save a stale total).
+            self._refresh_from_disk()
             self._request_seq += 1
             if live:
                 self.total_calls += cost_calls
@@ -391,11 +564,12 @@ class RequestAccounting:
             self._records.append(record)
             if len(self._records) > _MAX_MEMORY_RECORDS:
                 del self._records[: len(self._records) - _MAX_MEMORY_RECORDS]
-            # Ledger append + trim under the same lock: two threads
-            # must not trim the same lines twice (the drop would be
-            # counted twice and reconciliation would break).
+            # Ledger append + trim under the same locks: two
+            # writers must not trim the same lines twice (the
+            # drop would be counted twice and reconciliation
+            # would break), and must not interleave appends.
             self._append_ledger(record)
-        self._save()
+            self._save()
         return dict(record)
 
     # -- reads -------------------------------------------------------------

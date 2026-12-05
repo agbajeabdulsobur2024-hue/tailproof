@@ -517,3 +517,102 @@ def test_recent_requests_returns_newest_first():
         accounting.record_request("/ping", status=200)
     recent = accounting.recent_requests(limit=2)
     assert [r["seq"] for r in recent] == [3, 2]
+
+
+# -- concurrency: no duplicate sequence ids across instances ---------------
+
+def test_concurrent_writers_cannot_duplicate_sequence_ids(tmp_path):
+    """Regression (VERIFICATION.md §7): two RequestAccounting
+    instances sharing one path must never issue the same seq.
+
+    The defect was a cached /key read (a fresh instance per
+    record, exactly what ``_record_cached_key_read`` builds)
+    racing a live client's writes: both loaded the same on-disk
+    sequence, both incremented in memory, both appended — two
+    ledger lines sharing one id and ``requests_total``
+    undercounting the ledger, so ``reconcile()`` reported
+    ``consistent: false``. Six writers start together behind a
+    barrier: four long-lived live instances, one fresh-instance
+    cached writer and one fresh-instance breaker-refusal writer.
+    """
+    import threading
+
+    path = tmp_path / "accounting.json"
+    per_writer = 25
+    barrier = threading.Barrier(6)
+    errors: list[BaseException] = []
+
+    def live_writer():
+        try:
+            accounting = RequestAccounting(path)
+            barrier.wait()
+            for _ in range(per_writer):
+                accounting.record_request("/ping", status=200)
+        except BaseException as exc:  # noqa: BLE001 - collected, asserted below
+            errors.append(exc)
+
+    def fresh_cached_writer():
+        # Exactly what backend/engine.py::_record_cached_key_read
+        # does: a fresh instance per record.
+        try:
+            barrier.wait()
+            for _ in range(per_writer):
+                RequestAccounting(path).record_request(
+                    "/key", outcome="cached", source="cache"
+                )
+        except BaseException as exc:  # noqa: BLE001 - collected, asserted below
+            errors.append(exc)
+
+    def fresh_refusal_writer():
+        # Exactly what backend/investigation_starter.py::
+        # _record_budget_refusal does: a fresh instance per record.
+        try:
+            barrier.wait()
+            for _ in range(per_writer):
+                RequestAccounting(path).record_request(
+                    "investigation:start", method="POST",
+                    outcome="breaker_refused",
+                    error_kind="breaker_refused", source="breaker",
+                )
+        except BaseException as exc:  # noqa: BLE001 - collected, asserted below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=live_writer) for _ in range(4)]
+    threads += [
+        threading.Thread(target=fresh_cached_writer),
+        threading.Thread(target=fresh_refusal_writer),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=120)
+    assert not [t for t in threads if t.is_alive()]
+    assert errors == []
+
+    ledger = tmp_path / "accounting.requests.jsonl"
+    ids = [
+        json.loads(line)["id"]
+        for line in ledger.read_text().splitlines()
+    ]
+    assert len(ids) == 6 * per_writer
+    assert len(set(ids)) == len(ids), "duplicate sequence ids in ledger"
+    seqs = sorted(int(item.split("-")[1]) for item in ids)
+    assert seqs == list(range(1, 6 * per_writer + 1))
+
+    # Totals stay accurate: only the live writers cost calls.
+    accounting = RequestAccounting(path)
+    assert accounting.requests_total == 6 * per_writer
+    assert accounting.request_seq == 6 * per_writer
+    assert accounting.total_calls == 4 * per_writer
+    assert accounting.requests_by_outcome == {
+        "success": 4 * per_writer,
+        "cached": per_writer,
+        "breaker_refused": per_writer,
+    }
+    assert accounting.reconcile()["consistent"] is True
+
+    # ...and a fresh instance after the run continues the
+    # sequence without reuse.
+    record = accounting.record_request("/ping", status=200)
+    assert record["seq"] == 6 * per_writer + 1
+    assert accounting.reconcile()["consistent"] is True

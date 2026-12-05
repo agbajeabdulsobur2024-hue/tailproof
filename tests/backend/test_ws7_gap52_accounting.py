@@ -19,6 +19,8 @@ it. Covers:
 
 from __future__ import annotations
 
+import json
+import threading
 import time
 from dataclasses import replace
 from types import SimpleNamespace
@@ -341,3 +343,65 @@ def test_investigation_context_restores_previous_value():
             assert current_investigation_id() == "inner"
         assert current_investigation_id() == "outer"
     assert current_investigation_id() is None
+
+
+# -- concurrency: cached reads racing live writes ------------------------------
+
+def test_concurrent_cached_key_reads_and_live_writes_share_no_ids(tmp_path):
+    """Regression (VERIFICATION.md §7) at the real seams: cached
+    ``/key`` reads — each building a fresh ``RequestAccounting``
+    in ``_record_cached_key_read`` — racing live client writes
+    on the same accounting path must never duplicate a
+    sequence id, undercount ``requests_total``, or break
+    reconciliation. Zero live CoinGecko calls: the cache is
+    seeded and the live writer records directly."""
+    config = _config_with_accounting(tmp_path)
+    _seed_cache(5714)
+    path = tmp_path / "accounting.json"
+    per_writer = 25
+    barrier = threading.Barrier(6)
+    errors: list[BaseException] = []
+
+    def live_writer():
+        try:
+            accounting = RequestAccounting(path)
+            barrier.wait()
+            for _ in range(per_writer):
+                accounting.record_request("/ping", status=200)
+        except BaseException as exc:  # noqa: BLE001 - collected, asserted below
+            errors.append(exc)
+
+    def cached_reader():
+        try:
+            barrier.wait()
+            for _ in range(per_writer):
+                value = engine_mod.get_coingecko_usage_live(config)
+                assert value is not None and value["used"] == 5714
+        except BaseException as exc:  # noqa: BLE001 - collected, asserted below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=live_writer) for _ in range(4)]
+    threads += [threading.Thread(target=cached_reader) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=120)
+    assert not [t for t in threads if t.is_alive()]
+    assert errors == []
+
+    ledger = tmp_path / "accounting.requests.jsonl"
+    ids = [
+        json.loads(line)["id"]
+        for line in ledger.read_text().splitlines()
+    ]
+    assert len(ids) == 6 * per_writer
+    assert len(set(ids)) == len(ids), "duplicate sequence ids in ledger"
+    accounting = RequestAccounting(path)
+    assert accounting.requests_total == 6 * per_writer
+    assert accounting.request_seq == 6 * per_writer
+    assert accounting.total_calls == 4 * per_writer
+    assert accounting.requests_by_outcome == {
+        "success": 4 * per_writer,
+        "cached": 2 * per_writer,
+    }
+    assert accounting.reconcile()["consistent"] is True
