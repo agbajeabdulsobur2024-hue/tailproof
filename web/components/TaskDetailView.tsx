@@ -117,13 +117,41 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
         );
       }
       if (e.status === "fulfilled") {
+        // The evidence endpoint returns `classification: {}` when
+        // no classification exists yet (e.g. a task that failed
+        // before classification ran) — an empty object, not null.
+        // Normalise at the boundary: a classification without any
+        // of its arrays is absent, and every array defaults to []
+        // so the render never reads `.length` of undefined.
         const raw = e.value as unknown as TaskEvidenceShape;
+        const cls = raw.classification as ReportClassification | null;
+        const hasContent =
+          !!cls &&
+          typeof cls === "object" &&
+          (Array.isArray(cls.claims) ||
+            Array.isArray(cls.coverage) ||
+            Array.isArray(cls.action_trace) ||
+            Array.isArray(cls.unknowns));
         setEvidence({
-          ...raw,
-          classification:
-            raw.classification && typeof raw.classification === "object"
-              ? raw.classification
-              : null,
+          task_id: raw.task_id,
+          investigation_id: raw.investigation_id ?? null,
+          evidence_refs: Array.isArray(raw.evidence_refs)
+            ? raw.evidence_refs
+            : [],
+          evidence_entries: Array.isArray(raw.evidence_entries)
+            ? raw.evidence_entries
+            : [],
+          classification: hasContent
+            ? {
+                ...cls,
+                claims: Array.isArray(cls.claims) ? cls.claims : [],
+                coverage: Array.isArray(cls.coverage) ? cls.coverage : [],
+                action_trace: Array.isArray(cls.action_trace)
+                  ? cls.action_trace
+                  : [],
+                unknowns: Array.isArray(cls.unknowns) ? cls.unknowns : [],
+              }
+            : null,
         });
       }
       setLoadState("ready");
@@ -315,21 +343,21 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
                 ? ` · investigation ${progress.investigation_status}`
                 : ""}
             </p>
-            {progress.trying_to_establish.length > 0 && (
+            {(progress.trying_to_establish ?? []).length > 0 && (
               <div>
                 <p className="font-medium text-fg">Trying to establish</p>
                 <ul className="mt-1 list-disc space-y-1 pl-5">
-                  {progress.trying_to_establish.map((t, i) => (
+                  {(progress.trying_to_establish ?? []).map((t, i) => (
                     <li key={i}>{t}</li>
                   ))}
                 </ul>
               </div>
             )}
-            {progress.completed_actions.length > 0 && (
+            {(progress.completed_actions ?? []).length > 0 && (
               <div>
                 <p className="font-medium text-fg">Actions taken</p>
                 <ul className="mt-1 list-disc space-y-1 pl-5">
-                  {progress.completed_actions.map((a, i) => (
+                  {(progress.completed_actions ?? []).map((a, i) => (
                     <li key={i}>
                       {a.tool ?? "action"}
                       {a.status ? ` — ${a.status}` : ""}
@@ -338,11 +366,11 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
                 </ul>
               </div>
             )}
-            {progress.sources.length > 0 && (
+            {(progress.sources ?? []).length > 0 && (
               <div>
                 <p className="font-medium text-fg">Sources</p>
                 <ul className="mt-1 list-disc space-y-1 pl-5">
-                  {progress.sources.map((s, i) => (
+                  {(progress.sources ?? []).map((s, i) => (
                     <li key={i}>
                       {s.area ?? "source"}
                       {s.status ? ` — ${s.status}` : ""}
@@ -394,31 +422,31 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
                   : ""}
               </p>
             )}
-            {result.gaps && result.gaps.length > 0 && (
+            {(result.gaps ?? []).length > 0 && (
               <div>
                 <p className="font-medium text-fg">Gaps</p>
                 <ul className="mt-1 list-disc space-y-1 pl-5">
-                  {result.gaps.map((g, i) => (
+                  {(result.gaps ?? []).map((g, i) => (
                     <li key={i}>{g.what ?? "gap"}</li>
                   ))}
                 </ul>
               </div>
             )}
-            {result.unknowns && result.unknowns.length > 0 && (
+            {(result.unknowns ?? []).length > 0 && (
               <div>
                 <p className="font-medium text-fg">Unknowns</p>
                 <ul className="mt-1 list-disc space-y-1 pl-5">
-                  {result.unknowns.map((u, i) => (
+                  {(result.unknowns ?? []).map((u, i) => (
                     <li key={i}>{u}</li>
                   ))}
                 </ul>
               </div>
             )}
-            {result.conflicts && result.conflicts.length > 0 && (
+            {(result.conflicts ?? []).length > 0 && (
               <div>
                 <p className="font-medium text-fg">Conflicts</p>
                 <ul className="mt-1 list-disc space-y-1 pl-5">
-                  {result.conflicts.map((c, i) => (
+                  {(result.conflicts ?? []).map((c, i) => (
                     <li key={i}>{c.detail ?? "conflict"}</li>
                   ))}
                 </ul>
