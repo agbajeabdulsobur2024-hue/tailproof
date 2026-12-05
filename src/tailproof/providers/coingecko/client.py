@@ -23,7 +23,15 @@ Rules enforced here:
 - **Retries.** 429 / 5xx / transport failures retry with exponential
   backoff (base 1 s, factor 2, jitter, max 5 attempts by default).
   400 / 401 / 403 / 404 are not retried.
-- **Accounting.** Every HTTP attempt is counted and persisted.
+- **Accounting.** Every HTTP attempt is counted and persisted,
+  and every attempt produces exactly one per-request record
+  (timestamp, endpoint, task/investigation attribution where
+  known, success/failure classification, cost) in the
+  accounting ledger — see
+  ``tailproof.providers.coingecko.accounting`` (WS7 GAP 52).
+  Retries are recorded per attempt, never merged; a cached
+  response served without a live call is recorded as ``cached``
+  with zero live cost.
 - **No secrets in logs.** Only counts, cursors-as-booleans and status
   codes are ever logged; response bodies are never logged at info
   level (full trade pages are never logged at all).
@@ -41,7 +49,11 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from .accounting import RATE_LIMIT_PER_MINUTE, RequestAccounting
+from .accounting import (
+    RATE_LIMIT_PER_MINUTE,
+    RequestAccounting,
+    classify_transport_error,
+)
 from .checkpoint import FetchCheckpoint, load_checkpoint, save_checkpoint
 from .errors import (
     RETRYABLE,
@@ -426,6 +438,39 @@ class CoinGeckoClient:
         self.backoff_base_s = backoff_base_s
         self._sleep_enabled = sleep
         self._last_request_at = 0.0
+        # Per-request attribution (WS7 GAP 52): the task /
+        # investigation / mint this client's requests belong to,
+        # where known. Set by the caller (the engine sets it per
+        # investigation run); every record the client writes
+        # carries it. Empty when the caller never sets it.
+        self._request_context: dict = {}
+
+    def set_request_context(
+        self,
+        *,
+        task_id: str | None = None,
+        investigation_id: str | None = None,
+        mint: str | None = None,
+    ) -> None:
+        """Attribute this client's requests to a task/investigation.
+
+        Replaces the whole context: pass only what is known
+        (``None`` clears that field). Applies to every request
+        made after the call, until replaced or cleared.
+        """
+        self._request_context = {
+            key: value
+            for key, value in {
+                "task_id": task_id,
+                "investigation_id": investigation_id,
+                "mint": mint,
+            }.items()
+            if value is not None
+        }
+
+    def clear_request_context(self) -> None:
+        """Drop the attribution set by :meth:`set_request_context`."""
+        self._request_context = {}
 
     # -- low level -----------------------------------------------------
     def _sleep(self, seconds: float) -> None:
@@ -443,8 +488,11 @@ class CoinGeckoClient:
         """One request with rate limiting, retry/backoff and accounting.
 
         Returns the parsed body. Every attempt is counted, including
-        retries. The endpoint label used for accounting strips query
-        strings (no pool addresses or cursors in the label).
+        retries, and every attempt produces exactly one per-request
+        accounting record (WS7 GAP 52) carrying the attempt number
+        and the caller's task/investigation attribution. The
+        endpoint label used for accounting strips query strings,
+        so cursors never appear in the label.
         """
         endpoint = path.split("?")[0]
         last_error: CoinGeckoError | None = None
@@ -453,13 +501,26 @@ class CoinGeckoClient:
             try:
                 status, headers, body = self.transport.request(method, path)
             except Exception as err:  # transport-level failure: retryable
-                self.accounting.record(endpoint, None)
+                self.accounting.record_request(
+                    endpoint,
+                    method=method,
+                    status=None,
+                    error_kind=classify_transport_error(err),
+                    attempt=attempt + 1,
+                    **self._request_context,
+                )
                 last_error = err if isinstance(err, CoinGeckoError) else None
                 if attempt == self.max_retries:
                     raise last_error or CoinGeckoError(str(err)) from err
                 self._backoff(attempt, retry_after=None)
                 continue
-            self.accounting.record(endpoint, status)
+            self.accounting.record_request(
+                endpoint,
+                method=method,
+                status=status,
+                attempt=attempt + 1,
+                **self._request_context,
+            )
             if status == 200:
                 return body
             err = error_for_status(status, body)

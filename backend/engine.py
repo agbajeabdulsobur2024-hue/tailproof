@@ -34,6 +34,8 @@ import logging
 import os
 import threading
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -48,8 +50,10 @@ from .config import BackendConfig
 __all__ = [
     "USAGE_SNAPSHOT_FRESHNESS_S",
     "coingecko_usage_status",
+    "current_investigation_id",
     "get_cached_usage",
     "get_coingecko_usage_live",
+    "investigation_context",
     "read_usage_snapshot",
     "run_investigation",
     "seed_coingecko_usage_cache",
@@ -62,6 +66,34 @@ _COINGECKO_LIMIT = 500_000
 _KEY_CACHE_TTL_S = 60.0
 _key_cache_lock = threading.Lock()
 _key_cache: dict = {"at": 0.0, "value": None}
+
+# Per-request attribution (WS7 GAP 52): the investigation id the
+# current run belongs to. The investigation starter sets it around
+# the runner call (the runner protocol is ``(mint, pool)`` and the
+# id is created by the starter, so it travels in context, not in
+# the signature). ``run_investigation`` reads it when no explicit
+# ``investigation_id`` is passed, and attributes every CoinGecko
+# request the run makes to it. ContextVar, not thread-local: the
+# starter and the engine run in the same worker thread, and a
+# context manager restores the previous value on exit.
+_current_investigation_id: ContextVar[str | None] = ContextVar(
+    "tailproof_current_investigation_id", default=None
+)
+
+
+@contextmanager
+def investigation_context(investigation_id: str | None):
+    """Attribute CoinGecko requests in this block to an investigation."""
+    token = _current_investigation_id.set(investigation_id)
+    try:
+        yield
+    finally:
+        _current_investigation_id.reset(token)
+
+
+def current_investigation_id() -> str | None:
+    """Investigation id set by :func:`investigation_context`, if any."""
+    return _current_investigation_id.get()
 
 # Usage-snapshot seeding (founder decision 2, FD-2026-12-04-05):
 # after a restart the in-memory usage cache starts empty and the
@@ -314,6 +346,12 @@ def get_coingecko_usage_live(config: BackendConfig) -> dict | None:
             and _key_cache["value"].get("source", "live") == "live"
             and now - _key_cache["at"] < _KEY_CACHE_TTL_S
         ):
+            # Cached read (WS7 GAP 52): a /key value served from
+            # the 60 s cache spends zero live calls and is
+            # accounted as ``cached`` — explicitly labelled, never
+            # presented as a live call. Best-effort; a failed
+            # record never fails the read.
+            _record_cached_key_read(config)
             return dict(_key_cache["value"])
     try:
         cfg = load_config()
@@ -338,10 +376,112 @@ def get_coingecko_usage_live(config: BackendConfig) -> dict | None:
     return value
 
 
+def _record_cached_key_read(config: BackendConfig) -> None:
+    """Best-effort ``cached`` record for a /key read served from cache.
+
+    WS7 GAP 52: the read spent no live call, so the record costs
+    0 and is labelled ``cached``. No accounting path configured
+    means nowhere durable to write — the record is skipped, the
+    same as the aggregate is today. Never raises: accounting
+    must not fail a health/usage read.
+    """
+    if config.accounting_path is None:
+        return
+    try:
+        from tailproof.providers.coingecko.accounting import RequestAccounting
+
+        RequestAccounting(config.accounting_path).record_request(
+            "/key", method="GET", outcome="cached", source="cache",
+        )
+    except Exception as exc:  # noqa: BLE001 - accounting never fails a read
+        logger.warning(json.dumps({
+            "event": "cached_key_read_record_failed",
+            "error": str(exc) or exc.__class__.__name__,
+        }))
+
+
+def _set_client_request_context(client, **context) -> None:
+    """Attribute a client's requests, when it supports attribution.
+
+    Duck-typed on purpose: the real client implements
+    ``set_request_context``; test fakes standing in for the client
+    (``usage_summary`` only) keep working without it. Never raises.
+    """
+    setter = getattr(client, "set_request_context", None)
+    if callable(setter):
+        try:
+            setter(**context)
+        except Exception as exc:  # noqa: BLE001 - attribution is advisory
+            logger.warning(json.dumps({
+                "event": "client_request_context_failed",
+                "error": str(exc) or exc.__class__.__name__,
+            }))
+
+
+def _client_request_seq(client) -> int:
+    """Last record sequence a client's accounting has seen, or 0.
+
+    Duck-typed like :func:`_set_client_request_context`: the real
+    accounting object exposes it via ``summary()["request_seq"]``;
+    a fake client without accounting yields 0.
+    """
+    accounting = getattr(client, "accounting", None)
+    summary = getattr(accounting, "summary", None)
+    if not callable(summary):
+        return 0
+    try:
+        return int(summary().get("request_seq", 0) or 0)
+    except Exception:  # noqa: BLE001 - records are advisory, not the run
+        return 0
+
+
+def _client_request_records(
+    client, *, investigation_id: str | None = None, before_seq: int = 0
+) -> list:
+    """Per-request records made through a client for one run, or [].
+
+    Attributed first: when an investigation id is known, the
+    records are the ones carrying it (``requests_for``) — that
+    stays exact even when the accounting file is shared with
+    other runs, whose records a fresh client loads into its tail
+    on construction. Without an id, the fallback is the records
+    sequenced after ``before_seq`` (the sequence when the run
+    started). Duck-typed: a fake client without an accounting
+    object yields [].
+    """
+    accounting = getattr(client, "accounting", None)
+    if accounting is None:
+        return []
+    if investigation_id is not None:
+        requests_for = getattr(accounting, "requests_for", None)
+        if callable(requests_for):
+            try:
+                return [
+                    dict(record)
+                    for record in requests_for(
+                        investigation_id=investigation_id
+                    )
+                ]
+            except Exception:  # noqa: BLE001 - records are advisory
+                return []
+    all_records = getattr(accounting, "all_records", None)
+    if not callable(all_records):
+        return []
+    try:
+        return [
+            dict(record)
+            for record in all_records()
+            if int(record.get("seq", 0) or 0) > before_seq
+        ]
+    except Exception:  # noqa: BLE001 - records are advisory, not the run
+        return []
+
+
 def run_investigation(
     mint: str,
     pool: str | None,
     config: BackendConfig,
+    investigation_id: str | None = None,
 ) -> dict:
     """Run one investigation through the shared engine.
 
@@ -357,9 +497,22 @@ def run_investigation(
     1, revised 4 Dec 2026, FD-2026-12-04-05): there is no freeze
     guard. Budget enforcement is the circuit breaker, applied by
     the caller before invoking the engine.
+
+    Per-request accounting (WS7 GAP 52): every CoinGecko request
+    the run makes is attributed to the investigation (explicit
+    ``investigation_id``, else the id set by
+    :func:`investigation_context` around the runner call) and the
+    run's per-request records are returned as
+    ``coingecko_request_records`` alongside the aggregate
+    ``coingecko_calls_this_run``.
     """
     cfg = load_config()
     cg = build_client(accounting_path=config.accounting_path)
+    inv_id = investigation_id or current_investigation_id()
+    _set_client_request_context(
+        cg, investigation_id=inv_id, mint=mint,
+    )
+    before_seq = _client_request_seq(cg)
     rpc = SolanaRpcClient(cfg.solana_rpc_url)
     store = EvidenceStore(config.evidence_dir)
     before = cg.usage_summary()["total_calls"]
@@ -417,5 +570,12 @@ def run_investigation(
             else []
         ),
         "coingecko_calls_this_run": calls_this_run,
+        # Per-request ledger for this run (WS7 GAP 52): one record
+        # per CoinGecko attempt the run made, attributed to this
+        # investigation — the stored record carries its own
+        # accounting, not just the aggregate count.
+        "coingecko_request_records": _client_request_records(
+            cg, investigation_id=inv_id, before_seq=before_seq,
+        ),
         "error": None,
     }
