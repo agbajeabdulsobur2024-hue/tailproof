@@ -279,6 +279,11 @@ def new_investigation(mint: str, pool: str | None) -> dict:
         "report": None,
         "evidence_entries": [],
         "coingecko_calls_this_run": None,
+        # Per-request CoinGecko ledger for this run (WS7 GAP 52):
+        # one record per attempt, attributed to this investigation.
+        # Empty until the run fills it (a breaker-refused run
+        # carries the single refusal record instead).
+        "coingecko_request_records": [],
         "duration_s": None,
         "error": None,
         "created_at": now,

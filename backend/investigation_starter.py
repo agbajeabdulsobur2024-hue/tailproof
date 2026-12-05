@@ -40,6 +40,8 @@ from backend.circuit_breaker import (
     BudgetRefused,
     enforce_coingecko_budget,
 )
+from backend.engine import investigation_context
+from tailproof.providers.coingecko.accounting import RequestAccounting
 
 logger = logging.getLogger("tailproof.backend")
 
@@ -92,6 +94,40 @@ def _plain_investigation_error(exc: BaseException) -> str:
     return (
         "This investigation failed before a report could be produced."
     )
+
+
+def _record_budget_refusal(config, investigation_id, mint) -> dict | None:
+    """Best-effort per-request record for a breaker refusal (WS7 GAP 52).
+
+    A refused investigation spends zero live CoinGecko calls; the
+    refusal is still accounted — outcome ``breaker_refused``,
+    cost 0, attributed to the investigation — so a refusal is
+    never invisible and never counted as spend. Returns the record
+    dict, or None when no accounting path is configured or the
+    write fails. Never raises: accounting must not fail the
+    refusal path.
+    """
+    accounting_path = getattr(config, "accounting_path", None)
+    if accounting_path is None:
+        return None
+    try:
+        return RequestAccounting(accounting_path).record_request(
+            "investigation:start",
+            method="POST",
+            outcome="breaker_refused",
+            error_kind="breaker_refused",
+            source="breaker",
+            investigation_id=investigation_id,
+            mint=mint,
+        )
+    except Exception as exc:  # noqa: BLE001 - accounting never fails a refusal
+        logger.warning(json.dumps({
+            "event": "budget_refusal_record_failed",
+            "investigation_id": investigation_id,
+            "mint": mint,
+            "error": str(exc) or exc.__class__.__name__,
+        }))
+        return None
 
 
 def make_investigation_starter(store, runner, config,
@@ -199,6 +235,17 @@ def make_investigation_starter(store, runner, config,
                 try:
                     enforce_coingecko_budget(config)
                 except BudgetRefused as exc:
+                    # WS7 GAP 52: the refusal is accounted (zero
+                    # live cost, outcome breaker_refused) and
+                    # attached to the record, so the refusal is
+                    # visible on the investigation itself, not just
+                    # in the ledger. Recorded before the degraded
+                    # branch: the spend was refused on every path.
+                    refusal = _record_budget_refusal(
+                        config, investigation_id, mint
+                    )
+                    if refusal is not None:
+                        record["coingecko_request_records"] = [refusal]
                     if degraded_runner is None:
                         logger.warning(json.dumps({
                             "event": "investigation_refused_budget",
@@ -224,9 +271,27 @@ def make_investigation_starter(store, runner, config,
                         # silent "running" and never an invented
                         # report.
                         outcome["error"] = exc2
+                    else:
+                        # WS7 GAP 52 + 46: keep the refusal visible
+                        # on the degraded investigation. The degraded
+                        # run made zero CoinGecko calls, so its own
+                        # record list is empty — prepend the refusal
+                        # (cost 0) instead of letting the empty list
+                        # overwrite the record's copy at
+                        # record.update(fields) time.
+                        if refusal is not None:
+                            outcome["fields"]["coingecko_request_records"] = [
+                                refusal,
+                                *outcome["fields"].get(
+                                    "coingecko_request_records", []
+                                ),
+                            ]
                     return
                 try:
-                    outcome["fields"] = runner(mint, pool)
+                    # WS7 GAP 52: the runner's CoinGecko requests
+                    # are attributed to this investigation.
+                    with investigation_context(investigation_id):
+                        outcome["fields"] = runner(mint, pool)
                 except BaseException as exc:  # noqa: BLE001 - the
                     # worker must never die silently; the parent
                     # turns any failure into a terminal record.
