@@ -248,7 +248,7 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
     <div className="space-y-10">
       <section aria-label="Task">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="text-xl font-semibold leading-snug text-fg">
+          <h1 className="min-w-0 break-all text-xl font-semibold leading-snug text-fg">
             {task.objective}
           </h1>
           {stateBadge(task.state)}

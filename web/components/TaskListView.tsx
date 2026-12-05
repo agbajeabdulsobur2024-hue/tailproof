@@ -172,7 +172,7 @@ export function TaskListView() {
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <Link
                   href={`/tasks/${task.task_id}`}
-                  className="text-sm font-medium text-fg underline-offset-4 hover:text-accent hover:underline"
+                  className="min-w-0 break-all text-sm font-medium text-fg underline-offset-4 hover:text-accent hover:underline"
                 >
                   {task.objective}
                 </Link>
