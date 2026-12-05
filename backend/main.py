@@ -5,7 +5,25 @@ Endpoints (the frontend builds against exactly this surface):
 - ``GET /health`` → ``{"status": "ok", "version": "0.1.0",
   "coingecko": {"used": N, "limit": 500000},
   "store": "postgres" | "memory",
-  "database": {"status": "ok" | "unavailable" | "not_configured"}}``.
+  "database": {"status": "ok" | "unavailable" | "not_configured"},
+  "deployment": {"version", "commit_sha", "commit_source",
+  "commit_branch", "environment", "railway_environment",
+  "railway_service", "railway_deployment_id", "public_api_enabled",
+  "health_live_usage", "llm_provider", "coingecko_key_configured",
+  "telegram_configured"}}``.
+  ``deployment`` (WS7 gap 65, spec §17 ID 65) records the exact
+  deployed commit and the non-sensitive environment configuration
+  so the running deployment can be identified from outside without
+  the Railway dashboard: ``commit_sha`` comes from
+  ``RAILWAY_GIT_COMMIT_SHA`` when Railway provides it, else the
+  ``TAILPROOF_DEPLOY_SHA`` override, else the build-time
+  ``backend/VERSION`` file, else the local git HEAD, else the
+  honest ``"unknown"`` — never a fabricated SHA. ``commit_source``
+  names which of those provided it. The deployment fields carry
+  names and booleans only — never a secret, key, token, password
+  or connection string. ``deployment`` is resolved once at startup
+  (``backend/deployment.py``); a deployment's identity cannot
+  change without a restart/redeploy.
   The CoinGecko monthly total is NEVER read live by default
   (no-live-cost mode, E2, 3 Dec 2026): it comes from the existing
   usage cache when a fresh live value is present; otherwise the
@@ -140,6 +158,7 @@ from backend.comparison import (
     load_completed_investigation,
 )
 from backend.config import BackendConfig, load_backend_config
+from backend.deployment import build_deployment_info
 from backend.response_contract import envelope
 from backend.engine import (
     coingecko_usage_status,
@@ -449,8 +468,14 @@ def create_app(
     agent_runtime=None,
     monitor_service=None,
     public_services=None,
+    deployment_info: dict | None = None,
 ) -> FastAPI:
     """Build the app. ``store`` / ``engine_runner`` are injectable for tests.
+
+    ``deployment_info`` is injectable for tests; the default
+    resolves the deployed commit + environment configuration once
+    at startup (``backend/deployment.py``) and ``/health`` reports
+    it under ``"deployment"`` (WS7 gap 65, spec §17 ID 65).
 
     ``engine_runner(mint, pool)`` runs one investigation through the
     engine and returns its record fields (status ``completed`` plus
@@ -644,7 +669,15 @@ def create_app(
         ),
     )
     authenticator = ApiKeyAuthenticator(config.api_keys)
+    # WS7 gap 65 (spec §17 ID 65): the deployed commit + environment
+    # configuration, resolved once at startup — a deployment's
+    # identity cannot change without a restart/redeploy, and
+    # /health must stay cheap (no git subprocess per probe).
+    deployment = deployment_info or build_deployment_info(
+        config, version=__version__
+    )
     app.state.config = config
+    app.state.deployment_info = dict(deployment)
     app.state.store = store
     app.state.tools = tools
     app.state.start_investigation = start_investigation
@@ -693,6 +726,7 @@ def create_app(
         return {
             "status": "ok",
             "version": __version__,
+            "deployment": dict(deployment),
             "coingecko": coingecko,
             "store": getattr(store, "kind", "memory"),
             "database": _database_status(store),

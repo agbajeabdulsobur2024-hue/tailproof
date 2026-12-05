@@ -84,6 +84,25 @@ COPY --from=builder /opt/venv /opt/venv
 COPY --from=builder /app/src ./src/
 COPY backend/ ./backend/
 
+# WS7 gap 65 (spec §17 ID 65): record the deployed commit at build
+# time. Railway injects RAILWAY_GIT_COMMIT_SHA into builds of
+# GitHub-triggered deploys (docs.railway.com/variables/reference:
+# "The git SHA of the commit that triggered the deployment"); when
+# present it is written to backend/VERSION so the runtime can
+# report it even if the variable is absent at runtime. When the
+# variable is absent (manual deploy, local build) any stale file
+# is removed and /health falls back to the runtime env override /
+# local git SHA / honest "unknown" — never a fabricated SHA.
+# (The git fallback cannot fire in the image: .dockerignore
+# excludes .git from the build context, so the build-time file and
+# the runtime variable are the only in-image sources.)
+ARG RAILWAY_GIT_COMMIT_SHA
+RUN if [ -n "$RAILWAY_GIT_COMMIT_SHA" ]; then \
+      printf '%s' "$RAILWAY_GIT_COMMIT_SHA" > /app/backend/VERSION; \
+    else \
+      rm -f /app/backend/VERSION; \
+    fi
+
 # Conventional mount point for the Railway volume that persists
 # write-once evidence + the CoinGecko accounting ledger across
 # deploys/restarts (see the checklist: attach the volume at

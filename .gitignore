@@ -29,3 +29,9 @@ evidence/raw/
 # /key reading, counts + observation timestamp only. Local copies
 # are runtime state, never committed.
 coingecko_usage_snapshot.json
+
+# Deployment SHA (WS7 gap 65): backend/VERSION is written by the
+# Docker build from RAILWAY_GIT_COMMIT_SHA. It is build-generated
+# runtime state, never committed — a stale committed SHA would
+# misidentify the deployment.
+backend/VERSION
