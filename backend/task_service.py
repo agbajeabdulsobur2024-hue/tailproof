@@ -181,8 +181,46 @@ class TaskService:
 
     def list_tasks(
         self, limit: int = 20, state: str | None = None,
+        owner: str | None = None,
     ) -> list[dict]:
-        return self.store.list_tasks(limit=limit, state=state)
+        return self.store.list_tasks(
+            limit=limit, state=state, owner=owner,
+        )
+
+    def resume_task(self, task_id: str, worker_id: str) -> dict:
+        """Resume a needs-input task from its checkpoint (WS6
+        §13.1 continue/resume).
+
+        A task parked in ``needs_user_input`` moves back to
+        ``planning`` (the one resume transition the WS1 machine
+        allows) and is re-enqueued, so the next worker run
+        resumes it from the WS1 checkpoint instead of starting
+        over. Only ``needs_user_input`` resumes this way:
+        ``waiting_for_schedule`` / ``waiting_for_event`` resume
+        when their schedule/event fires (WS1/WS5 semantics), and
+        queued tasks are already due. The caller still has to
+        claim and run it — this only re-queues. Supplying the
+        missing input itself is not a WS1 operation: a
+        needs-input task that resumes without new information
+        parks again with the same reason, and the caller is told
+        so by the task's result.
+        """
+        task = self.get_task(task_id)
+        if task["state"] != "needs_user_input":
+            raise TaskValidationError(
+                f"cannot resume a {task['state']} task; only "
+                "needs_user_input tasks resume via continue"
+            )
+        moved = self.transition(task_id, "planning")
+        # The parked run finished its delivery ("done"), and
+        # enqueue_task is idempotent — it never touches an
+        # existing row — so a plain re-enqueue would leave the
+        # delivery finished and every claim returning None, with
+        # the task stuck in "planning" forever. Requeue resets
+        # the finished delivery to pending so the task can
+        # actually be claimed and run again.
+        self.store.requeue_task(task_id, available_at=self._now())
+        return moved
 
     def transition(
         self, task_id: str, new_state: str, **updates,

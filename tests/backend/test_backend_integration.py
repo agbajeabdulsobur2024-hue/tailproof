@@ -27,7 +27,8 @@ import backend.engine as engine_mod
 import backend.main as main_module
 from backend.config import BackendConfig
 from backend.engine import run_investigation
-from backend.main import _plain_investigation_error, create_app
+from backend.investigation_starter import _plain_investigation_error
+from backend.main import create_app
 from backend.store import MemoryStore
 from tailproof.experiments.evidence import EvidenceStore
 from tailproof.identity.lineage import (

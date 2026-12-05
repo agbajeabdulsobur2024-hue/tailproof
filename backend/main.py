@@ -39,8 +39,9 @@ Endpoints (the frontend builds against exactly this surface):
   plain-language reason, with zero CoinGecko calls made and the
   engine never invoked. The same gate covers the assistant's
   ``investigate_token`` tool — both share the
-  ``start_investigation`` starter, so no entry point can bypass
-  the breaker.
+  ``start_investigation`` starter (``backend/investigation_starter.py``,
+  WS6 extraction with no behaviour change), so no entry point can
+  bypass the breaker.
 - ``GET /api/investigations/{id}`` → the investigation record
   (``running`` | ``completed`` | ``failed``); 404 when unknown.
   Report fields are present only when completed; ``error`` only
@@ -95,12 +96,44 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from backend import __version__
-from backend.assistant import handle_assistant
-from backend.circuit_breaker import (
-    BudgetRefused,
-    check_coingecko_budget,
-    enforce_coingecko_budget,
+from backend.agent_classification import classify_report
+from backend.agent_memory import AgentMemory
+from backend.agent_service import build_runtime
+from backend.assistant_tasks import route_assistant_turn
+from backend.auth import (
+    ApiKeyAuthenticator,
+    AuthError,
+    require_principal,
 )
+from backend.circuit_breaker import check_coingecko_budget
+from backend.investigation_starter import make_investigation_starter
+from backend.monitor_service import (
+    EngineObservationCollector,
+    MonitorService,
+)
+from backend.public_api import (
+    PublicError,
+    PublicServices,
+    cancel_subscription_op,
+    cancel_task_op,
+    continue_task_op,
+    create_subscription_op,
+    create_task_op,
+    get_event_op,
+    get_subscription_op,
+    get_task_evidence_op,
+    get_task_op,
+    get_task_progress_op,
+    get_task_result_op,
+    list_events_op,
+    list_observations_op,
+    list_subscriptions_op,
+    list_tasks_op,
+    pause_subscription_op,
+    resume_subscription_op,
+    start_task_run,
+)
+from backend.task_service import TaskService
 from backend.comparison import (
     ComparisonError,
     build_comparison,
@@ -205,6 +238,26 @@ class CompareRequest(BaseModel):
     investigation_b_id: str
 
 
+class TaskCreateRequest(BaseModel):
+    objective: str
+    success_criteria: list[str] | None = None
+    constraints: dict | None = None
+    budgets: dict | None = None
+    requested_output: str | None = None
+    idempotency_key: str | None = None
+
+
+class SubscriptionCreateRequest(BaseModel):
+    mint: str
+    pool: str | None = None
+    objective: str = ""
+    conditions: list[dict] | None = None
+    cadence_seconds: int | None = None
+    cooldown_seconds: int | None = None
+    notify_channels: dict | None = None
+    expires_at: str | None = None
+
+
 # -- app factory ------------------------------------------------------------
 
 def _store_503(exc: Exception) -> HTTPException:
@@ -226,43 +279,6 @@ def _store_503(exc: Exception) -> HTTPException:
             "The investigation store is unavailable right now. "
             "Please try again shortly."
         ),
-    )
-
-
-def _plain_investigation_error(exc: BaseException) -> str:
-    """Map a runner exception to a plain-language failure kind.
-
-    The full exception is logged by the caller; the stored record
-    carries only the kind — never a raw exception string (audit
-    §3: ``str(exc)`` used to reach the user through the failed
-    state, the assistant's failed-investigation reply, and the
-    Recent rows). The kinds are matched on the engine's own
-    ValueError messages for caller-input errors; everything else
-    is the generic kind.
-    """
-    message = str(exc) or ""
-    if isinstance(exc, BudgetRefused):
-        # Budget refusal (BRK-2026-12-04-02): the CoinGecko spend
-        # was refused, not the investigation — the record exists
-        # and carries the breaker's own plain-language reason
-        # (written for users; it contains no internals), plus
-        # what still works.
-        return (
-            f"{exc} Past investigations and their reports are "
-            "still available."
-        )
-    if "not a discovered base-side pool" in message:
-        return (
-            "That pool wasn't found among this token's discovered "
-            "pools, so it couldn't be measured."
-        )
-    if "is identified but not measured" in message:
-        return (
-            "That pool was identified but isn't measurable for "
-            "this token."
-        )
-    return (
-        "This investigation failed before a report could be produced."
     )
 
 
@@ -313,11 +329,125 @@ def _reconcile_running_investigations(store) -> int:
     return reconciled
 
 
+def _record_direct_memory(store, record: dict) -> dict:
+    """WS6 (item 3): record a direct POST /api/investigate run in
+    WS3 memory.
+
+    Only persisted observations are recorded — verdict, finding
+    labels, evidence refs, identity, pools — never model prose
+    as fact. The owner is ``"direct"``: the direct endpoint is
+    the pre-auth product surface, so its investigations share
+    one owner bucket (tenant isolation for direct investigations
+    arrives with the decision-6 auth provider; the authorized
+    API/MCP surface records under the tenant id instead, via
+    the runtime). Best-effort: a memory failure never fails the
+    investigation, and the outcome is recorded on the record.
+    """
+    report = record.get("report") or {}
+    identity = report.get("identity") or {}
+    refs: list[str] = []
+    for finding in report.get("findings") or []:
+        if not isinstance(finding, dict):
+            continue
+        for ref in finding.get("evidence_refs") or []:
+            if ref not in refs:
+                refs.append(ref)
+    for obs in report.get("liquidity_observations") or []:
+        if not isinstance(obs, dict):
+            continue
+        for ref in obs.get("evidence_refs") or []:
+            if ref not in refs:
+                refs.append(ref)
+    pools = [
+        p.get("address")
+        for p in (identity.get("pools") or [])
+        if isinstance(p, dict) and p.get("address")
+    ]
+    try:
+        outcome = AgentMemory(store).record_investigation(
+            owner="direct",
+            mint=record.get("mint"),
+            task_id=None,
+            investigation_id=record.get("investigation_id"),
+            verdict=record.get("verdict"),
+            status=record.get("status"),
+            finding_labels=[
+                f.get("label")
+                for f in (report.get("findings") or [])
+                if isinstance(f, dict) and f.get("label")
+            ],
+            evidence_refs=refs,
+            name=identity.get("name"),
+            symbol=identity.get("symbol"),
+            decimals=identity.get("decimals"),
+            confidence=identity.get("confidence"),
+            pools=pools,
+        )
+        return {
+            "recorded": True,
+            "history_id": outcome["history"]["history_id"],
+            "pruned": outcome["pruned"],
+        }
+    except Exception as exc:  # noqa: BLE001 - never fail the run
+        logger.warning(json.dumps({
+            "event": "direct_memory_record_failed",
+            "investigation_id": record.get("investigation_id"),
+            "error": str(exc) or exc.__class__.__name__,
+        }))
+        return {"recorded": False, "error": str(exc)}
+
+
+def _on_investigation_completed(store, record: dict, source: str) -> None:
+    """WS6 completion hook (item 2 + item 3), called by the
+    investigation starter after a run completes successfully.
+
+    - Classification (item 2): the WS3 classified output
+      (claims, coverage matrix, completion status, action trace)
+      is attached to the stored report as
+      ``record["classification"]``, so every interface that reads
+      the record — web, Telegram, API, MCP — sees the same
+      coverage/trace/completion. Without an evaluator record
+      (direct engine runs have none) the completion status is
+      ``unknown`` with its reason, never assumed complete.
+    - Memory (item 3): direct (``source == "direct"``)
+      investigations are recorded in WS3 memory. Agent-runtime
+      and monitoring investigations are NOT recorded here — the
+      runtime records its own runs under the task owner, and
+      monitoring observations are not user investigations.
+    One save persists both additions; a failure is logged and
+    the completed record stands.
+    """
+    try:
+        record["classification"] = classify_report(
+            record.get("report")
+        )
+    except Exception as exc:  # noqa: BLE001 - classification is advisory
+        logger.warning(json.dumps({
+            "event": "classification_failed",
+            "investigation_id": record.get("investigation_id"),
+            "error": str(exc) or exc.__class__.__name__,
+        }))
+    if source == "direct":
+        record["memory_recorded"] = _record_direct_memory(store, record)
+    try:
+        store.save_investigation(record)
+    except Exception as exc:  # noqa: BLE001 - the record already stands
+        logger.warning(json.dumps({
+            "event": "investigation_completion_save_failed",
+            "investigation_id": record.get("investigation_id"),
+            "error": str(exc) or exc.__class__.__name__,
+        }))
+
+
 def create_app(
     *,
     config: BackendConfig | None = None,
     store=None,
     engine_runner=None,
+    task_service=None,
+    agent_runtime=None,
+    monitor_service=None,
+    public_services=None,
 ) -> FastAPI:
     """Build the app. ``store`` / ``engine_runner`` are injectable for tests.
 
@@ -325,6 +455,13 @@ def create_app(
     engine and returns its record fields (status ``completed`` plus
     verdict/report/evidence, or raises). The default wraps
     :func:`backend.engine.run_investigation`.
+
+    ``task_service`` / ``agent_runtime`` / ``monitor_service`` /
+    ``public_services`` are injectable for tests; the defaults build
+    the WS1 task service, the WS2 runtime (deterministic planner
+    unless a provider is configured), the WS5 monitor service over
+    the budget-gated engine collector, and the WS6 authorized
+    public operations over them.
     """
     config = config or load_backend_config()
     # Startup logging for the LLM provider (Phase B fix 5: the
@@ -432,147 +569,64 @@ def create_app(
         response.headers["X-Request-Id"] = request_id
         return response
 
-    # -- investigation starter (shared by the endpoint + the tools) --------
-    def _save_terminal(record: dict) -> None:
-        """Persist a terminal (completed/failed) record — never
-        silently leave it "running".
+    # The investigation starter is the shared choke point for every
+    # investigation start (WS6: extracted to
+    # backend/investigation_starter.py with no behaviour change, so
+    # the MCP server can use it without importing this app module).
+    # The completion hook attaches the WS3 classification to the
+    # stored report and records direct investigations in memory
+    # (see _on_investigation_completed).
+    start_investigation = make_investigation_starter(
+        store, runner, config,
+        on_completed=lambda record, source: (
+            _on_investigation_completed(store, record, source)
+        ),
+    )
 
-        Live defect (3 Dec 2026): if the final save raised, the
-        exception escaped the daemon thread uncaught and the record
-        stayed "running" forever with nothing logged. Retried once,
-        then logged loudly with the investigation id so the orphan
-        is visible; the in-memory record still carries the terminal
-        status.
-        """
-        try:
-            store.save_investigation(record)
-        except Exception:  # noqa: BLE001 - last-resort guard
-            try:
-                store.save_investigation(record)
-            except Exception as exc:  # noqa: BLE001 - last-resort guard
-                logger.error(json.dumps({
-                    "event": "investigation_save_failed",
-                    "investigation_id": record.get("investigation_id"),
-                    "mint": record.get("mint"),
-                    "status": record.get("status"),
-                    "error": str(exc) or exc.__class__.__name__,
-                }))
+    # Entry-point sources: the starter's default source is
+    # "direct" (POST /api/investigate). Agent-runtime and
+    # monitoring starts are labelled at the call site so the
+    # completion hook can tell them apart — the runtime records
+    # its own runs in memory under the task owner, and monitoring
+    # observations are not user investigations.
+    def _agent_start(mint, pool=None):
+        return start_investigation(mint, pool, source="agent_runtime")
 
-    def start_investigation(mint: str, pool: str | None = None) -> dict:
-        # CoinGecko budget breaker (BRK-2026-12-04-01, reconciled
-        # BRK-2026-12-04-02): the single choke point for every
-        # investigation start — the /api/investigate endpoint AND
-        # the assistant's investigate_token tool share this
-        # starter, so no entry point can bypass the gate by
-        # calling the starter directly. The gate runs in the
-        # worker thread immediately before the engine is invoked
-        # (see _work): unknown usage or usage at/above 90% of
-        # the monthly allowance refuses the CoinGecko SPEND, not
-        # the investigation — the record is created and reaches
-        # a terminal "failed" state with the breaker's
-        # plain-language reason, and no CoinGecko call is made.
-        # Refusing before the record existed made the whole
-        # product unusable whenever usage was unknown (the
-        # production usage cache starts empty); the REFUSE
-        # policy for CoinGecko spend is unchanged.
-        record = new_investigation(mint, pool)
-        store.save_investigation(record)
-        investigation_id = record["investigation_id"]
+    def _monitor_start(mint, pool=None):
+        return start_investigation(mint, pool, source="monitoring")
 
-        def _run() -> None:
-            started = time.monotonic()
-            # Bounded execution: run the engine in a child thread
-            # and join with a deadline (see INVESTIGATION_TIMEOUT_S).
-            # On timeout the record reaches a truthful terminal
-            # state ("failed", timed out) and the user can retry.
-            # The child is a daemon: if it ever returns, nobody
-            # reads its result, so it cannot resurrect the record
-            # or create an inconsistent state.
-            outcome: dict = {}
-
-            def _work() -> None:
-                # Budget gate (BRK-2026-12-04-02): the engine is
-                # never invoked while the breaker refuses — the
-                # refusal is recorded as the run's error, so the
-                # record reaches "failed" with the plain-language
-                # reason instead of the endpoint 503ing with no
-                # record. Zero CoinGecko calls are spent here:
-                # the check reads the cache only.
-                try:
-                    enforce_coingecko_budget(config)
-                except BudgetRefused as exc:
-                    logger.warning(json.dumps({
-                        "event": "investigation_refused_budget",
-                        "investigation_id": investigation_id,
-                        "mint": mint,
-                        "reason": str(exc),
-                    }))
-                    outcome["error"] = exc
-                    return
-                try:
-                    outcome["fields"] = runner(mint, pool)
-                except BaseException as exc:  # noqa: BLE001 - the
-                    # worker must never die silently; the parent
-                    # turns any failure into a terminal record.
-                    outcome["error"] = exc
-
-            worker = threading.Thread(
-                target=_work,
-                name=f"investigate-work-{investigation_id[:8]}",
-                daemon=True,
-            )
-            worker.start()
-            worker.join(timeout=INVESTIGATION_TIMEOUT_S)
-            if worker.is_alive():
-                record["status"] = "failed"
-                record["error"] = (
-                    f"Investigation timed out after "
-                    f"{int(INVESTIGATION_TIMEOUT_S)}s without "
-                    "returning; no report was produced — please retry."
-                )
-                record["duration_s"] = round(time.monotonic() - started, 1)
-                _save_terminal(record)
-                logger.warning(json.dumps({
-                    "event": "investigation_timeout",
-                    "investigation_id": investigation_id,
-                    "mint": mint,
-                    "timeout_s": INVESTIGATION_TIMEOUT_S,
-                }))
-                return
-            if "error" in outcome:
-                exc = outcome["error"]
-                # The raw exception goes to the server log; the
-                # stored record carries only the plain kind.
-                raw = str(exc) or exc.__class__.__name__
-                record["status"] = "failed"
-                record["error"] = _plain_investigation_error(exc)
-                record["duration_s"] = round(time.monotonic() - started, 1)
-                _save_terminal(record)
-                logger.info(json.dumps({
-                    "event": "investigation_failed",
-                    "investigation_id": investigation_id,
-                    "mint": mint,
-                    "error": raw,
-                }))
-                return
-            fields = outcome["fields"]
-            record.update(fields)
-            record["status"] = fields.get("status", "completed")
-            record["duration_s"] = round(time.monotonic() - started, 1)
-            _save_terminal(record)
-
-        thread = threading.Thread(
-            target=_run, name=f"investigate-{investigation_id[:8]}",
-            daemon=True,
-        )
-        thread.start()
-        return dict(record)
-
-    tools = build_tools(store, start_investigation)
+    tools = build_tools(store, _agent_start)
+    # WS1 task service + WS2 agent runtime (the WS6 seam: the
+    # assistant endpoint and the public task routes run through
+    # these, never through a second planner or engine).
+    task_service = task_service or TaskService(store)
+    agent_runtime = agent_runtime or build_runtime(
+        task_service, store, _agent_start
+    )
+    monitor_service = monitor_service or MonitorService(
+        store, task_service,
+        collector=EngineObservationCollector(_monitor_start, store),
+        runtime=agent_runtime,
+    )
+    public_services = public_services or PublicServices(
+        store=store,
+        tasks=task_service,
+        monitor=monitor_service,
+        run_task=lambda task_id: start_task_run(
+            task_service, agent_runtime, task_id,
+            worker_prefix="api",
+        ),
+    )
+    authenticator = ApiKeyAuthenticator(config.api_keys)
     app.state.config = config
     app.state.store = store
     app.state.tools = tools
     app.state.start_investigation = start_investigation
+    app.state.task_service = task_service
+    app.state.agent_runtime = agent_runtime
+    app.state.monitor_service = monitor_service
+    app.state.public_services = public_services
+    app.state.authenticator = authenticator
 
     # -- endpoints ----------------------------------------------------------
 
@@ -602,6 +656,14 @@ def create_app(
                 coingecko = {"used": usage["used"], "limit": usage["limit"]}
         else:
             coingecko = coingecko_usage_status(config)
+        public_api = {
+            "enabled": config.public_api_enabled,
+            "keys_configured": len(config.api_keys),
+        }
+        try:
+            monitoring = monitor_service.monitor_stats()
+        except Exception:  # noqa: BLE001 - health must never fail here
+            monitoring = {"status": "unavailable"}
         return {
             "status": "ok",
             "version": __version__,
@@ -609,6 +671,8 @@ def create_app(
             "store": getattr(store, "kind", "memory"),
             "database": _database_status(store),
             "queue": _queue_status(store),
+            "public_api": public_api,
+            "monitoring": monitoring,
         }
 
     @app.post("/api/investigate", status_code=202)
@@ -648,6 +712,8 @@ def create_app(
             raise _store_503(exc)
         summaries = []
         for record in records:
+            classification = record.get("classification") or {}
+            completion = classification.get("completion") or {}
             summaries.append({
                 "investigation_id": record["investigation_id"],
                 "status": record["status"],
@@ -660,6 +726,11 @@ def create_app(
                 "duration_s": record.get("duration_s"),
                 "error": record.get("error"),
                 "created_at": record.get("created_at"),
+                # WS6: the WS3 completion status rides on the
+                # summary so list views can show it without
+                # fetching every record (None until the run
+                # completes and the classification is attached).
+                "completion_status": completion.get("status"),
             })
         return summaries
 
@@ -697,12 +768,464 @@ def create_app(
             # turn. The response carries the new session id.
             session = new_session()
         try:
-            return handle_assistant(
+            # WS6: the assistant investigates through task
+            # creation (backend/assistant_tasks.py) — the WS2
+            # seam (submit_objective + build_runtime). The legacy
+            # single-turn Q&A path (handle_assistant) still serves
+            # general questions and report-grounded follow-ups;
+            # investigation objectives become durable tasks run by
+            # the agent runtime in the background.
+            return route_assistant_turn(
                 store, tools, session, body.message.strip(),
                 mint, investigation_id, retry=body.retry,
+                task_service=task_service,
+                runtime=agent_runtime,
+                run_task=lambda task_id: start_task_run(
+                    task_service, agent_runtime, task_id,
+                    worker_prefix="assistant",
+                ),
             )
         except Exception as exc:  # noqa: BLE001 - store failure → 503
             raise _store_503(exc)
+
+    # -- public API (WS6, decision 6) --------------------------------------
+    # Authenticated, tenant-isolated task / monitoring / evidence
+    # operations (backend/public_api.py — the same operations the
+    # MCP server exposes). Default deny: the surface must be
+    # explicitly enabled AND the caller must present a valid bearer
+    # token. A disabled surface or a missing/invalid credential
+    # denies every route here; nothing on this surface is ever
+    # globally listable. See backend/auth.py and the WS6 report
+    # for the unresolved authentication-provider choice, which
+    # goes back to the founder before any public exposure.
+
+    def _public_principal(request: Request):
+        """Authenticate one public-surface request, or 401/403."""
+        try:
+            return require_principal(
+                authenticator,
+                request.headers.get("Authorization"),
+                public_api_enabled=config.public_api_enabled,
+            )
+        except AuthError as exc:
+            raise HTTPException(
+                status_code=exc.status, detail=str(exc)
+            )
+
+    def _public_error(exc: PublicError) -> HTTPException:
+        return HTTPException(status_code=exc.status, detail=str(exc))
+
+    @app.post("/api/tasks", status_code=201)
+    def create_task(request: Request, body: TaskCreateRequest):
+        principal = _public_principal(request)
+        try:
+            task = create_task_op(
+                public_services,
+                principal,
+                body.objective,
+                success_criteria=body.success_criteria,
+                constraints=body.constraints,
+                budgets=body.budgets,
+                requested_output=body.requested_output,
+                idempotency_key=(
+                    request.headers.get("Idempotency-Key")
+                    or body.idempotency_key
+                ),
+                source="api",
+            )
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(task, {
+            "coverage": (
+                "Agent task owned by the authenticated tenant; "
+                "the investigation runs in the background."
+            ),
+        })
+
+    @app.get("/api/tasks")
+    def list_tasks(request: Request, limit: int = 20,
+                   state: str | None = None):
+        principal = _public_principal(request)
+        try:
+            tasks = list_tasks_op(
+                public_services, principal,
+                limit=limit, state=state,
+            )
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(tasks, {
+            "coverage": (
+                "The authenticated tenant's own tasks only, "
+                "newest first; never global."
+            ),
+        })
+
+    @app.get("/api/tasks/{task_id}")
+    def get_task(request: Request, task_id: str):
+        principal = _public_principal(request)
+        try:
+            task = get_task_op(public_services, principal, task_id)
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(task, {
+            "coverage": "One task owned by the authenticated tenant.",
+        })
+
+    @app.get("/api/tasks/{task_id}/progress")
+    def get_task_progress(request: Request, task_id: str):
+        principal = _public_principal(request)
+        try:
+            progress = get_task_progress_op(
+                public_services, principal, task_id
+            )
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(progress, {
+            "coverage": (
+                "Progress from the persisted task record: state, "
+                "stage, completed actions, source availability, "
+                "waiting state, remaining budget. No "
+                "chain-of-thought is ever exposed."
+            ),
+        })
+
+    @app.get("/api/tasks/{task_id}/result")
+    def get_task_result(request: Request, task_id: str):
+        principal = _public_principal(request)
+        try:
+            result = get_task_result_op(
+                public_services, principal, task_id
+            )
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(result, {
+            "coverage": (
+                "The stored task result: deterministic summary, "
+                "WS3 classification (claims, coverage, completion, "
+                "action trace), gaps, conflicts, evidence refs."
+            ),
+        })
+
+    @app.get("/api/tasks/{task_id}/evidence")
+    def get_task_evidence(request: Request, task_id: str):
+        principal = _public_principal(request)
+        try:
+            evidence = get_task_evidence_op(
+                public_services, principal, task_id
+            )
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(evidence, {
+            "coverage": (
+                "Persisted evidence only: references from the "
+                "stored result and the stored investigation report."
+            ),
+        })
+
+    @app.post("/api/tasks/{task_id}/continue")
+    def continue_task(request: Request, task_id: str):
+        principal = _public_principal(request)
+        try:
+            task = continue_task_op(
+                public_services, principal, task_id
+            )
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(task, {
+            "coverage": (
+                "The task resumes from its checkpoint; a "
+                "needs-input task parks again unless new "
+                "information is supplied in a fresh task."
+            ),
+        })
+
+    @app.post("/api/tasks/{task_id}/cancel")
+    def cancel_task(request: Request, task_id: str):
+        principal = _public_principal(request)
+        try:
+            task = cancel_task_op(
+                public_services, principal, task_id
+            )
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(task, {
+            "coverage": "The task is cancelled; no further actions run.",
+        })
+
+    @app.post("/api/subscriptions", status_code=201)
+    def create_subscription(request: Request,
+                            body: SubscriptionCreateRequest):
+        principal = _public_principal(request)
+        try:
+            record = create_subscription_op(
+                public_services,
+                principal,
+                body.mint,
+                pool=body.pool,
+                objective=body.objective,
+                conditions=body.conditions,
+                cadence_seconds=body.cadence_seconds,
+                cooldown_seconds=body.cooldown_seconds,
+                notify_channels=body.notify_channels,
+                expires_at=body.expires_at,
+            )
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(record, {
+            "coverage": (
+                "Monitoring subscription owned by the "
+                "authenticated tenant; the baseline is established "
+                "through the budget-gated engine collector."
+            ),
+        })
+
+    @app.get("/api/subscriptions")
+    def list_subscriptions(request: Request, limit: int = 100,
+                           state: str | None = None):
+        principal = _public_principal(request)
+        try:
+            records = list_subscriptions_op(
+                public_services, principal,
+                state=state, limit=limit,
+            )
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(records, {
+            "coverage": (
+                "The authenticated tenant's own subscriptions only, "
+                "never global."
+            ),
+        })
+
+    @app.get("/api/subscriptions/{subscription_id}")
+    def get_subscription(request: Request, subscription_id: str):
+        principal = _public_principal(request)
+        try:
+            record = get_subscription_op(
+                public_services, principal, subscription_id
+            )
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(record, {
+            "coverage": (
+                "One subscription owned by the authenticated tenant."
+            ),
+        })
+
+    @app.post("/api/subscriptions/{subscription_id}/pause")
+    def pause_subscription(request: Request, subscription_id: str):
+        principal = _public_principal(request)
+        try:
+            record = pause_subscription_op(
+                public_services, principal, subscription_id
+            )
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(record, {
+            "coverage": "The subscription is paused by its owner.",
+        })
+
+    @app.post("/api/subscriptions/{subscription_id}/resume")
+    def resume_subscription(request: Request, subscription_id: str):
+        principal = _public_principal(request)
+        try:
+            record = resume_subscription_op(
+                public_services, principal, subscription_id
+            )
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(record, {
+            "coverage": (
+                "The subscription resumes; a missing baseline is "
+                "re-established first."
+            ),
+        })
+
+    @app.post("/api/subscriptions/{subscription_id}/cancel")
+    def cancel_subscription(request: Request, subscription_id: str):
+        principal = _public_principal(request)
+        try:
+            record = cancel_subscription_op(
+                public_services, principal, subscription_id
+            )
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(record, {
+            "coverage": "The subscription is cancelled by its owner.",
+        })
+
+    @app.get("/api/subscriptions/{subscription_id}/observations")
+    def list_subscription_observations(
+        request: Request, subscription_id: str, limit: int = 20,
+    ):
+        principal = _public_principal(request)
+        try:
+            records = list_observations_op(
+                public_services, principal, subscription_id,
+                limit=limit,
+            )
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(records, {
+            "coverage": (
+                "Stored observations for one owned subscription; "
+                "a failed observation is a gap, never a zero."
+            ),
+        })
+
+    @app.get("/api/events")
+    def list_events(request: Request, limit: int = 20,
+                    subscription_id: str | None = None):
+        principal = _public_principal(request)
+        try:
+            events = list_events_op(
+                public_services, principal,
+                subscription_id=subscription_id, limit=limit,
+            )
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(events, {
+            "coverage": (
+                "The authenticated tenant's own monitoring events, "
+                "newest first, with each event's related follow-up "
+                "investigation."
+            ),
+        })
+
+    @app.get("/api/events/{event_id}")
+    def get_event(request: Request, event_id: str):
+        principal = _public_principal(request)
+        try:
+            event = get_event_op(
+                public_services, principal, event_id
+            )
+        except AuthError as exc:
+            # Auth failures raised inside a public operation (rate
+            # limit, foreign record) carry their own status; they
+            # are not store failures and must never surface as 503.
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(event, {
+            "coverage": (
+                "One monitoring event owned by the authenticated "
+                "tenant, with its related follow-up investigation."
+            ),
+        })
 
     # -- comparisons (Phase E Tier 1, compare-design §§4–5) ------------
     # Stored-report comparison only: zero CoinGecko calls, zero
