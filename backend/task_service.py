@@ -153,8 +153,14 @@ class TaskService:
         )
         self.store.save_task(task)
         try:
+            # available_at is the service clock's now: the store
+            # would otherwise stamp real wall-clock time, which
+            # disagrees with an injected clock (WS5: the monitor
+            # tick moves time without sleeping, and its enqueued
+            # observation tasks must be due under that same clock).
             self.store.enqueue_task(
-                task["task_id"], max_attempts=self.max_attempts
+                task["task_id"], max_attempts=self.max_attempts,
+                available_at=self._now(),
             )
         except Exception:
             # The task exists; only its delivery is missing.
@@ -209,6 +215,25 @@ class TaskService:
             raise ValueError("worker_id must be non-empty")
         return self.store.claim_next_task(
             worker_id, self.lease_seconds, now=self._now()
+        )
+
+    def claim_task(self, task_id: str, worker_id: str) -> tuple[dict, dict] | None:
+        """Claim ONE task by id (WS5 kind-filtered worker claim).
+
+        The monitor worker claims a specific observation or
+        follow-up task it selected, instead of the oldest due
+        task of any kind — agent tasks are never stolen. Returns
+        None when the task is missing, terminal, not due, or
+        already claimed. The claimed task moves queued ->
+        planning and the worker owns its lease for
+        ``lease_seconds``.
+        """
+        if not worker_id:
+            raise ValueError("worker_id must be non-empty")
+        if not task_id:
+            raise ValueError("task_id must be non-empty")
+        return self.store.claim_task(
+            task_id, worker_id, self.lease_seconds, now=self._now()
         )
 
     def _require_lease(self, task_id: str, worker_id: str) -> dict:
@@ -525,7 +550,8 @@ class TaskService:
                 continue
             if delivery is None or delivery["status"] == "cancelled":
                 self.store.enqueue_task(
-                    task_id, max_attempts=self.max_attempts
+                    task_id, max_attempts=self.max_attempts,
+                    available_at=now,
                 )
                 summary["requeued"] += 1
                 logger.info(json.dumps({

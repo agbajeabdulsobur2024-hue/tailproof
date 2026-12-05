@@ -73,6 +73,30 @@ Record shapes (plain JSON-serialisable dicts, shared by both stores):
   ``supersedes`` (the prior row's id, or null). Superseded rows
   are never edited; bounded retention drops the oldest rows
   beyond ``MAX_HISTORY_PER_MINT_OWNER`` per (owner, mint).
+- Monitoring subscription (WS5, spec §10.2): one row per
+  subscription — ``subscription_id``, ``owner``, chain/mint/
+  optional pool scope, objective, ``state`` (``active`` |
+  ``paused`` | ``cancelled`` | ``expired``), cadence + timezone,
+  deterministic conditions, cooldown, baseline snapshot
+  reference + status, last attempted/successful observation,
+  next scheduled observation, last event/notification ids.
+- Monitoring observation (WS5, spec §10.3/§10.6): one row per
+  collection attempt — ``observation_id``, ``subscription_id``,
+  ``status`` (``collected`` | ``failed``), per-pool market and
+  liquidity values with source timestamps, coverage, gaps.
+  A failed observation carries NO values, so the detector can
+  never compare against it.
+- Monitoring event (WS5, spec §10.4/§10.5): one row per detected
+  event — ``event_id``, ``event_type``, scope, baseline + current
+  observation refs, delta + units, rule/version, detected
+  timestamp, severity inputs, ``dedup_key`` (unique per
+  underlying change), ``status``, follow-up task and
+  notification refs.
+- Monitoring notification (WS5, spec §10.7): one row per event
+  notification — ``notification_id``, ``event_id``, alert
+  record, channel results, ``status`` (``sent`` | ``failed``),
+  attempts, delivered time. Idempotent on the event: one event
+  has at most one notification row.
 """
 
 from __future__ import annotations
@@ -404,6 +428,45 @@ class Store(Protocol):
     def prune_investigation_history(
         self, owner: str, mint: str, keep: int,
     ) -> int: ...
+    # -- WS5 monitoring (spec §10, §12 WS5) -------------------------------
+    def save_monitor_subscription(self, record: dict) -> dict: ...
+    def get_monitor_subscription(
+        self, subscription_id: str,
+    ) -> dict | None: ...
+    def list_monitor_subscriptions(
+        self, owner: str | None = None, state: str | None = None,
+        limit: int = 100,
+    ) -> list[dict]: ...
+    def save_monitor_observation(self, record: dict) -> dict: ...
+    def get_monitor_observation(
+        self, observation_id: str,
+    ) -> dict | None: ...
+    def list_monitor_observations(
+        self, subscription_id: str, limit: int = 20,
+    ) -> list[dict]: ...
+    def save_monitor_event(self, record: dict) -> dict: ...
+    def get_monitor_event(self, event_id: str) -> dict | None: ...
+    def get_monitor_event_by_dedup_key(
+        self, dedup_key: str,
+    ) -> dict | None: ...
+    def list_monitor_events(
+        self, subscription_id: str | None, limit: int = 20,
+    ) -> list[dict]: ...
+    def save_monitor_notification(self, record: dict) -> dict: ...
+    def get_monitor_notification(
+        self, notification_id: str,
+    ) -> dict | None: ...
+    def get_monitor_notification_by_event(
+        self, event_id: str,
+    ) -> dict | None: ...
+    def list_monitor_notifications(
+        self, subscription_id: str | None, limit: int = 20,
+    ) -> list[dict]: ...
+    # -- WS5 claim-by-id (kind-filtered worker claim) --------------------
+    def claim_task(
+        self, task_id: str, worker_id: str, lease_seconds: int,
+        *, now: str | None = None,
+    ) -> tuple[dict, dict] | None: ...
 
 
 class MemoryStore:
@@ -424,6 +487,12 @@ class MemoryStore:
         # WS3 memory: token profiles + investigation history.
         self._token_profiles: dict[str, dict] = {}
         self._investigation_history: dict[str, dict] = {}
+        # WS5 monitoring: subscriptions, observations, events,
+        # notifications.
+        self._monitor_subscriptions: dict[str, dict] = {}
+        self._monitor_observations: dict[str, dict] = {}
+        self._monitor_events: dict[str, dict] = {}
+        self._monitor_notifications: dict[str, dict] = {}
 
     def save_investigation(self, record: dict) -> dict:
         record = dict(record)
@@ -949,6 +1018,182 @@ class MemoryStore:
                 del self._investigation_history[row["history_id"]]
             return len(excess)
 
+    # -- WS5 monitoring (spec §10) -----------------------------------------
+    #
+    # Same contract as the WS1 tables: one lock guards every
+    # mutation, so MemoryStore has exactly the same atomicity as
+    # the Postgres single-transaction operations below.
+    # Subscriptions upsert by id; observations, events and
+    # notifications are write-once rows keyed by their own ids
+    # (an event's dedup key is looked up, never overwritten;
+    # a notification is unique per event).
+
+    def save_monitor_subscription(self, record: dict) -> dict:
+        record = dict(record)
+        record["updated_at"] = _now_iso()
+        with self._lock:
+            self._monitor_subscriptions[record["subscription_id"]] = record
+            return dict(record)
+
+    def get_monitor_subscription(
+        self, subscription_id: str,
+    ) -> dict | None:
+        with self._lock:
+            record = self._monitor_subscriptions.get(subscription_id)
+            return dict(record) if record is not None else None
+
+    def list_monitor_subscriptions(
+        self, owner: str | None = None, state: str | None = None,
+        limit: int = 100,
+    ) -> list[dict]:
+        with self._lock:
+            rows = [
+                r for r in self._monitor_subscriptions.values()
+                if (owner is None or r.get("owner") == owner)
+                and (state is None or r.get("state") == state)
+            ]
+            rows.sort(key=lambda r: r.get("created_at", ""), reverse=True)
+            return [dict(r) for r in rows[:limit]]
+
+    def save_monitor_observation(self, record: dict) -> dict:
+        record = dict(record)
+        record["updated_at"] = _now_iso()
+        with self._lock:
+            self._monitor_observations[record["observation_id"]] = record
+            return dict(record)
+
+    def get_monitor_observation(
+        self, observation_id: str,
+    ) -> dict | None:
+        with self._lock:
+            record = self._monitor_observations.get(observation_id)
+            return dict(record) if record is not None else None
+
+    def list_monitor_observations(
+        self, subscription_id: str, limit: int = 20,
+    ) -> list[dict]:
+        with self._lock:
+            rows = [
+                r for r in self._monitor_observations.values()
+                if r.get("subscription_id") == subscription_id
+            ]
+            rows.sort(
+                key=lambda r: r.get("observed_at", ""), reverse=True
+            )
+            return [dict(r) for r in rows[:limit]]
+
+    def save_monitor_event(self, record: dict) -> dict:
+        record = dict(record)
+        record["updated_at"] = _now_iso()
+        with self._lock:
+            self._monitor_events[record["event_id"]] = record
+            return dict(record)
+
+    def get_monitor_event(self, event_id: str) -> dict | None:
+        with self._lock:
+            record = self._monitor_events.get(event_id)
+            return dict(record) if record is not None else None
+
+    def get_monitor_event_by_dedup_key(
+        self, dedup_key: str,
+    ) -> dict | None:
+        with self._lock:
+            for record in self._monitor_events.values():
+                if record.get("dedup_key") == dedup_key:
+                    return dict(record)
+            return None
+
+    def list_monitor_events(
+        self, subscription_id: str | None, limit: int = 20,
+    ) -> list[dict]:
+        with self._lock:
+            rows = [
+                r for r in self._monitor_events.values()
+                if subscription_id is None
+                or r.get("subscription_id") == subscription_id
+            ]
+            rows.sort(
+                key=lambda r: r.get("detected_at", ""), reverse=True
+            )
+            return [dict(r) for r in rows[:limit]]
+
+    def save_monitor_notification(self, record: dict) -> dict:
+        record = dict(record)
+        record["updated_at"] = _now_iso()
+        with self._lock:
+            self._monitor_notifications[record["notification_id"]] = record
+            return dict(record)
+
+    def get_monitor_notification(
+        self, notification_id: str,
+    ) -> dict | None:
+        with self._lock:
+            record = self._monitor_notifications.get(notification_id)
+            return dict(record) if record is not None else None
+
+    def get_monitor_notification_by_event(
+        self, event_id: str,
+    ) -> dict | None:
+        with self._lock:
+            for record in self._monitor_notifications.values():
+                if record.get("event_id") == event_id:
+                    return dict(record)
+            return None
+
+    def list_monitor_notifications(
+        self, subscription_id: str | None, limit: int = 20,
+    ) -> list[dict]:
+        with self._lock:
+            rows = [
+                r for r in self._monitor_notifications.values()
+                if subscription_id is None
+                or r.get("subscription_id") == subscription_id
+            ]
+            rows.sort(key=lambda r: r.get("created_at", ""), reverse=True)
+            return [dict(r) for r in rows[:limit]]
+
+    def claim_task(
+        self, task_id: str, worker_id: str, lease_seconds: int,
+        *, now: str | None = None,
+    ) -> tuple[dict, dict] | None:
+        """Claim ONE task by id (WS5 kind-filtered worker claim).
+
+        Same atomicity and task handling as
+        :meth:`claim_next_task`, but for a specific task: the
+        delivery must be pending and due, the task non-terminal.
+        Returns None when the task is missing, terminal, not
+        due, or already claimed — the caller moves on. A
+        ``queued`` task moves to ``planning`` on claim, exactly
+        as in claim_next_task.
+        """
+        from backend.tasks import transition_record
+
+        now = now or _now_iso()
+        lease_expires_at = _add_seconds_iso(now, lease_seconds)
+        with self._lock:
+            delivery = self._queue.get(_delivery_row_id(task_id))
+            if (
+                delivery is None
+                or delivery.get("status") != "pending"
+                or delivery.get("available_at") > now
+            ):
+                return None
+            task = self._tasks.get(task_id)
+            if task is None or task.get("state") in (
+                "completed", "partial", "failed", "cancelled",
+            ):
+                return None
+            delivery["status"] = "claimed"
+            delivery["claimed_by"] = worker_id
+            delivery["lease_expires_at"] = lease_expires_at
+            delivery["last_heartbeat_at"] = now
+            delivery["attempts"] += 1
+            delivery["updated_at"] = now
+            task["attempts"] = delivery["attempts"]
+            if task.get("state") == "queued":
+                transition_record(task, "planning")
+            return dict(task), dict(delivery)
+
 
 # -- Postgres ---------------------------------------------------------------
 #
@@ -964,10 +1209,12 @@ class MemoryStore:
 # construction. WS3 memory (spec §8, §12 WS3) appends two more
 # tables after them: token profiles (one row per owner+mint)
 # and investigation history (one append-only row per completed
-# investigation). The comment lives here, not inside the SQL:
+# investigation). WS5 monitoring (spec §10, §12 WS5) appends four
+# more: subscriptions, observations, events and notifications.
+# The comment lives here, not inside the SQL:
 # the schema test splits _SCHEMA on ";" and expects every
 # statement to be one CREATE TABLE. Existing tables are
-# untouched: WS3 extends the schema, it does not migrate or
+# untouched: WS5 extends the schema, it does not migrate or
 # rewrite records.
 
 _SCHEMA = """
@@ -1022,6 +1269,30 @@ CREATE TABLE IF NOT EXISTS tailproof_token_profiles (
     updated_at TIMESTAMPTZ NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tailproof_investigation_history (
+    id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tailproof_monitor_subscriptions (
+    id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tailproof_monitor_observations (
+    id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tailproof_monitor_events (
+    id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tailproof_monitor_notifications (
     id TEXT PRIMARY KEY,
     data JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
@@ -2012,6 +2283,304 @@ class PostgresStore:
         finally:
             conn.close()
         return deleted
+
+    # -- WS5 monitoring (spec §10) ------------------------------------------
+    #
+    # Same contract as MemoryStore, one connection/transaction
+    # per operation. Subscriptions upsert by id; observations,
+    # events and notifications are write-once rows keyed by
+    # their own ids.
+
+    def save_monitor_subscription(self, record: dict) -> dict:
+        return self._upsert(
+            "tailproof_monitor_subscriptions",
+            record["subscription_id"], record,
+        )
+
+    def get_monitor_subscription(
+        self, subscription_id: str,
+    ) -> dict | None:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_monitor_subscriptions"
+                    " WHERE id = %s",
+                    (subscription_id,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._decode(row[0]) if row else None
+
+    def list_monitor_subscriptions(
+        self, owner: str | None = None, state: str | None = None,
+        limit: int = 100,
+    ) -> list[dict]:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                conditions = []
+                params: list = []
+                if owner is not None:
+                    conditions.append("data->>'owner' = %s")
+                    params.append(owner)
+                if state is not None:
+                    conditions.append("data->>'state' = %s")
+                    params.append(state)
+                where = (
+                    " WHERE " + " AND ".join(conditions)
+                    if conditions else ""
+                )
+                params.append(limit)
+                cur.execute(
+                    "SELECT data FROM tailproof_monitor_subscriptions"
+                    + where +
+                    " ORDER BY created_at DESC LIMIT %s",
+                    tuple(params),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [self._decode(row[0]) for row in rows]
+
+    def save_monitor_observation(self, record: dict) -> dict:
+        return self._upsert(
+            "tailproof_monitor_observations",
+            record["observation_id"], record,
+        )
+
+    def get_monitor_observation(
+        self, observation_id: str,
+    ) -> dict | None:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_monitor_observations"
+                    " WHERE id = %s",
+                    (observation_id,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._decode(row[0]) if row else None
+
+    def list_monitor_observations(
+        self, subscription_id: str, limit: int = 20,
+    ) -> list[dict]:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_monitor_observations"
+                    " WHERE data->>'subscription_id' = %s"
+                    " ORDER BY data->>'observed_at' DESC LIMIT %s",
+                    (subscription_id, limit),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [self._decode(row[0]) for row in rows]
+
+    def save_monitor_event(self, record: dict) -> dict:
+        return self._upsert(
+            "tailproof_monitor_events", record["event_id"], record
+        )
+
+    def get_monitor_event(self, event_id: str) -> dict | None:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_monitor_events"
+                    " WHERE id = %s",
+                    (event_id,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._decode(row[0]) if row else None
+
+    def get_monitor_event_by_dedup_key(
+        self, dedup_key: str,
+    ) -> dict | None:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_monitor_events"
+                    " WHERE data->>'dedup_key' = %s LIMIT 1",
+                    (dedup_key,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._decode(row[0]) if row else None
+
+    def list_monitor_events(
+        self, subscription_id: str | None, limit: int = 20,
+    ) -> list[dict]:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                if subscription_id is None:
+                    cur.execute(
+                        "SELECT data FROM tailproof_monitor_events"
+                        " ORDER BY data->>'detected_at' DESC LIMIT %s",
+                        (limit,),
+                    )
+                else:
+                    cur.execute(
+                        "SELECT data FROM tailproof_monitor_events"
+                        " WHERE data->>'subscription_id' = %s"
+                        " ORDER BY data->>'detected_at' DESC LIMIT %s",
+                        (subscription_id, limit),
+                    )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [self._decode(row[0]) for row in rows]
+
+    def save_monitor_notification(self, record: dict) -> dict:
+        return self._upsert(
+            "tailproof_monitor_notifications",
+            record["notification_id"], record,
+        )
+
+    def get_monitor_notification(
+        self, notification_id: str,
+    ) -> dict | None:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_monitor_notifications"
+                    " WHERE id = %s",
+                    (notification_id,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._decode(row[0]) if row else None
+
+    def get_monitor_notification_by_event(
+        self, event_id: str,
+    ) -> dict | None:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_monitor_notifications"
+                    " WHERE data->>'event_id' = %s LIMIT 1",
+                    (event_id,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._decode(row[0]) if row else None
+
+    def list_monitor_notifications(
+        self, subscription_id: str | None, limit: int = 20,
+    ) -> list[dict]:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                if subscription_id is None:
+                    cur.execute(
+                        "SELECT data FROM tailproof_monitor_notifications"
+                        " ORDER BY created_at DESC LIMIT %s",
+                        (limit,),
+                    )
+                else:
+                    cur.execute(
+                        "SELECT data FROM tailproof_monitor_notifications"
+                        " WHERE data->>'subscription_id' = %s"
+                        " ORDER BY created_at DESC LIMIT %s",
+                        (subscription_id, limit),
+                    )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [self._decode(row[0]) for row in rows]
+
+    # -- WS5 claim-by-id (kind-filtered worker claim) ------------------------
+
+    def claim_task(
+        self, task_id: str, worker_id: str, lease_seconds: int,
+        *, now: str | None = None,
+    ) -> tuple[dict, dict] | None:
+        """Claim ONE task by id (see MemoryStore for the
+        contract). One transaction: the delivery row lock, the
+        due/pending check, the delivery claim and the task
+        queued -> planning transition commit together, so two
+        workers can never claim the same task."""
+        from backend.tasks import is_terminal, transition_record
+
+        now = now or _now_iso()
+        lease_expires_at = _add_seconds_iso(now, lease_seconds)
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_task_queue"
+                    " WHERE id = %s FOR UPDATE",
+                    (_delivery_row_id(task_id),),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    return None
+                delivery = self._decode(row[0])
+                if (
+                    delivery.get("status") != "pending"
+                    or delivery.get("available_at") > now
+                ):
+                    return None
+                cur.execute(
+                    "SELECT data FROM tailproof_tasks"
+                    " WHERE id = %s FOR UPDATE",
+                    (task_id,),
+                )
+                task_row = cur.fetchone()
+                if task_row is None:
+                    return None
+                task = self._decode(task_row[0])
+                if is_terminal(task.get("state")):
+                    return None
+                delivery["status"] = "claimed"
+                delivery["claimed_by"] = worker_id
+                delivery["lease_expires_at"] = lease_expires_at
+                delivery["last_heartbeat_at"] = now
+                delivery["attempts"] += 1
+                delivery["updated_at"] = now
+                task["attempts"] = delivery["attempts"]
+                if task.get("state") == "queued":
+                    transition_record(task, "planning")
+                self._save_delivery(cur, delivery, now)
+                cur.execute(
+                    "UPDATE tailproof_tasks SET data = %s::jsonb,"
+                    " updated_at = %s WHERE id = %s",
+                    (
+                        json.dumps(task),
+                        task["updated_at"],
+                        task["task_id"],
+                    ),
+                )
+                conn.commit()
+                return task, delivery
+        finally:
+            conn.close()
 
 
 def create_store(database_url: str | None, *, require_postgres: bool = False) -> Store:
