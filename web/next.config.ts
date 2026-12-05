@@ -75,6 +75,74 @@ const nextConfig: NextConfig = {
         source: "/api/comparisons/:id",
         destination: `${API_INTERNAL_URL}/api/comparisons/:id`,
       },
+      // Frontend↔backend alignment (5 Dec 2026): the WS6 typed
+      // client (web/lib/api.ts) already calls these same-origin
+      // paths, but no rewrite existed — /api/tasks never reached
+      // the backend (connection failure), /api/subscriptions and
+      // /api/events 404'd. These rewrites only proxy; the backend
+      // still enforces decision-6 default deny (disabled surface
+      // or missing/invalid bearer key → 401/403), so an
+      // unauthenticated browser gets an honest denial, not a 404.
+      {
+        source: "/api/tasks",
+        destination: `${API_INTERNAL_URL}/api/tasks`,
+      },
+      {
+        source: "/api/tasks/:id",
+        destination: `${API_INTERNAL_URL}/api/tasks/:id`,
+      },
+      {
+        source: "/api/tasks/:id/progress",
+        destination: `${API_INTERNAL_URL}/api/tasks/:id/progress`,
+      },
+      {
+        source: "/api/tasks/:id/result",
+        destination: `${API_INTERNAL_URL}/api/tasks/:id/result`,
+      },
+      {
+        source: "/api/tasks/:id/evidence",
+        destination: `${API_INTERNAL_URL}/api/tasks/:id/evidence`,
+      },
+      {
+        source: "/api/tasks/:id/continue",
+        destination: `${API_INTERNAL_URL}/api/tasks/:id/continue`,
+      },
+      {
+        source: "/api/tasks/:id/cancel",
+        destination: `${API_INTERNAL_URL}/api/tasks/:id/cancel`,
+      },
+      {
+        source: "/api/subscriptions",
+        destination: `${API_INTERNAL_URL}/api/subscriptions`,
+      },
+      {
+        source: "/api/subscriptions/:id",
+        destination: `${API_INTERNAL_URL}/api/subscriptions/:id`,
+      },
+      {
+        source: "/api/subscriptions/:id/pause",
+        destination: `${API_INTERNAL_URL}/api/subscriptions/:id/pause`,
+      },
+      {
+        source: "/api/subscriptions/:id/resume",
+        destination: `${API_INTERNAL_URL}/api/subscriptions/:id/resume`,
+      },
+      {
+        source: "/api/subscriptions/:id/cancel",
+        destination: `${API_INTERNAL_URL}/api/subscriptions/:id/cancel`,
+      },
+      {
+        source: "/api/subscriptions/:id/observations",
+        destination: `${API_INTERNAL_URL}/api/subscriptions/:id/observations`,
+      },
+      {
+        source: "/api/events",
+        destination: `${API_INTERNAL_URL}/api/events`,
+      },
+      {
+        source: "/api/events/:id",
+        destination: `${API_INTERNAL_URL}/api/events/:id`,
+      },
     ];
   },
 };

@@ -261,6 +261,57 @@ export interface MonitorSubscription {
   updated_at: string | null;
 }
 
+/** WS6: one monitoring observation (WS5 record, from
+ *  backend/monitoring.py extract_observation). A failed observation
+ *  carries no values — the detector can never compare against it.
+ *  `current_reserve_in_usd` is recorded for context only: the engine
+ *  has verified it unreliable on long-tail pools and it is never a
+ *  detection input. */
+export interface MonitorObservation {
+  observation_id: string;
+  subscription_id: string;
+  owner: string;
+  mint: string | null;
+  status: "collected" | "failed";
+  observed_at: string | null;
+  investigation_id: string | null;
+  source: string | null;
+  coverage: {
+    identity_resolved: boolean;
+    pools_discovered: string[];
+    pools_discovered_complete: boolean;
+    market_pools: number;
+    liquidity_pools: number;
+  } | null;
+  pools: { address: string; name: string | null; program: string | null }[];
+  market: Record<
+    string,
+    {
+      volume_usd: string | null;
+      trade_count: number | null;
+      volume_complete: boolean;
+      window_from: string | null;
+      window_to: string | null;
+      current_price_usd: string | null;
+      current_fdv_usd: string | null;
+      current_reserve_in_usd: string | null;
+      reserve_warning: string | null;
+      error: string | null;
+    }
+  >;
+  liquidity: Record<
+    string,
+    {
+      boundary_liquidity_usd: string | null;
+      classification: string | null;
+      evidence_refs: string[];
+      boundary_tx_hash: string | null;
+    }
+  >;
+  gaps: string[];
+  error: string | null;
+}
+
 /** WS6: a detected monitoring event (WS5 record). */
 export interface MonitorEvent {
   event_id: string;
