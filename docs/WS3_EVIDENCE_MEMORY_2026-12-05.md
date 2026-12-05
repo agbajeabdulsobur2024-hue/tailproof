@@ -247,7 +247,12 @@ reuses the response `resolve_token()` already fetched —
 
 - Branch: `feat/ws3-evidence-memory` (worktree
   `~/workspace/tailproof-ws3-agent`, base `270aa71`).
-- Commit: `PLACEHOLDER` (to be filled after committing).
+- Commit: `51ac903` (branch `feat/ws3-evidence-memory`,
+  worktree `~/workspace/tailproof-ws3-agent`, base `270aa71`).
+  Register entry WS3-2026-12-05-01 in
+  `~/workspace/pos/decision-register.md` records this commit;
+  a docs-only follow-up commit recording the head is noted
+  there.
 - Register: WS3-2026-12-05-01 in
   `~/workspace/pos/decision-register.md`.
 - No PR, no push, no merge, no deploy.
