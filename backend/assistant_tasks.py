@@ -1,0 +1,485 @@
+"""WS6 — POST /api/assistant rewired through task creation
+(agent spec §13.1/§13.3, governing spec §9, WS2 seam
+``backend/agent_service.py``: ``submit_objective`` +
+``build_runtime``).
+
+The assistant now investigates using the engine via the durable
+task runtime — it never invents findings. Investigation
+objectives become WS1 tasks, run by the WS2 runtime in the
+background; the reply is an acknowledgement carrying the task
+id, and follow-ups read the task's persisted progress/result.
+
+Routing (the session/transcript contract from D7 is preserved —
+WS2 deliberately did not rewire this endpoint because the
+contract is WS6-sized; this module is that change):
+
+- A turn naming a token the session is NOT already investigating
+  (new mint, or an explicit fresh run: "again" / "re-investigate"
+  / "re-run" / "new investigation" / "fresh") creates a task.
+- A turn while a task is active returns the task's persisted
+  progress — never a fabricated answer, never a second task for
+  the same turn.
+- A turn naming a token the session already has a completed or
+  failed task/investigation for is a follow-up: failed tasks
+  answer directly from the stored result; completed/partial
+  tasks answer through the existing report-grounded
+  ``handle_assistant`` path (bound to the task's investigation),
+  so follow-up behaviour, evidence refs and the D7 transcript
+  are unchanged.
+- Anything that is not an investigation objective (general
+  questions, follow-ups about a stored report) keeps the
+  existing ``handle_assistant`` path untouched.
+- A turn that names a bare symbol or asks to investigate without
+  a mint creates a task that parks as ``needs_user_input`` with
+  the reason — exactly the WS2 semantics — and the reply carries
+  that reason immediately. Nothing is guessed from a symbol.
+
+The frontend sends ``mint`` + ``investigation_id`` with every
+turn (the panel is bound to one investigation), so a supplied
+mint that matches the session's current token is NOT a new
+objective on its own: only a different mint, or an explicit
+fresh-run request, starts a new task.
+
+Response shape: the ``handle_assistant`` response, plus
+``task_id`` (the task this turn concerns, else None),
+``task_state`` and, for task turns, ``progress``. Existing
+clients ignore the new keys.
+"""
+
+from __future__ import annotations
+
+import re
+
+from backend.agent_objective import (
+    extract_mint,
+    interpret_objective,
+)
+from backend.agent_service import submit_objective
+from backend.assistant import (
+    _append_transcript_best_effort,
+    _truncate_history,
+    handle_assistant,
+)
+from backend.progress import build_progress
+from backend.tasks import is_terminal
+
+_FRESH_RUN_RE = re.compile(
+    r"\b(again|re-?investigat\w*|re-?run|re-?check|"
+    r"new investigation|fresh (investigation|check|look))\b",
+    re.IGNORECASE,
+)
+_INVESTIGATE_VERB_RE = re.compile(
+    r"\b(investigat\w*|analys\w*|analyz\w*|scan\b|look into|"
+    r"check\b|research\b|review\b|explain\b|monitor\b|watch\b)\b",
+    re.IGNORECASE,
+)
+
+
+def _session_owner(session: dict) -> str:
+    """Opaque owner for assistant tasks: the session id.
+
+    Assistant sessions are anonymous (no auth on this product
+    surface yet — decision 6 governs the public API/MCP); the
+    session id is the ownership scope, so one session's tasks
+    are never another session's. Cross-interface continuity for
+    the same *authorized* user is the tenant id on the public
+    surface (``backend/public_api.py``).
+    """
+    return f"session:{session.get('session_id') or 'unknown'}"
+
+
+def _task_for_session(store, session: dict) -> dict | None:
+    task_id = session.get("current_task_id")
+    if not task_id:
+        return None
+    try:
+        return store.get_task(task_id)
+    except Exception:  # noqa: BLE001 - a missing task clears the link
+        return None
+
+
+def _task_mint(task: dict | None) -> str | None:
+    if not task:
+        return None
+    subject = task.get("subject") or {}
+    return subject.get("mint")
+
+
+def _acknowledge(store, session: dict, task: dict, reply: str, *,
+                 progress: dict | None = None) -> dict:
+    """Build a task-path turn response and persist the session.
+
+    The assistant message joins the bounded session history
+    (D7); the turn is also appended to the investigation
+    transcript when the session already has an investigation in
+    context. The reply itself is deterministic — composed by
+    the caller from persisted state, never model prose. The
+    session is saved with ``current_task_id`` set, so the next
+    turn finds the task.
+    """
+    session.setdefault("messages", [])
+    session["messages"].append({"role": "assistant", "content": reply})
+    session["messages"] = _truncate_history(session["messages"])
+    session["current_task_id"] = task.get("task_id")
+    try:
+        store.save_session(session)
+    except Exception:  # noqa: BLE001 - the reply stands regardless
+        pass
+    response = {
+        "session_id": session.get("session_id"),
+        "reply": reply,
+        "tool_calls": [],
+        "evidence_refs": [],
+        "provider": "agent-runtime",
+        "fallback": False,
+        "fallback_reason": None,
+        "task_id": task.get("task_id"),
+        "task_state": task.get("state"),
+    }
+    if progress is not None:
+        response["progress"] = progress
+    investigation_id = session.get("current_investigation_id")
+    if investigation_id:
+        _append_transcript_best_effort(
+            store,
+            investigation_id,
+            [
+                {
+                    "role": "assistant",
+                    "content": reply,
+                    "ts": _now_ms(),
+                    "tool_calls": [],
+                    "evidence_refs": [],
+                    "provider": "agent-runtime",
+                    "fallback": False,
+                    "fallback_reason": None,
+                },
+            ],
+            supersede_last_assistant=False,
+        )
+    return response
+
+
+def _now_ms() -> int:
+    import time
+
+    return int(time.time() * 1000)
+
+
+def _render_progress_reply(task: dict, progress: dict) -> str:
+    """Deterministic progress reply from persisted progress."""
+    lines = [
+        f"Still working on it — the task is {progress['stage']}.",
+    ]
+    if progress.get("purpose"):
+        lines.append(progress["purpose"])
+    lines.append(
+        f"Completed {progress['actions_completed']} action(s); "
+        f"{progress['remaining_budget']['tool_calls']} tool call(s) "
+        "remaining in this task's budget."
+    )
+    if progress.get("investigation_status"):
+        lines.append(
+            "Investigation: "
+            f"{progress['investigation_status']}."
+        )
+    if progress.get("waiting"):
+        lines.append(f"Waiting: {progress['waiting']}.")
+    lines.append(
+        "Ask me again for an update, or wait — I'll have the "
+        "report when the task finishes."
+    )
+    return " ".join(lines)
+
+
+def _render_terminal_reply(task: dict) -> str:
+    """Deterministic reply for a failed/cancelled task, from the
+    stored result only."""
+    result = task.get("result") or {}
+    reason = result.get("termination_reason") or ""
+    state = task.get("state")
+    if state == "failed":
+        text = (
+            f"The investigation task {task.get('task_id')} failed"
+        )
+        if reason:
+            text += f": {reason}"
+        else:
+            text += " before a report could be produced."
+        text += (
+            " You can start a fresh investigation with the mint."
+        )
+        return text
+    return (
+        f"The investigation task {task.get('task_id')} was "
+        f"{state}."
+        + (f" {reason}" if reason else "")
+    )
+
+
+def _render_result_summary(task: dict) -> str:
+    """Deterministic summary of a completed/partial task's stored
+    result (used when there is no investigation to bind a
+    report-grounded follow-up to)."""
+    result = task.get("result") or {}
+    summary = result.get("summary") or ""
+    classification = result.get("classification") or {}
+    completion = classification.get("completion") or {}
+    parts = [summary] if summary else []
+    if completion.get("status"):
+        parts.append(
+            f"Completion: {completion['status']}."
+            + (
+                f" {completion.get('reason')}"
+                if completion.get("reason") else ""
+            )
+        )
+    return " ".join(parts) or (
+        f"Task {task.get('task_id')} is {task.get('state')}."
+    )
+
+
+def route_assistant_turn(
+    store, tools, session, message, mint, investigation_id, *,
+    retry: bool = False,
+    task_service=None,
+    runtime=None,
+    run_task=None,
+) -> dict:
+    """Route one assistant turn: task path or legacy Q&A path.
+
+    ``task_service`` / ``runtime`` are the WS1/WS2 services
+    (built by the app factory); ``run_task(task_id)`` starts a
+    background runtime run. When no task services are supplied
+    the task path is unavailable and every turn takes the legacy
+    path — the endpoint never fails for want of a runtime.
+    """
+    # The session's current investigation (bound by the caller
+    # from body.investigation_id / body.mint before this call in
+    # the legacy path) is resolved here from the request values
+    # so routing sees the same context handle_assistant sees.
+    requested_record = None
+    if investigation_id:
+        try:
+            requested_record = store.get_investigation(investigation_id)
+        except Exception:  # noqa: BLE001 - treat as no record
+            requested_record = None
+    message_mint = extract_mint(message or "")
+    effective_mint = mint or message_mint
+    current_task = _task_for_session(store, session)
+    current_task_mint = _task_mint(current_task)
+    current_investigation_mint = (
+        requested_record.get("mint")
+        if requested_record else session.get("current_mint")
+    )
+    fresh_run = bool(_FRESH_RUN_RE.search(message or ""))
+    has_investigation_verb = bool(
+        _INVESTIGATE_VERB_RE.search(message or "")
+    )
+    # An investigation already in context (requested by id, or
+    # bound to the session): a question naming another token —
+    # e.g. a comparison — is a follow-up about that report, not
+    # a new objective, unless the turn asks to investigate it
+    # or explicitly re-runs. Without this guard a comparison
+    # question is misrouted into a fresh task for the second
+    # token and the stored report is never consulted.
+    in_context = (
+        requested_record is not None
+        or session.get("current_investigation_id") is not None
+        or session.get("current_mint") is not None
+    )
+
+    # -- 1. an active task: progress, needs-input, or a new token --
+    if current_task is not None and not is_terminal(
+        current_task.get("state")
+    ):
+        state = current_task.get("state")
+        # A different mint is a new objective, not a status check
+        # — but only when the turn asks to investigate it (or
+        # re-runs it); a question naming another token while a
+        # task runs is answered with the task's progress below.
+        if (
+            effective_mint
+            and current_task_mint
+            and effective_mint != current_task_mint
+            and (has_investigation_verb or fresh_run)
+        ):
+            pass  # fall through to new-task creation below
+        elif (
+            effective_mint
+            and state == "needs_user_input"
+            and current_task_mint is None
+        ):
+            pass  # the missing mint arrived: fresh task below
+        elif state == "needs_user_input":
+            result = current_task.get("result") or {}
+            reason = result.get("termination_reason") or (
+                "I need more information to continue this "
+                "investigation."
+            )
+            reply = (
+                f"{reason} (Task {current_task.get('task_id')} is "
+                "waiting for input — send the mint address and "
+                "I'll continue.)"
+            )
+            return _task_turn(
+                store, session, message, current_task, reply,
+            )
+        else:
+            progress = build_progress(
+                current_task,
+                task_service.list_actions(current_task["task_id"])
+                if task_service is not None else [],
+                classification=(
+                    (current_task.get("result") or {})
+                    .get("classification")
+                ),
+            )
+            return _task_turn(
+                store, session, message, current_task,
+                _render_progress_reply(current_task, progress),
+                progress=progress,
+            )
+
+    # -- 2. a new investigation objective -> create a task ---------
+    # A supplied mint starts a task when the session is not
+    # already investigating that token (or the user explicitly
+    # asks for a fresh run). A mint that matches the session's
+    # current investigation is a follow-up, not a new task.
+    already_covered = (
+        effective_mint is not None
+        and current_investigation_mint is not None
+        and effective_mint == current_investigation_mint
+        and not fresh_run
+    )
+    interpreted = interpret_objective(
+        message or "",
+        objective_id="pending",
+        subject={"mint": effective_mint} if effective_mint else {},
+    )
+    wants_new_task = False
+    if effective_mint and not already_covered:
+        # A token this session is not investigating: the task
+        # must actually run, so both services are required. But
+        # a question about an investigation already in context
+        # (a comparison naming a second token, a follow-up) is
+        # not an objective unless it asks to investigate that
+        # token or re-run it — it falls through to the
+        # report-grounded path below. A bare mint with nothing
+        # in context is still an objective.
+        wants_new_task = (
+            task_service is not None and runtime is not None
+            and (
+                has_investigation_verb
+                or fresh_run
+                or not in_context
+            )
+        )
+    elif (
+        interpreted.needs_input_reason
+        and current_task is None
+        and requested_record is None
+    ):
+        # Bare symbol / investigation verb without a mint, and
+        # nothing in context to answer from: the task parks as
+        # needs_user_input with the reason, and the reply carries
+        # that reason immediately — no runtime run is needed to
+        # answer it, so the task service alone suffices.
+        wants_new_task = task_service is not None
+    if wants_new_task:
+        task = submit_objective(
+            task_service,
+            message,
+            _session_owner(session),
+            source="assistant",
+        )
+        session["current_task_id"] = task["task_id"]
+        if effective_mint:
+            session["current_mint"] = effective_mint
+        if interpreted.needs_input_reason:
+            # The task still needs its runtime run: the WS2
+            # semantics park it as needs_user_input with the
+            # reason on the stored result. Without the run the
+            # task would sit "queued" forever and neither
+            # continue/resume nor the needs-input branch of a
+            # later turn could ever see it. The reply carries
+            # the reason immediately regardless.
+            if run_task is not None:
+                run_task(task["task_id"])
+            reply = (
+                f"{interpreted.needs_input_reason} (Task "
+                f"{task['task_id']} is waiting for input.)"
+            )
+            return _task_turn(store, session, message, task, reply)
+        if run_task is not None:
+            run_task(task["task_id"])
+        mint_label = effective_mint or "the token you named"
+        reply = (
+            f"I've started an investigation task for {mint_label} "
+            f"(task {task['task_id']}). It runs step by step "
+            "through the engine — market data, pools, liquidity "
+            "and on-chain evidence — and I'll report what it "
+            "finds. Ask me for progress any time."
+        )
+        return _task_turn(store, session, message, task, reply)
+
+    # -- 3. a terminal task in context: follow-up, not a new task --
+    if current_task is not None and is_terminal(
+        current_task.get("state")
+    ):
+        if interpreted.needs_input_reason:
+            # "Investigate BONK" with a finished task in context:
+            # the mint is still missing — say so, don't guess.
+            return _task_turn(
+                store, session, message, current_task,
+                f"{interpreted.needs_input_reason} (Task "
+                f"{current_task['task_id']} is finished; send the "
+                "mint address to start a fresh investigation.)",
+            )
+        state = current_task.get("state")
+        if state in ("failed", "cancelled"):
+            return _task_turn(
+                store, session, message, current_task,
+                _render_terminal_reply(current_task),
+            )
+        result = current_task.get("result") or {}
+        investigation_id = result.get("investigation_id")
+        if investigation_id:
+            # Report-grounded follow-up: bind the session to the
+            # task's investigation and use the existing path, so
+            # evidence refs and the D7 transcript are unchanged.
+            session["current_investigation_id"] = investigation_id
+            if result.get("objective", {}).get("mint"):
+                session["current_mint"] = result["objective"]["mint"]
+            response = handle_assistant(
+                store, tools, session, message, mint,
+                investigation_id, retry=retry,
+            )
+            response["task_id"] = current_task["task_id"]
+            response["task_state"] = state
+            return response
+        return _task_turn(
+            store, session, message, current_task,
+            _render_result_summary(current_task),
+        )
+
+    # -- 4. everything else: the existing assistant path ----------
+    response = handle_assistant(
+        store, tools, session, message, mint, investigation_id,
+        retry=retry,
+    )
+    response["task_id"] = session.get("current_task_id")
+    response["task_state"] = (
+        current_task.get("state") if current_task else None
+    )
+    return response
+
+
+def _task_turn(store, session, message, task, reply, *,
+               progress: dict | None = None) -> dict:
+    """Record a task-path turn on the session and build its
+    response (see ``_acknowledge``)."""
+    session.setdefault("messages", [])
+    session["messages"].append({"role": "user", "content": message})
+    session["messages"] = _truncate_history(session["messages"])
+    return _acknowledge(store, session, task, reply, progress=progress)

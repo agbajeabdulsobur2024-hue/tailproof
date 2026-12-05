@@ -374,7 +374,10 @@ class Store(Protocol):
     ) -> dict | None: ...
     def list_tasks(
         self, limit: int = 20, state: str | None = None,
+        owner: str | None = None,
     ) -> list[dict]: ...
+    # ``owner`` (WS6, decision 6): when given, only that owner's
+    # tasks are listed — the public API never lists globally.
     def transition_task(
         self, task_id: str, expected_states, new_state: str, **updates,
     ) -> dict | None: ...
@@ -382,6 +385,9 @@ class Store(Protocol):
         self, task_id: str, *, max_attempts: int = 3,
         available_at: str | None = None,
     ) -> dict: ...
+    def requeue_task(
+        self, task_id: str, *, available_at: str | None = None,
+    ) -> dict | None: ...
     def get_delivery(self, task_id: str) -> dict | None: ...
     def claim_next_task(
         self, worker_id: str, lease_seconds: int, *, now: str | None = None,
@@ -619,12 +625,14 @@ class MemoryStore:
 
     def list_tasks(
         self, limit: int = 20, state: str | None = None,
+        owner: str | None = None,
     ) -> list[dict]:
         with self._lock:
             ordered = sorted(
                 (
                     r for r in self._tasks.values()
-                    if state is None or r.get("state") == state
+                    if (state is None or r.get("state") == state)
+                    and (owner is None or r.get("owner") == owner)
                 ),
                 key=lambda r: r["created_at"],
                 reverse=True,
@@ -670,6 +678,39 @@ class MemoryStore:
                 available_at=available_at,
             )
             self._queue[_delivery_row_id(task_id)] = delivery
+            return dict(delivery)
+
+    def requeue_task(
+        self, task_id: str, *, available_at: str | None = None,
+    ) -> dict | None:
+        """Return a finished delivery to ``pending`` so the task
+        can be claimed and run again (WS6 resume/continue).
+
+        ``enqueue_task`` is idempotent by design — it never
+        touches an existing row — so a task parked by
+        ``park_task`` (delivery finished ``done``) could never
+        be re-run after ``resume_task``: the state moved back
+        to ``planning`` while the delivery stayed finished and
+        every claim returned None. Requeue is the explicit
+        reset: only a ``done``/``failed`` delivery moves back
+        to pending, with the claim fields cleared and the
+        attempt count kept (retry/dead-letter accounting is
+        unchanged). Returns None when no delivery exists or
+        it is still pending/claimed.
+        """
+        now = available_at or _now_iso()
+        with self._lock:
+            delivery = self._queue.get(_delivery_row_id(task_id))
+            if delivery is None or delivery.get("status") not in (
+                "done", "failed",
+            ):
+                return None
+            delivery["status"] = "pending"
+            delivery["available_at"] = now
+            delivery["claimed_by"] = None
+            delivery["lease_expires_at"] = None
+            delivery["last_heartbeat_at"] = None
+            delivery["updated_at"] = now
             return dict(delivery)
 
     def get_delivery(self, task_id: str) -> dict | None:
@@ -1644,24 +1685,31 @@ class PostgresStore:
 
     def list_tasks(
         self, limit: int = 20, state: str | None = None,
+        owner: str | None = None,
     ) -> list[dict]:
         conn = self._connect()
         try:
             self._ensure_schema(conn)
             with conn.cursor() as cur:
-                if state is None:
-                    cur.execute(
-                        "SELECT data FROM tailproof_tasks"
-                        " ORDER BY created_at DESC LIMIT %s",
-                        (limit,),
-                    )
-                else:
-                    cur.execute(
-                        "SELECT data FROM tailproof_tasks"
-                        " WHERE data->>'state' = %s"
-                        " ORDER BY created_at DESC LIMIT %s",
-                        (state, limit),
-                    )
+                clauses: list[str] = []
+                params: list = []
+                if state is not None:
+                    clauses.append("data->>'state' = %s")
+                    params.append(state)
+                if owner is not None:
+                    clauses.append("data->>'owner' = %s")
+                    params.append(owner)
+                where = (
+                    " WHERE " + " AND ".join(clauses)
+                    if clauses else ""
+                )
+                params.append(limit)
+                cur.execute(
+                    "SELECT data FROM tailproof_tasks"
+                    + where +
+                    " ORDER BY created_at DESC LIMIT %s",
+                    tuple(params),
+                )
                 rows = cur.fetchall()
         finally:
             conn.close()
@@ -1749,6 +1797,39 @@ class PostgresStore:
         finally:
             conn.close()
         return self._decode(row[0])
+
+    def requeue_task(
+        self, task_id: str, *, available_at: str | None = None,
+    ) -> dict | None:
+        """Return a finished delivery to ``pending`` (see
+        MemoryStore for the contract)."""
+        now = available_at or _now_iso()
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_task_queue"
+                    " WHERE id = %s FOR UPDATE",
+                    (_delivery_row_id(task_id),),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    return None
+                delivery = self._decode(row[0])
+                if delivery.get("status") not in ("done", "failed"):
+                    return None
+                delivery["status"] = "pending"
+                delivery["available_at"] = now
+                delivery["claimed_by"] = None
+                delivery["lease_expires_at"] = None
+                delivery["last_heartbeat_at"] = None
+                delivery["updated_at"] = now
+                self._save_delivery(cur, delivery, now)
+            conn.commit()
+        finally:
+            conn.close()
+        return delivery
 
     def get_delivery(self, task_id: str) -> dict | None:
         conn = self._connect()

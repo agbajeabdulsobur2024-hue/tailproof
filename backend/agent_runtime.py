@@ -242,6 +242,21 @@ class AgentRuntime:
                 ):
                     self.service.transition(task_id, "awaiting_tool")
                     self._sleep(self.poll_interval_s)
+                elif (
+                    action["tool_name"] == "await_investigation"
+                    and envelope.get("status") == "succeeded"
+                    and (envelope.get("data") or {}).get("status") == "running"
+                ):
+                    # The investigation is still running: pace the
+                    # next poll by the poll interval. Without this
+                    # the loop spins through the tool-call budget
+                    # in milliseconds, so any investigation slower
+                    # than the first poll sleep ends partial before
+                    # it finishes (WS6 seam fix: the assistant and
+                    # public API depend on tasks completing).
+                    self._sleep(self.poll_interval_s)
+                    if current == "awaiting_tool":
+                        self.service.transition(task_id, "evaluating")
                 elif current == "awaiting_tool":
                     self.service.transition(task_id, "evaluating")
                 elif current == "executing":

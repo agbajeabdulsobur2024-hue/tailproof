@@ -31,6 +31,10 @@ export interface InvestigationSummary {
   duration_s: number | null;
   error: string | null;
   created_at: string | null;
+  /** WS6: WS3 completion status from the stored classification
+   *  (complete / partial / failed / unknown) — null until the run
+   *  completes and the classification is attached. */
+  completion_status?: string | null;
 }
 
 export interface DiscoveredPool {
@@ -133,6 +137,148 @@ export interface Investigation extends InvestigationSummary {
   report_markdown: string | null;
   report: CheckReport | null;
   evidence_entries: EvidenceEntry[];
+  /** WS6: WS3 classified output attached to the stored report
+   *  (claims, coverage matrix, completion status, action trace).
+   *  Absent on records completed before WS6 attached it. */
+  classification?: ReportClassification | null;
+}
+
+/** WS6: WS3 report-level classification (backend/agent_classification.py).
+ *  Claims carry VERIFIED / OBSERVED / INFERRED / UNKNOWN; coverage
+ *  statuses are available / partial / unavailable / not_collected;
+ *  completion is complete / partial / failed / unknown (unknown when
+ *  no evaluator record exists — never assumed complete). */
+export interface ClassificationClaim {
+  id: string;
+  subject: string | null;
+  classification: "VERIFIED" | "OBSERVED" | "INFERRED" | "UNKNOWN" | string;
+  text: string;
+  evidence_refs: string[];
+  evidence_status: string | null;
+  inference_basis: string | null;
+  observed_at: string | null;
+  limitation: string | null;
+}
+
+export interface ClassificationCoverage {
+  area: string;
+  status: "available" | "partial" | "unavailable" | "not_collected" | string;
+  source: string | null;
+  observed_at: string | null;
+  freshness: string | null;
+  note: string | null;
+}
+
+export interface ClassificationCompletion {
+  status: "complete" | "partial" | "failed" | "unknown" | string;
+  reason: string | null;
+}
+
+export interface ClassificationAction {
+  action_id: string | null;
+  tool: string | null;
+  kind: string | null;
+  status: string | null;
+  created_at: string | null;
+}
+
+export interface ReportClassification {
+  mint: string | null;
+  generated_at_utc: string | null;
+  verdict: string | null;
+  completion: ClassificationCompletion;
+  claims: ClassificationClaim[];
+  coverage: ClassificationCoverage[];
+  conflicts: unknown[];
+  unknowns: string[];
+  action_trace: ClassificationAction[];
+  attribution: {
+    status?: string;
+    market_data?: string;
+    on_chain_evidence?: string;
+  };
+  violations: { rule: string; detail: string }[];
+}
+
+/** WS6: an agent task (WS1 record, public-safe summary). */
+export interface AgentTask {
+  task_id: string;
+  state: string;
+  objective: string;
+  owner: string;
+  subject: { kind?: string; mint?: string | null } | null;
+  success_criteria: string[] | null;
+  budgets: Record<string, number> | null;
+  source: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+/** WS6: §13.2 progress view for one task. */
+export interface TaskProgress {
+  task_id: string;
+  state: string;
+  stage: string;
+  objective: string | null;
+  trying_to_establish: string[];
+  purpose: string | null;
+  completed_actions: {
+    action_id: string | null;
+    tool: string | null;
+    status: string | null;
+  }[];
+  actions_completed: number;
+  tool_calls: number;
+  sources: { area: string | null; status: string | null; detail: string | null }[];
+  waiting: string | null;
+  needs_user_input: boolean;
+  needs_input_reason: string | null;
+  remaining_budget: {
+    tool_calls: number;
+    actions: number;
+    max_tool_calls: number;
+    max_actions: number;
+  };
+  investigation_id: string | null;
+  investigation_status: string | null;
+  completion: ClassificationCompletion | null;
+  updated_at: string | null;
+}
+
+/** WS6: a monitoring subscription (WS5 record). */
+export interface MonitorSubscription {
+  subscription_id: string;
+  owner: string;
+  mint: string;
+  pool: string | null;
+  objective: string;
+  conditions: { type: string; threshold_pct?: number }[];
+  cadence_seconds: number;
+  cooldown_seconds: number;
+  state: string;
+  baseline_status: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+/** WS6: a detected monitoring event (WS5 record). */
+export interface MonitorEvent {
+  event_id: string;
+  subscription_id: string;
+  mint: string;
+  event_type: string;
+  scope: string | null;
+  rule: string | null;
+  baseline_value: string | null;
+  current_value: string | null;
+  delta: string | null;
+  delta_pct: number | null;
+  units: string | null;
+  detected_at: string | null;
+  status: string;
+  follow_up_task_id: string | null;
+  investigation_id: string | null;
+  notification_id: string | null;
 }
 
 export interface AssistantToolCall {
@@ -151,6 +297,12 @@ export interface AssistantResponse {
    *  set up for this deployment) or "provider_failed" (a configured
    *  model failed this turn). Null when no fallback happened. */
   fallback_reason?: "not_configured" | "provider_failed" | null;
+  /** WS6: the agent task this turn concerns (assistant rewired
+   *  through task creation). Null on legacy Q&A turns. */
+  task_id?: string | null;
+  task_state?: string | null;
+  /** WS6: §13.2 progress, present on task-progress turns. */
+  progress?: TaskProgress | null;
 }
 
 /** One stored transcript entry (backend/main.py transcript endpoint,

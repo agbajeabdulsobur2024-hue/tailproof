@@ -340,12 +340,15 @@ def test_investigate_engine_failure_marks_failed(client, tmp_path, monkeypatch):
     assert record["verdict"] is None
 
 class _FlakySaveStore(MemoryStore):
-    """Fails the 2nd and 3rd saves: the terminal save and its retry.
+    """Fails the 2nd, 3rd and 4th saves: the terminal save, its
+    retry, and the WS6 completion hook's save.
 
     The initial "running" save (call 1) succeeds; the terminal save
     after the runner completes (call 2) and the retry (call 3)
-    raise. Later saves succeed, so a restart reconciliation can
-    still persist the failed status.
+    raise; the completion hook's classification-attach save (call
+    4, WS6) raises too — it runs in the same failure window and
+    is swallowed by the hook. Later saves succeed, so a restart
+    reconciliation can still persist the failed status.
     """
 
     def __init__(self):
@@ -354,7 +357,7 @@ class _FlakySaveStore(MemoryStore):
 
     def save_investigation(self, record):
         self.save_calls += 1
-        if self.save_calls in (2, 3):
+        if self.save_calls in (2, 3, 4):
             raise RuntimeError("simulated store failure")
         return super().save_investigation(record)
 
@@ -396,11 +399,12 @@ def test_investigation_terminal_save_failure_is_logged_and_reconciled(
     assert resp.status_code == 202
     investigation_id = resp.json()["investigation_id"]
     # The runner finishes in ~0.05s; wait for the thread to attempt
-    # the terminal save (call 2) and the retry (call 3).
+    # the terminal save (call 2), the retry (call 3) and the WS6
+    # completion hook's save (call 4).
     deadline = time.monotonic() + 5
-    while store.save_calls < 3 and time.monotonic() < deadline:
+    while store.save_calls < 4 and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert store.save_calls == 3
+    assert store.save_calls == 4
     assert "investigation_save_failed" in caplog.text
     # The stored record is still "running": both terminal saves
     # failed, and nothing else could have persisted the outcome.
@@ -472,7 +476,12 @@ def test_investigation_timeout_reaches_terminal_failed_state(
     with _key_cache_lock:
         _key_cache["value"] = {"used": 4723, "limit": 500000}
         _key_cache["at"] = time.monotonic()
-    monkeypatch.setattr("backend.main.INVESTIGATION_TIMEOUT_S", 0.5)
+    # WS6: the starter (and its timeout constant) moved to
+    # backend/investigation_starter.py with no behaviour change;
+    # the patch target moves with it.
+    monkeypatch.setattr(
+        "backend.investigation_starter.INVESTIGATION_TIMEOUT_S", 0.5
+    )
 
     def _never_returns(mint, pool):
         time.sleep(10)

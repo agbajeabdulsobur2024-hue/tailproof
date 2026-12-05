@@ -31,10 +31,11 @@ from backend.assistant import (
     ToolCall,
     _attach_evidence_refs,
     _build_report_summary,
+    handle_assistant,
 )
 from backend.config import BackendConfig
 from backend.main import create_app
-from backend.store import MemoryStore, new_investigation
+from backend.store import MemoryStore, new_investigation, new_session
 from test_api import (
     JOB_BOUNDARY_TX,
     JOB_MINT,
@@ -92,6 +93,27 @@ def client(tmp_path, monkeypatch):
     return test_client
 
 
+def _wait_task_completed(client, task_id, timeout_s=20.0):
+    """Poll the store until a task reaches a terminal state.
+
+    WS6: assistant objectives become tasks; tests that drive the
+    endpoint wait on the task, then read the investigation id
+    from its stored result.
+    """
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        task = client.store.get_task(task_id)
+        if task is not None and task.get("state") in (
+            "completed", "partial", "failed", "cancelled",
+        ):
+            return task
+        time.sleep(0.05)
+    raise AssertionError(
+        f"task {task_id} never reached a terminal state; last: "
+        f"{(client.store.get_task(task_id) or {}).get('state')}"
+    )
+
+
 def _completed_investigation(client):
     resp = client.post("/api/investigate", json={"mint": JOB_MINT})
     assert resp.status_code == 202
@@ -103,7 +125,17 @@ def _completed_investigation(client):
 def test_assistant_mocked_provider_tool_call_and_followup_context(
     client, monkeypatch
 ):
-    """Provider asks to investigate; follow-up reuses session context."""
+    """WS6: an investigation objective becomes a task; the
+    follow-up after it completes reuses session context through
+    the provider path.
+
+    Turn 1 names a token the session is not investigating, so
+    the assistant investigates via the durable task runtime
+    (provider "agent-runtime") instead of the LLM tool call.
+    Turn 2, after the task completes, is a report-grounded
+    follow-up: the provider reads the investigation id from the
+    context note in messages, exactly as before.
+    """
     provider = ScriptedProvider(
         first=lambda messages: AssistantReply(
             text="",
@@ -125,22 +157,22 @@ def test_assistant_mocked_provider_tool_call_and_followup_context(
     )
 
     # Turn 1: mint appears only inside the free-text message.
+    # WS6 routes the objective to task creation.
     resp = client.post(
         "/api/assistant",
         json={"message": f"Investigate this token: {JOB_MINT}"},
     )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["provider"] == "fake-llm"
+    assert body["provider"] == "agent-runtime"
     assert body["fallback"] is False
-    assert body["tool_calls"] == [
-        {"name": "investigate_token", "arguments": {"mint": JOB_MINT}}
-    ]
-    assert "Investigation started" in body["reply"]
+    assert body["task_id"]
+    assert body["task_state"] == "queued"
+    assert body["tool_calls"] == []
     session_id = body["session_id"]
-    investigation_id = client.store.get_session(session_id)[
-        "current_investigation_id"
-    ]
+    task = _wait_task_completed(client, body["task_id"])
+    assert task["state"] == "completed"
+    investigation_id = task["result"]["investigation_id"]
     assert investigation_id
     record = _poll_completed(client, investigation_id)
     assert record["status"] == "completed"
@@ -1008,7 +1040,12 @@ def test_assistant_no_investigation_still_offers_investigate_token_only(
     """Guard (b): no investigation in context → legitimate path kept.
 
     The model is offered only investigate_token, calls it, and a
-    fresh investigation starts.
+    fresh investigation starts. WS6 routes endpoint turns that
+    name a mint to task creation, so this guard — which is about
+    ``handle_assistant``'s tool offering, not the router — calls
+    the legacy path directly with the same message; the offering
+    (investigate_token only — no read tools) and the fresh
+    investigation start are unchanged.
     """
     provider = RecordingProvider(
         name="gemini",
@@ -1027,12 +1064,15 @@ def test_assistant_no_investigation_still_offers_investigate_token_only(
     monkeypatch.setattr(
         "backend.assistant._load_provider", lambda: provider
     )
-    resp = client.post(
-        "/api/assistant",
-        json={"message": f"Investigate this token: {JOB_MINT}"},
+    session = new_session()
+    body = handle_assistant(
+        client.store,
+        client.app.state.tools,
+        session,
+        f"Investigate this token: {JOB_MINT}",
+        None,
+        None,
     )
-    assert resp.status_code == 200
-    body = resp.json()
     assert body["fallback"] is False
     assert _offered_tool_names(provider) == {"investigate_token"}
     assert body["tool_calls"] == [

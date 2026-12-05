@@ -55,7 +55,11 @@ from test_api import (
     _poll_completed,
     _test_config,
 )
-from test_assistant import RecordingProvider, ScriptedProvider
+from test_assistant import (
+    RecordingProvider,
+    ScriptedProvider,
+    _wait_task_completed,
+)
 from test_store import _FakeConnection, _FakeCursor
 
 
@@ -782,21 +786,23 @@ def test_transcript_endpoint_503_on_transcript_read_failure(
 def test_transcript_tool_switch_turn_lands_under_final_investigation(
     client, monkeypatch
 ):
-    """A turn that starts an investigation via investigate_token
-    attributes its pair to the FINAL investigation id (post
-    rebind), not to any id in the request (there was none)."""
+    """WS6: a turn that starts an investigation becomes a task;
+    the follow-up after it completes attributes its pair to the
+    task's FINAL investigation id (post-completion binding), not
+    to any id in the request (there was none).
+
+    The creation turn itself lives in session history only —
+    there is no investigation yet to attribute it to. The
+    guarantee that survives is the follow-up's: once the task
+    completes and the session binds to its investigation, the
+    pair lands under that investigation's transcript.
+    """
     provider = ScriptedProvider(
         first=lambda messages: AssistantReply(
-            text="",
-            tool_calls=[
-                ToolCall(
-                    name="investigate_token",
-                    arguments={"mint": JOB_MINT},
-                )
-            ],
+            text="JOB's pools: one boundary pool, $131,859.82 EXACT.",
             provider="fake-llm",
         ),
-        final_text="Investigation started for JOB.",
+        final_text="unused",
     )
     monkeypatch.setattr(
         "backend.assistant._load_provider", lambda: provider
@@ -806,18 +812,38 @@ def test_transcript_tool_switch_turn_lands_under_final_investigation(
         json={"message": f"Investigate this token: {JOB_MINT}"},
     )
     assert resp.status_code == 200
-    session = client.store.get_session(resp.json()["session_id"])
-    inv = session["current_investigation_id"]
+    body = resp.json()
+    assert body["provider"] == "agent-runtime"
+    assert body["task_id"]
+    task = _wait_task_completed(client, body["task_id"])
+    assert task["state"] == "completed"
+    inv = task["result"]["investigation_id"]
     assert inv
+    # The creation turn is in session history, not in any
+    # investigation transcript yet.
+    assert client.store._transcripts == {}
+    # Turn 2: follow-up with no investigation id in the request.
+    followup = client.post(
+        "/api/assistant",
+        json={
+            "session_id": body["session_id"],
+            "message": "What pools did it find?",
+        },
+    )
+    assert followup.status_code == 200
+    session = client.store.get_session(body["session_id"])
+    assert session["current_investigation_id"] == inv
     entries = client.get(
         f"/api/investigations/{inv}/transcript"
     ).json()["entries"]
     assert len(entries) == 2
-    assert entries[0]["content"] == f"Investigate this token: {JOB_MINT}"
-    assert entries[1]["content"] == "Investigation started for JOB."
-    assert entries[1]["tool_calls"] == [
-        {"name": "investigate_token", "arguments": {"mint": JOB_MINT}}
-    ]
+    assert entries[0]["content"] == "What pools did it find?"
+    # The provider's text leads the reply; the deterministic
+    # path may append the complete pool list quoted from the
+    # stored record (Defect 1 fix), so match on the prefix.
+    assert entries[1]["content"].startswith(
+        "JOB's pools: one boundary pool, $131,859.82 EXACT."
+    )
     # Exactly one transcript exists in the store, under that id.
     assert list(client.store._transcripts.keys()) == [inv]
 
