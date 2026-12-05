@@ -18,6 +18,7 @@ import type {
   Investigation,
   InvestigationSummary,
   MonitorEvent,
+  MonitorObservation,
   MonitorSubscription,
   TaskProgress,
   TranscriptResponse,
@@ -51,15 +52,24 @@ async function parseError(res: Response): Promise<Error> {
       if (typeof body.detail === "string" && body.detail.trim()) {
         const err = new Error(body.detail) as Error & {
           storeUnavailable?: boolean;
+          status?: number;
         };
         err.storeUnavailable = true;
+        err.status = res.status;
         return err;
       }
     } catch {
       // Unreadable body: fall through to the generic message.
     }
   }
-  return new Error("That request couldn't be completed. Try again.");
+  const err = new Error(
+    "That request couldn't be completed. Try again.",
+  ) as Error & { status?: number };
+  // The status is a diagnostic, never user-facing text — but call
+  // sites need it to choose the right plain-language state (a 401/403
+  // from the decision-6 gate is a gated state, not a failure).
+  err.status = res.status;
+  return err;
 }
 
 /** True when `err` is a backend 503 surfaced by `parseError`. */
@@ -68,6 +78,18 @@ export function isStoreUnavailableError(err: unknown): err is Error {
     err instanceof Error &&
     (err as Error & { storeUnavailable?: boolean }).storeUnavailable ===
       true
+  );
+}
+
+/** True when `err` is a 401/403 from the backend — the decision-6
+ *  default deny: the public surface is disabled on the deployment,
+ *  or the caller holds no valid bearer key. Call sites render the
+ *  gated state (sign-in required), never the raw status. */
+export function isAuthDeniedError(err: unknown): err is Error {
+  return (
+    err instanceof Error &&
+    ((err as Error & { status?: number }).status === 401 ||
+      (err as Error & { status?: number }).status === 403)
   );
 }
 
@@ -412,6 +434,58 @@ export async function listMonitorEvents(
   );
 }
 
+/** Pause / resume / cancel one owned subscription (WS5, decision 7:
+ *  subscriptions are pausable, resumable and cancellable). Each
+ *  returns the updated subscription record. */
+export async function pauseSubscription(
+  subscriptionId: string,
+  apiKey?: string | null,
+): Promise<MonitorSubscription> {
+  return publicJson<MonitorSubscription>(
+    `/api/subscriptions/${encodeURIComponent(subscriptionId)}/pause`,
+    apiKey,
+    { method: "POST" },
+  );
+}
+
+export async function resumeSubscription(
+  subscriptionId: string,
+  apiKey?: string | null,
+): Promise<MonitorSubscription> {
+  return publicJson<MonitorSubscription>(
+    `/api/subscriptions/${encodeURIComponent(subscriptionId)}/resume`,
+    apiKey,
+    { method: "POST" },
+  );
+}
+
+export async function cancelSubscription(
+  subscriptionId: string,
+  apiKey?: string | null,
+): Promise<MonitorSubscription> {
+  return publicJson<MonitorSubscription>(
+    `/api/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`,
+    apiKey,
+    { method: "POST" },
+  );
+}
+
+/** Observations for one owned subscription, newest first
+ *  (backend list_observations_op, limit clamped 1–100 server-side). */
+export async function fetchSubscriptionObservations(
+  subscriptionId: string,
+  apiKey?: string | null,
+  opts: { limit?: number } = {},
+): Promise<MonitorObservation[]> {
+  const query = new URLSearchParams();
+  if (opts.limit) query.set("limit", String(opts.limit));
+  const suffix = query.toString();
+  return publicJson<MonitorObservation[]>(
+    `/api/subscriptions/${encodeURIComponent(subscriptionId)}/observations${suffix ? `?${suffix}` : ""}`,
+    apiKey,
+  );
+}
+
 export async function fetchRecentServer(
   limit = 10,
 ): Promise<{
@@ -445,5 +519,27 @@ export async function fetchRecentServer(
     };
   } catch {
     return { items: null, unavailableDetail: null };
+  }
+}
+
+/**
+ * Server-side only: recent stored comparisons for the Overview
+ * (same pattern as fetchRecentServer — direct backend fetch with
+ * the server-side env var). An empty list is an honest empty state,
+ * not an error: any failure returns [] and the section is omitted.
+ * Stored reports only — no live calls, no re-investigation.
+ */
+export async function listComparisonsServer(
+  limit = 5,
+): Promise<ComparisonList> {
+  try {
+    const res = await fetch(
+      `${serverApiBase()}/api/comparisons?limit=${limit}`,
+      { cache: "no-store" },
+    );
+    if (!res.ok) return [];
+    return unwrapComparisonList(await res.json());
+  } catch {
+    return [];
   }
 }

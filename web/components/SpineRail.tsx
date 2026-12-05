@@ -151,15 +151,20 @@ export function SpineRail({
         </p>
       </nav>
 
-      {/* Mobile jump list: same sections, same order, horizontal
-          scroll — not a tab bar, not a reorder. */}
+      {/* Mobile jump list: same sections, same order — wrapping,
+          not a horizontal scroll (approved design, 09-CHANGE_LOG §2:
+          "rail becomes a wrapping jump list"). Each chip stays whole
+          (whitespace-nowrap on the button); wrapping happens between
+          chips. Fixed 5 Dec 2026: the scroll strip's off-screen
+          chips sat past the 360px viewport (scrollWidth 1070 vs
+          clientWidth 328). */}
       <nav
         aria-label="Investigation sections"
-        className="sticky top-0 z-10 -mx-1 overflow-x-auto border-b border-line bg-ink px-1 py-2 lg:hidden"
+        className="sticky top-0 z-10 -mx-1 border-b border-line bg-ink px-1 py-2 lg:hidden"
       >
-        <ul className="flex gap-1.5">
+        <ul className="flex flex-wrap gap-1.5">
           {sections.map((s) => (
-            <li key={s.id} className="shrink-0">
+            <li key={s.id}>
               <button
                 type="button"
                 onClick={() => onNavigate(s.id)}

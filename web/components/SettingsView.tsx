@@ -1,0 +1,210 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { FEATURE_WALKTHROUGH_KEY_PREFIX, WALKTHROUGH_SEEN_KEY } from "@/components/Walkthrough";
+
+/**
+ * Settings (spec §3.1): access, monitoring & notifications,
+ * connected interfaces, data controls. Everything here is real
+ * and honest about what does not exist yet:
+ *
+ * - There is no account on the web today — anonymous sessions,
+ *   one per investigation, stored only in this browser. Sign-in
+ *   (Auth0 login) arrives with G55-B; no login button is faked.
+ * - There is no backend preferences store — web notification
+ *   preferences are stated as unavailable, not invented.
+ * - The public API / MCP are disabled by default (decision 6);
+ *   public exposure is not authorised.
+ * - Data controls act on this browser's localStorage only — the
+ *   keys the app itself writes (assistant sessions/transcripts,
+ *   walkthrough seen-state). Stored investigations live on the
+ *   backend and are not touched.
+ */
+
+const LOCAL_PREFIXES = [
+  "tailproof:assistant-session:",
+  "tailproof:assistant-transcript:",
+  "tailproof:assistant-autosent:",
+  FEATURE_WALKTHROUGH_KEY_PREFIX,
+];
+
+function countLocalKeys(): { sessions: number; total: number } {
+  if (typeof window === "undefined") return { sessions: 0, total: 0 };
+  let sessions = 0;
+  let total = 0;
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (!key) continue;
+      if (key.startsWith("tailproof:assistant-session:")) sessions += 1;
+      if (
+        LOCAL_PREFIXES.some((p) => key.startsWith(p)) ||
+        key === WALKTHROUGH_SEEN_KEY
+      )
+        total += 1;
+    }
+  } catch {
+    // Storage unreadable — report zero rather than fail the page.
+  }
+  return { sessions, total };
+}
+
+export function SettingsView() {
+  const [counts, setCounts] = useState({ sessions: 0, total: 0 });
+  const [cleared, setCleared] = useState(false);
+
+  useEffect(() => {
+    async function run() {
+      await Promise.resolve();
+      setCounts(countLocalKeys());
+    }
+    void run();
+  }, []);
+
+  function clearLocalData() {
+    try {
+      const doomed: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const key = window.localStorage.key(i);
+        if (
+          key &&
+          (LOCAL_PREFIXES.some((p) => key.startsWith(p)) ||
+            key === WALKTHROUGH_SEEN_KEY)
+        )
+          doomed.push(key);
+      }
+      for (const key of doomed) window.localStorage.removeItem(key);
+      setCounts({ sessions: 0, total: 0 });
+      setCleared(true);
+    } catch {
+      // Storage unavailable — nothing was cleared; say nothing
+      // happened rather than claim success.
+    }
+  }
+
+  return (
+    <div className="space-y-10">
+      <section aria-label="Access">
+        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+          Access
+        </h2>
+        <p className="mt-3 text-sm leading-relaxed text-fg-muted">
+          This browser uses anonymous sessions — one per investigation,
+          stored only in this browser. There is no account, no
+          password, and nothing to recover. Sign-in (Auth0 login)
+          arrives with the unified identity work; until then, your
+          investigations are reachable from History, and your
+          assistant conversations are restored per investigation.
+        </p>
+        <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+          {counts.sessions === 0
+            ? "No assistant sessions stored in this browser yet."
+            : `${counts.sessions} assistant session${counts.sessions === 1 ? "" : "s"} stored in this browser.`}
+        </p>
+      </section>
+
+      <section aria-label="Monitoring and notifications">
+        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+          Monitoring &amp; notifications
+        </h2>
+        <p className="mt-3 text-sm leading-relaxed text-fg-muted">
+          Alerts arrive in Telegram and in-app on the Monitoring page.
+          Web notification preferences aren&apos;t stored yet — there
+          is no backend preferences store — so there is nothing to
+          configure here. Set up monitoring in Telegram (
+          <a
+            href="https://t.me/tailproof_bot"
+            target="_blank"
+            rel="noreferrer"
+            className="text-accent underline-offset-4 hover:underline"
+          >
+            @tailproof_bot
+          </a>
+          , <span className="font-mono text-xs">/monitor</span>) or on
+          the{" "}
+          <Link href="/monitoring" className="text-accent underline-offset-4 hover:underline">
+            Monitoring page
+          </Link>
+          .
+        </p>
+      </section>
+
+      <section aria-label="Connected interfaces">
+        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+          Connected interfaces
+        </h2>
+        <ul className="mt-3 divide-y divide-line border-y border-line text-sm text-fg-muted">
+          <li className="py-3">
+            <span className="font-medium text-fg">Web</span> — this
+            browser. Anonymous sessions; investigations, comparisons
+            and evidence are read from the stored backend records.
+          </li>
+          <li className="py-3">
+            <span className="font-medium text-fg">Telegram</span> —{" "}
+            <a
+              href="https://t.me/tailproof_bot"
+              target="_blank"
+              rel="noreferrer"
+              className="text-accent underline-offset-4 hover:underline"
+            >
+              @tailproof_bot
+            </a>
+            . Investigate, monitor and get alerts from chat. Telegram
+            and web share the same investigation store.
+          </li>
+          <li className="py-3">
+            <span className="font-medium text-fg">Public API &amp; MCP</span>{" "}
+            — disabled by default. The public API and MCP need a
+            bearer key and explicit enabling; public exposure is not
+            authorised. Nothing here holds a key.
+          </li>
+        </ul>
+      </section>
+
+      <section aria-label="Data">
+        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+          Data in this browser
+        </h2>
+        <p className="mt-3 text-sm leading-relaxed text-fg-muted">
+          {counts.total === 0
+            ? "Nothing stored in this browser by Tailproof yet."
+            : `${counts.total} item${counts.total === 1 ? "" : "s"} stored in this browser (assistant sessions and transcripts, walkthrough seen-state).`}
+          {" "}Stored investigations live on the backend and are not
+          touched by this. Clearing removes the local copies only —
+          assistant conversations fall back to the server-stored
+          transcript where one exists.
+        </p>
+        <div className="mt-3">
+          <Button
+            variant="outline"
+            disabled={counts.total === 0}
+            onClick={clearLocalData}
+          >
+            Clear local data
+          </Button>
+          {cleared && (
+            <p className="mt-2 text-sm text-fg-muted">
+              Local data cleared.
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section aria-label="About">
+        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+          About
+        </h2>
+        <p className="mt-3 text-sm leading-relaxed text-fg-muted">
+          Tailproof — evidence-led token investigation. No trade
+          execution. No universal safety score. No Signal A claim.
+          Rules 2026-12-03.3.{" "}
+          <Link href="/#about" className="text-accent underline-offset-4 hover:underline">
+            How to read a Tailproof report →
+          </Link>
+        </p>
+      </section>
+    </div>
+  );
+}

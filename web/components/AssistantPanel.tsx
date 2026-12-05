@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Check, Copy, Loader2, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +23,11 @@ interface ChatMessage {
   fallback?: boolean;
   /** Why this reply fell back, when it did (see AssistantResponse). */
   fallbackReason?: string | null;
+  /** WS6: the agent task this turn concerns, when the backend
+   *  ran it through task creation. Stored D7 transcripts carry no
+   *  task id, so restored turns have none — only live turns link. */
+  taskId?: string | null;
+  taskState?: string | null;
 }
 
 const SESSION_KEY = (investigationId: string) =>
@@ -485,6 +491,8 @@ export function AssistantPanel({
           provider: res.provider,
           fallback: res.fallback,
           fallbackReason: res.fallback_reason ?? null,
+          taskId: res.task_id ?? null,
+          taskState: res.task_state ?? null,
         },
       ]);
     } catch (err) {
@@ -732,6 +740,14 @@ export function AssistantPanel({
             )}
             <div className="mt-2 flex items-center gap-3">
               <CopyButton text={m.content} label="Copy message" />
+              {m.role === "assistant" && m.taskId && (
+                <Link
+                  href={`/tasks/${m.taskId}`}
+                  className="text-xs text-accent underline-offset-4 hover:underline"
+                >
+                  View task{m.taskState ? ` — ${m.taskState}` : ""}
+                </Link>
+              )}
               {m.role === "assistant" && (
                 <button
                   type="button"

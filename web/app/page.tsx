@@ -5,7 +5,9 @@ import { MintForm } from "@/components/MintForm";
 import { RecentInvestigations } from "@/components/RecentInvestigations";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { fetchRecentServer } from "@/lib/api";
+import { fetchRecentServer, listComparisonsServer } from "@/lib/api";
+import { formatUtcShort, shortAddress } from "@/lib/format";
+import type { Comparison } from "@/lib/types";
 
 async function RecentSection() {
   const { items: recent, unavailableDetail } = await fetchRecentServer(10);
@@ -15,6 +17,60 @@ async function RecentSection() {
       unavailable={recent === null}
       unavailableDetail={unavailableDetail}
     />
+  );
+}
+
+function comparisonSlotLabel(c: Comparison, slot: "a" | "b"): string {
+  const s = slot === "a" ? c.slot_a : c.slot_b;
+  const mint = slot === "a" ? c.slot_a_investigation_id : c.slot_b_investigation_id;
+  if (s?.name) return s.symbol ? `${s.name} (${s.symbol})` : s.name;
+  if (s?.mint) return shortAddress(s.mint, 8, 8);
+  return shortAddress(mint, 8, 8);
+}
+
+/** Overview: recent stored comparisons (real data, server-side).
+ *  An empty list is an honest empty state with the way in, not an
+ *  omitted section — Comparisons is a named nav item now. */
+async function ComparisonsSection() {
+  const comparisons = await listComparisonsServer(5);
+  return (
+    <section
+      aria-label="Recent comparisons"
+      className="border-b border-line pb-8 md:pb-10"
+    >
+      <p className="font-mono text-label uppercase tracking-[0.2em] text-accent-dim">
+        Recent comparisons
+      </p>
+      {comparisons.length === 0 ? (
+        <p className="mt-3 text-sm leading-relaxed text-fg-muted">
+          No comparisons stored yet —{" "}
+          <Link
+            href="/compare"
+            className="text-accent underline-offset-4 hover:underline"
+          >
+            compare two investigations
+          </Link>{" "}
+          from History.
+        </p>
+      ) : (
+        <ul className="mt-3 divide-y divide-line border-y border-line">
+          {comparisons.map((c) => (
+            <li key={c.comparison_id} className="py-3">
+              <Link
+                href={`/compare?a=${c.slot_a_investigation_id}&b=${c.slot_b_investigation_id}`}
+                className="text-sm font-medium text-fg underline-offset-4 hover:text-accent hover:underline"
+              >
+                {comparisonSlotLabel(c, "a")} vs {comparisonSlotLabel(c, "b")}
+              </Link>
+              <span className="ml-3 text-xs text-fg-faint">
+                {c.status}
+                {c.created_at ? ` · ${formatUtcShort(c.created_at)}` : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -36,8 +92,9 @@ export default function Home() {
   return (
     <div className="space-y-8 md:space-y-10">
       <section
+        id="investigate"
         aria-label="Investigate a token"
-        className="border-b border-line pb-8 md:pb-10"
+        className="scroll-mt-20 border-b border-line pb-8 md:pb-10"
       >
         <p>
           <span className="inline-flex items-center gap-2 rounded-full border border-accent/25 bg-accent/10 px-3.5 py-1.5 text-[11.5px] font-semibold tracking-[0.04em] text-accent">
@@ -337,6 +394,54 @@ export default function Home() {
         >
           <RecentSection />
         </Suspense>
+      </section>
+
+      <Suspense
+        fallback={
+          <div
+            className="space-y-2 border-b border-line pb-8 md:pb-10"
+            aria-label="Loading recent comparisons"
+          >
+            <Skeleton className="h-6 w-48" />
+            <Skeleton className="h-12 w-full" />
+          </div>
+        }
+      >
+        <ComparisonsSection />
+      </Suspense>
+
+      <section
+        aria-label="Monitoring"
+        className="border-b border-line pb-8 md:pb-10"
+      >
+        <p className="font-mono text-label uppercase tracking-[0.2em] text-accent-dim">
+          Monitoring
+        </p>
+        <div className="glass mt-3 p-5">
+          <p className="text-sm leading-relaxed text-fg-muted">
+            Watch a token for changes — boundary liquidity, price,
+            first-24h volume, trade count, new pools. Monitoring on
+            the web needs sign-in, which arrives with the Auth0 login;
+            it works today in Telegram (
+            <a
+              href="https://t.me/tailproof_bot"
+              target="_blank"
+              rel="noreferrer"
+              className="text-accent underline-offset-4 hover:underline"
+            >
+              @tailproof_bot
+            </a>
+            , <span className="font-mono text-xs">/monitor</span>).
+          </p>
+          <p className="mt-2">
+            <Link
+              href="/monitoring"
+              className="text-sm text-accent underline-offset-4 hover:underline"
+            >
+              Open Monitoring →
+            </Link>
+          </p>
+        </div>
       </section>
 
       <section id="about" aria-label="About Tailproof" className="scroll-mt-20">

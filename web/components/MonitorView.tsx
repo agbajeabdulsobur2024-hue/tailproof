@@ -1,0 +1,819 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  cancelSubscription,
+  createSubscription,
+  fetchSubscriptionObservations,
+  isAuthDeniedError,
+  isStoreUnavailableError,
+  listMonitorEvents,
+  listSubscriptions,
+  pauseSubscription,
+  resumeSubscription,
+} from "@/lib/api";
+import type {
+  MonitorEvent,
+  MonitorObservation,
+  MonitorSubscription,
+} from "@/lib/types";
+import {
+  formatInt,
+  formatUsd,
+  formatUtcShort,
+  shortAddress,
+  solscanAccountUrl,
+  validateMint,
+} from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+/**
+ * Monitoring (spec §3.1): subscriptions, observations and events on
+ * the real WS5 backend — the same store Telegram's /monitor uses.
+ *
+ * The routes are decision-6 gated: the public surface must be
+ * enabled on the deployment AND the caller must hold a valid bearer
+ * key. The web UI holds no key today (sign-in arrives with the
+ * Auth0 login, G55-B), so an unauthenticated browser gets an honest
+ * gated panel — never a failure, never fake data. The create form
+ * enforces the backend's own validation rules
+ * (backend/monitoring.py): 6 supported condition types, thresholds
+ * 0.0001–10000%, cadence 15 min–1 week, cooldown 5 min–24 h.
+ *
+ * Live-liquidity honesty: volume and trade count describe the
+ * token's first 24 hours in every observation, so a change between
+ * two observations is a revision of that window's data, not new
+ * activity — the observations section says so where it matters.
+ */
+
+const CONDITION_TYPES = [
+  {
+    value: "liquidity_change_pct",
+    label: "Boundary liquidity changes by at least",
+    needsThreshold: true,
+  },
+  {
+    value: "price_change_pct",
+    label: "Price changes by at least",
+    needsThreshold: true,
+  },
+  {
+    value: "volume_change_pct",
+    label: "First-24h volume changes by at least (same window)",
+    needsThreshold: true,
+  },
+  {
+    value: "trade_count_change_pct",
+    label: "Trade count changes by at least (same window)",
+    needsThreshold: true,
+  },
+  { value: "new_pool", label: "A new pool appears", needsThreshold: false },
+  {
+    value: "pool_lifecycle_change",
+    label: "A pool vanishes or changes classification",
+    needsThreshold: false,
+  },
+] as const;
+
+const CADENCE_OPTIONS = [
+  { value: 900, label: "Every 15 minutes" },
+  { value: 1800, label: "Every 30 minutes" },
+  { value: 3600, label: "Every hour" },
+  { value: 21600, label: "Every 6 hours" },
+  { value: 86400, label: "Every day" },
+  { value: 604800, label: "Every week" },
+];
+
+const COOLDOWN_OPTIONS = [
+  { value: 300, label: "5 minutes" },
+  { value: 900, label: "15 minutes" },
+  { value: 3600, label: "1 hour" },
+  { value: 21600, label: "6 hours" },
+  { value: 86400, label: "24 hours" },
+];
+
+const SELECT_CLASS =
+  "flex min-h-11 w-full min-w-0 border border-line-strong bg-surface px-3 py-2 text-sm text-fg focus-visible:border-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent";
+
+function conditionLabel(type: string): string {
+  return (
+    CONDITION_TYPES.find((c) => c.value === type)?.label ?? type
+  );
+}
+
+function cadenceLabel(seconds: number): string {
+  return (
+    CADENCE_OPTIONS.find((o) => o.value === seconds)?.label ??
+    `Every ${seconds} seconds`
+  );
+}
+
+function stateBadge(state: string) {
+  if (state === "active")
+    return <Badge className="border-ok/40 text-ok">Active</Badge>;
+  if (state === "paused")
+    return <Badge className="border-accent/40 text-accent">Paused</Badge>;
+  return <Badge className="border-line-strong text-fg-muted">{state}</Badge>;
+}
+
+interface ConditionRow {
+  id: number;
+  type: string;
+  threshold: string;
+}
+
+type LoadState = "loading" | "gated" | "ready" | "error";
+
+export function MonitorView() {
+  const [loadState, setLoadState] = useState<LoadState>("loading");
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
+  const [subscriptions, setSubscriptions] = useState<MonitorSubscription[]>(
+    [],
+  );
+  const [events, setEvents] = useState<MonitorEvent[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [observations, setObservations] = useState<MonitorObservation[]>([]);
+  const [observationsLoading, setObservationsLoading] = useState(false);
+  const [actionBusy, setActionBusy] = useState<string | null>(null);
+
+  const [mint, setMint] = useState("");
+  const [pool, setPool] = useState("");
+  const [objective, setObjective] = useState("");
+  const [conditions, setConditions] = useState<ConditionRow[]>([
+    { id: 1, type: "liquidity_change_pct", threshold: "50" },
+  ]);
+  const [cadence, setCadence] = useState(3600);
+  const [cooldown, setCooldown] = useState(3600);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [formBusy, setFormBusy] = useState(false);
+  const nextConditionId = useRef(2);
+
+  const load = useCallback(async () => {
+    setLoadState("loading");
+    setErrorDetail(null);
+    try {
+      const [subs, evts] = await Promise.all([
+        listSubscriptions(),
+        listMonitorEvents(),
+      ]);
+      setSubscriptions(subs);
+      setEvents(evts);
+      setLoadState("ready");
+    } catch (err) {
+      if (isAuthDeniedError(err)) {
+        setLoadState("gated");
+      } else if (isStoreUnavailableError(err)) {
+        setErrorDetail(err.message);
+        setLoadState("error");
+      } else {
+        setLoadState("error");
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    // Yield once so no state update runs synchronously inside the
+    // effect body (react-hooks/set-state-in-effect): the fetch below
+    // is the effect's external-system sync, and its state updates
+    // land in the async callback (CompareView uses the same shape).
+    async function run() {
+      await Promise.resolve();
+      await load();
+    }
+    void run();
+  }, [load]);
+
+  const loadObservations = useCallback(async (subscriptionId: string) => {
+    setSelectedId(subscriptionId);
+    setObservationsLoading(true);
+    try {
+      setObservations(
+        await fetchSubscriptionObservations(subscriptionId, null, {
+          limit: 10,
+        }),
+      );
+    } catch {
+      setObservations([]);
+    } finally {
+      setObservationsLoading(false);
+    }
+  }, []);
+
+  async function runControl(
+    key: string,
+    fn: () => Promise<MonitorSubscription>,
+  ) {
+    setActionBusy(key);
+    try {
+      const updated = await fn();
+      setSubscriptions((subs) =>
+        subs.map((s) =>
+          s.subscription_id === updated.subscription_id ? updated : s,
+        ),
+      );
+    } catch {
+      // The control failed; the list still shows the last known
+      // state — no invented state change.
+    } finally {
+      setActionBusy(null);
+    }
+  }
+
+  function validateForm(): string | null {
+    const mintProblem = validateMint(mint);
+    if (mintProblem) return mintProblem;
+    if (pool.trim()) {
+      const poolProblem = validateMint(pool.trim());
+      if (poolProblem) return `Pool: ${poolProblem}`;
+    }
+    if (conditions.length === 0)
+      return "Add at least one condition to watch.";
+    for (const row of conditions) {
+      const def = CONDITION_TYPES.find((c) => c.value === row.type);
+      if (!def) return "Unknown condition type.";
+      if (def.needsThreshold) {
+        const value = Number(row.threshold);
+        if (!Number.isFinite(value) || value < 0.0001 || value > 10000)
+          return "Each threshold must be a percent between 0.0001 and 10000.";
+      }
+    }
+    return null;
+  }
+
+  async function submitCreate(e: React.FormEvent) {
+    e.preventDefault();
+    const problem = validateForm();
+    if (problem) {
+      setFormError(problem);
+      return;
+    }
+    setFormError(null);
+    setFormBusy(true);
+    try {
+      const created = await createSubscription({
+        mint: mint.trim(),
+        pool: pool.trim() || null,
+        objective: objective.trim() || undefined,
+        conditions: conditions.map((row) => {
+          const def = CONDITION_TYPES.find((c) => c.value === row.type);
+          return def?.needsThreshold
+            ? { type: row.type, threshold_pct: Number(row.threshold) }
+            : { type: row.type };
+        }),
+        cadence_seconds: cadence,
+        cooldown_seconds: cooldown,
+      });
+      setSubscriptions((subs) => [created, ...subs]);
+      setMint("");
+      setPool("");
+      setObjective("");
+      setConditions([{ id: nextConditionId.current++, type: "liquidity_change_pct", threshold: "50" }]);
+      setCadence(3600);
+      setCooldown(3600);
+    } catch (err) {
+      setFormError(
+        isStoreUnavailableError(err)
+          ? err.message
+          : "That subscription couldn't be created. Try again.",
+      );
+    } finally {
+      setFormBusy(false);
+    }
+  }
+
+  if (loadState === "loading") {
+    return (
+      <p className="border-y border-line py-4 text-sm text-fg-muted">
+        Loading monitoring…
+      </p>
+    );
+  }
+
+  if (loadState === "gated") {
+    return (
+      <div className="glass space-y-3 p-6">
+        <h2 className="text-base font-semibold text-fg">
+          Monitoring needs sign-in
+        </h2>
+        <p className="text-sm leading-relaxed text-fg-muted">
+          This browser doesn&apos;t hold credentials for the monitoring
+          API yet — sign-in arrives with the Auth0 login. Monitoring
+          works today in Telegram: open{" "}
+          <a
+            href="https://t.me/tailproof_bot"
+            target="_blank"
+            rel="noreferrer"
+            className="text-accent underline-offset-4 hover:underline"
+          >
+            @tailproof_bot
+          </a>{" "}
+          and send <span className="font-mono text-xs">/monitor</span>.
+          Subscriptions live in the same store on both sides, so
+          anything set up in Telegram will show here once sign-in
+          arrives.
+        </p>
+        <p className="text-sm leading-relaxed text-fg-muted">
+          What monitoring does: watch a token for changes — boundary
+          liquidity, price, first-24h volume, trade count, new pools —
+          checked hourly by default. An event fires only when a change
+          crosses the threshold you set, and every event names its
+          baseline and its evidence.
+        </p>
+        <p>
+          <Link href="/settings" className="text-sm text-accent underline-offset-4 hover:underline">
+            See access and connected interfaces in Settings →
+          </Link>
+        </p>
+      </div>
+    );
+  }
+
+  if (loadState === "error") {
+    return (
+      <div className="space-y-3">
+        <p className="border-y border-line py-4 text-sm text-fg-muted">
+          {errorDetail ??
+            "Monitoring couldn't be loaded. Try again."}
+        </p>
+        <Button variant="outline" onClick={() => void load()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+
+  const selected = subscriptions.find((s) => s.subscription_id === selectedId) ?? null;
+
+  return (
+    <div className="space-y-10">
+      <section aria-label="Create a subscription" className="glass p-6">
+        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+          Watch a token
+        </h2>
+        <form onSubmit={submitCreate} className="mt-4 space-y-4">
+          <div>
+            <label
+              htmlFor="monitor-mint"
+              className="mb-1.5 block text-sm font-medium text-fg"
+            >
+              Token mint
+            </label>
+            <Input
+              id="monitor-mint"
+              value={mint}
+              onChange={(e) => setMint(e.target.value)}
+              placeholder="Solana token mint address"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="monitor-pool"
+                className="mb-1.5 block text-sm font-medium text-fg"
+              >
+                Pool (optional — one pool, or all pools)
+              </label>
+              <Input
+                id="monitor-pool"
+                value={pool}
+                onChange={(e) => setPool(e.target.value)}
+                placeholder="Pool address, or leave blank"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="monitor-objective"
+                className="mb-1.5 block text-sm font-medium text-fg"
+              >
+                Objective (optional — what you are watching for)
+              </label>
+              <Input
+                id="monitor-objective"
+                value={objective}
+                onChange={(e) => setObjective(e.target.value)}
+                placeholder="e.g. liquidity drain after launch"
+                autoComplete="off"
+              />
+            </div>
+          </div>
+          <div>
+            <span className="mb-1.5 block text-sm font-medium text-fg">
+              Conditions
+            </span>
+            <div className="space-y-2">
+              {conditions.map((row) => {
+                const def = CONDITION_TYPES.find(
+                  (c) => c.value === row.type,
+                );
+                return (
+                  <div key={row.id} className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label="Condition type"
+                      className={cn(SELECT_CLASS, "min-w-0 flex-1")}
+                      value={row.type}
+                      onChange={(e) =>
+                        setConditions((rows) =>
+                          rows.map((r) =>
+                            r.id === row.id
+                              ? { ...r, type: e.target.value }
+                              : r,
+                          ),
+                        )
+                      }
+                    >
+                      {CONDITION_TYPES.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                    {def?.needsThreshold && (
+                      <span className="flex items-center gap-2">
+                        <Input
+                          aria-label="Threshold percent"
+                          className="w-28"
+                          inputMode="decimal"
+                          value={row.threshold}
+                          onChange={(e) =>
+                            setConditions((rows) =>
+                              rows.map((r) =>
+                                r.id === row.id
+                                  ? { ...r, threshold: e.target.value }
+                                  : r,
+                              ),
+                            )
+                          }
+                        />
+                        <span className="text-sm text-fg-muted">%</span>
+                      </span>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={conditions.length <= 1}
+                      onClick={() =>
+                        setConditions((rows) =>
+                          rows.filter((r) => r.id !== row.id),
+                        )
+                      }
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-2"
+              onClick={() =>
+                setConditions((rows) => [
+                  ...rows,
+                  {
+                    id: nextConditionId.current++,
+                    type: "liquidity_change_pct",
+                    threshold: "50",
+                  },
+                ])
+              }
+            >
+              Add another condition
+            </Button>
+            <p className="mt-2 text-xs leading-relaxed text-fg-faint">
+              Thresholds are percent changes, 0.0001–10000%. A condition
+              fires only against its own baseline — volume and trade
+              count are compared within the same first-24h window.
+            </p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="monitor-cadence"
+                className="mb-1.5 block text-sm font-medium text-fg"
+              >
+                How often to check
+              </label>
+              <select
+                id="monitor-cadence"
+                className={SELECT_CLASS}
+                value={cadence}
+                onChange={(e) => setCadence(Number(e.target.value))}
+              >
+                {CADENCE_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="monitor-cooldown"
+                className="mb-1.5 block text-sm font-medium text-fg"
+              >
+                Quiet period after an alert
+              </label>
+              <select
+                id="monitor-cooldown"
+                className={SELECT_CLASS}
+                value={cooldown}
+                onChange={(e) => setCooldown(Number(e.target.value))}
+              >
+                {COOLDOWN_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          {formError && (
+            <p role="alert" className="text-sm text-danger">
+              {formError}
+            </p>
+          )}
+          <Button type="submit" disabled={formBusy}>
+            {formBusy ? "Creating…" : "Start watching"}
+          </Button>
+        </form>
+      </section>
+
+      <section aria-label="Subscriptions">
+        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+          Subscriptions
+        </h2>
+        {subscriptions.length === 0 ? (
+          <p className="mt-3 border-y border-line py-4 text-sm text-fg-muted">
+            No subscriptions yet. Start watching a token above, or set
+            one up in Telegram with{" "}
+            <span className="font-mono text-xs">/monitor</span>.
+          </p>
+        ) : (
+          <ul className="mt-3 divide-y divide-line border-y border-line">
+            {subscriptions.map((sub) => (
+              <li key={sub.subscription_id} className="py-4">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <a
+                    href={solscanAccountUrl(sub.mint)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono text-sm text-accent underline-offset-4 hover:underline"
+                  >
+                    {shortAddress(sub.mint, 8, 8)}
+                  </a>
+                  {stateBadge(sub.state)}
+                  <span className="text-xs text-fg-faint">
+                    {cadenceLabel(sub.cadence_seconds)}
+                    {sub.baseline_status
+                      ? ` · baseline ${sub.baseline_status}`
+                      : ""}
+                    {sub.created_at
+                      ? ` · since ${formatUtcShort(sub.created_at)}`
+                      : ""}
+                  </span>
+                </div>
+                {sub.objective && (
+                  <p className="mt-1 text-sm text-fg-muted">{sub.objective}</p>
+                )}
+                <ul className="mt-1.5 space-y-0.5 text-sm text-fg-muted">
+                  {sub.conditions.map((c, i) => (
+                    <li key={i}>
+                      {conditionLabel(c.type)}
+                      {typeof c.threshold_pct === "number"
+                        ? ` ${c.threshold_pct}%`
+                        : ""}
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={actionBusy !== null}
+                    onClick={() => void loadObservations(sub.subscription_id)}
+                  >
+                    Observations
+                  </Button>
+                  {sub.state === "active" && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={actionBusy !== null}
+                      onClick={() =>
+                        void runControl(`pause:${sub.subscription_id}`, () =>
+                          pauseSubscription(sub.subscription_id),
+                        )
+                      }
+                    >
+                      Pause
+                    </Button>
+                  )}
+                  {sub.state === "paused" && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={actionBusy !== null}
+                      onClick={() =>
+                        void runControl(`resume:${sub.subscription_id}`, () =>
+                          resumeSubscription(sub.subscription_id),
+                        )
+                      }
+                    >
+                      Resume
+                    </Button>
+                  )}
+                  {(sub.state === "active" || sub.state === "paused") && (
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      disabled={actionBusy !== null}
+                      onClick={() =>
+                        void runControl(`cancel:${sub.subscription_id}`, () =>
+                          cancelSubscription(sub.subscription_id),
+                        )
+                      }
+                    >
+                      Cancel
+                    </Button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {selected && (
+        <section aria-label="Observations">
+          <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+            Observations — {shortAddress(selected.mint, 8, 8)}
+          </h2>
+          <p className="mt-2 text-xs leading-relaxed text-fg-faint">
+            Volume and trade count describe the token&apos;s first 24
+            hours in every observation — a change between two
+            observations is a revision of that window&apos;s data, not
+            new activity. Current reserve is shown for context only:
+            it is verified unreliable on long-tail pools and is never
+            a detection input.
+          </p>
+          {observationsLoading ? (
+            <p className="mt-3 border-y border-line py-4 text-sm text-fg-muted">
+              Loading observations…
+            </p>
+          ) : observations.length === 0 ? (
+            <p className="mt-3 border-y border-line py-4 text-sm text-fg-muted">
+              No observations recorded for this subscription yet.
+            </p>
+          ) : (
+            <ul className="mt-3 divide-y divide-line border-y border-line">
+              {observations.map((obs) => (
+                <li key={obs.observation_id} className="py-4">
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <span className="text-sm font-medium text-fg">
+                      {formatUtcShort(obs.observed_at)}
+                    </span>
+                    {obs.status === "collected" ? (
+                      <Badge className="border-ok/40 text-ok">Collected</Badge>
+                    ) : (
+                      <Badge className="border-danger/40 text-danger">Failed</Badge>
+                    )}
+                    {obs.investigation_id && (
+                      <Link
+                        href={`/investigations/${obs.investigation_id}`}
+                        className="text-xs text-accent underline-offset-4 hover:underline"
+                      >
+                        Investigation →
+                      </Link>
+                    )}
+                  </div>
+                  {obs.status === "failed" ? (
+                    <p className="mt-1 text-sm text-fg-muted">
+                      {obs.error ?? "Collection failed — no values recorded."}
+                    </p>
+                  ) : (
+                    <>
+                      {obs.coverage && (
+                        <p className="mt-1 text-sm text-fg-muted">
+                          {obs.coverage.pools_discovered.length} pools
+                          discovered · {obs.coverage.market_pools} with
+                          market data · {obs.coverage.liquidity_pools}{" "}
+                          with liquidity observations
+                        </p>
+                      )}
+                      {obs.gaps.length > 0 && (
+                        <p className="mt-1 text-sm text-fg-muted">
+                          Gaps: {obs.gaps.join("; ")}
+                        </p>
+                      )}
+                      <ul className="mt-2 space-y-1 text-sm text-fg-muted">
+                        {Object.entries(obs.market).map(([pool, row]) => {
+                          const liq = obs.liquidity[pool];
+                          return (
+                            <li key={pool}>
+                              <span className="font-mono text-xs text-fg">
+                                {shortAddress(pool, 8, 8)}
+                              </span>
+                              {row.current_price_usd != null
+                                ? ` · price ${formatUsd(row.current_price_usd)}`
+                                : ""}
+                              {row.volume_usd != null
+                                ? ` · first-24h volume ${formatUsd(row.volume_usd)}${row.volume_complete ? "" : " (partial)"}`
+                                : ""}
+                              {row.trade_count != null
+                                ? ` · ${formatInt(row.trade_count)} trades`
+                                : ""}
+                              {liq?.boundary_liquidity_usd != null
+                                ? ` · boundary liquidity ${formatUsd(liq.boundary_liquidity_usd)}${liq.classification ? ` (${liq.classification})` : ""}`
+                                : ""}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      <section aria-label="Recent events">
+        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+          Recent events
+        </h2>
+        {events.length === 0 ? (
+          <p className="mt-3 border-y border-line py-4 text-sm text-fg-muted">
+            No events yet. An event appears here when a watched change
+            crosses the threshold you set — with its baseline, its
+            current value, and the follow-up it triggered.
+          </p>
+        ) : (
+          <ul className="mt-3 divide-y divide-line border-y border-line">
+            {events.map((evt) => (
+              <li key={evt.event_id} className="py-4">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span className="text-sm font-medium text-fg">
+                    {evt.event_type.replaceAll("_", " ")}
+                  </span>
+                  <a
+                    href={solscanAccountUrl(evt.mint)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono text-xs text-accent underline-offset-4 hover:underline"
+                  >
+                    {shortAddress(evt.mint, 8, 8)}
+                  </a>
+                  <span className="text-xs text-fg-faint">
+                    {formatUtcShort(evt.detected_at)} · {evt.status}
+                  </span>
+                </div>
+                <p className="mt-1 text-sm text-fg-muted">
+                  {evt.baseline_value != null
+                    ? `Baseline ${evt.baseline_value}`
+                    : ""}
+                  {evt.current_value != null
+                    ? ` → current ${evt.current_value}`
+                    : ""}
+                  {evt.delta_pct != null
+                    ? ` (${evt.delta_pct}%${evt.units ? ` ${evt.units}` : ""})`
+                    : ""}
+                  {evt.rule ? ` · rule ${evt.rule}` : ""}
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                  {evt.follow_up_task_id && (
+                    <Link
+                      href={`/tasks/${evt.follow_up_task_id}`}
+                      className="text-accent underline-offset-4 hover:underline"
+                    >
+                      Follow-up task →
+                    </Link>
+                  )}
+                  {evt.investigation_id && (
+                    <Link
+                      href={`/investigations/${evt.investigation_id}`}
+                      className="text-accent underline-offset-4 hover:underline"
+                    >
+                      Investigation →
+                    </Link>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -696,9 +696,18 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
         {overviewParts.map((part, i) => (
           <Fragment key={i}>
             {i > 0 ? <span aria-hidden> · </span> : null}
-            {/* Each fact is one non-breaking segment, so wrapping
-                happens at fact boundaries only (R-15). */}
-            <span className="whitespace-nowrap">{part}</span>
+            {/* Each fact is one non-breaking segment above 640px, so
+                wrapping happens at fact boundaries only (R-15).
+                Below 640px a fact can be wider than the column
+                ("First-24h volume $53,796.66 PARTIAL, lower bound"
+                is 363px in a 320px column at 360px) — there the
+                fact wraps at spaces; figures stay whole because
+                they contain no spaces. Fixed 5 Dec 2026: the
+                nowrap fact was cut off at the viewport's right
+                edge. */}
+            <span className="whitespace-normal sm:whitespace-nowrap">
+              {part}
+            </span>
           </Fragment>
         ))}
       </p>
