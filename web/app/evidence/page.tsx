@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { EvidenceSearchView } from "@/components/EvidenceSearchView";
+import { Skeleton } from "@/components/ui/skeleton";
 import { fetchRecentServer } from "@/lib/api";
 
 /**
@@ -8,9 +10,22 @@ import { fetchRecentServer } from "@/lib/api";
  * can already fetch — the stored investigation list plus each
  * stored full record — and says how many records it searched.
  * Stored records only: no live calls, no re-investigation.
+ *
+ * The list fetch lives in an async section behind Suspense (the
+ * history page's pattern): the route streams instead of blocking
+ * prerender on uncached data.
  */
-export default async function EvidencePage() {
+async function EvidenceSection() {
   const { items, unavailableDetail } = await fetchRecentServer(100);
+  return (
+    <EvidenceSearchView
+      items={items}
+      unavailableDetail={unavailableDetail}
+    />
+  );
+}
+
+export default function EvidencePage() {
   return (
     <div className="space-y-6">
       <section aria-label="Evidence">
@@ -24,10 +39,17 @@ export default async function EvidencePage() {
           evidence index.
         </p>
       </section>
-      <EvidenceSearchView
-        items={items}
-        unavailableDetail={unavailableDetail}
-      />
+      <Suspense
+        fallback={
+          <div className="space-y-2" aria-label="Loading evidence">
+            <Skeleton className="h-11 w-full max-w-xl" />
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+          </div>
+        }
+      >
+        <EvidenceSection />
+      </Suspense>
     </div>
   );
 }
