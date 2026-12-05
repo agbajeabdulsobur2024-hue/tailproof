@@ -35,16 +35,24 @@ calls.
 | `SOLANA_RPC_URL` | No | `https://api.mainnet-beta.solana.com` (public, keyless) |
 | `TAILPROOF_ACCOUNTING_PATH` | No | JSON file persisting CoinGecko request counts across restarts. Unset → in-memory counts only. |
 | `TAILPROOF_HEALTH_LIVE_USAGE` | No | Unset / anything but `1` (default): `/health` never triggers a live CoinGecko `/key` call — usage comes from the existing cache when fresh, else `unavailable`. Set `1` to re-enable the live read (founder opt-in only; a health-check loop otherwise burns one credit per fresh process). |
+| `TAILPROOF_DEPLOY_SHA` | No | Explicit deployed-commit override for `/health` (WS7 gap 65, spec §17 ID 65). Only used when Railway does not provide `RAILWAY_GIT_COMMIT_SHA` (e.g. a manual image deploy): set it to the exact deployed commit SHA. Never a guessed value — unset means `/health` falls back to the build-time `backend/VERSION` file, the local git HEAD, or the honest `"unknown"`. |
+| `RAILWAY_GIT_COMMIT_SHA` | No — Railway-provided | Railway injects this automatically into GitHub-triggered builds and deployments (the commit that triggered the deploy). Nothing to configure; `/health` reads it as the primary deployed-commit source. Also available to the Docker build, where it is written to `backend/VERSION` (see `backend/Dockerfile`). |
 | `TAILPROOF_EVIDENCE_DIR` | No | `evidence/checks` under the repo root (write-once evidence store, same as the CLI). |
 | `LLM_PROVIDER` / `LLM_API_KEY` | No | Read by Track E's provider code (`src/tailproof/ai/`). Unset → the assistant degrades to a deterministic reply quoted from the stored report (`fallback: true`). |
 
-No Railway-specific logic lives in this app. Railway provides
-`PORT` and `DATABASE_URL`; the start command is
-`uvicorn backend.main:app --host 0.0.0.0 --port $PORT`.
+Railway provides `PORT` and `DATABASE_URL`; the app also reads
+Railway's automatic deployment variables (`RAILWAY_GIT_COMMIT_SHA`,
+`RAILWAY_GIT_BRANCH`, `RAILWAY_ENVIRONMENT_NAME`,
+`RAILWAY_SERVICE_NAME`, `RAILWAY_DEPLOYMENT_ID`) for `/health`
+reporting only (WS7 gap 65) — no Railway-specific behaviour
+beyond reporting them, and the app runs the same without them.
+The start command is `uvicorn backend.main:app --host 0.0.0.0
+--port $PORT`.
 
 ## API
 
-- `GET /health` → `{"status":"ok","version":"0.1.0","coingecko":{"used":N,"limit":500000},"store":"postgres"|"memory","database":{"status":"ok"|"unavailable"|"not_configured"}}`.
+- `GET /health` → `{"status":"ok","version":"0.1.0","deployment":{"version":"0.1.0","commit_sha":"<sha>|unknown","commit_source":"railway"|"build"|"env"|"git"|"unknown","commit_branch":"main"|null,"environment":"development"|"production","railway_environment":"production"|null,"railway_service":"tailproof"|null,"railway_deployment_id":"<id>"|null,"public_api_enabled":false,"health_live_usage":false,"llm_provider":"groq"|null,"coingecko_key_configured":false,"telegram_configured":false},"coingecko":{"used":N,"limit":500000},"store":"postgres"|"memory","database":{"status":"ok"|"unavailable"|"not_configured"}}`.
+  `deployment` (WS7 gap 65, spec §17 ID 65) records the exact deployed commit plus the non-sensitive environment configuration, so the running deployment can be identified from outside without the Railway dashboard: compare `deployment.commit_sha` against the SHA in the Railway deploy log for the `tailproof` service (Deployments tab → the deploy's commit). `commit_source` names where the SHA came from (`railway` = `RAILWAY_GIT_COMMIT_SHA`, `build` = the Docker build-time `backend/VERSION` file, `env` = `TAILPROOF_DEPLOY_SHA`, `git` = local checkout HEAD, `unknown` = no source had a SHA). No secrets are ever reported: names and booleans only.
   The monthly total is NEVER read live by default (no-live-cost mode, E2): it comes from the existing usage cache when a fresh value is present, and otherwise `coingecko` is `{"status":"unavailable","used":null,"limit":500000}` — never a faked number, never a live `/key` call. `TAILPROOF_HEALTH_LIVE_USAGE=1` re-enables the live read. `store` names the active storage backend;
   `database` reports Postgres readiness from a cached lightweight
   `SELECT 1` (30 s cache). In production the startup guard (D-30)
