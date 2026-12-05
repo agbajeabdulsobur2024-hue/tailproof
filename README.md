@@ -176,14 +176,21 @@ product work.
   (deterministic planner + Groq LLM planner with deterministic fallback,
   policy validation, tool-call/time/retry budgets, evaluator, crash-resume;
   full flow completes in 5 tool calls; suite green, 1,251 passed, 1,256 with
-  the live-Postgres flag; POST /api/assistant not yet rewired — WS6 seam).
+  the live-Postgres flag; POST /api/assistant not yet rewired — WS6 seam);
+  WS3 evidence and memory continuity merged (deterministic
+  VERIFIED/OBSERVED/INFERRED/UNKNOWN report-level classification;
+  CoinGecko token→pools response stored as an evidence artifact, closing
+  the identity-finding evidence gap; cross-investigation memory continuity
+  with token profiles and append-only history; "continue" resolves with
+  zero additional tool calls; C18–C25 all passing; suite green, 1,314
+  passed, 1,321 with the live-Postgres flag).
 
 ## In progress — not yet shipped
 
 The following workstreams are not in the deployed app and are not described
 as shipped anywhere above.
 
-- **Future workstreams:** WS3 evidence and memory continuity, WS5 monitoring, WS6 web/Telegram/API/MCP integration, WS7
+- **Future workstreams:** WS5 monitoring, WS6 web/Telegram/API/MCP integration, WS7
   evaluation and production verification. Monitoring, public API and MCP are
   future work — the public API and MCP stay closed until the authentication
   mechanism, tenant boundaries and authorisation tests are implemented and
