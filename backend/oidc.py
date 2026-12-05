@@ -126,11 +126,17 @@ class OidcConfig:
                        redirect_uri: str, scopes: str = "openid",
                        leeway_s: int = 60) -> "OidcConfig":
         """Build from a discovery document, enforcing the OIDC
-        issuer check: the document's ``issuer`` must equal the
-        configured issuer exactly."""
+        issuer check: the document's ``issuer`` must match the
+        configured issuer up to a trailing slash. The DOCUMENT's
+        issuer is kept as the canonical ``config.issuer``, so
+        later ID-token ``iss`` validation matches the real token
+        (Auth0's document and tokens carry a trailing slash)."""
         if not isinstance(document, dict):
             raise OidcError("discovery document is not a JSON object")
-        if document.get("issuer") != issuer:
+        doc_issuer = document.get("issuer")
+        if (not isinstance(doc_issuer, str)
+                or not isinstance(issuer, str)
+                or doc_issuer.rstrip("/") != issuer.rstrip("/")):
             raise OidcError(
                 "discovery issuer mismatch: "
                 f"{document.get('issuer')!r} != {issuer!r}"
@@ -143,7 +149,7 @@ class OidcConfig:
                     f"discovery document has no {key!r}"
                 )
         return cls(
-            issuer=issuer,
+            issuer=doc_issuer,
             client_id=client_id,
             redirect_uri=redirect_uri,
             authorization_endpoint=document["authorization_endpoint"],
