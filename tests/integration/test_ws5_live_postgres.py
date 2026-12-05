@@ -196,9 +196,14 @@ def test_ws5_monitoring_surface_on_real_postgres(live_db_url):
         "notification_id"] == "n-1"
 
     # claim_task against real Postgres: claim-by-id, then refuse.
+    # available_at is pinned to the test's `now`: the store would
+    # otherwise stamp real wall-clock time at enqueue, and a
+    # second-boundary tick between `_iso_now()` and the enqueue
+    # would make available_at > now and the claim spuriously
+    # refuse (same time-brittle class as the WS1 21-test fix).
     task = new_task("objective", OWNER, {"kind": "token_investigation"})
     store.save_task(task)
-    store.enqueue_task(task["task_id"])
+    store.enqueue_task(task["task_id"], available_at=now)
     claimed = store.claim_task(
         task["task_id"], "worker-1", 60, now=now,
     )
