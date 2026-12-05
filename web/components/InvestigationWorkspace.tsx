@@ -167,10 +167,8 @@ export function InvestigationWorkspace({
             Seeded record — prototype replay, not a live investigation.
             This screen replays the seeded JOB record from{" "}
             {formatGeneratedAt(report.generated_at_utc)} (investigation{" "}
-            {shortAddress(investigation.investigation_id, 8, 6)}). A
-            CoinGecko freeze is in force, so no live investigation can
-            run for a new token until it lifts. Nothing here is current
-            market activity.
+            {shortAddress(investigation.investigation_id, 8, 6)}).
+            Nothing here is current market activity.
           </p>
         ) : null}
 

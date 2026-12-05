@@ -22,7 +22,7 @@ async function RecentSection() {
  * Screen A — home, approved research-led redesign (DESIGN_INVENTORY §3,
  * home-desktop.html): clean header lives in the AppShell; this page
  * is the prototype landing — amber evidence pill, hero with the
- * second line in amber, freeze/replay notice, rounded mint card,
+ * second line in amber, replay notice, rounded mint card,
  * four numbered step cards in a 2x2 grid, three central experiences,
  * worked example (JOB, labelled), capability table, "not shown
  * anywhere", recent investigations, "How to read"
@@ -67,9 +67,8 @@ export default function Home() {
             This screen replays the seeded JOB record from 2026-12-03
             (investigation{" "}
             <span className="font-mono text-xs">aa440eb7…af3f9</span>,
-            generated 2026-12-03T08:29:11Z). A CoinGecko freeze is in
-            force, so no live investigation can run for a new token until
-            it lifts. Nothing here is current market activity.
+            generated 2026-12-03T08:29:11Z). Nothing here is current
+            market activity.
           </p>
         </div>
 

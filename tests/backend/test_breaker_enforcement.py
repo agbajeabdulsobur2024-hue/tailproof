@@ -49,6 +49,22 @@ from backend.assistant import AssistantReply, ToolCall
 ACT_MINT = "GJAFwWjJ3vnTsrQVabjBVK2TYB1YtRCQXRDfDgUnpump"
 
 
+def _wait_task_terminal(client, task_id, timeout_s=20.0):
+    """Poll the store until a task reaches a terminal state."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        task = client.store.get_task(task_id)
+        if task is not None and task.get("state") in (
+            "completed", "partial", "failed", "cancelled",
+        ):
+            return task
+        time.sleep(0.05)
+    raise AssertionError(
+        f"task {task_id} never reached a terminal state; last: "
+        f"{(client.store.get_task(task_id) or {}).get('state')}"
+    )
+
+
 def _seed_cache(used, limit=500000) -> None:
     """Seed the engine usage cache with a known value."""
     from backend.engine import _key_cache, _key_cache_lock
@@ -169,58 +185,38 @@ def test_direct_start_investigation_cannot_bypass(client):
 
 
 def test_assistant_investigate_tool_cannot_bypass(client, monkeypatch):
-    # The assistant's investigate_token tool goes through the same
-    # starter: with usage unknown it must fail honestly instead of
-    # running the engine or inventing a report. The tool returns
-    # the started record (the deterministic path never plans
-    # investigate_token, so this uses a mocked provider that
-    # issues the tool call — same pattern as the mocked-provider
-    # test in test_assistant.py); the record then fails fast with
-    # the breaker's reason, the session rebinds to it so the
-    # assistant can read and explain the refusal, and the runner
-    # is never called.
-    provider = ScriptedProvider(
-        first=lambda messages: AssistantReply(
-            text="",
-            tool_calls=[
-                ToolCall(
-                    name="investigate_token",
-                    arguments={"mint": JOB_MINT},
-                )
-            ],
-            provider="fake-llm",
-        ),
-        final_text=(
-            "I've started the investigation for that token. "
-            "Check the record for the report once it completes."
-        ),
-    )
-    monkeypatch.setattr(
-        "backend.assistant._load_provider", lambda: provider
-    )
+    # WS6: the assistant investigates through task creation, and
+    # the task runtime goes through the same starter — so with
+    # usage unknown the task must fail honestly instead of
+    # running the engine or inventing a report. The objective
+    # becomes a task (provider "agent-runtime"); the runtime's
+    # investigate call hits the breaker, the investigation record
+    # fails fast with the breaker's reason, and the runner is
+    # never called.
     resp = client.post(
         "/api/assistant",
         json={"message": f"Investigate this token: {JOB_MINT}"},
     )
     assert resp.status_code == 200
     body = resp.json()
-    tool_result = next(
-        t for t in body["tool_results"] if t["tool"] == "investigate_token"
-    )
-    assert tool_result["ok"] is True
-    # "running" or "failed": the refusal is instant, so the
-    # worker thread may mark the record "failed" before the tool
-    # result is compacted — either way the tool started the
-    # record and did not invent a report.
-    assert tool_result["status"] in ("running", "failed")
-    assert "Investigation started" not in body["reply"]
-    session = client.store.get_session(body["session_id"])
-    investigation_id = tool_result["investigation_id"]
-    assert session.get("current_investigation_id") == investigation_id
-    record = _poll_completed(client, investigation_id)
-    assert record["status"] == "failed"
-    assert "CoinGecko usage unknown" in record["error"]
-    assert record["report"] is None
+    assert body["provider"] == "agent-runtime"
+    assert body["task_id"]
+    task = _wait_task_terminal(client, body["task_id"])
+    assert task["state"] == "failed"
+    # The runtime retried the refused investigation (up to the
+    # per-action retry budget), so several refused records may
+    # exist — every one must have failed fast with the breaker's
+    # reason, produced no report, and never invoked the runner.
+    refused = [
+        record
+        for record in client.store.list_investigations(limit=20)
+        if record.get("mint") == JOB_MINT
+    ]
+    assert refused, "the refused investigation must be recorded"
+    for record in refused:
+        assert record["status"] == "failed"
+        assert "CoinGecko usage unknown" in record["error"]
+        assert record["report"] is None
     assert client.runner_calls == []
 
 

@@ -1241,6 +1241,45 @@ export function ReportView({
           </p>
         </div>
 
+        {investigation.classification ? (
+          <div>
+            <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+              Coverage and completion
+            </h3>
+            <p className="text-sm leading-relaxed text-fg-muted">
+              Completion:{" "}
+              <strong className="font-semibold text-fg">
+                {investigation.classification.completion.status}
+              </strong>
+              {investigation.classification.completion.reason
+                ? ` — ${investigation.classification.completion.reason}`
+                : ""}
+            </p>
+            <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm leading-relaxed text-fg-muted">
+              {investigation.classification.coverage.map((area) => (
+                <li key={area.area}>
+                  {area.area}:{" "}
+                  <strong className="font-semibold text-fg">
+                    {area.status}
+                  </strong>
+                  {area.note ? ` — ${area.note}` : ""}
+                </li>
+              ))}
+            </ul>
+            {investigation.classification.action_trace.length > 0 ? (
+              <p className="mt-1.5 text-xs leading-relaxed text-fg-faint">
+                Action trace:{" "}
+                {investigation.classification.action_trace
+                  .map((action) => action.tool)
+                  .filter(Boolean)
+                  .join(" → ")}
+                . No chain-of-thought is shown — only the tools run
+                and their outcomes.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
         <div data-walkthrough="interpret">
           <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
             Findings{" "}

@@ -8,15 +8,25 @@ the GROKTIMUS boundary transaction, 2 Dec 2026).
 
 Endpoint: ``https://api.mainnet-beta.solana.com`` (public, no account).
 No credentials exist for this client and none are ever logged.
+
+The client also exposes ``get_mint_info`` (founder decision 4,
+FD-2026-12-04-05): independent on-chain mint facts (supply,
+decimals, mint/freeze authority) via ``getAccountInfo``, used when
+CoinGecko cannot establish pools. It complements CoinGecko; it
+does not replace it — no pool discovery or market intelligence
+comes from this path.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import gzip
 import http.client
 import json
 import logging
 import random
+import struct
 import time
 import urllib.error
 import urllib.request
@@ -26,6 +36,62 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_RPC_URL = "https://api.mainnet-beta.solana.com"
 VERSION_UNSUPPORTED_CODE = -32015
+
+_BASE58_ALPHABET = (
+    "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+)
+
+
+def base58_encode(data: bytes) -> str:
+    """Encode bytes as base58 (Bitcoin alphabet)."""
+    if not data:
+        return ""
+    leading = len(data) - len(data.lstrip(b"\x00"))
+    num = int.from_bytes(data, "big")
+    chars = []
+    while num > 0:
+        num, rem = divmod(num, 58)
+        chars.append(_BASE58_ALPHABET[rem])
+    return "1" * leading + "".join(reversed(chars))
+
+
+def parse_spl_mint_account(data: bytes) -> dict:
+    """Parse an 82-byte SPL Token / Token-2022 mint account.
+
+    Layout (first 82 bytes are identical for SPL Token and
+    Token-2022; extensions, if any, follow): mint-authority
+    option u32, mint authority 32 bytes, supply u64 LE, decimals
+    u8, is-initialized u8, freeze-authority option u32, freeze
+    authority 32 bytes.
+
+    Returns ``{"supply": int, "decimals": int, "is_initialized":
+    bool, "mint_authority": str | None, "freeze_authority":
+    str | None}``. Raises ValueError when the data is not a mint
+    account (too short, or an authority option that is neither
+    0 nor 1).
+    """
+    if len(data) < 82:
+        raise ValueError(
+            f"mint account data is {len(data)} bytes, expected >= 82"
+        )
+    mint_opt = struct.unpack_from("<I", data, 0)[0]
+    freeze_opt = struct.unpack_from("<I", data, 46)[0]
+    if mint_opt not in (0, 1) or freeze_opt not in (0, 1):
+        raise ValueError(
+            "mint account authority options are not 0/1: "
+            f"mint={mint_opt}, freeze={freeze_opt}"
+        )
+    return {
+        "supply": struct.unpack_from("<Q", data, 36)[0],
+        "decimals": data[44],
+        "is_initialized": data[45] != 0,
+        "mint_authority": (
+            base58_encode(data[4:36]) if mint_opt == 1 else None
+        ),
+        "freeze_authority": (
+            base58_encode(data[50:82]) if freeze_opt == 1 else None
+        ),
+    }
 
 
 def resolve_account_keys(tx: dict) -> list[str]:
@@ -183,3 +249,49 @@ class SolanaRpcClient:
         logger.info("getTransaction ok signature=%s slot=%s",
                     signature[:12], result.get("slot"))
         return result
+
+    def get_account_info(self, address: str) -> dict | None:
+        """``getAccountInfo`` with base64 data, or None.
+
+        Returns the account object (``data``, ``owner``,
+        ``lamports``, ...) or None when the account does not exist.
+        Transport/RPC errors propagate — the caller decides how a
+        failed lookup is recorded.
+        """
+        result = self.call("getAccountInfo", [
+            address, {"encoding": "base64"},
+        ])
+        if not isinstance(result, dict):
+            return None
+        value = result.get("value")
+        return value if isinstance(value, dict) else None
+
+    def get_mint_info(self, address: str) -> dict | None:
+        """SPL Token / Token-2022 mint facts for an address, or None.
+
+        Returns ``{"supply", "decimals", "is_initialized",
+        "mint_authority", "freeze_authority", "account_owner"}``.
+        None when the account does not exist, is not a mint
+        account, or its data cannot be parsed — missing data is
+        never a zero or a fabricated authority. RPC errors
+        propagate; the caller records the failure.
+        """
+        account = self.get_account_info(address)
+        if account is None:
+            return None
+        data = account.get("data")
+        if not isinstance(data, list) or not data:
+            return None
+        raw_b64 = data[0]
+        if not isinstance(raw_b64, str):
+            return None
+        try:
+            raw = base64.b64decode(raw_b64, validate=True)
+        except (ValueError, binascii.Error):
+            return None
+        try:
+            parsed = parse_spl_mint_account(raw)
+        except ValueError:
+            return None
+        parsed["account_owner"] = account.get("owner")
+        return parsed

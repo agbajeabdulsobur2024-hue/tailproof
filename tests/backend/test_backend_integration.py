@@ -1,15 +1,17 @@
 """Backend-integration completion tests (BEI-2026-12-04-01).
 
 Covers the eight uncommitted files on fix/backend-integration:
-the CoinGecko freeze guard, could_not_run propagation, report
-file refs, structured findings, on-chain locators, resolution
-counts/pages, mint validation moved to the identity leaf, and the
-D-28.7 accounting enforcement.
+could_not_run propagation, report file refs, structured findings,
+on-chain locators, resolution counts/pages, mint validation moved
+to the identity leaf, and the D-28.7 accounting enforcement.
+
+The CoinGecko freeze guard that this file used to test was REMOVED
+(founder decision 1, revised 4 Dec 2026, FD-2026-12-04-05):
+CoinGecko must never be deliberately blocked, frozen or disabled.
+Budget enforcement is the circuit breaker, not a freeze.
 
 All fixtures are SYNTHETIC or the seeded JOB record; no live
-CoinGecko calls are made. The freeze guard's allowed path is
-exercised with stubbed clients only — a real live run is the only
-true proof of the allowed path and is forbidden while frozen.
+CoinGecko calls are made.
 """
 
 from __future__ import annotations
@@ -24,13 +26,9 @@ from fastapi.testclient import TestClient
 import backend.engine as engine_mod
 import backend.main as main_module
 from backend.config import BackendConfig
-from backend.engine import (
-    COINGECKO_FROZEN_MESSAGE,
-    CoinGeckoFrozenError,
-    live_coingecko_allowed,
-    run_investigation,
-)
-from backend.main import _plain_investigation_error, create_app
+from backend.engine import run_investigation
+from backend.investigation_starter import _plain_investigation_error
+from backend.main import create_app
 from backend.store import MemoryStore
 from tailproof.experiments.evidence import EvidenceStore
 from tailproof.identity.lineage import (
@@ -67,53 +65,12 @@ SOL_VAULT = "DdMN1AS238XbjwWwX32AymdVtPwMRR9ELCtkRbj5N39D"
 TOK_VAULT = "58wMRxQsqXFpvDNw7sFru43U8StJD4P5jHh8d18AR7Ww"
 
 
-# -- freeze guard (backend/engine.py) ----------------------------------------
-
-
-def test_live_coingecko_allowed_only_exact_1(monkeypatch):
-    monkeypatch.delenv("TAILPROOF_ALLOW_LIVE_COINGECKO", raising=False)
-    assert live_coingecko_allowed() is False
-    monkeypatch.setenv("TAILPROOF_ALLOW_LIVE_COINGECKO", "1")
-    assert live_coingecko_allowed() is True
-    for value in ("0", "yes", "true", "", " 1"):
-        monkeypatch.setenv("TAILPROOF_ALLOW_LIVE_COINGECKO", value)
-        assert live_coingecko_allowed() is False, value
-
-
-def test_run_investigation_refuses_before_any_client_is_built(
-    tmp_path, monkeypatch
-):
-    """Frozen: the guard raises before load_config/build_client."""
-    monkeypatch.delenv("TAILPROOF_ALLOW_LIVE_COINGECKO", raising=False)
-    called = []
-
-    def _must_not_be_called(name):
-        def _fake(*args, **kwargs):
-            called.append(name)
-            raise AssertionError(f"{name} must not be called while frozen")
-
-        return _fake
-
-    monkeypatch.setattr(
-        engine_mod, "load_config", _must_not_be_called("load_config")
-    )
-    monkeypatch.setattr(
-        engine_mod, "build_client", _must_not_be_called("build_client")
-    )
-    monkeypatch.setattr(
-        engine_mod, "SolanaRpcClient",
-        _must_not_be_called("SolanaRpcClient"),
-    )
-    monkeypatch.setattr(
-        engine_mod, "EvidenceStore", _must_not_be_called("EvidenceStore")
-    )
-    monkeypatch.setattr(
-        engine_mod, "check_mint", _must_not_be_called("check_mint")
-    )
-    with pytest.raises(CoinGeckoFrozenError) as excinfo:
-        run_investigation(JOB_MINT, None, _test_config(tmp_path))
-    assert str(excinfo.value) == COINGECKO_FROZEN_MESSAGE
-    assert called == []
+# -- no freeze guard: runs proceed without the env var ---------------------
+# (Founder decision 1, revised 4 Dec 2026, FD-2026-12-04-05: the
+# CoinGecko freeze guard was REMOVED. CoinGecko must never be
+# deliberately blocked, frozen or disabled; budget enforcement is
+# the circuit breaker. The old tests asserting the guard refused
+# runs were deleted with it.)
 
 
 class _UsageClient:
@@ -143,7 +100,10 @@ def _fake_outcome(*, status, exit_code, report_entries):
 
 
 def _stub_run(monkeypatch, outcome, client):
-    monkeypatch.setenv("TAILPROOF_ALLOW_LIVE_COINGECKO", "1")
+    # No TAILPROOF_ALLOW_LIVE_COINGECKO needed: the run proceeds
+    # without it (and with it set to any value — the variable is
+    # ignored now). The stub proves the no-freeze behaviour.
+    monkeypatch.delenv("TAILPROOF_ALLOW_LIVE_COINGECKO", raising=False)
     monkeypatch.setattr(
         engine_mod, "load_config",
         lambda: SimpleNamespace(solana_rpc_url="https://example.invalid"),
@@ -204,50 +164,50 @@ def test_run_investigation_completed_with_no_report_entries(
     assert result["coingecko_calls_this_run"] == 15
 
 
-# -- plain-language frozen error (backend/main.py) ----------------------------
+# -- plain-language error mapping (backend/main.py) ------------------------
+# (The frozen-error branch was deleted with the freeze guard.)
 
 
-def test_plain_investigation_error_maps_frozen_to_plain_language():
+def test_plain_investigation_error_maps_unknown_to_generic():
+    """An unknown failure maps to the generic kind, never raw text."""
     text = _plain_investigation_error(
-        CoinGeckoFrozenError("raw detail that must never leak")
+        RuntimeError("raw detail that must never leak")
     )
-    assert text == COINGECKO_FROZEN_MESSAGE
-    assert "CoinGeckoFrozenError" not in text
-    assert "raw detail" not in text
-    # Unrelated failures keep the generic kind, not the frozen text.
-    assert _plain_investigation_error(RuntimeError("boom")) == (
+    assert text == (
         "This investigation failed before a report could be produced."
     )
+    assert "raw detail" not in text
+    assert "RuntimeError" not in text
 
 
-def test_api_frozen_investigation_marks_failed_with_plain_message(tmp_path):
-    """A frozen run fails the record with plain language, no raw text."""
+def test_api_failed_investigation_marks_failed_with_plain_message(tmp_path):
+    """A failing run fails the record with plain language, no raw text."""
     # Seed a known usage (BRK-2026-12-04-01/02): the budget gate
     # reads the usage cache only, so the gate must pass here for
-    # the stub runner's freeze error to reach the record. The live
-    # read this test used to monkeypatch cannot pass the gate —
-    # the reconciled breaker never performs a live read in this
-    # path. Seeding mirrors test_api.py / test_assistant.py;
-    # conftest clears the cache after the test.
+    # the stub runner's error to reach the record. Seeding mirrors
+    # test_api.py / test_assistant.py; conftest clears the cache
+    # after the test.
     with engine_mod._key_cache_lock:
         engine_mod._key_cache["value"] = {"used": 4723, "limit": 500000}
         engine_mod._key_cache["at"] = time.monotonic()
 
-    def _frozen_runner(mint, pool):
-        raise CoinGeckoFrozenError(COINGECKO_FROZEN_MESSAGE)
+    def _failing_runner(mint, pool):
+        raise RuntimeError("raw detail that must never leak")
 
     app = create_app(
         config=_test_config(tmp_path),
         store=MemoryStore(),
-        engine_runner=_frozen_runner,
+        engine_runner=_failing_runner,
     )
     client = TestClient(app)
     resp = client.post("/api/investigate", json={"mint": JOB_MINT})
     assert resp.status_code == 202
     record = _poll_completed(client, resp.json()["investigation_id"])
     assert record["status"] == "failed"
-    assert record["error"] == COINGECKO_FROZEN_MESSAGE
-    assert "CoinGeckoFrozenError" not in record["error"]
+    assert record["error"] == (
+        "This investigation failed before a report could be produced."
+    )
+    assert "raw detail" not in record["error"]
 
 
 # -- D-28.7 accounting enforcement (backend/main.py) --------------------------

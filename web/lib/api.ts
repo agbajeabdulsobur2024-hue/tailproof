@@ -11,11 +11,15 @@
  * fetch cannot go through the browser's same-origin rewrite.
  */
 import type {
+  AgentTask,
   AssistantResponse,
   Comparison,
   ComparisonList,
   Investigation,
   InvestigationSummary,
+  MonitorEvent,
+  MonitorSubscription,
+  TaskProgress,
   TranscriptResponse,
 } from "./types";
 
@@ -207,6 +211,205 @@ export async function fetchTranscript(
 /** Server-side only: absolute backend base for server components. */
 export function serverApiBase(): string {
   return API_INTERNAL_URL.replace(/\/$/, "");
+}
+
+/**
+ * WS6 — typed client for the authenticated public API
+ * (POST/GET /api/tasks, /api/subscriptions, /api/events) and the
+ * shared {data, meta} envelope (backend/response_contract.py).
+ *
+ * These routes are decision-6 gated: the public surface must be
+ * explicitly enabled on the deployment AND the caller must present
+ * a valid bearer key (`apiKey`). With no key the backend denies
+ * the call (401/403) — the client never invents a credential and
+ * never falls back to an unauthenticated route. The product's own
+ * web UI does not hold a key today: it reaches the same runtime
+ * through the same-origin assistant/investigate endpoints, and
+ * these functions exist so an authorised caller (settings UI,
+ * future authenticated web session) can use the public surface
+ * with the same typed client. `unwrapEnvelope` accepts a bare
+ * record too, so a local mock stub without the envelope keeps
+ * working.
+ */
+function publicHeaders(apiKey?: string | null): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
+  return headers;
+}
+
+function unwrapEnvelope<T>(body: unknown): T {
+  if (
+    body !== null &&
+    typeof body === "object" &&
+    "data" in body &&
+    (body as { data: unknown }).data !== null &&
+    typeof (body as { data: unknown }).data === "object"
+  ) {
+    return (body as { data: T }).data;
+  }
+  return body as T;
+}
+
+async function publicJson<T>(
+  path: string,
+  apiKey: string | null | undefined,
+  init?: RequestInit,
+): Promise<T> {
+  const res = await fetch(path, {
+    cache: "no-store",
+    ...init,
+    headers: { ...publicHeaders(apiKey), ...(init?.headers ?? {}) },
+  });
+  return unwrapEnvelope<T>(await json<unknown>(res));
+}
+
+export async function createTask(
+  objective: string,
+  opts: { apiKey?: string | null; idempotencyKey?: string } = {},
+): Promise<AgentTask> {
+  const headers: Record<string, string> = {};
+  if (opts.idempotencyKey) {
+    headers["Idempotency-Key"] = opts.idempotencyKey;
+  }
+  return publicJson<AgentTask>("/api/tasks", opts.apiKey, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ objective }),
+  });
+}
+
+export async function listTasks(
+  apiKey?: string | null,
+  opts: { limit?: number; state?: string } = {},
+): Promise<AgentTask[]> {
+  const query = new URLSearchParams();
+  if (opts.limit) query.set("limit", String(opts.limit));
+  if (opts.state) query.set("state", opts.state);
+  const suffix = query.toString();
+  return publicJson<AgentTask[]>(
+    `/api/tasks${suffix ? `?${suffix}` : ""}`,
+    apiKey,
+  );
+}
+
+export async function fetchTask(
+  taskId: string,
+  apiKey?: string | null,
+): Promise<AgentTask> {
+  return publicJson<AgentTask>(
+    `/api/tasks/${encodeURIComponent(taskId)}`,
+    apiKey,
+  );
+}
+
+export async function fetchTaskProgress(
+  taskId: string,
+  apiKey?: string | null,
+): Promise<TaskProgress> {
+  return publicJson<TaskProgress>(
+    `/api/tasks/${encodeURIComponent(taskId)}/progress`,
+    apiKey,
+  );
+}
+
+export async function fetchTaskResult(
+  taskId: string,
+  apiKey?: string | null,
+): Promise<{ task_id: string; state: string; result: unknown }> {
+  return publicJson<{ task_id: string; state: string; result: unknown }>(
+    `/api/tasks/${encodeURIComponent(taskId)}/result`,
+    apiKey,
+  );
+}
+
+export async function fetchTaskEvidence(
+  taskId: string,
+  apiKey?: string | null,
+): Promise<{
+  task_id: string;
+  investigation_id: string | null;
+  evidence_refs: string[];
+  evidence_entries: unknown[];
+  classification: unknown;
+}> {
+  return publicJson<{
+    task_id: string;
+    investigation_id: string | null;
+    evidence_refs: string[];
+    evidence_entries: unknown[];
+    classification: unknown;
+  }>(`/api/tasks/${encodeURIComponent(taskId)}/evidence`, apiKey);
+}
+
+export async function continueTask(
+  taskId: string,
+  apiKey?: string | null,
+): Promise<AgentTask> {
+  return publicJson<AgentTask>(
+    `/api/tasks/${encodeURIComponent(taskId)}/continue`,
+    apiKey,
+    { method: "POST" },
+  );
+}
+
+export async function cancelTask(
+  taskId: string,
+  apiKey?: string | null,
+): Promise<AgentTask> {
+  return publicJson<AgentTask>(
+    `/api/tasks/${encodeURIComponent(taskId)}/cancel`,
+    apiKey,
+    { method: "POST" },
+  );
+}
+
+export async function createSubscription(
+  body: {
+    mint: string;
+    pool?: string | null;
+    objective?: string;
+    conditions: { type: string; threshold_pct?: number }[];
+    cadence_seconds?: number;
+    cooldown_seconds?: number;
+  },
+  apiKey?: string | null,
+): Promise<MonitorSubscription> {
+  return publicJson<MonitorSubscription>("/api/subscriptions", apiKey, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function listSubscriptions(
+  apiKey?: string | null,
+  opts: { limit?: number; state?: string } = {},
+): Promise<MonitorSubscription[]> {
+  const query = new URLSearchParams();
+  if (opts.limit) query.set("limit", String(opts.limit));
+  if (opts.state) query.set("state", opts.state);
+  const suffix = query.toString();
+  return publicJson<MonitorSubscription[]>(
+    `/api/subscriptions${suffix ? `?${suffix}` : ""}`,
+    apiKey,
+  );
+}
+
+export async function listMonitorEvents(
+  apiKey?: string | null,
+  opts: { limit?: number; subscriptionId?: string } = {},
+): Promise<MonitorEvent[]> {
+  const query = new URLSearchParams();
+  if (opts.limit) query.set("limit", String(opts.limit));
+  if (opts.subscriptionId) {
+    query.set("subscription_id", opts.subscriptionId);
+  }
+  const suffix = query.toString();
+  return publicJson<MonitorEvent[]>(
+    `/api/events${suffix ? `?${suffix}` : ""}`,
+    apiKey,
+  );
 }
 
 export async function fetchRecentServer(

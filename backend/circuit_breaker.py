@@ -9,16 +9,17 @@ Contract (the Telegram worker codes against exactly this):
 
 - ``check_coingecko_budget(config)`` → ``{"allowed": bool,
   "used": int | None, "limit": int, "reason": str}``. Reads
-  CACHED CoinGecko usage only — the same read pattern as
-  ``backend.main._cached_coingecko_usage`` (fresh cache entry or
-  None). It NEVER triggers a live ``/key`` call and never changes
-  the cache. When no fresh cached value exists, usage is
-  UNKNOWN and the breaker REFUSES new spend (founder decision
-  4 Dec 2026: refuse when usage is unknown — the safer behaviour,
-  consistent across Tier 1 and Telegram; the previous allow-on-
-  unknown policy is superseded). When a cached value exists and
-  usage is at or above 90% of the monthly allowance, the breaker
-  refuses.
+  USABLE cached CoinGecko usage only — a live read within the
+  60 s TTL, or a seeded last-known snapshot within its freshness
+  window (``backend.engine.get_cached_usage``; founder decision
+  2, FD-2026-12-04-05). It NEVER triggers a live ``/key`` call
+  and never changes the cache. When no usable cached value
+  exists, usage is UNKNOWN and the breaker REFUSES new spend
+  (founder decision 4 Dec 2026: refuse when usage is unknown —
+  the safer behaviour, consistent across Tier 1 and Telegram;
+  the previous allow-on-unknown policy is superseded). When a
+  usable value exists and usage is at or above 90% of the
+  monthly allowance, the breaker refuses.
 - ``check_caller_rate(caller_key, limit_per_hour)`` → ``{"allowed":
   bool, "retry_after_s": int}``. In-memory per-caller sliding
   window (1 hour). ``retry_after_s`` is 0 when allowed, else the
@@ -88,23 +89,14 @@ def check_coingecko_budget(config) -> dict:
     usage value when present, else ``COINGECKO_MONTHLY_LIMIT``).
     Never a live ``/key`` call: the no-live-cost rule (E2) holds.
     Unknown usage REFUSES new spend (founder decision 4 Dec 2026):
-    an unknown budget must not become an open tap.
+    an unknown budget must not become an open tap. A seeded
+    last-known snapshot within its freshness window counts as
+    known usage (founder decision 2, FD-2026-12-04-05); a stale
+    snapshot never authorises spend.
     """
-    from backend.engine import (
-        _KEY_CACHE_TTL_S,
-        _key_cache,
-        _key_cache_lock,
-    )
+    from backend.engine import get_cached_usage
 
-    now = time.monotonic()
-    with _key_cache_lock:
-        if (
-            _key_cache["value"] is not None
-            and now - _key_cache["at"] < _KEY_CACHE_TTL_S
-        ):
-            usage = dict(_key_cache["value"])
-        else:
-            usage = None
+    usage = get_cached_usage()
     if usage is None:
         return {
             "allowed": False,

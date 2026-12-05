@@ -86,6 +86,10 @@ HELP_TEXT = (
     "/investigate <mint> — investigate a token\n"
     "/evidence — evidence links for the current investigation\n"
     "/compare — compare two investigated tokens\n"
+    "/monitor <mint> <metric> <pct> — watch a token for change\n"
+    "    (metric: price, liquidity, volume, trades; or new_pool)\n"
+    "/watch — list your watches\n"
+    "/alerts — recent detected changes\n"
     "/help — this message\n\n"
     "Or just ask a question about the token in this chat, "
     "for example \"What's happening with its liquidity?\" — "
@@ -356,7 +360,21 @@ class TelegramWorker:
         compare_available: bool = False,
         bot_username: str | None = None,
         bot_id: int | None = None,
+        monitor_service=None,
     ) -> None:
+        """``monitor_service`` is the WS5 MonitorService (or None
+        when monitoring is not wired: /watch, /monitor and /alerts
+        then answer that monitoring is not available yet — the
+        pre-WS6 behaviour, preserved). When wired, the service's
+        collector establishes baselines through the backend; the
+        owner is the Telegram chat (``telegram:<chat_id>``), so
+        one chat's watches are never another chat's. Scheduled
+        observations and event follow-ups still await the
+        scheduler/worker loop (WS5's recorded gap, unchanged by
+        WS6): creating a subscription and reading its events work
+        here; the observation schedule itself does not run from
+        this process.
+        """
         self._bot = bot_api
         self._backend = backend
         self._store = store
@@ -365,31 +383,38 @@ class TelegramWorker:
         self._compare_available = compare_available
         self._bot_username = bot_username
         self._bot_id = bot_id
+        self._monitor = monitor_service
 
     # -- sending ------------------------------------------------------------
 
-    def _help_text(self) -> str:
-        """Help text reflecting what this deployment can actually do.
+    def _availability_sentence(self) -> str:
+        """Trailing help sentence, from what is actually wired."""
+        compare = (
+            "Comparison is available: investigate two tokens, "
+            "then /compare."
+            if self._compare_available else
+            "Comparison is not available yet."
+        )
+        monitor = (
+            "Monitoring is available: /monitor <mint> <metric> "
+            "<pct> to watch a token, /watch to list your watches, "
+            "/alerts for recent changes."
+            if self._monitor is not None else
+            "Monitoring is not available yet."
+        )
+        return f"{compare} {monitor}"
 
-        The module-level HELP_TEXT is the unavailable variant; once
-        the backend exposes the comparisons API the worker says so
-        instead of claiming comparison is unavailable.
-        """
-        if not self._compare_available:
-            return HELP_TEXT
+    def _help_text(self) -> str:
+        """Help text reflecting what this deployment can actually do."""
         return HELP_TEXT.replace(
             "Comparison and monitoring are not available yet.",
-            "Comparison is available: investigate two tokens, then "
-            "/compare. Monitoring is not available yet.",
+            self._availability_sentence(),
         )
 
     def _start_text(self) -> str:
-        if not self._compare_available:
-            return START_TEXT
         return START_TEXT.replace(
             "Comparison and monitoring are not available yet.",
-            "Comparison is available: investigate two tokens, then "
-            "/compare. Monitoring is not available yet.",
+            self._availability_sentence(),
         )
 
     def _send(self, chat_id: int, text: str, *, reply_markup=None) -> None:
@@ -576,13 +601,221 @@ class TelegramWorker:
             )
         elif command == "evidence":
             self._handle_evidence(chat_id, chat_type)
-        elif command in ("watch", "monitor", "alerts"):
-            self._send(chat_id, MONITORING_UNAVAILABLE_TEXT)
+        elif command == "watch":
+            self._handle_watch(chat_id)
+        elif command == "monitor":
+            self._handle_monitor(chat_id, arg)
+        elif command == "alerts":
+            self._handle_alerts(chat_id)
         else:
             self._send(
                 chat_id,
                 "I don't know that command.\n\n" + self._help_text(),
             )
+
+    # -- monitoring (WS6, §13.3) -------------------------------------------
+    # /monitor creates a WS5 subscription, /watch lists this chat's
+    # subscriptions, /alerts lists this chat's detected events. The
+    # owner is the Telegram chat id, so one chat never sees another
+    # chat's watches or events. Conditions are explicit and
+    # supported only — no universal threshold is ever invented
+    # (decision 7). A subscription that cannot establish a baseline
+    # starts paused with the reason recorded (WS5 semantics).
+
+    _MONITOR_METRICS = {
+        "price": "price_change_pct",
+        "liquidity": "liquidity_change_pct",
+        "volume": "volume_change_pct",
+        "trades": "trade_count_change_pct",
+    }
+
+    @staticmethod
+    def _monitor_owner(chat_id: int) -> str:
+        return f"telegram:{chat_id}"
+
+    def _handle_monitor(self, chat_id: int, arg: str) -> None:
+        if self._monitor is None:
+            self._send(chat_id, MONITORING_UNAVAILABLE_TEXT)
+            return
+        parts = arg.split()
+        usage = (
+            "Usage: /monitor <mint> <metric> <pct>\n\n"
+            "metric: price, liquidity, volume or trades — the "
+            "percent change to watch for (for example 50). Or:\n"
+            "/monitor <mint> new_pool — watch for a new pool.\n\n"
+            "Example:\n/monitor So11111111111111111111111111111111111111112 "
+            "price 50"
+        )
+        if len(parts) < 2:
+            self._send(chat_id, usage)
+            return
+        try:
+            mint = validate_mint_address(parts[0])
+        except ValueError:
+            self._send(
+                chat_id,
+                "That doesn't look like a valid Solana mint address. "
+                "Send the full base58 mint.",
+            )
+            return
+        metric = parts[1].lower()
+        if metric == "new_pool":
+            conditions = [{"type": "new_pool"}]
+            condition_text = "a new pool appears"
+        elif metric in self._MONITOR_METRICS:
+            if len(parts) < 3:
+                self._send(chat_id, usage)
+                return
+            try:
+                threshold = float(parts[2])
+            except ValueError:
+                self._send(chat_id, usage)
+                return
+            conditions = [{
+                "type": self._MONITOR_METRICS[metric],
+                "threshold_pct": threshold,
+            }]
+            condition_text = (
+                f"{metric} changes by {threshold:g}% or more"
+            )
+        else:
+            self._send(chat_id, usage)
+            return
+        try:
+            record = self._monitor.create_subscription(
+                self._monitor_owner(chat_id),
+                mint,
+                objective=f"Telegram watch for {mint}",
+                conditions=conditions,
+            )
+        except Exception as exc:  # noqa: BLE001 - plain-language reply
+            logger.warning(json.dumps({
+                "event": "telegram_monitor_create_failed",
+                "chat_id": chat_id,
+                "error": str(exc) or exc.__class__.__name__,
+            }))
+            self._send(
+                chat_id,
+                "I couldn't create that watch — "
+                f"{exc}. Check the mint and the threshold and try again.",
+            )
+            return
+        state = record.get("state")
+        baseline = record.get("baseline_status") or "unknown"
+        self._send(
+            chat_id,
+            "Watching "
+            f"{mint} — I'll flag it when {condition_text}.\n\n"
+            f"Subscription: {record.get('subscription_id')}\n"
+            f"State: {state} (baseline: {baseline})\n"
+            "Checks run hourly. /watch lists your watches; "
+            "/alerts shows recent changes.",
+        )
+
+    def _handle_watch(self, chat_id: int) -> None:
+        if self._monitor is None:
+            self._send(chat_id, MONITORING_UNAVAILABLE_TEXT)
+            return
+        try:
+            records = self._monitor.list_subscriptions(
+                owner=self._monitor_owner(chat_id), limit=20,
+            )
+        except Exception as exc:  # noqa: BLE001 - plain-language reply
+            logger.warning(json.dumps({
+                "event": "telegram_watch_list_failed",
+                "chat_id": chat_id,
+                "error": str(exc) or exc.__class__.__name__,
+            }))
+            self._send(
+                chat_id,
+                "I couldn't list your watches — the backend "
+                "didn't respond. Please try again shortly.",
+            )
+            return
+        if not records:
+            self._send(
+                chat_id,
+                "You have no watches yet.\n\n"
+                "Create one with /monitor <mint> <metric> <pct> — "
+                "for example /monitor <mint> price 50.",
+            )
+            return
+        lines = ["Your watches:", ""]
+        for record in records:
+            conditions = ", ".join(
+                f"{c.get('type')}"
+                + (
+                    f" {c.get('threshold_pct'):g}%"
+                    if c.get("threshold_pct") is not None else ""
+                )
+                for c in (record.get("conditions") or [])
+            )
+            lines.append(
+                f"- {record.get('mint')} — {record.get('state')} "
+                f"({conditions or 'no conditions'})"
+            )
+        self._send(chat_id, "\n".join(lines))
+
+    def _handle_alerts(self, chat_id: int) -> None:
+        if self._monitor is None:
+            self._send(chat_id, MONITORING_UNAVAILABLE_TEXT)
+            return
+        try:
+            owned_ids = {
+                s["subscription_id"]
+                for s in self._monitor.list_subscriptions(
+                    owner=self._monitor_owner(chat_id), limit=100,
+                )
+            }
+            events: list[dict] = []
+            for subscription_id in owned_ids:
+                events.extend(
+                    self._monitor.list_events(
+                        subscription_id, limit=20,
+                    )
+                )
+            events.sort(
+                key=lambda e: e.get("detected_at") or "",
+                reverse=True,
+            )
+            events = events[:10]
+        except Exception as exc:  # noqa: BLE001 - plain-language reply
+            logger.warning(json.dumps({
+                "event": "telegram_alerts_list_failed",
+                "chat_id": chat_id,
+                "error": str(exc) or exc.__class__.__name__,
+            }))
+            self._send(
+                chat_id,
+                "I couldn't list recent changes — the backend "
+                "didn't respond. Please try again shortly.",
+            )
+            return
+        if not events:
+            self._send(
+                chat_id,
+                "No changes detected yet for your watches.\n\n"
+                "Alerts appear here only when a watched condition "
+                "fires against a stored baseline — I never invent "
+                "a change.",
+            )
+            return
+        lines = ["Recent detected changes:", ""]
+        for event in events:
+            lines.append(
+                f"- {event.get('mint')} "
+                f"{event.get('event_type')}: "
+                f"{event.get('baseline_value')} → "
+                f"{event.get('current_value')} "
+                f"({event.get('delta_pct')}%) "
+                f"at {event.get('detected_at')}"
+            )
+            if event.get("investigation_id"):
+                lines.append(
+                    "  Follow-up investigation: "
+                    f"{event.get('investigation_id')}"
+                )
+        self._send(chat_id, "\n".join(lines))
 
     def _handle_investigate(
         self,
@@ -1025,6 +1258,34 @@ def main(argv: list[str] | None = None) -> int:
     store = create_store(
         config.database_url, require_postgres=config.require_postgres
     )
+    # WS6: the worker's own monitor service (subscriptions via
+    # /monitor, /watch, /alerts). Baselines are established
+    # through the backend: the collector starts an investigation
+    # via the API and waits for it — the same budget-gated
+    # starter the API uses. Scheduled observations and event
+    # follow-ups still await the scheduler/worker loop (WS5's
+    # recorded gap): this service creates subscriptions and
+    # reads events; it does not run the observation schedule.
+    from backend.monitor_service import (
+        EngineObservationCollector,
+        MonitorService,
+    )
+    from backend.task_service import TaskService
+
+    def _collect_start(mint, pool):
+        investigation_id = backend.investigate(mint)
+        record = backend.wait_for_investigation(investigation_id)
+        if record is None:
+            raise BackendError(
+                "investigation did not finish in time"
+            )
+        return record
+
+    monitor_service = MonitorService(
+        store,
+        TaskService(store),
+        collector=EngineObservationCollector(_collect_start, store),
+    )
     bot_api = BotApi(token)
     bot_username = None
     bot_id = None
@@ -1046,6 +1307,7 @@ def main(argv: list[str] | None = None) -> int:
         compare_available=backend.compare_supported(),
         bot_username=bot_username,
         bot_id=bot_id,
+        monitor_service=monitor_service,
     )
     logger.info(json.dumps({
         "event": "telegram_worker_started",

@@ -31,6 +31,21 @@ EXPECTED_TABLES = {
     "tailproof_sessions",
     "tailproof_comparisons",
     "tailproof_transcripts",
+    # WS1 durable task foundation (4 Dec 2026): task records, one
+    # queue delivery per task, one action row per (task, action).
+    "tailproof_tasks",
+    "tailproof_task_queue",
+    "tailproof_task_actions",
+    # WS3 memory (5 Dec 2026): token profiles (one row per
+    # owner+mint) + append-only investigation history.
+    "tailproof_token_profiles",
+    "tailproof_investigation_history",
+    # WS5 monitoring (5 Dec 2026): subscriptions, observations,
+    # events, notifications.
+    "tailproof_monitor_subscriptions",
+    "tailproof_monitor_observations",
+    "tailproof_monitor_events",
+    "tailproof_monitor_notifications",
 }
 
 EXPECTED_COLUMNS = ("id", "data", "created_at", "updated_at")

@@ -174,9 +174,37 @@ def format_investigation_summary(
         "",
         strip_markdown(str(verdict_reason)),
         "",
+    ]
+    # WS6: the WS3 classification rides on the stored record —
+    # coverage and completion are part of the delivered summary,
+    # so a Telegram reader sees the same evidence picture as the
+    # web report. Nothing is shown when the record predates the
+    # classification (older records simply omit these lines).
+    classification = record.get("classification") or {}
+    completion = classification.get("completion") or {}
+    if completion.get("status"):
+        lines.append(
+            f"Completion: {completion['status']}"
+            + (
+                f" — {completion.get('reason')}"
+                if completion.get("reason") else ""
+            )
+        )
+    coverage = classification.get("coverage") or []
+    if coverage:
+        covered = "; ".join(
+            f"{area.get('area')}: {area.get('status')}"
+            for area in coverage
+            if isinstance(area, dict)
+        )
+        if covered:
+            lines.append(f"Coverage: {covered}")
+    if completion.get("status") or coverage:
+        lines.append("")
+    lines.extend([
         f"Full report: {web_report_url(frontend_origin, investigation_id)}",
         f"Solscan: {solscan_token_url(mint)}",
-    ]
+    ])
     evidence_links = _evidence_links(record, frontend_origin)
     if evidence_links:
         lines.append("")

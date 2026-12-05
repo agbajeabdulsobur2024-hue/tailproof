@@ -11,6 +11,12 @@ not here), ``COINGECKO_API_KEY`` (read by the engine's config),
 ``TELEGRAM_BOT_TOKEN`` (read by the Telegram worker, not here —
 only its configured-boolean is recorded, same pattern as
 ``llm_provider_configured``; the value is never logged or printed).
+``TAILPROOF_API_KEYS`` (WS6, decision 6: ``tenant_id:secret``
+pairs, comma separated — the public API/MCP bearer keys; values
+are never logged or printed) and ``TAILPROOF_PUBLIC_API_ENABLED``
+(``1`` enables the authenticated public API/MCP surface; default
+off — the surface stays denied until the founder approves the
+authentication provider AND enables it).
 
 Production guard (D-30): when ``TAILPROOF_ENV=production``,
 ``DATABASE_URL`` is mandatory and the store is verified against
@@ -29,7 +35,7 @@ when the founder explicitly wants it.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -66,6 +72,14 @@ class BackendConfig:
     # llm_provider_configured). The token value itself is never
     # stored on this config, never logged, never printed.
     telegram_bot_token_configured: bool = False
+    # WS6 public API/MCP authentication (decision 6). ``api_keys``
+    # maps tenant_id -> bearer secret, parsed from
+    # TAILPROOF_API_KEYS; the secrets are held in memory only and
+    # never logged or printed (see backend/auth.py). The public
+    # surface is disabled unless ``public_api_enabled`` is set —
+    # a configured key alone never exposes anything.
+    api_keys: dict = field(default_factory=dict, repr=False)
+    public_api_enabled: bool = False
 
     @property
     def require_postgres(self) -> bool:
@@ -112,4 +126,21 @@ def load_backend_config() -> BackendConfig:
         environment=environment,
         health_live_usage=os.environ.get("TAILPROOF_HEALTH_LIVE_USAGE") == "1",
         telegram_bot_token_configured="TELEGRAM_BOT_TOKEN" in os.environ,
+        api_keys=_parse_api_keys(),
+        public_api_enabled=os.environ.get(
+            "TAILPROOF_PUBLIC_API_ENABLED"
+        ) == "1",
     )
+
+
+def _parse_api_keys() -> dict:
+    """Parse TAILPROOF_API_KEYS (WS6, decision 6).
+
+    A malformed value fails config load loudly: a deployment
+    that misconfigures its keys must not silently run with no
+    usable authentication. Imported lazily to keep this module's
+    import free of the auth module's other dependencies.
+    """
+    from backend.auth import parse_api_keys
+
+    return parse_api_keys(os.environ.get("TAILPROOF_API_KEYS"))
