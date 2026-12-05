@@ -168,6 +168,58 @@ def test_discovery_rejects_a_document_missing_endpoints():
         )
 
 
+def test_discovery_accepts_a_trailing_slash_issuer_document():
+    """F4: Auth0's discovery document issuer carries a trailing
+    slash. discover must accept it for either spelling of the
+    configured issuer, and the DOCUMENT's issuer stays canonical
+    so later ID-token iss validation matches the real token."""
+    doc_issuer = ISSUER + "/"
+
+    def http_get(url):
+        return _discovery_document(issuer=doc_issuer)
+
+    for configured in (ISSUER, doc_issuer):
+        client = OidcClient.discover(
+            configured, client_id=CLIENT_ID, redirect_uri=REDIRECT_URI,
+            http_get=http_get,
+        )
+        assert client.config.issuer == doc_issuer
+        assert client.config.authorization_endpoint == (
+            _discovery_document(issuer=doc_issuer)["authorization_endpoint"]
+        )
+
+
+def test_from_discovery_normalizes_trailing_slash_both_ways():
+    """F4: configured issuer with a slash against a document
+    without one also matches, and the document issuer stays
+    canonical."""
+    config = OidcConfig.from_discovery(
+        ISSUER + "/", _discovery_document(),
+        client_id=CLIENT_ID, redirect_uri=REDIRECT_URI,
+    )
+    assert config.issuer == ISSUER
+
+
+def test_discovery_trailing_slash_issuer_validates_token_iss():
+    """F4: with a trailing-slash document issuer, an ID token
+    whose iss carries the trailing slash validates."""
+    doc_issuer = ISSUER + "/"
+
+    def http_get(url):
+        if "jwks" in url:
+            return _jwks_document()
+        return _discovery_document(issuer=doc_issuer)
+
+    client = OidcClient.discover(
+        ISSUER, client_id=CLIENT_ID, redirect_uri=REDIRECT_URI,
+        http_get=http_get,
+    )
+    claims = client.validate_id_token(
+        _id_token(claims={"iss": doc_issuer}), nonce="test-nonce", now=NOW,
+    )
+    assert claims["iss"] == doc_issuer
+
+
 # -- authorization URL + PKCE -------------------------------------------------
 
 def test_authorization_url_carries_pkce_challenge():
