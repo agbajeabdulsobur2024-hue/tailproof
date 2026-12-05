@@ -40,6 +40,12 @@ EXPECTED_TABLES = {
     # owner+mint) + append-only investigation history.
     "tailproof_token_profiles",
     "tailproof_investigation_history",
+    # WS5 monitoring (5 Dec 2026): subscriptions, observations,
+    # events, notifications.
+    "tailproof_monitor_subscriptions",
+    "tailproof_monitor_observations",
+    "tailproof_monitor_events",
+    "tailproof_monitor_notifications",
 }
 
 EXPECTED_COLUMNS = ("id", "data", "created_at", "updated_at")
