@@ -100,7 +100,7 @@ Zero live CoinGecko calls; zero live calls of any kind. All observations in test
 ## Commit / PR
 
 - Branch `feat/ws5-monitoring`, worktree `~/workspace/tailproof-ws5-agent`, base `origin/main` `596040c` (verified before writing code).
-- Commit: pending (implementation + verification only; no merge, push, deploy or PR per the task).
+- Commit: `aeec684` (11 files, worktree clean, NOT pushed, no PR, no merge, no deploy). Branch `feat/ws5-monitoring` HEAD is `aeec684`; merge-base `596040c` = origin/main.
 - Register entry: WS5-2026-12-05-01 (this report's companion entry in `~/workspace/pos/decision-register.md`).
 
 ## Acceptance (§17 E34–E45)
