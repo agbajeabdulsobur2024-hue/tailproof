@@ -408,7 +408,11 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
         </h2>
         {!result ? (
           <p className="mt-3 border-y border-line py-4 text-sm text-fg-muted">
-            No result yet — this task hasn&apos;t finished.
+            {task.state === "failed"
+              ? "No result — this task failed before producing one. The progress above shows what it did."
+              : task.state === "cancelled"
+                ? "No result — this task was cancelled before producing one."
+                : "No result yet — this task hasn't finished."}
           </p>
         ) : (
           <div className="mt-3 space-y-3 text-sm leading-relaxed text-fg-muted">
