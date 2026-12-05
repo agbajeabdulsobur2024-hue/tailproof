@@ -339,6 +339,7 @@ def build_report(
     errors: list[str] | None = None,
     generated_at: str | None = None,
     solana_mint: dict | None = None,
+    identity_evidence_refs: list[str] | None = None,
 ) -> CheckReport:
     """Render the Markdown + JSON report for one mint check.
 
@@ -348,8 +349,19 @@ def build_report(
     "mint_authority", "freeze_authority"}`` or ``{"error": ...}``
     when the lookup failed. It complements CoinGecko; it never
     replaces it.
+
+    ``identity_evidence_refs`` carries the stored CoinGecko
+    token→pools artifact reference (WS3, §7.1) in the
+    ``"evidence <filename> sha256 <hash>"`` format used
+    elsewhere. It is the identity finding's evidence: the
+    artifact is persisted by the service layer from the
+    response already fetched during identity resolution. On the
+    could_not_run path there is no token→pools response, so the
+    caller passes nothing and the identity finding stays
+    UNKNOWN with empty refs and an explicit explanation.
     """
     errors = list(errors or [])
+    identity_evidence_refs = list(identity_evidence_refs or [])
     generated_at = generated_at or datetime.now(timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
@@ -836,10 +848,18 @@ def build_report(
     lines.append("")
     findings: list[str] = []
     if resolution.confidence is Confidence.UNRESOLVED:
+        unresolved_evidence = (
+            "pool discovery result for this mint"
+            + (
+                f" ({'; '.join(identity_evidence_refs)})"
+                if identity_evidence_refs
+                else ""
+            )
+        )
         findings.append(
             "- UNKNOWN — token identity: the mint could not be resolved "
-            "to a single token with attested pools. Evidence: pool "
-            "discovery result for this mint. Limitation: no downstream "
+            "to a single token with attested pools. Evidence: "
+            f"{unresolved_evidence}. Limitation: no downstream "
             "conclusion is possible."
         )
     else:
@@ -852,13 +872,21 @@ def build_report(
         confidence = (
             resolution.confidence.value if resolution.confidence else "UNKNOWN"
         )
+        identity_evidence = (
+            "token→pools response for this mint"
+            + (
+                f" ({'; '.join(identity_evidence_refs)})"
+                if identity_evidence_refs
+                else ""
+            )
+        )
         findings.append(
             "- VERIFIED — token identity (mint): the mint address is "
             "the token's identity (the mint is the token), with "
             f"{len(resolution.base_side_pools)} base-side pool(s) "
-            "returned by CoinGecko. Evidence: token→pools response "
-            "for this mint. Limitation: name/symbol matching is not "
-            "identity proof."
+            "returned by CoinGecko. Evidence: "
+            f"{identity_evidence}. Limitation: name/symbol matching "
+            "is not identity proof."
         )
         findings.append(
             "- UNKNOWN — whether this mint is the original token or a "
@@ -947,9 +975,11 @@ def build_report(
     # branches, same values); a test asserts the two agree in count
     # and label order so they cannot drift silently. The evidence
     # refs are the real refs where they exist (observation refs,
-    # pool addresses); the identity finding's evidence is the
-    # CoinGecko token→pools response, which is not stored as a file,
-    # so its refs list is empty and the text names the source.
+    # pool addresses); the identity finding's refs are the stored
+    # CoinGecko token→pools artifact reference (WS3, §7.1), passed
+    # in as ``identity_evidence_refs`` — empty only on the
+    # could_not_run path, where no token→pools response exists and
+    # the identity finding is UNKNOWN with an explicit explanation.
     structured_findings: list[dict] = []
     if resolution.confidence is Confidence.UNRESOLVED:
         structured_findings.append({
@@ -959,7 +989,12 @@ def build_report(
                 "the mint could not be resolved to a single token "
                 "with attested pools."
             ),
-            "evidence_refs": [],
+            # The artifact ref when a token→pools response was
+            # actually fetched and stored (e.g. quote-side pools
+            # only): the response is the evidence for this
+            # finding. Empty only on the could_not_run path,
+            # where no response exists.
+            "evidence_refs": list(identity_evidence_refs),
             "limitation": "no downstream conclusion is possible.",
         })
     else:
@@ -971,7 +1006,7 @@ def build_report(
                 f"{len(resolution.base_side_pools)} base-side pool(s) "
                 "returned by CoinGecko."
             ),
-            "evidence_refs": [],
+            "evidence_refs": list(identity_evidence_refs),
             "limitation": "name/symbol matching is not identity proof.",
         })
         # C4 F2: the originality question is a separate finding from

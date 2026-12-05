@@ -60,6 +60,19 @@ Record shapes (plain JSON-serialisable dicts, shared by both stores):
   twice is a no-op (idempotency). ``kind``, ``status``
   (``completed`` | ``failed``), ``payload``, ``result``,
   ``error``, ``attempt``.
+- Token profile (WS3, memory layer 2): one row per (owner,
+  mint) — row id is ``f"{owner}:{mint}"`` (a mint is base58 and
+  can never contain ``":"``, so the id is unambiguous).
+  Canonical mint, chain, resolved identity, known pools, stable
+  metadata, last investigation refs, timestamps. Each field
+  carries the investigation it was observed in.
+- Investigation history (WS3, memory layer 3): one append-only
+  row per completed investigation — row id is a uuid. ``owner``,
+  ``mint``, ``task_id``, ``investigation_id``, ``verdict``,
+  ``status``, finding labels, evidence refs, ``observed_at``,
+  ``supersedes`` (the prior row's id, or null). Superseded rows
+  are never edited; bounded retention drops the oldest rows
+  beyond ``MAX_HISTORY_PER_MINT_OWNER`` per (owner, mint).
 """
 
 from __future__ import annotations
@@ -378,6 +391,19 @@ class Store(Protocol):
         attempt: int,
     ) -> tuple[dict, bool]: ...
     def list_actions(self, task_id: str) -> list[dict]: ...
+    # -- WS3 memory (spec §8, §12 WS3) ----------------------------------
+    def save_token_profile(self, record: dict) -> dict: ...
+    def get_token_profile(self, profile_id: str) -> dict | None: ...
+    def list_token_profiles(
+        self, owner: str, limit: int = 20,
+    ) -> list[dict]: ...
+    def save_investigation_history(self, record: dict) -> dict: ...
+    def list_investigation_history(
+        self, owner: str, mint: str, limit: int = 10,
+    ) -> list[dict]: ...
+    def prune_investigation_history(
+        self, owner: str, mint: str, keep: int,
+    ) -> int: ...
 
 
 class MemoryStore:
@@ -395,6 +421,9 @@ class MemoryStore:
         self._tasks: dict[str, dict] = {}
         self._queue: dict[str, dict] = {}
         self._actions: dict[str, dict] = {}
+        # WS3 memory: token profiles + investigation history.
+        self._token_profiles: dict[str, dict] = {}
+        self._investigation_history: dict[str, dict] = {}
 
     def save_investigation(self, record: dict) -> dict:
         record = dict(record)
@@ -842,6 +871,84 @@ class MemoryStore:
             rows.sort(key=lambda a: a["created_at"])
             return [dict(a) for a in rows]
 
+    # -- WS3 memory (spec §8) ---------------------------------------------
+    #
+    # Same contract as the WS1 tables: one lock guards every
+    # mutation, so MemoryStore has exactly the same atomicity as
+    # the Postgres single-transaction operations below. Profiles
+    # are upserted by (owner, mint); history rows are append-only
+    # (a uuid id; the ``supersedes`` link points at the prior
+    # row, which is never edited).
+
+    def save_token_profile(self, record: dict) -> dict:
+        record = dict(record)
+        record["updated_at"] = _now_iso()
+        with self._lock:
+            self._token_profiles[record["profile_id"]] = record
+            return dict(record)
+
+    def get_token_profile(self, profile_id: str) -> dict | None:
+        with self._lock:
+            record = self._token_profiles.get(profile_id)
+            return dict(record) if record is not None else None
+
+    def list_token_profiles(
+        self, owner: str, limit: int = 20,
+    ) -> list[dict]:
+        with self._lock:
+            rows = [
+                r for r in self._token_profiles.values()
+                if r.get("owner") == owner
+            ]
+            rows.sort(key=lambda r: r.get("updated_at", ""), reverse=True)
+            return [dict(r) for r in rows[:limit]]
+
+    def save_investigation_history(self, record: dict) -> dict:
+        record = dict(record)
+        record["updated_at"] = _now_iso()
+        with self._lock:
+            self._investigation_history[record["history_id"]] = record
+            return dict(record)
+
+    def list_investigation_history(
+        self, owner: str, mint: str, limit: int = 10,
+    ) -> list[dict]:
+        with self._lock:
+            rows = [
+                r for r in self._investigation_history.values()
+                if r.get("owner") == owner and r.get("mint") == mint
+            ]
+            # Newest first by observation time. Rows sharing one
+            # observation second have unspecified relative order
+            # (history ids are random uuids); the supersedes link,
+            # not list position, is the chain.
+            rows.sort(
+                key=lambda r: (r.get("observed_at", ""), r["history_id"]),
+                reverse=True,
+            )
+            return [dict(r) for r in rows[:limit]]
+
+    def prune_investigation_history(
+        self, owner: str, mint: str, keep: int,
+    ) -> int:
+        """Drop the oldest history rows beyond ``keep`` for
+        (owner, mint). Returns how many were dropped. Bounded
+        retention (§8.3): the drop is oldest-first and counted,
+        never silent."""
+        with self._lock:
+            rows = [
+                r for r in self._investigation_history.values()
+                if r.get("owner") == owner and r.get("mint") == mint
+            ]
+            rows.sort(
+                key=lambda r: (r.get("observed_at", ""), r["history_id"]),
+                reverse=True,
+            )
+            excess = rows[keep:]
+            for row in excess:
+                del self._investigation_history[row["history_id"]]
+            return len(excess)
+
 
 # -- Postgres ---------------------------------------------------------------
 #
@@ -854,10 +961,14 @@ class MemoryStore:
 # three tables are task records, one queue delivery per task, and
 # one action row per (task_id, action_id) — the action row id IS
 # the idempotency key, so a duplicate record is a no-op by
-# construction. The comment lives here, not inside the SQL: the
-# schema test splits _SCHEMA on ";" and expects every statement
-# to be one CREATE TABLE. Existing tables are untouched: WS1
-# extends the schema, it does not migrate or rewrite records.
+# construction. WS3 memory (spec §8, §12 WS3) appends two more
+# tables after them: token profiles (one row per owner+mint)
+# and investigation history (one append-only row per completed
+# investigation). The comment lives here, not inside the SQL:
+# the schema test splits _SCHEMA on ";" and expects every
+# statement to be one CREATE TABLE. Existing tables are
+# untouched: WS3 extends the schema, it does not migrate or
+# rewrite records.
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS tailproof_investigations (
@@ -900,6 +1011,18 @@ CREATE TABLE IF NOT EXISTS tailproof_task_queue (
 CREATE TABLE IF NOT EXISTS tailproof_task_actions (
     id TEXT PRIMARY KEY,
     task_id TEXT NOT NULL,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tailproof_token_profiles (
+    id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tailproof_investigation_history (
+    id TEXT PRIMARY KEY,
     data JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL
@@ -1793,6 +1916,102 @@ class PostgresStore:
         finally:
             conn.close()
         return [self._decode(row[0]) for row in rows]
+
+    # -- WS3 memory (spec §8) ----------------------------------------------
+    #
+    # Same contract as MemoryStore, one connection/transaction
+    # per operation. Profiles upsert by (owner, mint); history
+    # rows are append-only inserts (the ``supersedes`` link is
+    # written once, the prior row is never updated); retention
+    # deletes the oldest rows beyond ``keep`` in one statement
+    # and reports the deleted count via rowcount.
+
+    def save_token_profile(self, record: dict) -> dict:
+        return self._upsert(
+            "tailproof_token_profiles", record["profile_id"], record
+        )
+
+    def get_token_profile(self, profile_id: str) -> dict | None:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_token_profiles"
+                    " WHERE id = %s",
+                    (profile_id,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._decode(row[0]) if row else None
+
+    def list_token_profiles(
+        self, owner: str, limit: int = 20,
+    ) -> list[dict]:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_token_profiles"
+                    " WHERE data->>'owner' = %s"
+                    " ORDER BY data->>'updated_at' DESC LIMIT %s",
+                    (owner, limit),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [self._decode(row[0]) for row in rows]
+
+    def save_investigation_history(self, record: dict) -> dict:
+        return self._upsert(
+            "tailproof_investigation_history",
+            record["history_id"], record,
+        )
+
+    def list_investigation_history(
+        self, owner: str, mint: str, limit: int = 10,
+    ) -> list[dict]:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_investigation_history"
+                    " WHERE data->>'owner' = %s"
+                    " AND data->>'mint' = %s"
+                    " ORDER BY data->>'observed_at' DESC, id DESC"
+                    " LIMIT %s",
+                    (owner, mint, limit),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [self._decode(row[0]) for row in rows]
+
+    def prune_investigation_history(
+        self, owner: str, mint: str, keep: int,
+    ) -> int:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM tailproof_investigation_history"
+                    " WHERE id IN ("
+                    " SELECT id FROM tailproof_investigation_history"
+                    " WHERE data->>'owner' = %s"
+                    " AND data->>'mint' = %s"
+                    " ORDER BY data->>'observed_at' DESC, id DESC"
+                    " OFFSET %s)",
+                    (owner, mint, keep),
+                )
+                deleted = cur.rowcount
+            conn.commit()
+        finally:
+            conn.close()
+        return deleted
 
 
 def create_store(database_url: str | None, *, require_postgres: bool = False) -> Store:
