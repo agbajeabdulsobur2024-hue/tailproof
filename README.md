@@ -172,15 +172,18 @@ product work.
   — CoinGecko is never deliberately blocked, frozen or disabled; usage-cache
   seeding from a persisted snapshot; Solana mint-facts continuation on
   pool-discovery failure; "Powered by CoinGecko" attribution in stored
-  reports; stale freeze banner corrected).
+  reports; stale freeze banner corrected); WS2 autonomous runtime merged
+  (deterministic planner + Groq LLM planner with deterministic fallback,
+  policy validation, tool-call/time/retry budgets, evaluator, crash-resume;
+  full flow completes in 5 tool calls; suite green, 1,251 passed, 1,256 with
+  the live-Postgres flag; POST /api/assistant not yet rewired — WS6 seam).
 
 ## In progress — not yet shipped
 
 The following workstreams are not in the deployed app and are not described
 as shipped anywhere above.
 
-- **Future workstreams:** WS2 autonomous runtime, WS3 evidence and memory
-  continuity, WS5 monitoring, WS6 web/Telegram/API/MCP integration, WS7
+- **Future workstreams:** WS3 evidence and memory continuity, WS5 monitoring, WS6 web/Telegram/API/MCP integration, WS7
   evaluation and production verification. Monitoring, public API and MCP are
   future work — the public API and MCP stay closed until the authentication
   mechanism, tenant boundaries and authorisation tests are implemented and
