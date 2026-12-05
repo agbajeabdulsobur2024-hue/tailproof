@@ -56,9 +56,12 @@ from backend.telegram.bot_api import BotApi, TelegramApiError
 from backend.telegram.budget import (
     TELEGRAM_CHANNEL_INVESTIGATIONS_PER_HOUR,
     TELEGRAM_USER_INVESTIGATIONS_PER_HOUR,
+    backend_supports_degraded,
+    chat_rate_refusal,
     check_channel_rate,
+    check_chat_rate,
     check_user_rate,
-    gate_investigation,
+    gate_investigation_kind,
 )
 from backend.telegram.formatter import (
     format_alert,
@@ -871,12 +874,36 @@ class TelegramWorker:
         # source of truth for usage — see
         # backend/telegram/budget.py). The API enforces the same
         # breaker again on POST /api/investigate as the backstop.
-        allowed, refusal = gate_investigation(
+        #
+        # Degraded mode (WS7 gap 46): a global-budget refusal
+        # refuses the CoinGecko SPEND, not the investigation. When
+        # the backend advertises degraded investigations, the
+        # request proceeds to POST /api/investigate and the API's
+        # starter runs the degraded runner (Solana evidence only,
+        # zero CoinGecko calls); the degraded report is delivered
+        # below like any completed record. The advertisement is
+        # the worker's evidence that the API build it talks to can
+        # degrade — without it the legacy refusal stands, so an
+        # older API build keeps the old behaviour. A per-chat rate
+        # refusal is never degradable, and the budget-first gate
+        # never reaches the rate check on a budget refusal, so the
+        # rate is enforced here before any backend call: a budget
+        # refusal must not become a way around the rate limit.
+        allowed, refusal, refusal_kind = gate_investigation_kind(
             chat_id, self._config, backend=self._backend
         )
+        degraded = False
         if not allowed:
-            self._send(chat_id, refusal or NOT_AVAILABLE_TEXT)
-            return
+            if refusal_kind != "budget" or not backend_supports_degraded(
+                self._backend
+            ):
+                self._send(chat_id, refusal or NOT_AVAILABLE_TEXT)
+                return
+            rate = check_chat_rate(chat_id)
+            if not rate["allowed"]:
+                self._send(chat_id, chat_rate_refusal(rate["retry_after_s"]))
+                return
+            degraded = True
         # A linked discussion group publishes to its channel: learn
         # the channel now (one getChat call) so the per-channel
         # limit can be enforced before any CoinGecko allowance is
@@ -930,11 +957,24 @@ class TelegramWorker:
         session["current_mint"] = mint
         session["current_investigation_id"] = investigation_id
         self._store.save_session(session)
-        self._send(
-            chat_id,
-            f"Investigating {mint} — this usually takes under a minute. "
-            "I'll send the summary when it's ready.",
-        )
+        if degraded:
+            # The user is told up front that this run is
+            # Solana-only: the degraded report delivered below
+            # carries the same coverage note in full.
+            self._send(
+                chat_id,
+                "CoinGecko data is unavailable right now, so I'll "
+                f"investigate {mint} using on-chain Solana evidence "
+                "only — no market data, and no risk conclusion. "
+                "This usually takes under a minute; I'll send the "
+                "summary when it's ready.",
+            )
+        else:
+            self._send(
+                chat_id,
+                f"Investigating {mint} — this usually takes under a minute. "
+                "I'll send the summary when it's ready.",
+            )
         record = self._backend.wait_for_investigation(investigation_id)
         if record is None:
             self._send(

@@ -10,16 +10,23 @@ in its own module so processes that need a starter (the MCP
 server) do not have to import the API app module — importing
 ``backend.main`` constructs the FastAPI app at module load.
 
-Behaviour (BRK-2026-12-04-01, reconciled BRK-2026-12-04-02):
+Behaviour (BRK-2026-12-04-01, reconciled BRK-2026-12-04-02,
+extended WS7 gap 46):
 the record is created first; the budget gate runs in the worker
 thread immediately before the engine is invoked. Unknown usage
 or usage at/above 90% of the monthly allowance refuses the
-CoinGecko SPEND, not the investigation — the record reaches a
-terminal ``failed`` state carrying the breaker's plain-language
-reason, with zero CoinGecko calls made and the engine never
-invoked. A run that exceeds the bounded execution timeout
-reaches a truthful terminal ``failed`` state. A terminal record
-is always persisted — never silently left ``running``.
+CoinGecko SPEND, not the investigation — when a
+``degraded_runner`` is configured, the refusal runs the degraded
+investigation instead (Solana evidence only, zero CoinGecko
+calls; see :func:`backend.engine.run_investigation` with
+``coingecko_blocked=True``) and the record carries that report.
+When no degraded runner is configured (bare starter use), the
+record reaches a terminal ``failed`` state carrying the
+breaker's plain-language reason, with zero CoinGecko calls made
+and the engine never invoked. A run that exceeds the bounded
+execution timeout reaches a truthful terminal ``failed`` state.
+A terminal record is always persisted — never silently left
+``running``.
 """
 
 from __future__ import annotations
@@ -88,12 +95,21 @@ def _plain_investigation_error(exc: BaseException) -> str:
 
 
 def make_investigation_starter(store, runner, config,
-                               on_completed=None):
+                               on_completed=None, degraded_runner=None):
     """Build the shared ``start_investigation(mint, pool)``.
 
     ``runner(mint, pool)`` runs one investigation through the
     engine and returns its record fields (status ``completed``
     plus verdict/report/evidence, or raises).
+    ``degraded_runner(mint, pool, reason)`` runs one investigation
+    with CoinGecko blocked (WS7 gap 46): it must make zero
+    CoinGecko calls and return the same record fields shape as
+    ``runner`` for a Solana-only run. It is invoked when the
+    budget breaker refuses the CoinGecko spend, so the
+    investigation proceeds on Solana evidence instead of failing
+    with no report. When ``degraded_runner`` is None, a budget
+    refusal keeps the legacy behaviour (terminal ``failed``
+    record carrying the breaker's reason, engine never invoked).
     ``on_completed(record, source)`` is called best-effort after
     a run completes successfully, with the stored record and the
     entry-point source (``"direct"`` for POST /api/investigate,
@@ -132,21 +148,23 @@ def make_investigation_starter(store, runner, config,
     def start_investigation(mint: str, pool: str | None = None,
                             *, source: str = "direct") -> dict:
         # CoinGecko budget breaker (BRK-2026-12-04-01, reconciled
-        # BRK-2026-12-04-02): the single choke point for every
-        # investigation start — the /api/investigate endpoint AND
-        # the assistant's investigate_token tool share this
-        # starter, so no entry point can bypass the gate by
+        # BRK-2026-12-04-02, extended WS7 gap 46): the single choke
+        # point for every investigation start — the /api/investigate
+        # endpoint AND the assistant's investigate_token tool share
+        # this starter, so no entry point can bypass the gate by
         # calling the starter directly. The gate runs in the
         # worker thread immediately before the engine is invoked
         # (see _work): unknown usage or usage at/above 90% of
         # the monthly allowance refuses the CoinGecko SPEND, not
-        # the investigation — the record is created and reaches
-        # a terminal "failed" state with the breaker's
-        # plain-language reason, and no CoinGecko call is made.
-        # Refusing before the record existed made the whole
-        # product unusable whenever usage was unknown (the
-        # production usage cache starts empty); the REFUSE
-        # policy for CoinGecko spend is unchanged.
+        # the investigation — with a degraded runner configured
+        # the record carries the degraded (Solana-only) report
+        # instead of failing; without one it reaches a terminal
+        # "failed" state with the breaker's plain-language
+        # reason, and no CoinGecko call is made. Refusing before
+        # the record existed made the whole product unusable
+        # whenever usage was unknown (the production usage cache
+        # starts empty); the REFUSE policy for CoinGecko spend is
+        # unchanged.
         from backend.store import new_investigation
 
         record = new_investigation(mint, pool)
@@ -172,16 +190,40 @@ def make_investigation_starter(store, runner, config,
                 # reason instead of the endpoint 503ing with no
                 # record. Zero CoinGecko calls are spent here:
                 # the check reads the cache only.
+                #
+                # Degraded mode (WS7 gap 46): when a degraded
+                # runner is configured, the refusal runs the
+                # degraded investigation instead — Solana evidence
+                # only, zero CoinGecko calls. The breaker refuses
+                # the CoinGecko SPEND, not the investigation.
                 try:
                     enforce_coingecko_budget(config)
                 except BudgetRefused as exc:
+                    if degraded_runner is None:
+                        logger.warning(json.dumps({
+                            "event": "investigation_refused_budget",
+                            "investigation_id": investigation_id,
+                            "mint": mint,
+                            "reason": str(exc),
+                        }))
+                        outcome["error"] = exc
+                        return
                     logger.warning(json.dumps({
-                        "event": "investigation_refused_budget",
+                        "event": "investigation_degraded_budget",
                         "investigation_id": investigation_id,
                         "mint": mint,
                         "reason": str(exc),
                     }))
-                    outcome["error"] = exc
+                    try:
+                        outcome["fields"] = degraded_runner(
+                            mint, pool, str(exc)
+                        )
+                    except BaseException as exc2:  # noqa: BLE001
+                        # A degraded run that itself fails falls
+                        # back to the refusal record — never a
+                        # silent "running" and never an invented
+                        # report.
+                        outcome["error"] = exc2
                     return
                 try:
                     outcome["fields"] = runner(mint, pool)

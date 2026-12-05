@@ -151,9 +151,23 @@ def _one_line_abstract(
     market_summaries: list[MarketSummary],
     observations: list[LiquidityObservation],
     verdict: str,
+    *,
+    degraded_mode: bool = False,
+    solana_pool_facts: list[dict] | None = None,
 ) -> str:
     """One-line abstract under the verdict, composed from the report's own data."""
-    pool_bits = f"{len(resolution.pools)} pool(s) discovered"
+    if degraded_mode:
+        pool_bits = (
+            f"{len(resolution.pools)} pool(s) discovered via Solana RPC"
+        )
+        vaults = [
+            p for p in (solana_pool_facts or [])
+            if p.get("vault_balances_verified")
+        ]
+        if vaults:
+            pool_bits += f", current vault balances read for {len(vaults)}"
+    else:
+        pool_bits = f"{len(resolution.pools)} pool(s) discovered"
     measured = [o for o in observations if o.error is None]
     if observations:
         pool_bits += f", {len(measured)} measured"
@@ -180,6 +194,8 @@ def _one_line_abstract(
                 f"market volume {volume}, {completeness} "
                 f"({summary.trade_count} trades)"
             )
+    elif degraded_mode:
+        market_bits = "CoinGecko market data unavailable (degraded mode)"
     else:
         market_bits = "no market summary"
     confidence = (
@@ -268,6 +284,10 @@ def _verdict(
     resolution: TokenResolution,
     observations: list[LiquidityObservation],
     errors: list[str],
+    *,
+    degraded_mode: bool = False,
+    coingecko_coverage: dict | None = None,
+    solana_mint: dict | None = None,
 ) -> tuple[str, str]:
     """Decide the report verdict from what the check established."""
     if resolution.confidence is Confidence.UNRESOLVED:
@@ -275,6 +295,31 @@ def _verdict(
             "Token identity is UNRESOLVED: the mint could not be "
             "resolved to a single token with attested pools. No "
             "verdict beyond insufficient evidence is possible."
+        )
+    if degraded_mode:
+        # Degraded mode (WS7 gap 46): the investigation ran on
+        # Solana evidence only. No market summary and no Route C
+        # measurement exist, so no conclusion beyond insufficient
+        # evidence is possible — whatever the Solana facts say.
+        coverage = coingecko_coverage or {}
+        kind = coverage.get("kind") or (
+            resolution.pools_error_kind or "unknown"
+        )
+        status = coverage.get("status") or "unavailable"
+        found = len(resolution.pools)
+        mint_text = (
+            "and the on-chain mint facts"
+            if isinstance(solana_mint, dict)
+            and not solana_mint.get("error")
+            else "but the on-chain mint facts could not be established"
+        )
+        return INSUFFICIENT_EVIDENCE, (
+            f"Degraded investigation: CoinGecko coverage is "
+            f"{status} ({kind}), so no market data or liquidity "
+            "measurement is available. Solana evidence established "
+            f"{found} pool(s) {mint_text}; those "
+            "findings stand on their own evidence, but no risk "
+            "conclusion is drawn."
         )
     if resolution.confidence is Confidence.LOW:
         return INSUFFICIENT_EVIDENCE, (
@@ -340,6 +385,9 @@ def build_report(
     generated_at: str | None = None,
     solana_mint: dict | None = None,
     identity_evidence_refs: list[str] | None = None,
+    solana_pool_facts: list[dict] | None = None,
+    degraded_mode: bool = False,
+    coingecko_coverage: dict | None = None,
 ) -> CheckReport:
     """Render the Markdown + JSON report for one mint check.
 
@@ -358,14 +406,32 @@ def build_report(
     response already fetched during identity resolution. On the
     could_not_run path there is no token→pools response, so the
     caller passes nothing and the identity finding stays
-    UNKNOWN with empty refs and an explicit explanation.
+    UNKNOWN with empty refs and an explicit explanation. In
+    degraded mode the same parameter carries the stored Solana
+    pool-discovery artifact reference instead.
+
+    ``degraded_mode`` (WS7 gap 46) marks a run that proceeded
+    on Solana evidence only: ``coingecko_coverage`` states the
+    missing CoinGecko coverage (``status``/``kind``/``reason``/
+    ``observed_at``/``recovery``), and ``solana_pool_facts``
+    carries the per-pool current vault facts from
+    ``tailproof.providers.solana_rpc.pools``. A degraded report
+    never presents CoinGecko data, never presents current vault
+    balances as a liquidity measurement, and its verdict stays
+    INSUFFICIENT EVIDENCE.
     """
     errors = list(errors or [])
     identity_evidence_refs = list(identity_evidence_refs or [])
+    solana_pool_facts = list(solana_pool_facts or [])
     generated_at = generated_at or datetime.now(timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
-    verdict, verdict_reason = _verdict(resolution, observations, errors)
+    verdict, verdict_reason = _verdict(
+        resolution, observations, errors,
+        degraded_mode=degraded_mode,
+        coingecko_coverage=coingecko_coverage,
+        solana_mint=solana_mint,
+    )
     for forbidden in FORBIDDEN_VERDICTS:
         assert forbidden not in verdict, "report must never claim a risk tier"
 
@@ -380,7 +446,11 @@ def build_report(
     lines.append("")
     # F16: one-line abstract under the verdict (verdict string unchanged).
     lines.append(
-        _one_line_abstract(resolution, market_summaries, observations, verdict)
+        _one_line_abstract(
+            resolution, market_summaries, observations, verdict,
+            degraded_mode=degraded_mode,
+            solana_pool_facts=solana_pool_facts,
+        )
     )
     lines.append("")
     # F12: "How to read this report" — defines every label the rest of
@@ -429,16 +499,49 @@ def build_report(
     lines.append("## 1. Token identity")
     lines.append("")
     lines.append(f"- Mint: `{mint}`")
-    lines.append(
-        "- Name / symbol (CoinGecko token endpoint, provider-supplied "
-        f"metadata — a matching name/symbol is NOT proof of identity): "
-        f"{resolution.name or 'UNKNOWN'} / {resolution.symbol or 'UNKNOWN'}"
+    if degraded_mode and resolution.name is None:
+        lines.append(
+            "- Name / symbol: UNKNOWN — the CoinGecko token lookup "
+            "was unavailable in this check; no name or symbol is "
+            "asserted from on-chain data."
+        )
+    else:
+        lines.append(
+            "- Name / symbol (CoinGecko token endpoint, provider-supplied "
+            f"metadata — a matching name/symbol is NOT proof of identity): "
+            f"{resolution.name or 'UNKNOWN'} / {resolution.symbol or 'UNKNOWN'}"
+        )
+    decimals_from_solana = bool(
+        degraded_mode
+        and resolution.decimals is not None
+        and resolution.token_lookup_error is not None
+        and isinstance(solana_mint, dict)
+        and not solana_mint.get("error")
+        and solana_mint.get("decimals") == resolution.decimals
     )
-    lines.append(f"- Decimals: {resolution.decimals if resolution.decimals is not None else 'UNKNOWN'}")
+    lines.append(
+        "- Decimals: "
+        f"{resolution.decimals if resolution.decimals is not None else 'UNKNOWN'}"
+        + (" (Solana RPC mint account)" if decimals_from_solana else "")
+    )
     lines.append(
         "- Identity confidence: "
         f"{resolution.confidence.value if resolution.confidence else 'UNKNOWN'}"
     )
+    if degraded_mode:
+        coverage = coingecko_coverage or {}
+        lines.append(
+            "- CoinGecko coverage: "
+            f"{coverage.get('status') or 'unavailable'} — "
+            f"{coverage.get('reason') or 'CoinGecko data was unavailable in this check.'} "
+            f"(observed at {coverage.get('observed_at') or generated_at})."
+        )
+        lines.append(
+            "- Identity source: independent Solana RPC (degraded "
+            "mode). The mint account was verified on-chain; pools "
+            "were discovered on-chain (see §2). No CoinGecko data "
+            "is presented as live."
+        )
     if solana_mint is not None:
         if solana_mint.get("error"):
             lines.append(
@@ -490,7 +593,43 @@ def build_report(
     # 2. Pool overview
     lines.append("## 2. Pool overview")
     lines.append("")
-    if resolution.pools_error:
+    if degraded_mode:
+        lines.append(
+            f"CoinGecko pool discovery FAILED: {resolution.pools_error}"
+        )
+        lines.append(
+            "The pools below were discovered independently via "
+            "Solana RPC `getProgramAccounts` (Raydium AMM V4 + "
+            "PumpSwap, base-mint memcmp) because CoinGecko was "
+            "unavailable. Only pools where this mint is the base "
+            "asset were searched, and pools on other programs were "
+            "not searched; absence from this list is not proof no "
+            "other pools exist."
+        )
+        if not resolution.pools:
+            lines.append(
+                "No pools were found on-chain for this mint "
+                "(Raydium AMM V4 + PumpSwap searched)."
+            )
+        else:
+            total = len(resolution.pools)
+            base_n = len(resolution.base_side_pools)
+            lines.append(
+                f"{total} pool(s) discovered on-chain. {base_n} "
+                f"{'is a pool' if base_n == 1 else 'are pools'} *of* "
+                "this token (base-side)."
+            )
+            lines.append("")
+            for pool in resolution.pools:
+                lines.append(
+                    f"- `{pool.address}` — {pool.name or 'unnamed'} — "
+                    f"program/launchpad: {pool.program} — "
+                    f"created: {pool.pool_created_at or 'UNKNOWN'} — "
+                    "identified via Solana RPC; not measured in this "
+                    "check (Route C needs CoinGecko trades, which "
+                    "were unavailable)"
+                )
+    elif resolution.pools_error:
         lines.append(f"Pool discovery FAILED: {resolution.pools_error}")
         lines.append(
             "An incomplete pool search is not proof no other pools "
@@ -554,6 +693,13 @@ def build_report(
     lines.append("")
     if not market_summaries:
         lines.append("No market summary was produced for this check.")
+    if degraded_mode:
+        lines.append(
+            "Market activity is UNKNOWN: CoinGecko was unavailable, "
+            "so no market summary exists and no market figure "
+            "(volume, price, FDV) is presented anywhere in this "
+            "report."
+        )
     for summary in market_summaries:
         lines.append(f"### Pool `{summary.pool}`")
         lines.append("")
@@ -635,6 +781,15 @@ def build_report(
     lines.append("")
     if not observations:
         lines.append("No liquidity measurement was performed in this check.")
+    if degraded_mode:
+        lines.append(
+            "No Route C measurement was performed: Route C needs "
+            "CoinGecko trades, which were unavailable. Current "
+            "vault balances for the discovered pools are in §5 — "
+            "current observations at the observation time, not "
+            "T-anchored liquidity measurements, and never a USD "
+            "value."
+        )
     for obs in observations:
         lines.append(f"### Pool `{obs.pool}`")
         lines.append("")
@@ -835,10 +990,56 @@ def build_report(
                 + (f"`{freeze_auth}`" if freeze_auth else "disabled (none)")
                 + "."
             )
+    if solana_pool_facts:
+        lines.append(
+            "- Pools discovered on-chain (Solana RPC "
+            "`getProgramAccounts`, Raydium AMM V4 + PumpSwap):"
+        )
+        for pool_fact in solana_pool_facts:
+            address = pool_fact.get("address") or "UNKNOWN"
+            dex = pool_fact.get("dex") or "unknown dex"
+            if pool_fact.get("vault_balances_verified"):
+                base_amount = pool_fact.get("base_vault_amount_raw")
+                quote_amount = pool_fact.get("quote_vault_amount_raw")
+                lines.append(
+                    f"- Pool `{address}` ({dex}): current vault "
+                    "balances (Solana RPC, observed "
+                    f"{pool_fact.get('vault_balances_observed_at') or 'UNKNOWN'}"
+                    ") — base vault "
+                    f"`{pool_fact.get('base_vault')}`: "
+                    + (
+                        f"{base_amount:,} raw units"
+                        if isinstance(base_amount, int)
+                        else "UNKNOWN"
+                    )
+                    + "; quote vault "
+                    f"`{pool_fact.get('quote_vault')}`: "
+                    + (
+                        f"{quote_amount:,} raw units"
+                        if isinstance(quote_amount, int)
+                        else "UNKNOWN"
+                    )
+                    + ". Vault mints verified against the pool "
+                    "account. Current balances only — not a "
+                    "T-anchored measurement, no USD value. "
+                    f"https://solscan.io/account/{address}"
+                )
+            elif pool_fact.get("vault_balance_error"):
+                lines.append(
+                    f"- Pool `{address}` ({dex}): current vault "
+                    "balances UNKNOWN — "
+                    f"{pool_fact['vault_balance_error']}."
+                )
+            else:
+                lines.append(
+                    f"- Pool `{address}` ({dex}): vault balances "
+                    "not read (bounded reads in this check)."
+                )
     if (
         not any(o.boundary_tx_hash for o in observations)
         and not walk_files
         and solana_mint is None
+        and not solana_pool_facts
     ):
         lines.append("No on-chain transaction evidence was produced.")
     lines.append("")
@@ -856,12 +1057,22 @@ def build_report(
                 else ""
             )
         )
-        findings.append(
-            "- UNKNOWN — token identity: the mint could not be resolved "
-            "to a single token with attested pools. Evidence: "
-            f"{unresolved_evidence}. Limitation: no downstream "
-            "conclusion is possible."
-        )
+        if degraded_mode:
+            findings.append(
+                "- UNKNOWN — token identity: the mint could not be "
+                "verified on-chain and CoinGecko was unavailable, "
+                "so the mint was not resolved to a single token "
+                "with attested pools. Evidence: "
+                f"{unresolved_evidence}. Limitation: no downstream "
+                "conclusion is possible."
+            )
+        else:
+            findings.append(
+                "- UNKNOWN — token identity: the mint could not be resolved "
+                "to a single token with attested pools. Evidence: "
+                f"{unresolved_evidence}. Limitation: no downstream "
+                "conclusion is possible."
+            )
     else:
         # F2: split the identity finding in two. What is VERIFIED is
         # that the mint address is the token's identity (the mint *is*
@@ -880,20 +1091,46 @@ def build_report(
                 else ""
             )
         )
-        findings.append(
-            "- VERIFIED — token identity (mint): the mint address is "
-            "the token's identity (the mint is the token), with "
-            f"{len(resolution.base_side_pools)} base-side pool(s) "
-            "returned by CoinGecko. Evidence: "
-            f"{identity_evidence}. Limitation: name/symbol matching "
-            "is not identity proof."
-        )
+        if degraded_mode:
+            findings.append(
+                "- VERIFIED — token identity (mint): the mint address is "
+                "the token's identity (the mint is the token), with "
+                f"{len(resolution.base_side_pools)} base-side pool(s) "
+                "discovered via independent Solana RPC (degraded "
+                "mode — CoinGecko unavailable). Evidence: Solana "
+                "pool-discovery record"
+                + (
+                    f" ({'; '.join(identity_evidence_refs)})"
+                    if identity_evidence_refs
+                    else ""
+                )
+                + ". Limitation: name/symbol matching is not "
+                "identity proof."
+            )
+        else:
+            findings.append(
+                "- VERIFIED — token identity (mint): the mint address is "
+                "the token's identity (the mint is the token), with "
+                f"{len(resolution.base_side_pools)} base-side pool(s) "
+                "returned by CoinGecko. Evidence: "
+                f"{identity_evidence}. Limitation: name/symbol matching "
+                "is not identity proof."
+            )
         findings.append(
             "- UNKNOWN — whether this mint is the original token or a "
             f"copycat: confidence {confidence}; it is capped at MEDIUM "
             "because no creation signature was available, so "
             "originality cannot be verified from the available "
             "evidence. No originality claim is made."
+        )
+    if degraded_mode:
+        coverage = coingecko_coverage or {}
+        findings.append(
+            "- UNKNOWN — CoinGecko market coverage: "
+            f"{coverage.get('reason') or 'CoinGecko data was unavailable in this check.'} "
+            "No market data is presented in this report; a later "
+            "investigation can complete this coverage when "
+            "CoinGecko is available."
         )
     if solana_mint is not None:
         if solana_mint.get("error"):
@@ -925,15 +1162,64 @@ def build_report(
             )
     if resolution.pools:
         measurable_n = len(resolution.measurable_candidates)
-        findings.append(
-            "- OBSERVED — pool set: "
-            f"{len(resolution.pools)} pool(s) discovered, of which "
-            f"{measurable_n} "
-            f"{'is a' if measurable_n == 1 else 'are'} D-19 "
-            "measurable candidates. Evidence: pool addresses listed "
-            "in §2. Limitation: the search is provider-bounded; an "
-            "incomplete search is not proof no other pools exist."
-        )
+        if degraded_mode:
+            findings.append(
+                "- OBSERVED — pool set (Solana RPC): "
+                f"{len(resolution.pools)} pool(s) discovered on-chain, "
+                f"of which {measurable_n} "
+                f"{'is a' if measurable_n == 1 else 'are'} D-19 "
+                "measurable candidates; none was measured in this "
+                "check (Route C needs CoinGecko trades). Evidence: "
+                "pool addresses listed in §2. Limitation: only "
+                "Raydium AMM V4 + PumpSwap were searched; pools on "
+                "other programs were not searched, and an "
+                "incomplete search is not proof no other pools exist."
+            )
+        else:
+            findings.append(
+                "- OBSERVED — pool set: "
+                f"{len(resolution.pools)} pool(s) discovered, of which "
+                f"{measurable_n} "
+                f"{'is a' if measurable_n == 1 else 'are'} D-19 "
+                "measurable candidates. Evidence: pool addresses listed "
+                "in §2. Limitation: the search is provider-bounded; an "
+                "incomplete search is not proof no other pools exist."
+            )
+    if degraded_mode:
+        for pool_fact in solana_pool_facts:
+            address = pool_fact.get("address") or "UNKNOWN"
+            if pool_fact.get("vault_balances_verified"):
+                base_amount = pool_fact.get("base_vault_amount_raw")
+                quote_amount = pool_fact.get("quote_vault_amount_raw")
+                findings.append(
+                    "- OBSERVED — current vault balances for "
+                    f"`{address}`: base "
+                    + (
+                        f"{base_amount:,} raw units"
+                        if isinstance(base_amount, int)
+                        else "UNKNOWN"
+                    )
+                    + ", quote "
+                    + (
+                        f"{quote_amount:,} raw units"
+                        if isinstance(quote_amount, int)
+                        else "UNKNOWN"
+                    )
+                    + f" (observed "
+                    f"{pool_fact.get('vault_balances_observed_at') or 'UNKNOWN'}"
+                    "). Evidence: Solana RPC vault token accounts, "
+                    "mints verified against the pool account. "
+                    "Limitation: current balances only — not a "
+                    "T-anchored liquidity measurement, and no USD "
+                    "value (no market price was available)."
+                )
+            elif pool_fact.get("vault_balance_error"):
+                findings.append(
+                    "- UNKNOWN — current vault balances for "
+                    f"`{address}`: the vault lookup failed "
+                    f"({pool_fact['vault_balance_error']}). No "
+                    "balance is reported for this pool."
+                )
     for obs in observations:
         if obs.error:
             findings.append(
@@ -986,7 +1272,11 @@ def build_report(
             "label": "UNKNOWN",
             "subject": "token identity",
             "text": (
-                "the mint could not be resolved to a single token "
+                "the mint could not be verified on-chain and "
+                "CoinGecko was unavailable, so the mint was not "
+                "resolved to a single token with attested pools."
+                if degraded_mode
+                else "the mint could not be resolved to a single token "
                 "with attested pools."
             ),
             # The artifact ref when a token→pools response was
@@ -1004,7 +1294,12 @@ def build_report(
             "text": (
                 "the mint address is the token's identity, with "
                 f"{len(resolution.base_side_pools)} base-side pool(s) "
-                "returned by CoinGecko."
+                + (
+                    "discovered via independent Solana RPC "
+                    "(degraded mode — CoinGecko unavailable)."
+                    if degraded_mode
+                    else "returned by CoinGecko."
+                )
             ),
             "evidence_refs": list(identity_evidence_refs),
             "limitation": "name/symbol matching is not identity proof.",
@@ -1028,6 +1323,20 @@ def build_report(
                 "because no creation signature was available, so "
                 "originality cannot be verified from the available "
                 "evidence. No originality claim is made."
+            ),
+            "evidence_refs": [],
+            "limitation": None,
+        })
+    if degraded_mode:
+        coverage = coingecko_coverage or {}
+        structured_findings.append({
+            "label": "UNKNOWN",
+            "subject": "CoinGecko market coverage",
+            "text": (
+                f"{coverage.get('reason') or 'CoinGecko data was unavailable in this check.'} "
+                "No market data is presented in this report; a later "
+                "investigation can complete this coverage when "
+                "CoinGecko is available."
             ),
             "evidence_refs": [],
             "limitation": None,
@@ -1075,20 +1384,87 @@ def build_report(
                 ),
             })
     if resolution.pools:
-        structured_findings.append({
-            "label": "OBSERVED",
-            "subject": "pool set",
-            "text": (
-                f"{len(resolution.pools)} pool(s) discovered, of which "
-                f"{len(resolution.measurable_candidates)} are D-19 "
-                "measurable candidates."
-            ),
-            "evidence_refs": [p.address for p in resolution.pools],
-            "limitation": (
-                "the search is provider-bounded; an incomplete search "
-                "is not proof no other pools exist."
-            ),
-        })
+        if degraded_mode:
+            structured_findings.append({
+                "label": "OBSERVED",
+                "subject": "pool set (Solana RPC)",
+                "text": (
+                    f"{len(resolution.pools)} pool(s) discovered "
+                    "on-chain, of which "
+                    f"{len(resolution.measurable_candidates)} are D-19 "
+                    "measurable candidates; none was measured in "
+                    "this check (Route C needs CoinGecko trades)."
+                ),
+                "evidence_refs": [p.address for p in resolution.pools],
+                "limitation": (
+                    "only Raydium AMM V4 + PumpSwap were searched; "
+                    "pools on other programs were not searched, and "
+                    "an incomplete search is not proof no other "
+                    "pools exist."
+                ),
+            })
+        else:
+            structured_findings.append({
+                "label": "OBSERVED",
+                "subject": "pool set",
+                "text": (
+                    f"{len(resolution.pools)} pool(s) discovered, of which "
+                    f"{len(resolution.measurable_candidates)} are D-19 "
+                    "measurable candidates."
+                ),
+                "evidence_refs": [p.address for p in resolution.pools],
+                "limitation": (
+                    "the search is provider-bounded; an incomplete search "
+                    "is not proof no other pools exist."
+                ),
+            })
+    if degraded_mode:
+        for pool_fact in solana_pool_facts:
+            address = pool_fact.get("address") or "UNKNOWN"
+            if pool_fact.get("vault_balances_verified"):
+                base_amount = pool_fact.get("base_vault_amount_raw")
+                quote_amount = pool_fact.get("quote_vault_amount_raw")
+                structured_findings.append({
+                    "label": "OBSERVED",
+                    "subject": f"current vault balances for {address}",
+                    "text": (
+                        "base "
+                        + (
+                            f"{base_amount:,} raw units"
+                            if isinstance(base_amount, int)
+                            else "UNKNOWN"
+                        )
+                        + ", quote "
+                        + (
+                            f"{quote_amount:,} raw units"
+                            if isinstance(quote_amount, int)
+                            else "UNKNOWN"
+                        )
+                        + f" (observed "
+                        f"{pool_fact.get('vault_balances_observed_at') or 'UNKNOWN'}"
+                        ")."
+                    ),
+                    "evidence_refs": [
+                        f"Solana RPC vault token accounts for {address}"
+                    ],
+                    "limitation": (
+                        "current balances only — not a T-anchored "
+                        "liquidity measurement, and no USD value (no "
+                        "market price was available)."
+                    ),
+                })
+            elif pool_fact.get("vault_balance_error"):
+                structured_findings.append({
+                    "label": "UNKNOWN",
+                    "subject": f"current vault balances for {address}",
+                    "text": (
+                        "the vault lookup failed "
+                        f"({pool_fact['vault_balance_error']}). No "
+                        "balance is reported for this pool."
+                    ),
+                    "evidence_refs": [],
+                    "limitation": None,
+                })
     for obs in observations:
         if obs.error:
             structured_findings.append({
@@ -1151,7 +1527,28 @@ def build_report(
     measured_n = len([o for o in observations if o.error is None])
     unmeasured_n = len(resolution.pools) - measured_n
     specifics: list[str] = []
-    if resolution.pools_error:
+    if degraded_mode:
+        coverage = coingecko_coverage or {}
+        specifics.append(
+            "- CoinGecko data was unavailable in this check "
+            f"({coverage.get('kind') or 'unknown'}): "
+            f"{coverage.get('reason') or 'no CoinGecko data was available.'} "
+            "Identity and pools were established from independent "
+            "Solana evidence instead (see §1/§2/§5); no market "
+            "intelligence is claimed. "
+            f"{coverage.get('recovery') or ''}"
+        )
+        specifics.append(
+            "- Only Raydium AMM V4 + PumpSwap pools were searched "
+            "on-chain. Pools on other programs were not searched; "
+            "absence from §2 is not proof no other pools exist."
+        )
+        specifics.append(
+            "- Vault balances in §5 are current observations at "
+            "the observation time, not T-anchored liquidity "
+            "measurements, and carry no USD value."
+        )
+    elif resolution.pools_error:
         specifics.append(
             "- CoinGecko data was unavailable in this check: token "
             "identity, pool discovery and market intelligence could "
@@ -1252,6 +1649,13 @@ def build_report(
     lines.append("## 9. Suggested next investigations")
     lines.append("")
     next_steps: list[str] = []
+    if degraded_mode:
+        next_steps.append(
+            "- Re-run this investigation when CoinGecko is available "
+            "to complete market coverage (identity, pool discovery, "
+            "market summary and Route C measurement). Blocker: "
+            "CoinGecko was unavailable in this check (see §7)."
+        )
     if "UNKNOWN" in (resolution.launchpad_note or ""):
         next_steps.append(
             "- Establish an attested migration link (slot + signature) "
@@ -1310,12 +1714,16 @@ def build_report(
     # Telegram reports, API responses and MCP outputs.
     has_coingecko_data = (
         bool(market_summaries)
-        or bool(resolution.pools)
         or resolution.name is not None
+        or (
+            bool(resolution.pools)
+            and resolution.pools_source == "coingecko"
+        )
     )
     has_solana_evidence = (
         bool(observations)
         or bool(evidence_entries)
+        or bool(solana_pool_facts)
         or bool(solana_mint and not solana_mint.get("error"))
     )
     lines.append("---")
@@ -1360,6 +1768,9 @@ def build_report(
             ),
         },
         "solana_mint": solana_mint,
+        "degraded_mode": degraded_mode,
+        "coingecko_coverage": coingecko_coverage,
+        "solana_pools": solana_pool_facts,
         "sections": [
             "1. Token identity",
             "2. Pool overview",

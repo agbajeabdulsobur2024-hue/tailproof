@@ -37,8 +37,13 @@ from pathlib import Path
 
 from .experiments.eligibility import save_boundary_trade
 from .experiments.evidence import EvidenceStore
-from .identity.lineage import validate_mint_address
+from .identity.lineage import (
+    Confidence,
+    TokenRecord,
+    validate_mint_address,
+)
 from .identity.resolve import TokenResolution, resolve_token
+from .identity.solana_resolve import build_degraded_resolution
 from .liquidity.classifications import attach_classification
 from .liquidity.route_c import (
     PUMPSWAP_PROGRAM_ID,
@@ -50,6 +55,12 @@ from .market import MarketSummary, summarize_pool_market
 from .providers.coingecko.client import CoinGeckoClient
 from .providers.coingecko.errors import CoinGeckoError
 from .providers.solana_rpc.client import SolanaRpcClient
+from .providers.solana_rpc.pools import (
+    MAX_VAULT_BALANCE_POOLS,
+    SolanaPoolDiscovery,
+    collect_pool_vault_balances,
+    discover_pools_for_mint,
+)
 from .report import CheckReport, LiquidityObservation, build_report
 
 __all__ = [
@@ -193,6 +204,246 @@ def _store_identity_artifact(
     raise RuntimeError("unreachable")
 
 
+def _store_solana_discovery_artifact(
+    store: EvidenceStore, mint: str, discovery: SolanaPoolDiscovery,
+) -> dict:
+    """Persist the on-chain pool-discovery record (WS7 gap 46).
+
+    The normalised discovery that was actually fetched — program
+    ids, memcmp method, pool records as parsed, per-program
+    errors, vault-balance facts — stored write-once so the
+    degraded identity finding carries a real artifact reference
+    (the WS3 §7.1 pattern, for the Solana source). Zero new live
+    calls: the discovery was already performed. Returns the
+    entry dict (filename, sha256, timestamp).
+    """
+    payload = json.dumps(discovery.to_dict(), indent=2, sort_keys=True).encode()
+    for attempt in range(2):
+        try:
+            entry = store.store(
+                payload,
+                label=f"solana-pools-{mint[:8]}",
+                suffix=".json",
+                note=(
+                    "Solana RPC pool discovery for mint "
+                    f"{mint} (getProgramAccounts, Raydium AMM V4 + "
+                    "PumpSwap, base-mint memcmp)"
+                ),
+            )
+            return entry.as_dict()
+        except FileExistsError:
+            if attempt == 1:
+                raise
+            time.sleep(1.1)
+    raise RuntimeError("unreachable")
+
+
+def _coingecko_coverage(resolution: TokenResolution) -> dict:
+    """Degraded-mode CoinGecko coverage record for the report.
+
+    States exactly what is missing and why, when it was
+    observed, and how it recovers: a later investigation
+    re-attempts CoinGecko normally. Recovery is across
+    investigations, never inside one run — a budget block must
+    never be re-tried in the same run, and a transient failure
+    has already exhausted the transport's bounded retries.
+    """
+    kind = resolution.pools_error_kind or "unknown"
+    status = "blocked" if kind == "budget_blocked" else "unavailable"
+    if kind == "budget_blocked":
+        reason = (
+            "CoinGecko spend was refused by the budget breaker "
+            "before this run (usage unknown or at/above 90% of the "
+            "monthly allowance); no CoinGecko call was made."
+        )
+    elif kind == "rate_limited":
+        reason = (
+            "CoinGecko rate-limited the request (HTTP 429); the "
+            "client's bounded retries were exhausted."
+        )
+    elif kind == "server_error":
+        reason = "CoinGecko returned a server error (HTTP 5xx)."
+    elif kind == "transport_error":
+        reason = (
+            "CoinGecko could not be reached (network failure or "
+            "timeout); the client's bounded retries were exhausted."
+        )
+    elif kind == "auth_error":
+        reason = (
+            "CoinGecko rejected the request (HTTP 401/403 — key or "
+            "plan error)."
+        )
+    elif kind == "not_found":
+        reason = "CoinGecko returned no data for this mint (HTTP 404)."
+    else:
+        reason = (
+            "CoinGecko pool discovery failed for this mint "
+            f"(failure kind: {kind})."
+        )
+    return {
+        "status": status,
+        "kind": kind,
+        "reason": reason,
+        "observed_at": datetime.now(timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        ),
+        "recovery": (
+            "Re-run this investigation when CoinGecko is available: "
+            "a later run re-attempts CoinGecko normally and can "
+            "complete identity, pool discovery, market coverage "
+            "and Route C measurement. This report's Solana findings "
+            "stand on their own evidence and are not invalidated "
+            "by the missing market data."
+        ),
+    }
+
+
+def _run_degraded_investigation(
+    mint: str,
+    *,
+    rpc,
+    store: EvidenceStore,
+    resolution: TokenResolution,
+    pool: str | None,
+    coingecko_block_reason: str | None,
+    progress=None,
+) -> CheckOutcome:
+    """Full degraded-mode investigation (WS7 gap 46).
+
+    CoinGecko could not establish pools (``resolution`` carries
+    the failure) or was never called (budget block). The
+    investigation proceeds on independent Solana evidence:
+
+    1. on-chain mint facts (supply, decimals, authorities);
+    2. pool discovery from the Solana RPC (Raydium AMM V4 +
+       PumpSwap, base-mint memcmp);
+    3. current vault balances for the discovered base-side pools
+       (bounded reads, verified against the pool accounts).
+
+    No CoinGecko call is made here, and no market summary or
+    Route C measurement is attempted — both need CoinGecko
+    trades. The report marks CoinGecko coverage unavailable /
+    blocked explicitly, carries the recovery note, and its
+    verdict stays INSUFFICIENT EVIDENCE: no risk conclusion is
+    drawn from a degraded run.
+
+    When the RPC cannot do pool discovery at all (no
+    ``get_program_accounts`` — e.g. the WS4-era stubs), the
+    legacy mint-facts path is preserved exactly: a
+    ``could_not_run`` outcome with the on-chain mint facts and
+    no invented pools.
+
+    Status: ``"completed"`` when the on-chain mint was verified
+    (the investigation ran and produced findings); otherwise
+    ``"could_not_run"``. A caller-input error (unknown requested
+    pool) raises ValueError before anything is stored.
+    """
+    def _say(message: str) -> None:
+        if callable(progress):
+            progress(message)
+
+    errors: list[str] = [resolution.pools_error or "Pool discovery failed"]
+    evidence_entries: list[dict] = []
+    identity_evidence_refs: list[str] = []
+
+    _say("CoinGecko unavailable — continuing on Solana evidence")
+    solana_mint = _collect_solana_mint_evidence(rpc, mint)
+    if not callable(getattr(rpc, "get_program_accounts", None)):
+        # Legacy WS4 path (founder decision 4): the RPC cannot
+        # discover pools, so only the on-chain mint facts are
+        # collected. The report still records the CoinGecko
+        # failure and claims no market intelligence from them.
+        _say("Solana pool discovery is not available from this RPC client")
+        report = build_report(
+            resolution=resolution, market_summaries=[],
+            observations=[], evidence_entries=[],
+            errors=errors,
+            solana_mint=solana_mint,
+            identity_evidence_refs=identity_evidence_refs,
+        )
+        entries = store_report(store, mint, report)
+        return CheckOutcome(
+            mint=mint, status="could_not_run", exit_code=2,
+            resolution=resolution, errors=errors,
+            report=report, report_entries=entries,
+        )
+
+    discovery = discover_pools_for_mint(rpc, mint)
+    for program, error in discovery.errors.items():
+        errors.append(f"Solana {program} pool discovery: {error}")
+    _say(
+        f"Solana pool discovery: {len(discovery.pools)} pool(s) "
+        f"({', '.join(sorted({p.dex for p in discovery.pools})) or 'none'})"
+    )
+    degraded = build_degraded_resolution(
+        mint=mint,
+        coingecko_resolution=resolution,
+        solana_mint=solana_mint,
+        discovery=discovery,
+        coingecko_block_reason=coingecko_block_reason,
+    )
+    # Caller-input error (unknown requested pool) raises before
+    # anything is stored, mirroring the normal path.
+    if pool is not None:
+        selected = next(
+            (p for p in degraded.base_side_pools if p.address == pool),
+            None,
+        )
+        if selected is None:
+            raise ValueError(
+                f"pool {pool} is not a discovered base-side pool for "
+                f"mint {mint}; refusing to measure an undiscovered pool"
+            )
+    base_side = [p for p in discovery.pools if p.base_mint == mint]
+    collect_pool_vault_balances(rpc, base_side)
+    discovery.vault_balance_pools_read = sum(
+        1 for p in base_side
+        if p.vault_balances_observed_at is not None
+    )
+    discovery.vault_balance_pools_skipped = max(
+        0, len(base_side) - MAX_VAULT_BALANCE_POOLS
+    )
+    _say(
+        f"vault balances read for {discovery.vault_balance_pools_read} "
+        f"pool(s)"
+    )
+    artifact = _store_solana_discovery_artifact(store, mint, discovery)
+    evidence_entries.append(artifact)
+    identity_evidence_refs = [
+        f"evidence {artifact['filename']} sha256 {artifact['sha256']}"
+    ]
+    coverage = _coingecko_coverage(degraded)
+    report = build_report(
+        resolution=degraded,
+        market_summaries=[],
+        observations=[],
+        evidence_entries=evidence_entries,
+        errors=errors,
+        solana_mint=solana_mint,
+        solana_pool_facts=[p.to_dict() for p in discovery.pools],
+        degraded_mode=True,
+        coingecko_coverage=coverage,
+        identity_evidence_refs=identity_evidence_refs,
+    )
+    entries = store_report(store, mint, report)
+    mint_verified = bool(
+        isinstance(solana_mint, dict) and not solana_mint.get("error")
+    )
+    if mint_verified:
+        return CheckOutcome(
+            mint=mint, status="completed", exit_code=0,
+            resolution=degraded, errors=errors,
+            evidence_entries=evidence_entries,
+            report=report, report_entries=entries,
+        )
+    return CheckOutcome(
+        mint=mint, status="could_not_run", exit_code=2,
+        resolution=degraded, errors=errors,
+        evidence_entries=evidence_entries,
+        report=report, report_entries=entries,
+    )
+
+
 def store_report(
     store: EvidenceStore, mint: str, report: CheckReport
 ) -> tuple[dict, dict]:
@@ -252,12 +503,13 @@ class CheckOutcome:
 def check_mint(
     mint: str,
     *,
-    coingecko: CoinGeckoClient,
+    coingecko: CoinGeckoClient | None = None,
     rpc: SolanaRpcClient,
     store: EvidenceStore,
     pool: str | None = None,
     progress: object = None,
     market_checkpoint_dir: str | Path | None = None,
+    coingecko_block_reason: str | None = None,
 ) -> CheckOutcome:
     """Run one full mint check through the shared engine.
 
@@ -273,6 +525,15 @@ def check_mint(
     across checks instead of re-fetching the first pages every
     time. Unset (the default) keeps the original single-shot
     page-capped fetch.
+
+    ``coingecko`` may be None: the budget breaker refused the
+    CoinGecko spend before the run, so no CoinGecko client
+    exists for this run and no CoinGecko call is possible. The
+    investigation then runs in degraded mode on Solana evidence
+    (WS7 gap 46) with ``coingecko_block_reason`` recorded as
+    the coverage reason. The same degraded path runs when a
+    provided CoinGecko client fails pool discovery (outage,
+    rate limit, timeout, auth/plan error).
     """
     mint = validate_mint_address(mint)
 
@@ -289,6 +550,35 @@ def check_mint(
     identity_evidence_refs: list[str] = []
 
     _say(f"Resolving identity and discovering pools for {mint}")
+    if coingecko is None:
+        # CoinGecko blocked before the run (budget breaker): no
+        # CoinGecko call is possible in this run. The
+        # investigation proceeds in degraded mode on Solana
+        # evidence (WS7 gap 46) — never a failed record with no
+        # report while Solana work remains available.
+        _say("CoinGecko blocked for this run — degraded mode")
+        resolution = TokenResolution(
+            mint=mint,
+            name=None,
+            symbol=None,
+            decimals=None,
+            record=TokenRecord(mint=mint, pools=[]),
+            token_lookup_error=(
+                "CoinGecko unavailable: "
+                f"{coingecko_block_reason or 'budget block'}"
+            ),
+            token_error_kind="budget_blocked",
+            pools_error="Pool discovery failed",
+            pools_error_kind="budget_blocked",
+            pools_source="none",
+            pools_complete=False,
+        )
+        resolution.record.confidence = Confidence.UNRESOLVED
+        return _run_degraded_investigation(
+            mint, rpc=rpc, store=store, resolution=resolution,
+            pool=pool, coingecko_block_reason=coingecko_block_reason,
+            progress=progress,
+        )
     resolution = resolve_token(mint, coingecko)
     _say(
         f"identity confidence: {resolution.confidence.value}; "
@@ -298,24 +588,17 @@ def check_mint(
     )
     if resolution.pools_error:
         _say(f"POOL DISCOVERY FAILED: {resolution.pools_error}")
-        # Solana continuation (founder decision 4,
-        # FD-2026-12-04-05): CoinGecko could not establish pools,
-        # so collect the independent on-chain mint facts the RPC
-        # can verify. The report still records the CoinGecko
-        # failure and claims no market intelligence from it.
-        solana_mint = _collect_solana_mint_evidence(rpc, mint)
-        report = build_report(
-            resolution=resolution, market_summaries=[],
-            observations=[], evidence_entries=[],
-            errors=[resolution.pools_error],
-            solana_mint=solana_mint,
-            identity_evidence_refs=identity_evidence_refs,
-        )
-        entries = store_report(store, mint, report)
-        return CheckOutcome(
-            mint=mint, status="could_not_run", exit_code=2,
-            resolution=resolution, errors=[resolution.pools_error],
-            report=report, report_entries=entries,
+        # Degraded mode (WS7 gap 46): CoinGecko could not
+        # establish pools, so the investigation continues on
+        # independent Solana evidence — identity, pool discovery
+        # and current vault facts from the RPC — instead of
+        # stopping at the WS4 mint-facts report. The report
+        # still records the CoinGecko failure and claims no
+        # market intelligence from the Solana facts.
+        return _run_degraded_investigation(
+            mint, rpc=rpc, store=store, resolution=resolution,
+            pool=pool, coingecko_block_reason=None,
+            progress=progress,
         )
 
     # -- pool selection ---------------------------------------------------

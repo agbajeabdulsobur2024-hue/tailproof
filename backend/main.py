@@ -444,6 +444,7 @@ def create_app(
     config: BackendConfig | None = None,
     store=None,
     engine_runner=None,
+    degraded_runner=None,
     task_service=None,
     agent_runtime=None,
     monitor_service=None,
@@ -455,6 +456,18 @@ def create_app(
     engine and returns its record fields (status ``completed`` plus
     verdict/report/evidence, or raises). The default wraps
     :func:`backend.engine.run_investigation`.
+
+    ``degraded_runner(mint, pool, reason)`` runs one investigation
+    with CoinGecko blocked (WS7 gap 46) and is invoked by the
+    starter when the budget breaker refuses the CoinGecko spend.
+    The default wraps :func:`backend.engine.run_investigation`
+    with ``coingecko_blocked=True`` — but only when no
+    ``engine_runner`` was injected: an injected runner is a test
+    harness, and the harness opts into degraded simulation
+    explicitly by passing ``degraded_runner`` (with no degraded
+    runner, a refusal keeps the legacy terminal-``failed``
+    record). Production (no injected runner) always gets the
+    real degraded runner.
 
     ``task_service`` / ``agent_runtime`` / ``monitor_service`` /
     ``public_services`` are injectable for tests; the defaults build
@@ -535,6 +548,18 @@ def create_app(
     recover_tasks(store)
     runner = engine_runner or (lambda mint, pool: run_investigation(
         mint, pool, config))
+    # Degraded mode (WS7 gap 46): the production default runs a
+    # budget-refused investigation on Solana evidence. An injected
+    # engine_runner is a test harness — it opts into degraded
+    # simulation explicitly via degraded_runner (see docstring).
+    if degraded_runner is None and engine_runner is None:
+        degraded_runner = (
+            lambda mint, pool, reason: run_investigation(
+                mint, pool, config,
+                coingecko_blocked=True,
+                coingecko_block_reason=reason,
+            )
+        )
     app = FastAPI(title="Tailproof API", version=__version__)
 
     app.add_middleware(
@@ -581,6 +606,7 @@ def create_app(
         on_completed=lambda record, source: (
             _on_investigation_completed(store, record, source)
         ),
+        degraded_runner=degraded_runner,
     )
 
     # Entry-point sources: the starter's default source is
@@ -673,6 +699,13 @@ def create_app(
             "queue": _queue_status(store),
             "public_api": public_api,
             "monitoring": monitoring,
+            # WS7 gap 46: whether a budget-refused investigation
+            # degrades to a Solana-only run instead of failing.
+            # True exactly when the starter was wired with a
+            # degraded runner (production default; see
+            # create_app). The Telegram worker reads this flag to
+            # decide whether a budget refusal may proceed degraded.
+            "degraded_investigations": degraded_runner is not None,
         }
 
     @app.post("/api/investigate", status_code=202)

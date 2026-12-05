@@ -467,6 +467,13 @@ def main(argv: list[str] | None = None) -> int:
         store,
         lambda mint, pool: run_investigation(mint, pool, config),
         config,
+        # Degraded mode (WS7 gap 46): a budget refusal runs the
+        # investigation on Solana evidence instead of failing it.
+        degraded_runner=lambda mint, pool, reason: run_investigation(
+            mint, pool, config,
+            coingecko_blocked=True,
+            coingecko_block_reason=reason,
+        ),
     )
     task_service = TaskService(store)
     runtime = build_runtime(task_service, store, runner)
