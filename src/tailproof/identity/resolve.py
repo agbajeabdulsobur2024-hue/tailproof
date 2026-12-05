@@ -44,7 +44,17 @@ from ..providers.coingecko.client import (
     TokenPool,
     TokenPoolsResult,
 )
-from ..providers.coingecko.errors import CoinGeckoError
+from ..providers.coingecko.errors import (
+    AuthError,
+    BadRequestError,
+    CoinGeckoError,
+    MissingDataError,
+    NotFoundError,
+    RateLimitError,
+    ServerError,
+    TransportError,
+    TruncatedError,
+)
 from .lineage import (
     Confidence,
     PoolRecord,
@@ -57,6 +67,7 @@ __all__ = [
     "DiscoveredPool",
     "TokenResolution",
     "LAUNCHLAB_LINEAGE_UNKNOWN",
+    "failure_kind",
     "program_label",
     "is_measurable_candidate",
     "resolve_token",
@@ -196,6 +207,41 @@ class DiscoveredPool:
         }
 
 
+def failure_kind(exc: BaseException) -> str:
+    """Spec §11.4 failure kind for a CoinGecko exception.
+
+    The kind (never the raw exception) is what the report and
+    degraded-mode coverage carry: it decides whether a failure
+    was a rate limit, an outage, an auth/plan error, a timeout,
+    or something unclassified — and it is what a later
+    investigation uses to say whether CoinGecko is worth
+    re-attempting. ``budget_blocked`` is set by callers that
+    never called CoinGecko at all (the breaker refused the
+    spend); it is never inferred from an exception here.
+    """
+    if isinstance(exc, RateLimitError):
+        return "rate_limited"
+    if isinstance(exc, ServerError):
+        return "server_error"
+    if isinstance(exc, TransportError):
+        return "transport_error"
+    if isinstance(exc, AuthError):
+        return "auth_error"
+    if isinstance(exc, NotFoundError):
+        return "not_found"
+    if isinstance(exc, BadRequestError):
+        return "bad_request"
+    if isinstance(exc, TruncatedError):
+        return "truncated"
+    if isinstance(exc, MissingDataError):
+        return "missing_data"
+    if isinstance(exc, CoinGeckoError):
+        return "unknown"
+    if isinstance(exc, ValueError):
+        return "invalid_request"
+    return "unknown"
+
+
 @dataclass
 class TokenResolution:
     """Everything one mint lookup established (and what it did not)."""
@@ -211,6 +257,19 @@ class TokenResolution:
     token_lookup_error: str | None = None
     pools_error: str | None = None
     pools_complete: bool = True
+    # Spec §11.4 failure kinds for the two lookups (see
+    # :func:`failure_kind`). ``"budget_blocked"`` means CoinGecko
+    # was never called for this resolution — the breaker refused
+    # the spend before the run. None when the lookup succeeded.
+    token_error_kind: str | None = None
+    pools_error_kind: str | None = None
+    # Which source the pool list came from: "coingecko" (the
+    # normal path), "solana" (degraded mode — pools discovered
+    # on-chain, see identity/solana_resolve.py), or "none" (no
+    # pools were established from any source). The report's
+    # attribution footer keys off this: Solana-discovered pools
+    # are never presented as CoinGecko data.
+    pools_source: str = "coingecko"
     # Pages the provider returned while discovering pools (None when
     # discovery failed before any page). The client computes it; the
     # resolver used to drop it, so coverage could only be stated in
@@ -285,7 +344,10 @@ class TokenResolution:
             "launchpad_hint": self.launchpad_hint,
             "launchpad_note": self.launchpad_note,
             "token_lookup_error": self.token_lookup_error,
+            "token_error_kind": self.token_error_kind,
             "pools_error": self.pools_error,
+            "pools_error_kind": self.pools_error_kind,
+            "pools_source": self.pools_source,
             "pools_complete": self.pools_complete,
         }
 
@@ -336,6 +398,7 @@ def resolve_token(
     decimals: int | None = None
     launchpad_hint: dict | None = None
     token_error: str | None = None
+    token_error_kind: str | None = None
     try:
         attrs = client.get_token(network, mint)
         name = attrs.get("name")
@@ -346,9 +409,11 @@ def resolve_token(
         launchpad_hint = dict(hint) if isinstance(hint, dict) else None
     except (CoinGeckoError, ValueError) as exc:
         token_error = f"token lookup failed: {exc}"
+        token_error_kind = failure_kind(exc)
 
     pools: list[DiscoveredPool] = []
     pools_error: str | None = None
+    pools_error_kind: str | None = None
     pools_complete = True
     pages_fetched: int | None = None
     pools_response: dict | None = None
@@ -389,6 +454,7 @@ def resolve_token(
             "pool discovery failed for mint %s: %s", mint, exc,
         )
         pools_error = POOL_DISCOVERY_FAILED
+        pools_error_kind = failure_kind(exc)
         pools_complete = False
 
     pool_records = [
@@ -416,7 +482,9 @@ def resolve_token(
         pools=pools,
         launchpad_hint=launchpad_hint,
         token_lookup_error=token_error,
+        token_error_kind=token_error_kind,
         pools_error=pools_error,
+        pools_error_kind=pools_error_kind,
         pools_complete=pools_complete,
         pages_fetched=pages_fetched,
         pools_response=pools_response,

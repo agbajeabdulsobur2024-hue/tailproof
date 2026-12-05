@@ -342,6 +342,9 @@ def run_investigation(
     mint: str,
     pool: str | None,
     config: BackendConfig,
+    *,
+    coingecko_blocked: bool = False,
+    coingecko_block_reason: str | None = None,
 ) -> dict:
     """Run one investigation through the shared engine.
 
@@ -357,12 +360,19 @@ def run_investigation(
     1, revised 4 Dec 2026, FD-2026-12-04-05): there is no freeze
     guard. Budget enforcement is the circuit breaker, applied by
     the caller before invoking the engine.
+
+    ``coingecko_blocked`` (WS7 gap 46) is the degraded-mode entry
+    point: the caller (the investigation starter, on a budget
+    refusal) has already established that no CoinGecko spend is
+    allowed for this run. No CoinGecko client is built at all —
+    the run cannot spend a call it does not have — and the
+    engine runs :func:`tailproof.service.check_mint` with
+    ``coingecko=None`` so the investigation proceeds on Solana
+    evidence. ``coingecko_calls_this_run`` is 0 by construction.
     """
     cfg = load_config()
-    cg = build_client(accounting_path=config.accounting_path)
     rpc = SolanaRpcClient(cfg.solana_rpc_url)
     store = EvidenceStore(config.evidence_dir)
-    before = cg.usage_summary()["total_calls"]
     def _progress(message: str) -> None:
         # Stage lines for the server log. The engine emits no stage
         # logging of its own, and the backend previously passed no
@@ -382,12 +392,27 @@ def run_investigation(
     # and complete across checks. They are mutable working state,
     # not write-once evidence — the EvidenceStore never manages
     # them.
-    outcome = check_mint(
-        mint, coingecko=cg, rpc=rpc, store=store, pool=pool,
-        market_checkpoint_dir=config.evidence_dir.parent / "checkpoints",
-        progress=_progress,
-    )
-    calls_this_run = cg.usage_summary()["total_calls"] - before
+    if coingecko_blocked:
+        # Degraded mode (WS7 gap 46): no CoinGecko client is
+        # built, so this run cannot make a CoinGecko call.
+        outcome = check_mint(
+            mint, coingecko=None, rpc=rpc, store=store, pool=pool,
+            market_checkpoint_dir=(
+                config.evidence_dir.parent / "checkpoints"
+            ),
+            progress=_progress,
+            coingecko_block_reason=coingecko_block_reason,
+        )
+        calls_this_run = 0
+    else:
+        cg = build_client(accounting_path=config.accounting_path)
+        before = cg.usage_summary()["total_calls"]
+        outcome = check_mint(
+            mint, coingecko=cg, rpc=rpc, store=store, pool=pool,
+            market_checkpoint_dir=config.evidence_dir.parent / "checkpoints",
+            progress=_progress,
+        )
+        calls_this_run = cg.usage_summary()["total_calls"] - before
     report = outcome.report
     assert report is not None  # the engine always stores a report
     selected = outcome.selected_pool
@@ -417,5 +442,7 @@ def run_investigation(
             else []
         ),
         "coingecko_calls_this_run": calls_this_run,
+        "degraded_mode": coingecko_blocked,
+        "coingecko_block_reason": coingecko_block_reason,
         "error": None,
     }

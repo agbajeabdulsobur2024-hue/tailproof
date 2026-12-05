@@ -15,6 +15,15 @@ decimals, mint/freeze authority) via ``getAccountInfo``, used when
 CoinGecko cannot establish pools. It complements CoinGecko; it
 does not replace it — no pool discovery or market intelligence
 comes from this path.
+
+Degraded-mode pool discovery (WS7 gap 46) adds
+``get_program_accounts``: Raydium AMM V4 and PumpSwap pools are
+found on-chain by program id + base-mint memcmp (see
+``tailproof.providers.solana_rpc.pools``), with vault balances
+read from the vault token accounts. Pool discovery from the
+public RPC is the independent source when CoinGecko is
+unavailable; it covers only those two programs, never claims
+completeness, and never substitutes for CoinGecko market data.
 """
 
 from __future__ import annotations
@@ -53,6 +62,45 @@ def base58_encode(data: bytes) -> str:
         num, rem = divmod(num, 58)
         chars.append(_BASE58_ALPHABET[rem])
     return "1" * leading + "".join(reversed(chars))
+
+
+def base58_decode(data: str) -> bytes:
+    """Decode a base58 string (Bitcoin alphabet) to raw bytes."""
+    if not data:
+        return b""
+    leading = len(data) - len(data.lstrip("1"))
+    num = 0
+    for char in data:
+        digit = _BASE58_ALPHABET.find(char)
+        if digit < 0:
+            raise ValueError(f"not base58: {data!r}")
+        num = num * 58 + digit
+    raw = num.to_bytes((num.bit_length() + 7) // 8, "big") if num else b""
+    return b"\x00" * leading + raw
+
+
+def parse_spl_token_account(data: bytes) -> dict:
+    """Parse an SPL Token / Token-2022 token account (165 bytes).
+
+    Layout: mint pubkey (0..32), owner pubkey (32..64), amount
+    u64 LE (64..72), then delegate/state fields. Only the first
+    72 bytes are read here; the account must be at least 165
+    bytes (the full Token account size) so a truncated or
+    non-account blob is never parsed as a balance.
+
+    Returns ``{"mint", "owner", "amount"}`` with pubkeys base58
+    and ``amount`` in raw token units. Raises ValueError when
+    the data is not a token account.
+    """
+    if len(data) < 165:
+        raise ValueError(
+            f"token account data is {len(data)} bytes, expected >= 165"
+        )
+    return {
+        "mint": base58_encode(data[0:32]),
+        "owner": base58_encode(data[32:64]),
+        "amount": struct.unpack_from("<Q", data, 64)[0],
+    }
 
 
 def parse_spl_mint_account(data: bytes) -> dict:
@@ -248,6 +296,35 @@ class SolanaRpcClient:
             )
         logger.info("getTransaction ok signature=%s slot=%s",
                     signature[:12], result.get("slot"))
+        return result
+
+    def get_program_accounts(
+        self, program_id: str, filters: list | None = None
+    ) -> list:
+        """``getProgramAccounts`` for one program id.
+
+        Returns the raw ``result`` list (``{"pubkey", "account"}``
+        items) or ``[]`` when the program owns no matching
+        account. ``filters`` are passed through verbatim
+        (``dataSize`` / ``memcmp``). Transport/RPC errors
+        propagate — the caller records the failure per program.
+        Used by degraded-mode pool discovery (WS7 gap 46): the
+        public endpoint rate-limits this method, so callers must
+        treat a failure as "pool discovery for this program is
+        UNKNOWN", never as "no pools exist".
+        """
+        params: list = [program_id]
+        if filters:
+            params.append({"encoding": "base64", "filters": filters})
+        else:
+            params.append({"encoding": "base64"})
+        result = self.call("getProgramAccounts", params)
+        if result is None:
+            return []
+        if not isinstance(result, list):
+            raise SolanaRpcError(
+                "getProgramAccounts returned a non-list result"
+            )
         return result
 
     def get_account_info(self, address: str) -> dict | None:
