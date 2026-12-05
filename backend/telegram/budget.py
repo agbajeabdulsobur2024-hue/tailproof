@@ -320,6 +320,55 @@ def check_channel_rate(
     return _fallback_check_caller_rate(caller_key, limit_per_hour)
 
 
+def chat_rate_refusal(retry_after_s: int) -> str:
+    """Plain-language per-chat rate-limit refusal.
+
+    Shared by :func:`gate_investigation` and the Telegram worker's
+    degraded path (WS7 gap 46), where the rate is enforced
+    separately because the budget-first gate never reached it.
+    """
+    minutes = max(1, retry_after_s // 60)
+    return (
+        "You've reached the investigation limit for this chat "
+        f"({TELEGRAM_INVESTIGATIONS_PER_HOUR} per hour) — "
+        f"please try again in about {minutes} minute(s)."
+    )
+
+
+def gate_investigation_kind(
+    chat_id: int, config, *, backend=None
+) -> tuple[bool, str | None, str | None]:
+    """Gate one new investigation for a chat, with the refusal cause.
+
+    Same checks and messages as :func:`gate_investigation`; the
+    third element names the refusal — ``"budget"`` when the global
+    CoinGecko budget refuses the spend (usage unknown or at/above
+    90% of the monthly allowance), ``"rate"`` when the per-chat
+    rate refuses, ``None`` when allowed. The worker needs the
+    cause: a budget refusal can proceed on the degraded path
+    (WS7 gap 46 — the spend is refused, not the investigation)
+    while a rate refusal cannot.
+    """
+    budget = check_global_budget(config, backend=backend)
+    if not budget["allowed"]:
+        if budget["reason"] == "budget_unavailable":
+            return False, (
+                "I can't start an investigation right now: the "
+                "CoinGecko usage budget is unavailable, so I won't "
+                "risk spending the monthly allowance blind. "
+                "Please try again later."
+            ), "budget"
+        return False, (
+            "I can't start an investigation right now: CoinGecko "
+            "usage is close to the monthly allowance. "
+            "Please try again later."
+        ), "budget"
+    rate = check_chat_rate(chat_id)
+    if not rate["allowed"]:
+        return False, chat_rate_refusal(rate["retry_after_s"]), "rate"
+    return True, None, None
+
+
 def gate_investigation(
     chat_id: int, config, *, backend=None
 ) -> tuple[bool, str | None]:
@@ -332,26 +381,29 @@ def gate_investigation(
     API's /health (see :func:`check_global_budget`); without
     one, the in-process check applies.
     """
-    budget = check_global_budget(config, backend=backend)
-    if not budget["allowed"]:
-        if budget["reason"] == "budget_unavailable":
-            return False, (
-                "I can't start an investigation right now: the "
-                "CoinGecko usage budget is unavailable, so I won't "
-                "risk spending the monthly allowance blind. "
-                "Please try again later."
-            )
-        return False, (
-            "I can't start an investigation right now: CoinGecko "
-            "usage is close to the monthly allowance. "
-            "Please try again later."
-        )
-    rate = check_chat_rate(chat_id)
-    if not rate["allowed"]:
-        minutes = max(1, rate["retry_after_s"] // 60)
-        return False, (
-            "You've reached the investigation limit for this chat "
-            f"({TELEGRAM_INVESTIGATIONS_PER_HOUR} per hour) — "
-            f"please try again in about {minutes} minute(s)."
-        )
-    return True, None
+    allowed, refusal, _kind = gate_investigation_kind(
+        chat_id, config, backend=backend
+    )
+    return allowed, refusal
+
+
+def backend_supports_degraded(backend) -> bool:
+    """Whether the backend advertises degraded investigations.
+
+    Reads the API's /health ``degraded_investigations`` flag (set
+    by ``backend.main.create_app`` when a degraded runner is
+    wired; WS7 gap 46). The Telegram worker is a separate process
+    that talks to the API over HTTP — it must not assume the API
+    build it reaches can degrade. An absent flag (older API
+    build), a failed /health read, or a non-dict payload all mean
+    "not supported": the worker keeps the legacy budget refusal.
+    /health is cached-only, so consulting it costs no CoinGecko
+    credits.
+    """
+    try:
+        payload = backend.health()
+    except Exception:  # noqa: BLE001 - fail closed on any health failure
+        return False
+    if not isinstance(payload, dict):
+        return False
+    return bool(payload.get("degraded_investigations"))

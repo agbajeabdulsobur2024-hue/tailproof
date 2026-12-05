@@ -20,7 +20,10 @@ from __future__ import annotations
 from backend.telegram.bot_api import BotApi, TelegramApiError
 from backend.telegram.budget import (
     TELEGRAM_INVESTIGATIONS_PER_HOUR,
+    backend_supports_degraded,
+    chat_rate_refusal,
     gate_investigation,
+    gate_investigation_kind,
 )
 from backend.telegram.formatter import (
     MAX_TELEGRAM_MESSAGE,
@@ -41,7 +44,10 @@ __all__ = [
     "BotApi",
     "TelegramApiError",
     "TELEGRAM_INVESTIGATIONS_PER_HOUR",
+    "backend_supports_degraded",
+    "chat_rate_refusal",
     "gate_investigation",
+    "gate_investigation_kind",
     "MAX_TELEGRAM_MESSAGE",
     "format_alert",
     "format_assistant_reply",

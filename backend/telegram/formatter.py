@@ -145,7 +145,7 @@ def format_investigation_summary(
     mint = record.get("mint") or "unknown mint"
     investigation_id = record.get("investigation_id") or ""
     status = record.get("status")
-    if status != "completed":
+    if status not in ("completed", "could_not_run"):
         if status == "failed":
             reason = record.get("error") or "no report was produced."
             text = (
@@ -175,6 +175,18 @@ def format_investigation_summary(
         strip_markdown(str(verdict_reason)),
         "",
     ]
+    if status == "could_not_run":
+        # A run that could not run still carries a report (the
+        # engine writes one even when it could not run — e.g. a
+        # degraded run whose on-chain mint facts could not be
+        # established, WS7 gap 46). The record is terminal, so it
+        # must never render as "still running"; the note names
+        # the state and the summary below is what was established.
+        lines.insert(
+            1,
+            "This investigation could not run — the summary below "
+            "is what could be established.",
+        )
     # WS6: the WS3 classification rides on the stored record —
     # coverage and completion are part of the delivered summary,
     # so a Telegram reader sees the same evidence picture as the

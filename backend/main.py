@@ -699,6 +699,13 @@ def create_app(
             "queue": _queue_status(store),
             "public_api": public_api,
             "monitoring": monitoring,
+            # WS7 gap 46: whether a budget-refused investigation
+            # degrades to a Solana-only run instead of failing.
+            # True exactly when the starter was wired with a
+            # degraded runner (production default; see
+            # create_app). The Telegram worker reads this flag to
+            # decide whether a budget refusal may proceed degraded.
+            "degraded_investigations": degraded_runner is not None,
         }
 
     @app.post("/api/investigate", status_code=202)
