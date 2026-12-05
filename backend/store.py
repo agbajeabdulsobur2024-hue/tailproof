@@ -1437,6 +1437,17 @@ class PostgresStore:
     def _upsert(self, table: str, record_id: str, record: dict) -> dict:
         record = dict(record)
         record["updated_at"] = _now_iso()
+        # G55-A fix (latent WS5 defect, found by the G55-A live
+        # test): observations from extract_observation and events
+        # from detect_events carry observed_at / detected_at but
+        # no created_at, so the first real threshold crossing
+        # crashed on Postgres (KeyError) while MemoryStore —
+        # which never reads created_at — passed. The store owns
+        # the row timestamps (it already overwrites updated_at
+        # here), so a missing created_at defaults to the row's
+        # write time instead of failing the save. Records that
+        # carry created_at are untouched.
+        record.setdefault("created_at", record["updated_at"])
         payload = json.dumps(record)
         conn = self._connect()
         try:

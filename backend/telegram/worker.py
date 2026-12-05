@@ -368,12 +368,15 @@ class TelegramWorker:
         pre-WS6 behaviour, preserved). When wired, the service's
         collector establishes baselines through the backend; the
         owner is the Telegram chat (``telegram:<chat_id>``), so
-        one chat's watches are never another chat's. Scheduled
-        observations and event follow-ups still await the
-        scheduler/worker loop (WS5's recorded gap, unchanged by
-        WS6): creating a subscription and reading its events work
-        here; the observation schedule itself does not run from
-        this process.
+        one chat's watches are never another chat's. The service
+        is CRUD-only and has no runtime attached (G55-A): the
+        single shared monitoring worker
+        (``backend/monitor_worker.py``) owns the observation
+        schedule and executes event follow-ups, including ones
+        this service leaves ``awaiting_investigation``. Creating
+        a subscription and reading its events work here; the
+        observation schedule itself does not run from this
+        process.
         """
         self._bot = bot_api
         self._backend = backend
@@ -1258,14 +1261,18 @@ def main(argv: list[str] | None = None) -> int:
     store = create_store(
         config.database_url, require_postgres=config.require_postgres
     )
-    # WS6: the worker's own monitor service (subscriptions via
+    # G55-A: this MonitorService is CRUD-only (subscriptions via
     # /monitor, /watch, /alerts). Baselines are established
     # through the backend: the collector starts an investigation
     # via the API and waits for it — the same budget-gated
-    # starter the API uses. Scheduled observations and event
-    # follow-ups still await the scheduler/worker loop (WS5's
-    # recorded gap): this service creates subscriptions and
-    # reads events; it does not run the observation schedule.
+    # starter the API uses. It deliberately has NO runtime
+    # attached and never runs the observation loop: the single
+    # shared monitoring worker (backend/monitor_worker.py) owns
+    # run_due / run_next_observation / process_pending_follow_ups
+    # and executes event follow-ups (including ones this service
+    # leaves awaiting_investigation). This service creates
+    # subscriptions and reads events; it does not run the
+    # observation schedule.
     from backend.monitor_service import (
         EngineObservationCollector,
         MonitorService,

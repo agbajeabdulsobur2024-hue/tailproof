@@ -603,10 +603,21 @@ def create_app(
     agent_runtime = agent_runtime or build_runtime(
         task_service, store, _agent_start
     )
+    # G55-A: this MonitorService is CRUD-only (subscription
+    # create/list/get/pause/resume/cancel + event/observation
+    # reads for the public routes). It deliberately has NO
+    # runtime attached and never runs the observation loop — the
+    # single shared monitoring worker (backend/monitor_worker.py)
+    # owns run_due / run_next_observation / process_pending_follow_ups
+    # and is the only place the runtime is attached to a monitor
+    # service. The collector stays: subscription creation still
+    # needs a baseline observation through the budget-gated
+    # starter. An event detected by the worker is investigated
+    # there; an event left awaiting_investigation is picked up
+    # by the worker's process_pending_follow_ups.
     monitor_service = monitor_service or MonitorService(
         store, task_service,
         collector=EngineObservationCollector(_monitor_start, store),
-        runtime=agent_runtime,
     )
     public_services = public_services or PublicServices(
         store=store,
