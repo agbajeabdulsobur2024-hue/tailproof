@@ -91,7 +91,7 @@ Zero live CoinGecko calls. Every investigation in every test uses the fake engin
 ## Commit / PR
 
 - Branch `feat/g55-unification`, worktree `~/workspace/tailproof-g55`, base `origin/main` `ee7a85e`. Commits recorded below after the report (implementation + verification only — NOT pushed, no PR, no merge, no deploy).
-- G55-A commit `b58e105`; G55-B commit recorded below.
+- G55-A commit `b58e105` (one shared monitoring worker + the `_upsert` seam fix); G55-B commit `506a5ef` (unified identity, code portion); docs-only follow-up `HEAD` records the G55-B commit hash in this report.
 
 ## Acceptance (§17 G55)
 
