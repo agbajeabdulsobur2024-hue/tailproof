@@ -7,38 +7,55 @@ import { usePathname } from "next/navigation";
 /**
  * Clean site header (approved research-led redesign, PROPOSAL.md /
  * home-desktop.html + workspace-desktop.html): wordmark "TAILPROOF."
- * + Investigate / Recent / About — exactly the prototype's nav, no
- * History item. No command line, no function codes, no clock, no
- * investigation-id chip. The header is static (prototype), not
- * sticky; the D-33 obsidian ground + amber accent come from the
- * body's layered background (globals.css) and the design tokens —
- * the shell root is transparent so that background shows through.
+ * + the spec's frontend nav (Product & Technical Implementation
+ * Specification §3.1): Overview / Investigate / Investigations /
+ * Monitoring / Comparisons / Evidence / Settings. This replaces the
+ * earlier three-item nav (Investigate / Recent / About, founder
+ * decision FE-2026-12-04-11): the founder's 5 Dec 2026 reframe —
+ * "the frontend does not reflect our backend" — makes the spec nav
+ * the picture, so every backend capability has a named place in the
+ * header. /history keeps its URL; its nav label is "Investigations".
+ * No command line, no function codes, no clock, no investigation-id
+ * chip. The header is static (prototype), not sticky; the D-33
+ * obsidian ground + amber accent come from the body's layered
+ * background (globals.css) and the design tokens — the shell root is
+ * transparent so that background shows through.
  *
- * The /history page stays reachable from the home page's Recent
- * section ("See all recent investigations →"), the prototype's own
- * pattern — so no nav item is needed for it. The mobile bottom nav
- * lists the same three items.
- *
- * Active state follows the pathname + hash: Investigate is active on
- * / and on investigation/compare routes, Recent on /#recent, About
- * on /#about. On /history no item is active. The header reads the
- * URL, so it lives behind a Suspense boundary (same pattern as the
- * footer and the mobile nav).
+ * The nav wraps below the wordmark on narrow viewports (flex-wrap
+ * on the container and on the nav itself) — no horizontal scroll,
+ * no clipping. Active state follows the pathname + hash: Investigate
+ * is active on /#investigate, Overview on / (including #recent and
+ * #about, which are sections of the Overview), Investigations on
+ * /history and on /investigations/*, Monitoring on /monitoring,
+ * Comparisons on /compare, Evidence on /evidence, Settings on
+ * /settings. /tasks/* has no nav item (reached from the Overview
+ * and from assistant replies) and shows none active. The header
+ * reads the URL, so it lives behind a Suspense boundary (same
+ * pattern as the footer and the mobile nav).
  */
 
 const NAV_ITEMS = [
-  { href: "/", label: "Investigate", key: "investigate" },
-  { href: "/#recent", label: "Recent", key: "recent" },
-  { href: "/#about", label: "About", key: "about" },
+  { href: "/", label: "Overview", key: "overview" },
+  { href: "/#investigate", label: "Investigate", key: "investigate" },
+  { href: "/history", label: "Investigations", key: "investigations" },
+  { href: "/monitoring", label: "Monitoring", key: "monitoring" },
+  { href: "/compare", label: "Comparisons", key: "comparisons" },
+  { href: "/evidence", label: "Evidence", key: "evidence" },
+  { href: "/settings", label: "Settings", key: "settings" },
 ] as const;
 
 type NavKey = (typeof NAV_ITEMS)[number]["key"];
 
 function activeNav(pathname: string | null, hash: string): NavKey | null {
-  if (hash === "#recent") return "recent";
-  if (hash === "#about") return "about";
-  if (pathname === "/history") return null;
-  return "investigate";
+  if (hash === "#investigate") return "investigate";
+  if (pathname === "/history" || pathname?.startsWith("/investigations/"))
+    return "investigations";
+  if (pathname === "/monitoring") return "monitoring";
+  if (pathname === "/compare") return "comparisons";
+  if (pathname === "/evidence") return "evidence";
+  if (pathname === "/settings") return "settings";
+  if (pathname === "/") return "overview";
+  return null;
 }
 
 function SiteHeader() {
@@ -65,7 +82,7 @@ function SiteHeader() {
           TAILPROOF<span className="text-accent">.</span>
         </Link>
         <nav
-          className="ml-auto flex gap-6 text-sm sm:gap-[26px]"
+          className="ml-auto flex flex-wrap gap-x-5 gap-y-1.5 text-sm sm:gap-x-[26px] max-sm:ml-0 max-sm:w-full"
           aria-label="Primary"
         >
           {NAV_ITEMS.map((item) => {
@@ -99,7 +116,7 @@ function SiteHeaderFallback() {
           TAILPROOF<span className="text-accent">.</span>
         </span>
         <nav
-          className="ml-auto flex gap-6 text-sm sm:gap-[26px]"
+          className="ml-auto flex flex-wrap gap-x-5 gap-y-1.5 text-sm sm:gap-x-[26px] max-sm:ml-0 max-sm:w-full"
           aria-label="Primary"
         >
           {NAV_ITEMS.map((item) => (
@@ -150,20 +167,21 @@ function ShellFooterFallback() {
   );
 }
 
-/** Mobile bottom nav — top-level navigation only. The
+/** Mobile bottom nav — the four primary destinations. The
  *  investigation-page phone switcher (Report / Pools / Ask) belongs
- *  to workstream C, not this nav. R-07: the active item wears amber
- *  + aria-current. Reads pathname + hash, so it renders behind a
- *  Suspense boundary like the footer.
+ *  to workstream C, not this nav. Comparisons, Evidence and Settings
+ *  are reachable from the header nav, which wraps on mobile. R-07:
+ *  the active item wears amber + aria-current. Reads pathname +
+ *  hash, so it renders behind a Suspense boundary like the footer.
  *
- *  360px fix (handover known defect): the three links are flex-1,
- *  and a flex item's min-width:auto floor is its mono label's
- *  min-content width — on a narrow viewport (or a wider fallback
- *  mono, or scaled text) the row's floor exceeded the viewport and
- *  the nav painted past 360px. Links now carry min-w-0 so the row
- *  can never exceed the nav box, the nav clips any bleed at its own
- *  edges (overflow-hidden), and labels shrink slightly below 400px
- *  so "INVESTIGATE" keeps margin inside its share. */
+ *  360px fix (handover known defect): the links are flex-1, and a
+ *  flex item's min-width:auto floor is its mono label's min-content
+ *  width — on a narrow viewport (or a wider fallback mono, or scaled
+ *  text) the row's floor exceeded the viewport and the nav painted
+ *  past 360px. Links now carry min-w-0 so the row can never exceed
+ *  the nav box, the nav clips any bleed at its own edges
+ *  (overflow-hidden), and labels shrink slightly below 400px so
+ *  "INVESTIGATIONS" keeps margin inside its share. */
 function MobileNav() {
   const pathname = usePathname();
   const [hash, setHash] = useState("");
@@ -174,22 +192,25 @@ function MobileNav() {
     return () => window.removeEventListener("hashchange", sync);
   }, []);
   const mobileActive =
-    pathname === "/"
-      ? hash === "#recent"
-        ? "Recent"
-        : hash === "#about"
-          ? "About"
-          : "Investigate"
-      : null;
+    pathname === "/monitoring"
+      ? "Monitoring"
+      : pathname === "/history" || pathname?.startsWith("/investigations/")
+        ? "Investigations"
+        : pathname === "/"
+          ? hash === "#investigate"
+            ? "Investigate"
+            : "Overview"
+          : null;
   return (
     <nav
       className="fixed inset-x-0 bottom-0 z-40 flex w-full items-stretch justify-around overflow-hidden border-t border-line bg-surface-2 pb-[env(safe-area-inset-bottom)] md:hidden"
       aria-label="Primary mobile"
     >
       {[
-        { href: "/", label: "Investigate" },
-        { href: "/#recent", label: "Recent" },
-        { href: "/#about", label: "About" },
+        { href: "/", label: "Overview" },
+        { href: "/#investigate", label: "Investigate" },
+        { href: "/history", label: "Investigations" },
+        { href: "/monitoring", label: "Monitoring" },
       ].map(({ href, label }) => {
         const active = mobileActive === label;
         return (
@@ -218,9 +239,10 @@ function MobileNavFallback() {
       aria-label="Primary mobile"
     >
       {[
-        { href: "/", label: "Investigate" },
-        { href: "/#recent", label: "Recent" },
-        { href: "/#about", label: "About" },
+        { href: "/", label: "Overview" },
+        { href: "/#investigate", label: "Investigate" },
+        { href: "/history", label: "Investigations" },
+        { href: "/monitoring", label: "Monitoring" },
       ].map(({ href, label }) => (
         <Link
           key={href}

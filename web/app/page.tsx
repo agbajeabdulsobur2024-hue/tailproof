@@ -36,8 +36,9 @@ export default function Home() {
   return (
     <div className="space-y-8 md:space-y-10">
       <section
+        id="investigate"
         aria-label="Investigate a token"
-        className="border-b border-line pb-8 md:pb-10"
+        className="scroll-mt-20 border-b border-line pb-8 md:pb-10"
       >
         <p>
           <span className="inline-flex items-center gap-2 rounded-full border border-accent/25 bg-accent/10 px-3.5 py-1.5 text-[11.5px] font-semibold tracking-[0.04em] text-accent">
