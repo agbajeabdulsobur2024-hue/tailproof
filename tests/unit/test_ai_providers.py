@@ -247,7 +247,8 @@ def test_gemini_strips_additional_properties_from_real_tool_schemas(
 
     tools = build_tools(store=None, start_investigation=lambda m, p: {})
     schemas = [tool.schema() for tool in tools.values()]
-    assert len(schemas) == 5  # Phase E Tier 1 added compare_tokens.
+    # WS2 added await_investigation (6th tool).
+    assert len(schemas) == 6
     # The source schemas really do carry the offending field.
     assert all(
         s["function"]["parameters"].get("additionalProperties") is False
@@ -274,6 +275,7 @@ def test_gemini_strips_additional_properties_from_real_tool_schemas(
     declarations = body["tools"][0]["functionDeclarations"]
     assert [d["name"] for d in declarations] == [
         "investigate_token",
+        "await_investigation",
         "get_market_overview",
         "get_liquidity_observations",
         "compare_tokens",
