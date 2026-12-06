@@ -155,3 +155,85 @@ def staleness_note(record: dict | None, now: datetime | None = None) -> str | No
         "it describes the investigation window, not current state. "
         "Ask for a fresh investigation if you need what is true now."
     )
+
+# -- D-V-2: the plan-gap branch of the sufficiency check --------------
+#
+# The G2 spec (IMPLEMENTATION_PLAN §5) defines sufficiency as also
+# failing when "the plan has a gap a new investigation would close
+# (no-investigation, report-pending, comparison-single with a
+# second mint named)". The original assess_follow_up takes no plan,
+# so that branch was never a distinct check — the second-mint case
+# passed only via the pre-existing §2 new-mint routing, and a
+# follow-up whose plan carried one of these gaps was answered from
+# the stored report as an unknown instead of routed to a task.
+#
+# assess_plan_gaps is that distinct check. It consults ONLY the
+# deterministic plan's gaps (gap topics + the mint of the plan's
+# investigate_token step, if any) and answers whether a new
+# investigation would close one of them. It creates nothing and
+# routes nothing — the caller (route_assistant_turn §3/§4) decides
+# what to do with an insufficient verdict. Returns None when no
+# gap is closable by a new investigation, else the same shape as
+# assess_follow_up: {"sufficient": False, "reason": ...,
+# "gap": <topic>, "mint": <mint to investigate>}.
+#
+# Closability, gap by gap:
+# - "comparison-single" + a second mint named: closable. The
+#   comparison needs a second completed investigation; a task for
+#   the second mint closes it.
+# - "no-investigation" + a mint available: closable. There is no
+#   stored report to answer from; a task for the mint closes it.
+# - "report-pending": closable ONLY when the plan carries an
+#   investigate_token step for a mint — i.e. nothing is in flight
+#   and the report comes into being only by starting one. When
+#   the plan has the gap with NO investigate step, the
+#   investigation is already running and its report is pending:
+#   a second investigation would duplicate work, so the gap is
+#   NOT closable by a new task and the turn falls through to the
+#   legacy path (which answers from the running investigation's
+#   progress / the gap as an unknown).
+# Any other gap (copycat, volume-signal, recent-change,
+# investigation-failed, other-mint, ...) is not closable by a new
+# investigation and never fires here.
+
+
+def assess_plan_gaps(
+    gap_topics, *, second_mint: str | None = None,
+    mint: str | None = None,
+    investigate_mint: str | None = None,
+) -> dict | None:
+    """Distinct plan-gap sufficiency check (D-V-2).
+
+    ``gap_topics`` is the plan's gap topics in order
+    (``[g.topic for g in plan.gaps]``); ``second_mint`` is a
+    second token's mint named this turn (comparison); ``mint``
+    is the token in context; ``investigate_mint`` is the mint
+    of the plan's ``investigate_token`` step, when the plan
+    carries one. Returns None when no gap is closable by a new
+    investigation, else the insufficient verdict for the first
+    closable gap (comparison-single first — it names the token
+    to investigate most precisely).
+    """
+    topics = list(gap_topics or [])
+    if "comparison-single" in topics and second_mint:
+        return {
+            "sufficient": False,
+            "reason": "plan_gap_comparison_single",
+            "gap": "comparison-single",
+            "mint": second_mint,
+        }
+    if "no-investigation" in topics and (mint or investigate_mint):
+        return {
+            "sufficient": False,
+            "reason": "plan_gap_no_investigation",
+            "gap": "no-investigation",
+            "mint": investigate_mint or mint,
+        }
+    if "report-pending" in topics and investigate_mint:
+        return {
+            "sufficient": False,
+            "reason": "plan_gap_report_pending",
+            "gap": "report-pending",
+            "mint": investigate_mint,
+        }
+    return None

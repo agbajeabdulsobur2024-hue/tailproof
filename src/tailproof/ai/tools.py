@@ -146,6 +146,12 @@ def complete_with_tools(
     investigation read set (market + liquidity + evidence) plus
     follow-up tools, and stays well under the runtime's system
     ceiling of 24 tool calls.
+
+    D-V-1: when the loop stops with the model still wanting
+    tools, the returned reply carries ``budget_truncated=True``
+    (and the unexecuted calls stay on ``reply.tool_calls``) so
+    the caller can disclose the cut-off on the response — the
+    enforcement was always honest, the disclosure was missing.
     """
     history = list(messages)
     spent_tokens = 0
@@ -216,4 +222,10 @@ def complete_with_tools(
         reply, spent_tokens = _call_within_turn_budget(
             provider, history, tools, spent_tokens
         )
+    # D-V-1: the loop ended with the model still wanting tools —
+    # either the budget is spent or the next round would exceed
+    # it. Say so on the reply instead of returning a thin or
+    # empty answer with no explanation. A reply with no pending
+    # tool calls was not truncated.
+    reply.budget_truncated = bool(reply.tool_calls)
     return reply

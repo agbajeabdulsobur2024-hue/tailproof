@@ -91,11 +91,60 @@ class Tool:
         return self.function(**arguments)
 
 
+def validate_investigation_id(store, investigation_id):
+    """Validate an id a retrieval tool was given.
+
+    Step-B mistargeted retrieval (master closure B6, run 3
+    §3C): the LLM called ``get_market_overview`` with a TASK
+    id where an INVESTIGATION id was required — both are hex
+    UUIDs, and the model had seen the task id in the
+    acknowledgement reply. Returns ``(record, None)`` for a
+    real investigation, or ``(None, error)`` otherwise. A
+    known task id is a distinct error from an unknown id: it
+    says so plainly and, when the task's stored result carries
+    the investigation it produced, names it as
+    ``resolved_investigation_id`` so the caller can retry
+    with the right id. The error dict is the tool's result —
+    never raise here, so a mistargeted call fails safely.
+    """
+    if not investigation_id:
+        return None, {
+            "error": (
+                "no investigation id was supplied; retrieval "
+                "tools need an investigation id, never a task id"
+            ),
+        }
+    record = store.get_investigation(investigation_id)
+    if record is not None:
+        return record, None
+    task = None
+    try:
+        task = store.get_task(investigation_id)
+    except Exception:  # noqa: BLE001 - store without tasks
+        task = None
+    if task is not None:
+        error = {
+            "error": (
+                f"{investigation_id} is a task id, not an "
+                "investigation id; retrieval tools need an "
+                "investigation id, never a task id"
+            ),
+            "task_id": investigation_id,
+        }
+        result = task.get("result") or {}
+        resolved = result.get("investigation_id")
+        if isinstance(resolved, str) and resolved:
+            if store.get_investigation(resolved) is not None:
+                error["resolved_investigation_id"] = resolved
+        return None, error
+    return None, {"error": f"unknown investigation: {investigation_id}"}
+
+
 def _require_report(store, investigation_id: str) -> tuple[dict | None, dict | None]:
     """Fetch a stored investigation and its report JSON, or an error."""
-    record = store.get_investigation(investigation_id)
-    if record is None:
-        return None, {"error": f"unknown investigation: {investigation_id}"}
+    record, error = validate_investigation_id(store, investigation_id)
+    if error is not None:
+        return None, error
     if record.get("status") == "running":
         return None, {
             "error": (
@@ -224,6 +273,13 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
             load_completed_investigation,
         )
 
+        for label, inv_id in (
+            ("A", investigation_a_id),
+            ("B", investigation_b_id),
+        ):
+            _record, error = validate_investigation_id(store, inv_id)
+            if error is not None:
+                return error
         try:
             record_a = load_completed_investigation(
                 store, investigation_a_id, "A"
@@ -257,9 +313,11 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
         the caller polls again — the runtime's await loop is the
         poll loop, bounded by the task's tool-call budget.
         """
-        record = store.get_investigation(investigation_id)
-        if record is None:
-            return {"error": f"unknown investigation: {investigation_id}"}
+        record, error = validate_investigation_id(
+            store, investigation_id
+        )
+        if error is not None:
+            return error
         status = record.get("status")
         if status == "running":
             return {
@@ -303,9 +361,11 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
         }
 
     def get_evidence(investigation_id: str, ref: str) -> dict:
-        record = store.get_investigation(investigation_id)
-        if record is None:
-            return {"error": f"unknown investigation: {investigation_id}"}
+        record, error = validate_investigation_id(
+            store, investigation_id
+        )
+        if error is not None:
+            return error
         needle = (ref or "").lower()
         matches = []
         for entry in record.get("evidence_entries") or []:

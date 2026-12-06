@@ -1,0 +1,17 @@
+-- 001 DOWN: D-WS5V-2 rollback (master closure B4, 6 Dec 2026).
+--
+-- Drops the dedup UNIQUE index. Deletes NO rows: the de-duplicated
+-- rows from the forward migration stay de-duplicated (that cleanup
+-- is not reversible, and must not be — re-creating duplicates would
+-- invent events). After this rollback the dedup race returns
+-- (lookup-then-save with no database backstop) and the store's
+-- conflict handling in backend/store.py save_monitor_event becomes
+-- a no-op path (no violation is ever raised). Re-running the
+-- forward migration (001 ..._up.sql) re-creates the index.
+-- NOTE: the app's _ensure_schema re-applies the forward migration
+-- on every store initialisation, so a rollback only holds while
+-- the code carrying it is not running. A rollback that must stick
+-- needs the matching code change (remove the migration from
+-- backend/store.py _SCHEMA) — do not roll back the database alone
+-- and expect it to stay rolled back.
+DROP INDEX IF EXISTS tailproof_monitor_events_dedup_key_uidx;
