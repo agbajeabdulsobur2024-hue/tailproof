@@ -149,6 +149,39 @@ def test_live_postgres_concurrent_schema_init_does_not_deadlock(
             assert cur.fetchone() is not None
 
 
+def test_live_postgres_used_link_code_survives_restart(live_db_url):
+    """Single-use link codes on real Postgres: the first claim wins
+    across store instances (the redeploy / separate-process case),
+    and the table exists after schema creation. Gated behind
+    TAILPROOF_LIVE_POSTGRES=1 + DATABASE_URL like the other live
+    tests in this file."""
+    import psycopg
+
+    from backend.identity import (
+        link_code_fingerprint,
+        new_used_link_code,
+    )
+
+    first = PostgresStore(live_db_url)
+    first.verify()
+    second = PostgresStore(live_db_url)
+    fingerprint = link_code_fingerprint("v1.test-code-for-live-postgres")
+    record = new_used_link_code(fingerprint, "tenant-live", 4242)
+    assert first.claim_used_link_code(fingerprint, record) is True
+    assert second.is_used_link_code(fingerprint) is True
+    assert second.claim_used_link_code(fingerprint, record) is False
+    assert second.release_used_link_code(fingerprint) is True
+    assert second.is_used_link_code(fingerprint) is False
+    with psycopg.connect(live_db_url) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT tablename FROM pg_tables "
+                "WHERE schemaname = 'public' "
+                "AND tablename = 'tailproof_used_link_codes'"
+            )
+            assert cur.fetchone() is not None
+
+
 def test_live_postgres_failure_modes(live_db_url):
     bad = PostgresStore("postgresql://tailproof:tailproof-local@127.0.0.1:5999/nope")
     assert bad.ping() is False

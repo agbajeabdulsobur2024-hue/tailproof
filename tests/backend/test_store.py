@@ -36,6 +36,7 @@ class _FakeCursor:
         self._conn = conn
         self.executed = []
         self._result = None
+        self.rowcount = 0
 
     def __enter__(self):
         return self
@@ -152,6 +153,27 @@ class _FakeCursor:
             record_id = params[2]
             self._conn.tables["tailproof_transcripts"][record_id] = payload
             return
+        if sql.startswith("INSERT INTO tailproof_used_link_codes"):
+            record_id, payload = params[0], params[1]
+            table = self._conn.tables["tailproof_used_link_codes"]
+            if record_id in table:
+                # Simulate Postgres: INSERT ... ON CONFLICT DO
+                # NOTHING RETURNING id yields no row.
+                self._result = []
+            else:
+                table[record_id] = payload
+                self._result = [(record_id,)]
+            return
+        if sql.startswith("SELECT data FROM tailproof_used_link_codes"):
+            payload = self._conn.tables["tailproof_used_link_codes"].get(
+                params[0]
+            )
+            self._result = [(payload,)] if payload is not None else None
+            return
+        if sql.startswith("DELETE FROM tailproof_used_link_codes"):
+            table = self._conn.tables["tailproof_used_link_codes"]
+            self.rowcount = 1 if table.pop(params[0], None) is not None else 0
+            return
         if sql.startswith("SELECT data FROM tailproof_investigations"):
             rows = sorted(
                 self._conn.tables["tailproof_investigations"].items(),
@@ -178,6 +200,7 @@ class _FakeConnection:
             "tailproof_sessions": {},
             "tailproof_transcripts": {},
             "tailproof_monitor_events": {},
+            "tailproof_used_link_codes": {},
         }
         self.executed = []
         self.commits = 0

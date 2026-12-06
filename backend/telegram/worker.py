@@ -705,7 +705,11 @@ class TelegramWorker:
     # The code is HMAC-signed and expires after 10 minutes
     # (backend/identity.py); without TAILPROOF_LINK_SECRET
     # configured, linking is disabled (deny by default). The
-    # tenant id is never sent back to the chat.
+    # tenant id is never sent back to the chat. Codes are
+    # single-use: the first successful /link records the code's
+    # fingerprint as used in the shared store, and a second
+    # /link with the same code fails with the same generic
+    # message as an invalid code.
 
     def _link_secret(self) -> str:
         config = self._config
@@ -743,7 +747,9 @@ class TelegramWorker:
         self, chat_id: int, chat_type: str, arg: str,
     ) -> None:
         from backend.identity import (
+            link_code_fingerprint,
             new_identity_link,
+            new_used_link_code,
             verify_telegram_link_code,
         )
 
@@ -778,9 +784,57 @@ class TelegramWorker:
                 "it isn't a link code. Get a fresh code and try again.",
             )
             return
-        self._store.save_identity_link(
-            new_identity_link(chat_id, tenant_id)
+        # Single-use (founder decision, 6 Dec 2026): consume
+        # the code BEFORE the link is written, so a second
+        # /link with the same code fails. The claim is atomic
+        # in the shared store, so two concurrent attempts
+        # cannot both win. A failed attempt never claims:
+        # verification above returns None before any claim.
+        # A reused code gets EXACTLY the invalid-code message
+        # below — it must not leak whether the code was valid.
+        # A store without the claim seam fails closed: the
+        # link is refused rather than made without a record.
+        fingerprint = link_code_fingerprint(code)
+        claim = getattr(self._store, "claim_used_link_code", None)
+        claimed = (
+            claim(
+                fingerprint,
+                new_used_link_code(fingerprint, tenant_id, chat_id),
+            )
+            if claim is not None else False
         )
+        if not claimed:
+            self._send(
+                chat_id,
+                "That code didn't work — it may have expired, or "
+                "it isn't a link code. Get a fresh code and try again.",
+            )
+            return
+        try:
+            self._store.save_identity_link(
+                new_identity_link(chat_id, tenant_id)
+            )
+        except Exception:  # noqa: BLE001 - bot error: release
+            # The link did not persist, so the code must stay
+            # usable: release the claim and ask for a retry
+            # with the same code, not a fresh one.
+            release = getattr(
+                self._store, "release_used_link_code", None,
+            )
+            if release is not None:
+                try:
+                    release(fingerprint)
+                except Exception:  # noqa: BLE001 - best-effort
+                    logger.warning(json.dumps({
+                        "event": "telegram_link_claim_release_failed",
+                        "chat_id": chat_id,
+                    }))
+            self._send(
+                chat_id,
+                "Something went wrong linking your account — "
+                "please try sending the same code again.",
+            )
+            return
         self._sync_session_tenant(chat_id, chat_type)
         self._send(
             chat_id,

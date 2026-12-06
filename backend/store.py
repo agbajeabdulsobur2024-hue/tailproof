@@ -492,6 +492,25 @@ class Store(Protocol):
     def list_identity_links(
         self, tenant_id: str | None = None, limit: int = 100,
     ) -> list[dict]: ...
+    # -- used link codes (single-use link codes, 6 Dec 2026) --------
+    # One row per consumed code, keyed by the code's SHA-256
+    # fingerprint (never the code itself — it is a bearer token
+    # while it lives). claim_used_link_code atomically records
+    # a fingerprint as used: True when this call consumed it
+    # (first use), False when it was already used. The claim
+    # is the durable guard: in production the store is the
+    # shared Postgres, so the API process, the worker process
+    # and a restarted worker all agree, and two concurrent
+    # /link attempts cannot both win. is_used_link_code
+    # reports whether a fingerprint is already recorded;
+    # release_used_link_code removes the record (rollback when
+    # the link save fails after the claim, so a bot error
+    # leaves the code usable).
+    def claim_used_link_code(
+        self, code_hash: str, record: dict,
+    ) -> bool: ...
+    def is_used_link_code(self, code_hash: str) -> bool: ...
+    def release_used_link_code(self, code_hash: str) -> bool: ...
     # -- WS7 health reporting (IDs 61/63): one heartbeat row per
     # worker, keyed by worker_id; the API reads it for /health.
     def save_worker_heartbeat(self, record: dict) -> dict: ...
@@ -539,6 +558,11 @@ class MemoryStore:
         self._monitor_notifications: dict[str, dict] = {}
         # G55-B identity links, keyed by chat id.
         self._identity_links: dict[int, dict] = {}
+        # Used link codes (single-use, 6 Dec 2026), keyed by the
+        # code's SHA-256 fingerprint. In-process only here —
+        # MemoryStore data is lost on restart by design; the
+        # durable record lives in PostgresStore.
+        self._used_link_codes: dict[str, dict] = {}
         # WS7 health reporting (IDs 61/63): worker heartbeats,
         # keyed by worker id.
         self._worker_heartbeats: dict[str, dict] = {}
@@ -1309,6 +1333,27 @@ class MemoryStore:
             rows.sort(key=lambda r: r.get("created_at", ""), reverse=True)
             return [dict(r) for r in rows[:limit]]
 
+    # -- used link codes (single-use, 6 Dec 2026) ----------------------
+    # The claim is check-and-set under one lock: True when this
+    # call consumed the code, False when it was already used.
+
+    def claim_used_link_code(
+        self, code_hash: str, record: dict,
+    ) -> bool:
+        with self._lock:
+            if code_hash in self._used_link_codes:
+                return False
+            self._used_link_codes[code_hash] = dict(record)
+            return True
+
+    def is_used_link_code(self, code_hash: str) -> bool:
+        with self._lock:
+            return code_hash in self._used_link_codes
+
+    def release_used_link_code(self, code_hash: str) -> bool:
+        with self._lock:
+            return self._used_link_codes.pop(code_hash, None) is not None
+
     def save_worker_heartbeat(self, record: dict) -> dict:
         record = dict(record)
         record["updated_at"] = _now_iso()
@@ -1517,6 +1562,12 @@ CREATE TABLE IF NOT EXISTS tailproof_monitor_notifications (
     updated_at TIMESTAMPTZ NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tailproof_identity_links (
+    id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tailproof_used_link_codes (
     id TEXT PRIMARY KEY,
     data JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
@@ -3001,6 +3052,74 @@ class PostgresStore:
         finally:
             conn.close()
         return [self._decode(row[0]) for row in rows]
+
+    # -- used link codes (Postgres, single-use, 6 Dec 2026) ------------
+    # One row per consumed code, row id = the code's SHA-256
+    # fingerprint. The claim is INSERT ... ON CONFLICT DO
+    # NOTHING RETURNING id: the primary key makes the claim
+    # atomic across processes, so two concurrent /link
+    # attempts — or a worker and a restarted worker — cannot
+    # both consume the same code. This mirrors
+    # claim_telegram_update (master closure D1).
+
+    def claim_used_link_code(
+        self, code_hash: str, record: dict,
+    ) -> bool:
+        record = dict(record)
+        record.setdefault("created_at", _now_iso())
+        record["updated_at"] = _now_iso()
+        payload = json.dumps(record)
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO tailproof_used_link_codes"
+                    " (id, data, created_at, updated_at)"
+                    " VALUES (%s, %s::jsonb, %s, %s)"
+                    " ON CONFLICT (id) DO NOTHING RETURNING id",
+                    (
+                        code_hash,
+                        payload,
+                        record["created_at"],
+                        record["updated_at"],
+                    ),
+                )
+                claimed = cur.fetchone() is not None
+            conn.commit()
+            return claimed
+        finally:
+            conn.close()
+
+    def is_used_link_code(self, code_hash: str) -> bool:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_used_link_codes"
+                    " WHERE id = %s",
+                    (code_hash,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return row is not None
+
+    def release_used_link_code(self, code_hash: str) -> bool:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM tailproof_used_link_codes WHERE id = %s",
+                    (code_hash,),
+                )
+                released = cur.rowcount > 0
+            conn.commit()
+        finally:
+            conn.close()
+        return released
 
     def save_worker_heartbeat(self, record: dict) -> dict:
         return self._upsert(

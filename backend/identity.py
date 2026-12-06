@@ -32,6 +32,22 @@ rewrite them:
   default). A code is verified without any database read; the
   durable binding is the ``identity_links`` store table
   (chat_id → tenant_id), written only after verification.
+- Link codes are SINGLE-USE (founder decision, 6 Dec 2026):
+  the first successful ``/link`` consumes the code — the
+  worker records its fingerprint in the store's
+  ``used_link_codes`` table (same durable store as the
+  identity links, so the record survives a restart and is
+  shared by the API and worker processes) and a second
+  presentation fails with the same generic message as an
+  invalid code, so a reused code leaks nothing about whether
+  it was ever valid. A failed attempt never consumes a code:
+  verification happens before any claim, and a link-save
+  failure releases the claim, so the code stays usable.
+  Codes are deterministic per (tenant, expiry second), so a
+  code re-issued in the same second as a consumed one is
+  byte-identical to the consumed code and is therefore
+  rejected too — re-issue after the clock ticks and the code
+  differs. The 10-minute expiry is unchanged.
 - Tenant ids from OIDC are namespaced ``oidc:{host}:{sub}``
   (see :mod:`backend.oidc`); API-key tenants keep their plain
   ids. Owner strings never mix: a tenant id is the owner on
@@ -98,6 +114,41 @@ def new_identity_link(chat_id: int, tenant_id: str, *,
         "link_id": uuid.uuid4().hex,
         "chat_id": int(chat_id),
         "tenant_id": str(tenant_id),
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+def link_code_fingerprint(code: str) -> str:
+    """SHA-256 fingerprint of a link code (hex).
+
+    The used-code record stores only the fingerprint, never
+    the code itself: the code is a bearer token while it
+    lives, and a stored copy would stay replayable until
+    expiry. The fingerprint is enough to recognise a second
+    presentation of the same code.
+    """
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()
+
+
+def new_used_link_code(code_hash: str, tenant_id: str, chat_id: int, *,
+                       now: str | None = None) -> dict:
+    """A durable record that one link code has been consumed.
+
+    One row per successful link — the same cardinality as the
+    identity links, and the audit trail for which chat spent
+    which code for which tenant. The row id in the store is
+    the fingerprint itself (see :func:`link_code_fingerprint`).
+    No pruning: a code expires 10 minutes after issue, so a
+    used-code row can never authorise a replay once its code
+    is expired, and the table grows by one row per link.
+    """
+    now = now or _now_iso()
+    return {
+        "code_hash": str(code_hash),
+        "tenant_id": str(tenant_id),
+        "chat_id": int(chat_id),
+        "used_at": now,
         "created_at": now,
         "updated_at": now,
     }
