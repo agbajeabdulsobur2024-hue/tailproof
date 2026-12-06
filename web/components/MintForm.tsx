@@ -3,8 +3,12 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+  Button,
+  ClassificationPill,
+  cn,
+  EyebrowLabel,
+} from "@/components/ui/telemetry";
 import { isStoreUnavailableError, startInvestigation } from "@/lib/api";
 import { JOB_INVESTIGATION_ID } from "@/lib/constants";
 import { validateMint } from "@/lib/format";
@@ -84,6 +88,15 @@ const INVESTIGATION_QUESTIONS: {
  * given, is sent to the assistant there as the first turn. The JOB
  * demo link below navigates to the stored worked-example report —
  * it never starts a live investigation.
+ *
+ * Spec §6.3 (Investigate): live validation feedback and
+ * deterministic status progress states. The status is derived from
+ * the current input on every render — AWAITING MINT (empty) →
+ * INVALID MINT (fails validateMint) → VALID MINT (passes) →
+ * STARTING INVESTIGATION (submit in flight) — rendered as a
+ * ClassificationPill with an explicit text label, so the state is
+ * never carried by colour alone. What the form submits and where it
+ * navigates are unchanged.
  */
 export function MintForm() {
   const router = useRouter();
@@ -91,6 +104,51 @@ export function MintForm() {
   const [question, setQuestion] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+
+  // Live validation: derived from the input on every render, so
+  // the pill and the message below it can never disagree with
+  // what is typed. validateMint is the same check submit uses.
+  const trimmed = mint.trim();
+  const liveProblem = trimmed ? validateMint(mint) : null;
+
+  const status = starting
+    ? "starting"
+    : liveProblem
+      ? "invalid"
+      : error
+        ? "failed"
+        : trimmed
+          ? "valid"
+          : "idle";
+
+  const statusPill =
+    status === "starting"
+      ? { tone: "accent" as const, label: "Starting investigation" }
+      : status === "invalid"
+        ? { tone: "alert" as const, label: "Invalid mint" }
+        : status === "failed"
+          ? { tone: "alert" as const, label: "Could not start" }
+          : status === "valid"
+            ? { tone: "exact" as const, label: "Valid mint" }
+            : { tone: "neutral" as const, label: "Awaiting mint" };
+
+  const statusMessage =
+    status === "starting"
+      ? "Starting the investigation — you will be taken to the report."
+      : status === "invalid"
+        ? (error ?? liveProblem)
+        : status === "failed"
+          ? error
+          : status === "valid"
+            ? "Valid base58 mint address — ready to investigate."
+            : "A base58 Solana address, 32–44 characters. The mint is the token's identity — a matching name or symbol is not proof of identity.";
+
+  function onMintChange(value: string) {
+    setMint(value);
+    // A stale submit error belongs to the previous attempt; the
+    // live status below takes over as soon as the input changes.
+    if (error) setError(null);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -126,81 +184,86 @@ export function MintForm() {
       <div>
         <label
           htmlFor="mint"
-          className="mb-2 block font-mono text-xs uppercase tracking-[0.1em] text-fg-muted"
+          className="mb-2 block font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-faint"
         >
           Mint — Solana token mint address
         </label>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Input
+          <input
             id="mint"
             value={mint}
-            onChange={(e) => setMint(e.target.value)}
+            onChange={(e) => onMintChange(e.target.value)}
             placeholder="e.g. 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump"
             autoComplete="off"
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
             inputMode="text"
-            className={
-              error
-                ? "h-14 rounded-xl border-danger py-3 font-mono text-base focus-visible:border-danger focus-visible:ring-danger"
-                : "h-14 rounded-xl py-3 font-mono text-base"
-            }
-            aria-describedby={error ? "mint-error" : "mint-hint"}
+            aria-invalid={status === "invalid" || status === "failed"}
+            aria-describedby="mint-status"
+            className={cn(
+              "h-11 w-full min-w-0 rounded-[var(--radius-control)] border bg-surface px-3.5 font-mono text-sm text-ink placeholder:text-dim focus:bg-ground focus:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+              status === "invalid" || status === "failed"
+                ? "border-chip-alert-border"
+                : "border-border",
+            )}
           />
           <div className="flex shrink-0 items-center gap-3">
             <Button
               type="submit"
+              variant="primary"
               size="lg"
               disabled={starting}
-              className="h-14 shrink-0 rounded-[18px] px-6 font-sans text-base font-extrabold normal-case tracking-normal shadow-glow-primary max-sm:flex-1"
+              className="h-11 shrink-0 px-5 max-sm:flex-1"
             >
               {starting ? "Starting…" : "Start investigation →"}
             </Button>
           </div>
         </div>
-        {error ? (
-          <p id="mint-error" role="alert" className="mt-2 text-sm text-danger">
-            {error}
+        <div
+          id="mint-status"
+          aria-live="polite"
+          className="mt-2 flex flex-wrap items-center gap-2"
+        >
+          <ClassificationPill tone={statusPill.tone} label={statusPill.label} />
+          <p
+            className={cn(
+              "text-xs leading-relaxed",
+              status === "invalid" || status === "failed"
+                ? "text-chip-alert-text"
+                : "text-faint",
+            )}
+          >
+            {statusMessage}
           </p>
-        ) : (
-          <p id="mint-hint" className="mt-2 text-xs leading-relaxed text-fg-faint">
-            A base58 Solana address, 32–44 characters. The mint is the
-            token&apos;s identity — a matching name or symbol is not proof
-            of identity.
-          </p>
-        )}
+        </div>
       </div>
 
       <div>
         <label
           htmlFor="question"
-          className="mb-1.5 block font-mono text-xs uppercase tracking-[0.1em] text-fg-muted"
+          className="mb-2 block font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-faint"
         >
-          Ask a question <span className="normal-case tracking-normal text-fg-faint">(optional)</span>
+          Ask a question <span className="normal-case tracking-normal text-faint">(optional)</span>
         </label>
-        <Input
+        <input
           id="question"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           placeholder="What's happening with this token?"
           autoComplete="off"
-          className="text-sm"
+          className="h-10 w-full rounded-[var(--radius-control)] border border-border bg-surface px-3.5 text-sm text-ink placeholder:text-dim focus:bg-ground focus:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         />
-        <p className="mt-2 text-xs leading-relaxed text-fg-faint">
-          <span className="font-mono uppercase tracking-[0.1em] text-fg-muted">
-            Example questions
-          </span>
-        </p>
-        <ul className="mt-1 divide-y divide-line border-y border-line">
+        <EyebrowLabel className="mt-3">Example questions</EyebrowLabel>
+        <ul className="mt-1 divide-y divide-border border-y border-border">
           {EXAMPLE_QUESTIONS.map((q) => (
             <li key={q}>
               <button
                 type="button"
                 onClick={() => setQuestion(q)}
-                className="flex min-h-9 w-full touch-manipulation items-center gap-2 py-1.5 text-left text-xs text-fg-muted underline-offset-4 hover:text-fg hover:underline"
+                className="flex min-h-9 w-full touch-manipulation items-center gap-2 py-1.5 text-left text-xs text-muted underline-offset-4 hover:text-ink hover:underline"
               >
-                <span aria-hidden className="text-fg-faint">›</span>
+                <span aria-hidden className="text-faint">›</span>
                 {q}
               </button>
             </li>
@@ -209,15 +272,13 @@ export function MintForm() {
       </div>
 
       <div>
-        <p className="font-mono text-xs uppercase tracking-[0.1em] text-fg-muted">
-          What an investigation answers
-        </p>
-        <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+        <EyebrowLabel>What an investigation answers</EyebrowLabel>
+        <p className="mt-1 text-xs leading-relaxed text-faint">
           Tap a question to ask it about the mint above — it becomes
           the assistant&apos;s first question. Two questions have no
           answer yet, and say so.
         </p>
-        <ul className="mt-2 divide-y divide-line border-y border-line">
+        <ul className="mt-2 divide-y divide-border border-y border-border">
           {INVESTIGATION_QUESTIONS.map(({ question, coverage }) => (
             <li key={question}>
               <button
@@ -225,11 +286,11 @@ export function MintForm() {
                 onClick={() => setQuestion(question)}
                 className="flex min-h-11 w-full touch-manipulation flex-col items-start gap-0.5 py-2 text-left"
               >
-                <span className="text-sm text-fg underline-offset-4 hover:underline">
-                  <span aria-hidden className="mr-1.5 text-fg-faint">›</span>
+                <span className="text-sm text-ink underline-offset-4 hover:underline">
+                  <span aria-hidden className="mr-1.5 text-faint">›</span>
                   {question}
                 </span>
-                <span className="pl-4 text-xs leading-relaxed text-fg-faint">
+                <span className="pl-4 text-xs leading-relaxed text-faint">
                   {coverage}
                 </span>
               </button>
@@ -245,7 +306,7 @@ export function MintForm() {
           record instead of starting a live investigation. */}
       <Link
         href={`/investigations/${JOB_INVESTIGATION_ID}`}
-        className="text-left font-mono text-xs text-fg-muted underline-offset-4 hover:text-accent hover:underline"
+        className="text-left font-mono text-xs text-faint underline-offset-4 hover:text-accent hover:underline"
       >
         Try the JOB demo token — a completed example investigation
       </Link>

@@ -1,23 +1,47 @@
 /**
- * Section rail — the investigation spine's navigation.
+ * SpineRail — spec §5.2 (Precision Paper & Ink Telemetry).
  *
- * DESIGN_INVENTORY.md §9 C3 resolves the navigation question: the
- * rail governs, there is no tab bar. The rail is a compact list of
- * the spine sections; tapping one scrolls the spine (it does not
- * navigate away or unload anything). It tracks the scroll position
- * and marks the section in view. Unpopulated sections (C, E) are
- * labelled "Not yet established" in plain wording — not a disabled
- * style implying a locked feature, and not hidden.
+ * Desktop (>= 1280px): sticky left rail, `xl:block`, w-44, sticky
+ * top-24. Mobile / tablet (< 1280px): horizontally scrollable jump
+ * bar, `xl:hidden`. The section letter is carried in the label
+ * (e.g. "A · Overview") and the unpopulated state for sections C
+ * and E ("Not yet established") survives as a suffix in the label —
+ * the spec's interface has no state field, so this is how that
+ * information survives.
  *
- * Desktop: sticky vertical rail beside the spine. Mobile: a
- * horizontally scrolling jump list at the top of the workspace
- * (same sections, same order, same content).
+ * Investigation order is A → B → D → C → E → F (D before C; the
+ * letters are stable identifiers).
+ *
+ * Token fix (coordinator follow-up, 6 Dec 2026): the old mobile
+ * strip used `bg-ink`, which under the old tokens was white but
+ * under the spec `--color-ink` (#111827) renders dark. The spec's
+ * strip uses `bg-ground`.
+ *
+ * Legacy caller compatibility: InvestigationWorkspace (not owned by
+ * this refactor) still passes the pre-spec shape —
+ * `SpineSectionMeta[]` with `onNavigate` and `activeId: string |
+ * null`. This module accepts that shape too and normalises it into
+ * the spec shape (letter + title → label, `not-established` state
+ * → " — Not yet established" label suffix). Once the workspace is
+ * updated to pass spec-shaped sections with `onSelect`, the legacy
+ * adapter can be removed. `SPINE_SECTIONS`,
+ * `useActiveSpineSection`, `scrollToSpineSection`, and
+ * `SectionStateBadge` are kept exported for the same caller.
  */
+
+"use client";
 
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
+import { cn, EyebrowLabel } from "@/components/ui/telemetry";
 
+export interface SpineSection {
+  id: string;
+  label: string;
+  count?: number;
+}
+
+/** Pre-spec section shape, still passed by InvestigationWorkspace. */
 export interface SpineSectionMeta {
   id: string;
   letter: string;
@@ -28,7 +52,24 @@ export interface SpineSectionMeta {
   state?: "populated" | "partial" | "not-established";
 }
 
-export const SPINE_SECTIONS: SpineSectionMeta[] = [
+export const SPINE_SECTIONS: SpineSection[] = [
+  { id: "overview", label: "A · Overview" },
+  { id: "liquidity", label: "B · Liquidity and pools" },
+  { id: "trading", label: "D · Trading activity" },
+  {
+    id: "holders",
+    label: "C · Holders and distribution — Not yet established",
+  },
+  {
+    id: "relationships",
+    label: "E · Wallet relationships — Not yet established",
+  },
+  { id: "evidence", label: "F · Evidence and verification" },
+];
+
+/** The pre-spec section list, in spec label form, for callers that
+ *  still read the legacy meta shape. */
+export const SPINE_SECTIONS_META: SpineSectionMeta[] = [
   { id: "overview", letter: "A", title: "Overview", state: "populated" },
   {
     id: "liquidity",
@@ -67,122 +108,98 @@ export const SPINE_SECTIONS: SpineSectionMeta[] = [
   },
 ];
 
-function RailItem({
-  section,
-  active,
-  onNavigate,
-}: {
-  section: SpineSectionMeta;
-  active: boolean;
-  onNavigate: (id: string) => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={() => onNavigate(section.id)}
-      aria-current={active ? "true" : undefined}
-      className={cn(
-        "flex min-h-11 w-full touch-manipulation items-start gap-2 border-l-2 px-2 py-2 text-left",
-        active
-          ? "border-accent bg-surface-2"
-          : "border-line bg-transparent hover:border-line-hard",
-      )}
-    >
-      <span
-        className={cn(
-          "mt-0.5 shrink-0 font-mono text-xs font-semibold",
-          active ? "text-accent" : "text-fg-faint",
-        )}
-      >
-        {section.letter}.
-      </span>
-      <span className="min-w-0">
-        <span
-          className={cn(
-            "block text-[13px] leading-snug font-medium",
-            active ? "text-fg" : "text-fg-muted",
-          )}
-        >
-          {section.title}
-        </span>
-        {section.note ? (
-          <span className="mt-0.5 block font-mono text-[11px] leading-snug text-fg-faint">
-            {section.note}
-          </span>
-        ) : null}
-      </span>
-    </button>
-  );
+/** Normalise a legacy meta section into the spec shape. The
+ *  per-investigation `note` (e.g. "1 of 17 measured") has no field
+ *  in the spec interface and is not carried — that figure also
+ *  appears in the KPI grid and in the section's own header. */
+function toSpecSection(section: SpineSection | SpineSectionMeta): SpineSection {
+  if ("label" in section) return section;
+  return {
+    id: section.id,
+    label:
+      `${section.letter} · ${section.title}` +
+      (section.state === "not-established" ? " — Not yet established" : ""),
+  };
 }
 
 export function SpineRail({
   sections,
   activeId,
+  onSelect,
   onNavigate,
 }: {
-  sections: SpineSectionMeta[];
+  sections: (SpineSection | SpineSectionMeta)[];
   activeId: string | null;
-  onNavigate: (id: string) => void;
+  onSelect?: (id: string) => void;
+  /** Legacy alias for `onSelect`, still passed by InvestigationWorkspace. */
+  onNavigate?: (id: string) => void;
 }) {
+  const handleSelect = onSelect ?? onNavigate ?? (() => {});
+  const specSections = sections.map(toSpecSection);
   return (
     <>
-      {/* Desktop rail: sticky beside the spine. */}
-      <nav
-        aria-label="Investigation sections"
-        className="sticky top-8 hidden self-start lg:block"
+      {/* Desktop Sticky Left Rail (>= 1280px) */}
+      <aside
+        aria-label="Report sections"
+        className="hidden xl:block w-44 shrink-0 sticky top-24 self-start"
       >
-        <p className="mb-2 px-2 font-mono text-label tracking-widest text-fg-faint uppercase">
-          Sections
-        </p>
-        <ul className="space-y-1">
-          {sections.map((s) => (
-            <li key={s.id}>
-              <RailItem
-                section={s}
-                active={activeId === s.id}
-                onNavigate={onNavigate}
-              />
-            </li>
-          ))}
+        <EyebrowLabel className="mb-3 px-2.5">Sections</EyebrowLabel>
+        <ul className="space-y-1 border-l border-border">
+          {specSections.map((sec) => {
+            const active = activeId === sec.id;
+            return (
+              <li key={sec.id}>
+                <button
+                  type="button"
+                  onClick={() => handleSelect(sec.id)}
+                  className={cn(
+                    "-ml-px flex w-full items-center justify-between border-l-2 py-1.5 pl-3 pr-2 text-left text-xs font-medium transition-colors cursor-pointer",
+                    active
+                      ? "border-accent text-accent font-semibold"
+                      : "border-transparent text-faint hover:border-border-strong hover:text-ink",
+                  )}
+                >
+                  <span>{sec.label}</span>
+                  {typeof sec.count === "number" && (
+                    <span className="tabular-data text-[11px] text-dim">
+                      {sec.count}
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
         </ul>
-        <p className="mt-3 px-2 text-xs leading-relaxed text-fg-faint">
-          F is the evidence layer — the same evidence attached to
-          every finding above, gathered in one index.
-        </p>
-      </nav>
+      </aside>
 
-      {/* Mobile jump list: same sections, same order — wrapping,
-          not a horizontal scroll (approved design, 09-CHANGE_LOG §2:
-          "rail becomes a wrapping jump list"). Each chip stays whole
-          (whitespace-nowrap on the button); wrapping happens between
-          chips. Fixed 5 Dec 2026: the scroll strip's off-screen
-          chips sat past the 360px viewport (scrollWidth 1070 vs
-          clientWidth 328). */}
-      <nav
-        aria-label="Investigation sections"
-        className="sticky top-0 z-10 -mx-1 border-b border-line bg-ink px-1 py-2 lg:hidden"
-      >
-        <ul className="flex flex-wrap gap-1.5">
-          {sections.map((s) => (
-            <li key={s.id}>
+      {/* Mobile / Tablet Horizontal Jump Strip (< 1280px) */}
+      <div className="xl:hidden -mx-4 sm:-mx-6 border-b border-border bg-ground px-4 sm:px-6 py-2 overflow-x-auto">
+        <div className="flex items-center gap-1.5 min-w-max">
+          {specSections.map((sec) => {
+            const active = activeId === sec.id;
+            return (
               <button
+                key={sec.id}
                 type="button"
-                onClick={() => onNavigate(s.id)}
-                aria-current={activeId === s.id ? "true" : undefined}
+                onClick={() => handleSelect(sec.id)}
                 className={cn(
-                  "flex min-h-11 touch-manipulation items-center gap-1.5 border px-2.5 py-2 font-mono text-xs whitespace-nowrap",
-                  activeId === s.id
-                    ? "border-accent text-accent"
-                    : "border-line-strong text-fg-muted",
+                  "inline-flex items-center gap-1.5 rounded-[var(--radius-control)] px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                  active
+                    ? "bg-accent-tint text-accent"
+                    : "text-muted hover:bg-surface hover:text-ink",
                 )}
               >
-                <span className="font-semibold">{s.letter}.</span>
-                {s.title}
+                <span>{sec.label}</span>
+                {typeof sec.count === "number" && (
+                  <span className="tabular-data text-[11px] opacity-75">
+                    ({sec.count})
+                  </span>
+                )}
               </button>
-            </li>
-          ))}
-        </ul>
-      </nav>
+            );
+          })}
+        </div>
+      </div>
     </>
   );
 }

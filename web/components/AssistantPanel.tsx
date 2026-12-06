@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, Loader2, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Markdown } from "@/lib/markdown";
+import { ClassificationPill } from "@/components/ui/telemetry";
+import { useUnderstandVerifyOptional } from "@/components/UnderstandVerify";
 import { isStoreUnavailableError, fetchInvestigation, fetchTranscript, sendAssistantMessage } from "@/lib/api";
 import type {
   AssistantInterpretation,
@@ -161,6 +163,171 @@ const FOLLOW_UPS = [
   "What should we investigate next?",
   "Explain this in plain English.",
 ];
+
+/* -------------------------------------------------------------------------- */
+/* In-reply citation pills (spec §6.1.5)                                      */
+/*                                                                            */
+/* Field references inside assistant replies — `pools_discovered`,           */
+/* `PumpSwap`, `boundary_liquidity`, first-24h volume, E4/E5 evidence        */
+/* refs, and the same family of stored-report fields — are parsed into        */
+/* interactive ClassificationPill buttons (tone="exact"). Clicking a         */
+/* pill switches the Tabs value to "evidence", smooth-scrolls to the          */
+/* matching evidence section, and highlights its border for 1500ms.          */
+/*                                                                            */
+/* The reference → section map mirrors InvestigationPage's                   */
+/* CITATION_TARGETS (the rail-level pills in AssistantRailExtras) so         */
+/* the two pill sets always land on the same section; the target ids         */
+/* are the spine section ids in ReportView (`liquidity`, `trading`,          */
+/* `evidence`).                                                                */
+/*                                                                            */
+/* Parsing runs on prose only: fenced code blocks and inline `code`          */
+/* spans are quoted content, not prose, so references inside them are        */
+/* left verbatim — the same rule the Markdown renderer applies to            */
+/* formatting. Corner case: a reference used as Markdown link text          */
+/* is split at the pill, leaving the URL part as plain text —               */
+/* assistant replies do not link field names, so this is not a              */
+/* supported shape.                                                          */
+/*                                                                            */
+/* Rendering limit (honest): the Markdown renderer lives in                  */
+/* lib/markdown.tsx, outside this file, so a citation cannot be              */
+/* injected inline into a paragraph. Each prose segment between pills        */
+/* is rendered through the unchanged <Markdown> component, which             */
+/* means a mid-sentence citation breaks the paragraph around the pill        */
+/* instead of sitting inside the sentence. Messages with no citation         */
+/* render exactly as before — a single <Markdown> over the whole text.      */
+/* -------------------------------------------------------------------------- */
+
+/** Section id a citation reference jumps to. */
+const CITATION_TARGET_BY_REF: Record<string, string> = {
+  pools_discovered: "liquidity",
+  pools_with_market: "liquidity",
+  boundary_liquidity: "liquidity",
+  pumpswap: "liquidity",
+  "first-24h volume": "trading",
+  "first 24h volume": "trading",
+  total_trades: "trading",
+  total_volume_usd: "trading",
+  e4: "evidence",
+  "e4 evidence": "evidence",
+  e5: "evidence",
+  "e5 evidence": "evidence",
+};
+
+/** One citation alternative, longest first so "E4 evidence" wins
+ *  over bare "E4". Matched case-insensitively; the pill label
+ *  keeps the reply's own casing. */
+const CITATION_RE =
+  /\b(pools_discovered|pools_with_market|boundary_liquidity|total_volume_usd|total_trades|PumpSwap|first-24h volume|first 24h volume|E[45](?:\s+evidence)?)\b/gi;
+
+/** Fenced code blocks (``` … ```) and inline `code` spans. */
+const CODE_REGION_RE = /```[\s\S]*?(?:```|$)|`[^`\n]+`/g;
+
+type ReplyPart =
+  | { kind: "text"; text: string }
+  | { kind: "cite"; label: string; targetId: string };
+
+/** Split reply text into prose segments and citation pills.
+ *  Code regions pass through as untouched prose; only prose is
+ *  scanned for references. Returns a single text part when the
+ *  reply carries no citation, so the caller can render it exactly
+ *  as before. */
+function splitReplyIntoCitationParts(text: string): ReplyPart[] {
+  const parts: ReplyPart[] = [];
+  const pushText = (segment: string) => {
+    if (segment) parts.push({ kind: "text", text: segment });
+  };
+  const pushCitations = (prose: string) => {
+    let last = 0;
+    CITATION_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = CITATION_RE.exec(prose)) !== null) {
+      const targetId =
+        CITATION_TARGET_BY_REF[
+          m[1].toLowerCase().replace(/\s+/g, " ")
+        ];
+      if (!targetId) continue;
+      if (m.index > last) pushText(prose.slice(last, m.index));
+      parts.push({ kind: "cite", label: m[1], targetId });
+      last = m.index + m[0].length;
+    }
+    if (last < prose.length) pushText(prose.slice(last));
+  };
+  // Walk the reply region by region: code regions are prose as
+  // far as citation parsing is concerned (never scanned), prose
+  // regions are scanned.
+  let last = 0;
+  CODE_REGION_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = CODE_REGION_RE.exec(text)) !== null) {
+    if (m.index > last) pushCitations(text.slice(last, m.index));
+    pushText(m[0]);
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) pushCitations(text.slice(last));
+  if (parts.length === 0) parts.push({ kind: "text", text });
+  return parts;
+}
+
+/** One in-reply citation pill: the rail pills' exact shape — a
+ *  button wrapping a ClassificationPill (tone="exact"). Rendered
+ *  as a plain (non-button) pill when no jump is available, so a
+ *  pill never pretends to be interactive. */
+function CitationPill({
+  label,
+  targetId,
+  onCite,
+}: {
+  label: string;
+  targetId: string;
+  onCite: ((targetId: string) => void) | null;
+}) {
+  const pill = <ClassificationPill tone="exact" label={label} />;
+  if (!onCite) return pill;
+  return (
+    <button
+      type="button"
+      onClick={() => onCite(targetId)}
+      aria-label={`Jump to evidence for ${label}`}
+      className="my-1 cursor-pointer rounded-[var(--radius-chip)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+    >
+      {pill}
+    </button>
+  );
+}
+
+/** An assistant reply with its field references parsed into
+ *  citation pills. Citation-free replies render through the
+ *  unchanged single-<Markdown> path. */
+function AssistantReply({
+  text,
+  onCite,
+}: {
+  text: string;
+  /** Null when no jump is available (standalone page): pills
+   *  render as plain labels rather than dead buttons. */
+  onCite: ((targetId: string) => void) | null;
+}) {
+  const parts = splitReplyIntoCitationParts(text);
+  if (parts.length === 1 && parts[0].kind === "text") {
+    return <Markdown text={text} />;
+  }
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.kind === "cite" ? (
+          <CitationPill
+            key={i}
+            label={part.label}
+            targetId={part.targetId}
+            onCite={onCite}
+          />
+        ) : (
+          <Markdown key={i} text={part.text} />
+        ),
+      )}
+    </>
+  );
+}
 
 function formatTime(ts: number): string {
   const d = new Date(ts);
@@ -492,6 +659,7 @@ export function AssistantPanel({
   externalAsk,
   askDisabledReason,
   standalone,
+  onCite,
 }: {
   mint: string;
   investigationId: string;
@@ -514,6 +682,15 @@ export function AssistantPanel({
    *  vertical room, so the panel fills the remaining viewport
    *  instead of the investigation page's right-hand zone height. */
   standalone?: boolean;
+  /** Citation jump (spec §6.1.5): called with the spine section id
+   *  when an in-reply citation pill is clicked. The investigation
+   *  page wires this to its jumpToEvidence, which owns the mode
+   *  switch, the Dialog close below xl, the smooth scroll, and
+   *  the 1500ms highlight. When absent, the panel performs the
+   *  same jump itself through the UnderstandVerify context (see
+   *  citeJump) — that path cannot close the Dialog, so the parent
+   *  wiring is the complete one. */
+  onCite?: (targetId: string) => void;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
     // Lazy initializer: restore the persisted transcript once.
@@ -584,6 +761,45 @@ export function AssistantPanel({
     null,
   );
   const generatedAtForRef = useRef<string | null>(null);
+
+  /** Citation jump (spec §6.1.5): the Tabs value is the
+   *  Understand/Verify mode — "verify" is the Evidence tab, the
+   *  same value VerdictEvidenceTabs writes. When the parent wired
+   *  onCite (the investigation page's jumpToEvidence), the request
+   *  goes there: the parent owns the mode switch for the
+   *  controlled path, the Dialog close below xl, the scroll, and
+   *  the highlight. Otherwise the panel performs the same jump
+   *  itself through the mode context, mirroring jumpToEvidence's
+   *  120ms settle delay and 1500ms highlight. On the standalone
+   *  /assistant page there is no provider and no onCite, so the
+   *  jump is unavailable and pills render as plain labels. */
+  const modeCtx = useUnderstandVerifyOptional();
+  const highlightTimerRef = useRef<number | null>(null);
+  const citeJump = useCallback(
+    (targetId: string) => {
+      if (onCite) {
+        onCite(targetId);
+        return;
+      }
+      if (!modeCtx) return;
+      modeCtx.setMode("verify");
+      window.setTimeout(() => {
+        const el = document.getElementById(targetId);
+        if (!el) return;
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.classList.add("border-accent", "bg-accent-tint/40");
+        if (highlightTimerRef.current !== null) {
+          window.clearTimeout(highlightTimerRef.current);
+        }
+        highlightTimerRef.current = window.setTimeout(() => {
+          el.classList.remove("border-accent", "bg-accent-tint/40");
+        }, 1500);
+      }, 120);
+    },
+    [onCite, modeCtx],
+  );
+  /** A pill is a button only when a jump can actually happen. */
+  const citeHandler = onCite ?? (modeCtx ? citeJump : null);
 
   // Keep the id counter ahead of any restored messages.
   useEffect(() => {
@@ -1021,7 +1237,7 @@ export function AssistantPanel({
             </p>
             <div className="mt-1.5 min-w-0 text-sm leading-relaxed break-words text-fg">
               {m.role === "assistant" ? (
-                <Markdown text={m.content} />
+                <AssistantReply text={m.content} onCite={citeHandler} />
               ) : (
                 <p className="whitespace-pre-wrap break-words">{m.content}</p>
               )}

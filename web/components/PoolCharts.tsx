@@ -1161,7 +1161,7 @@ export function WalletFlowsDemo() {
           aria-hidden
           className="relative mt-3 h-48 border border-line-strong bg-surface"
         >
-          <div className="absolute inset-0 bg-[linear-gradient(var(--color-hair)_1px,transparent_1px),linear-gradient(90deg,var(--color-hair)_1px,transparent_1px)] bg-[size:28px_28px]" />
+          <div className="absolute inset-0 bg-surface" />
           <p className="absolute inset-0 flex items-center justify-center px-4 text-center text-xs leading-relaxed text-fg-faint">
             No graph — no transfer set has been verified for this
             investigation.

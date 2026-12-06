@@ -5,9 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ComparabilityBadge } from "@/components/ComparabilityBadge";
 import { CopyButton } from "@/components/CopyButton";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Button,
+  ClassificationPill,
+  EyebrowLabel,
+  SurfaceCard,
+} from "@/components/ui/telemetry";
 import {
   createComparison,
   fetchComparison,
@@ -30,13 +35,19 @@ import type {
 import { cn } from "@/lib/utils";
 
 /**
- * Screen D — /compare (Phase E, compare-design §6).
+ * Screen D — /compare (Phase E, compare-design §6; spec §6.3).
  *
- * Two completed investigation reports side by side over a shared
- * field list. Each field row shows value A, value B, and a
- * comparability badge with the reason one tap away. The deterministic
- * difference summary sits above the table; comparability warnings
- * are in the primary view, not a footnote. Every row also carries
+ * Two completed investigation reports side by side in a 2-column
+ * SurfaceCard grid (spec §6.3): one card per slot, each card
+ * carrying the same field list in contract order, with the cards
+ * as subgrid rows of one parent grid so matching metric rows
+ * align horizontally. Each metric row shows its tabular-data
+ * figure, the pair-level ClassificationPill delta, and the
+ * side's own classification pill where the backend recorded one.
+ * The deterministic difference summary sits above the grid;
+ * comparability warnings are in the primary view, not a footnote,
+ * and each field's comparability reason is one tap away in the
+ * Comparability section below the grid. Every row also carries
  * its provenance visibly (founder decision, CoinGecko centrality,
  * 4 Dec 2026): market rows are CoinGecko data from each stored
  * check with its check time — never presented as live — while
@@ -158,14 +169,45 @@ function formatValue(value: string | number | null): string {
 }
 
 /**
- * Classification word under a field value. VERIFIED wears the
- * semantic verified token (founder decision, 4 Dec 2026); every
- * other classification keeps the faint treatment.
+ * Tone for a per-side classification pill (same mapping as
+ * ReportView's verdict-prose pills): EXACT / VERIFIED wear the
+ * exact tint, PARTIAL / APPROXIMATE / MEDIUM the partial tint,
+ * everything else neutral — no judgement is added.
  */
-function classificationClassName(classification: string | null): string {
-  return classification === "VERIFIED"
-    ? "mt-0.5 font-mono text-[11px] text-verified"
-    : "mt-0.5 font-mono text-[11px] text-fg-faint";
+function classificationTone(
+  word: string,
+): "exact" | "partial" | "neutral" {
+  if (word === "EXACT" || word === "VERIFIED") return "exact";
+  if (word === "PARTIAL" || word === "APPROXIMATE" || word === "MEDIUM")
+    return "partial";
+  return "neutral";
+}
+
+/**
+ * Spec §6.3 delta pill for one field: the pair-level outcome,
+ * derived only from the backend's `comparable` / `difference`
+ * (differenceText's old wording, shortened to pill length).
+ * Higher / lower / equal are stated neutrally — a difference is
+ * not a ranking, so no tone ever implies one side is better.
+ * "Partially comparable" wears the partial tint; anything that
+ * cannot be compared the same way is neutral, not an alert.
+ */
+function deltaPill(row: ComparisonFieldRow): {
+  label: string;
+  tone: "exact" | "partial" | "neutral";
+} {
+  if (row.comparable === "yes") {
+    if (row.difference === "higher")
+      return { label: "A higher", tone: "neutral" };
+    if (row.difference === "lower")
+      return { label: "A lower", tone: "neutral" };
+    if (row.difference === "equal")
+      return { label: "Equal", tone: "neutral" };
+    return { label: "Comparable", tone: "neutral" };
+  }
+  if (row.comparable === "partial")
+    return { label: "Partially comparable", tone: "partial" };
+  return { label: "Not comparable", tone: "neutral" };
 }
 
 /**
@@ -199,14 +241,6 @@ function displayValue(
     return formatBoundaryLiquidity(value, classification);
   }
   return formatValue(value);
-}
-
-function differenceText(row: ComparisonFieldRow): string | null {
-  if (row.comparable !== "yes") return null;
-  if (row.difference === "higher") return "A is higher than B";
-  if (row.difference === "lower") return "A is lower than B";
-  if (row.difference === "equal") return "Equal";
-  return null;
 }
 
 /**
@@ -251,124 +285,105 @@ function ValueBar({
   );
 }
 
-/** One field row: a bordered card below lg, a table row at lg+. */
-function FieldRow({
+/**
+ * Spec §6.3 — one side of one compared field, rendered inside
+ * that slot's SurfaceCard. Every card renders the same fields in
+ * the same order with the same structure, and the two cards are
+ * subgrid rows of one parent grid (see the "Compared fields"
+ * section below), so matching metric rows align horizontally
+ * across the two columns even when one side's value wraps and
+ * the other's does not. The figure is `tabular-data` (spec §3.1:
+ * JetBrains Mono, tabular-nums); the delta is the pair-level
+ * ClassificationPill, identical in both cards; the side's own
+ * classification, when the backend recorded one, is a second
+ * pill under the figure. Provenance and check time stay on the
+ * row, as before — market rows are stored CoinGecko data, never
+ * live; liquidity rows are on-chain evidence from the same
+ * stored report. Nothing here computes a figure: every value
+ * comes from `displayValue` over the comparison data.
+ */
+function MetricCell({
   row,
-  nameA,
-  nameB,
-  checkedA,
-  checkedB,
+  side,
+  name,
+  otherName,
+  checked,
 }: {
   row: ComparisonFieldRow;
-  nameA: string;
-  nameB: string;
-  /** When each slot's stored report was generated
+  side: "a" | "b";
+  name: string;
+  otherName: string;
+  /** When this slot's stored report was generated
    *  (report.generated_at_utc — the data-freshness timestamp; the
    *  record's created_at is only a fallback). */
-  checkedA: string | null;
-  checkedB: string | null;
+  checked: string | null;
 }) {
-  const diff = differenceText(row);
+  const delta = deltaPill(row);
   const provenance = provenanceFor(row.field);
-  const numericA = BAR_FIELDS.has(row.field)
-    ? parseNumeric(row.value_a)
+  const classification =
+    side === "a" ? row.classification_a : row.classification_b;
+  const numericSelf = BAR_FIELDS.has(row.field)
+    ? parseNumeric(side === "a" ? row.value_a : row.value_b)
     : null;
-  const numericB = BAR_FIELDS.has(row.field)
-    ? parseNumeric(row.value_b)
+  const numericOther = BAR_FIELDS.has(row.field)
+    ? parseNumeric(side === "a" ? row.value_b : row.value_a)
     : null;
   const showBars =
-    numericA !== null && numericB !== null && Math.max(numericA, numericB) > 0;
-  const barMax = showBars ? Math.max(numericA, numericB) : 0;
+    numericSelf !== null &&
+    numericOther !== null &&
+    Math.max(numericSelf, numericOther) > 0;
+  const barMax = showBars ? Math.max(numericSelf, numericOther) : 0;
+  const isUnknown =
+    (side === "a" ? row.value_a : row.value_b) === null ||
+    (side === "a" ? row.value_a : row.value_b) === "";
   return (
-    <section
-      aria-label={fieldLabel(row.field)}
-      className="grid grid-cols-1 gap-3 border border-line bg-surface p-4 lg:grid-cols-[minmax(0,180px)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,200px)] lg:items-start lg:gap-4 lg:p-3"
-    >
-      <div className="min-w-0">
-        <h3 className="text-sm font-semibold text-fg">{fieldLabel(row.field)}</h3>
-        <p className="mt-1 text-xs text-fg-faint">
-          Source: {provenance.source} — {provenance.note}
-        </p>
-        {diff && (
-          <p className="mt-1 text-xs text-fg-muted">{diff}</p>
-        )}
+    <div className="min-w-0 border-t border-border pt-3">
+      <div className="flex items-start justify-between gap-2">
+        <EyebrowLabel>{fieldLabel(row.field)}</EyebrowLabel>
+        <ClassificationPill label={delta.label} tone={delta.tone} />
       </div>
-      <div className="min-w-0">
-        <p className="text-xs font-medium text-fg-muted lg:hidden">
-          {nameA}
-        </p>
-        <p
-          className={cn(
-            "font-mono text-sm break-words tabular-nums",
-            (row.value_a === null || row.value_a === "") &&
-              row.field !== "risk.observations" &&
-              "text-fg-faint",
-          )}
-        >
-          {displayValue(row, "a")}
-        </p>
-        {showBars && (
-          <ValueBar
-            value={numericA}
-            max={barMax}
-            label={`${fieldLabel(row.field)} — ${nameA}: ${displayValue(row, "a")} vs ${nameB}: ${displayValue(row, "b")}`}
-          />
+      <p
+        className={cn(
+          "tabular-data mt-2 font-mono text-sm break-words",
+          isUnknown &&
+            row.field !== "risk.observations" &&
+            "text-faint",
         )}
-        {row.classification_a && (
-          <p className={classificationClassName(row.classification_a)}>
-            {row.classification_a}
-          </p>
-        )}
-        {row.field !== "risk.observations" && checkedA && (
-          <p className="mt-0.5 text-xs text-fg-faint">
-            Checked {formatUtcShort(checkedA)}
-          </p>
-        )}
-      </div>
-      <div className="min-w-0">
-        <p className="text-xs font-medium text-fg-muted lg:hidden">
-          {nameB}
-        </p>
-        <p
-          className={cn(
-            "font-mono text-sm break-words tabular-nums",
-            (row.value_b === null || row.value_b === "") &&
-              row.field !== "risk.observations" &&
-              "text-fg-faint",
-          )}
-        >
-          {displayValue(row, "b")}
-        </p>
-        {showBars && (
-          <ValueBar
-            value={numericB}
-            max={barMax}
-            label={`${fieldLabel(row.field)} — ${nameB}: ${displayValue(row, "b")} vs ${nameA}: ${displayValue(row, "a")}`}
-          />
-        )}
-        {row.classification_b && (
-          <p className={classificationClassName(row.classification_b)}>
-            {row.classification_b}
-          </p>
-        )}
-        {row.field !== "risk.observations" && checkedB && (
-          <p className="mt-0.5 text-xs text-fg-faint">
-            Checked {formatUtcShort(checkedB)}
-          </p>
-        )}
-      </div>
-      <div className="min-w-0">
-        <ComparabilityBadge
-          comparable={row.comparable}
-          reason={row.comparability_reason}
+      >
+        {displayValue(row, side)}
+      </p>
+      {showBars && (
+        <ValueBar
+          value={numericSelf}
+          max={barMax}
+          label={`${fieldLabel(row.field)} — ${name}: ${displayValue(row, side)} vs ${otherName}: ${displayValue(row, side === "a" ? "b" : "a")}`}
         />
-      </div>
-    </section>
+      )}
+      {classification && (
+        <ClassificationPill
+          label={classification}
+          tone={classificationTone(classification)}
+          className="mt-2"
+        />
+      )}
+      <p className="mt-2 text-xs text-faint">
+        Source: {provenance.source} — {provenance.note}
+      </p>
+      {row.field !== "risk.observations" && checked && (
+        <p className="mt-0.5 text-xs text-faint">
+          Checked {formatUtcShort(checked)}
+        </p>
+      )}
+    </div>
   );
 }
 
-/** Slot header: token identity + a link back to its full report. */
-function SlotHeader({
+/**
+ * Slot header block: the first row of a slot's SurfaceCard (not
+ * a card of its own — the card is the slot's column). Token
+ * identity + a link back to its full report, as before.
+ */
+function SlotHeaderBlock({
   slot,
   label,
 }: {
@@ -378,20 +393,20 @@ function SlotHeader({
   const name = label?.report?.identity?.name ?? "Unknown token";
   const symbol = label?.report?.identity?.symbol;
   return (
-    <div className="min-w-0 border border-line bg-surface p-4">
-      <p className="text-xs font-medium text-fg-muted">
-        {slot === "A" ? "First investigation" : "Second investigation"}
-      </p>
-      <p className="mt-1 truncate text-base font-semibold text-fg">
+    <div className="min-w-0">
+      <EyebrowLabel>
+        {slot === "A" ? "First investigation · Slot A" : "Second investigation · Slot B"}
+      </EyebrowLabel>
+      <p className="mt-2 truncate text-base font-semibold text-ink">
         {name}
-        {symbol ? <span className="text-fg-muted"> / {symbol}</span> : null}
+        {symbol ? <span className="text-muted"> / {symbol}</span> : null}
       </p>
       {label && (
         <>
-          <p className="mt-0.5 font-mono text-xs text-fg-faint break-all">
+          <p className="tabular-data mt-0.5 font-mono text-xs text-faint break-all">
             {label.mint}
           </p>
-          <p className="mt-0.5 text-xs text-fg-faint">
+          <p className="mt-0.5 text-xs text-faint">
             Checked{" "}
             {formatUtcShort(
               label.report?.generated_at_utc ?? label.created_at,
@@ -428,11 +443,9 @@ function SlotPicker({
     router.push(`/compare?${params.toString()}`);
   }
   return (
-    <form
-      onSubmit={submit}
-      className="space-y-3 border border-line bg-surface p-4"
-    >
-      <p className="text-sm leading-relaxed text-fg-muted">
+    <SurfaceCard>
+      <form onSubmit={submit} className="space-y-3">
+      <p className="text-sm leading-relaxed text-muted">
         A comparison needs two completed investigations. Paste their
         investigation ids — or{" "}
         <Link
@@ -442,11 +455,11 @@ function SlotPicker({
           pick two from history
         </Link>{" "}
         — or open a report and choose{" "}
-        <span className="text-fg">“Compare with another token”</span>.
+        <span className="text-ink">“Compare with another token”</span>.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
-          <span className="text-xs font-medium text-fg-muted">
+          <span className="text-xs font-medium text-muted">
             First investigation id
           </span>
           <Input
@@ -458,7 +471,7 @@ function SlotPicker({
           />
         </label>
         <label className="block">
-          <span className="text-xs font-medium text-fg-muted">
+          <span className="text-xs font-medium text-muted">
             Second investigation id
           </span>
           <Input
@@ -470,10 +483,15 @@ function SlotPicker({
           />
         </label>
       </div>
-      <Button type="submit" disabled={!a.trim() || !b.trim()}>
+      <Button
+        type="submit"
+        variant="primary"
+        disabled={!a.trim() || !b.trim()}
+      >
         Compare
       </Button>
-    </form>
+      </form>
+    </SurfaceCard>
   );
 }
 
@@ -506,27 +524,25 @@ function RecentComparisons() {
   }, []);
   return (
     <section aria-label="Recent comparisons">
-      <h2 className="font-mono text-label tracking-widest text-fg-faint uppercase">
-        Recent comparisons
-      </h2>
+      <EyebrowLabel>Recent comparisons</EyebrowLabel>
       {items === null && !failed ? (
-        <p className="mt-2 text-sm text-fg-muted">Loading…</p>
+        <p className="mt-2 text-sm text-muted">Loading…</p>
       ) : null}
       {failed ? (
-        <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+        <p className="mt-2 text-sm leading-relaxed text-muted">
           Recent comparisons couldn&apos;t be loaded — the comparison
           list is unavailable right now. Comparing two investigations
           above still works.
         </p>
       ) : null}
       {items !== null && items.length === 0 ? (
-        <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+        <p className="mt-2 text-sm leading-relaxed text-muted">
           No stored comparisons yet — compare two completed
           investigations above, and they will appear here.
         </p>
       ) : null}
       {items !== null && items.length > 0 ? (
-        <ul className="mt-2 divide-y divide-line border-y border-line">
+        <ul className="mt-2 divide-y divide-border border-y border-border">
           {items.map((c) => {
             const nameA =
               c.slot_a?.name ??
@@ -538,13 +554,13 @@ function RecentComparisons() {
               <li key={c.comparison_id}>
                 <Link
                   href={`/compare?a=${encodeURIComponent(c.slot_a_investigation_id)}&b=${encodeURIComponent(c.slot_b_investigation_id)}`}
-                  className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2.5 text-sm hover:text-fg"
+                  className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2.5 text-sm hover:text-ink"
                 >
-                  <span className="font-medium text-fg">
-                    {nameA} <span className="text-fg-faint">vs</span>{" "}
+                  <span className="font-medium text-ink">
+                    {nameA} <span className="text-faint">vs</span>{" "}
                     {nameB}
                   </span>
-                  <span className="font-mono text-xs text-fg-faint">
+                  <span className="font-mono text-xs text-faint">
                     {c.status === "partial" ? "Partial" : "Complete"}
                     {c.created_at
                       ? ` · ${formatUtcShort(c.created_at)}`
@@ -766,11 +782,11 @@ export default function CompareView({
     <div className="space-y-6">
       {compareUrl && (
         <p>
-          <span className="inline-flex items-center gap-1 border border-line-strong px-2 py-1 text-sm text-fg">
+          <span className="inline-flex items-center gap-1 border border-border-strong px-2 py-1 text-sm text-ink">
             Copy comparison link
             <CopyButton value={compareUrl} label="Copy comparison link" />
           </span>
-          <span className="ml-2 text-xs text-fg-faint">
+          <span className="ml-2 text-xs text-faint">
             This link re-opens the same two reports.
           </span>
         </p>
@@ -781,11 +797,11 @@ export default function CompareView({
       {(!aId || !bId) && <RecentComparisons />}
 
       {aId && bId && aId === bId && (
-        <div className="border border-warn/50 p-4 sm:p-5">
-          <p className="text-sm font-medium text-warn">
+        <div className="border border-chip-partial-border bg-chip-partial-bg p-4 sm:p-5">
+          <p className="text-sm font-medium text-chip-partial-text">
             Both slots point to the same investigation
           </p>
-          <p className="mt-1 text-sm text-fg-muted">
+          <p className="mt-1 text-sm text-muted">
             Pick two different investigations to compare.
           </p>
           <div className="mt-3">
@@ -804,14 +820,14 @@ export default function CompareView({
       )}
 
       {aId && bId && aId !== bId && error && !loading && (
-        <div className="border border-danger/40 p-4 sm:p-5">
-          <p className="text-sm font-medium text-danger">{error.title}</p>
-          <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+        <div className="border border-chip-alert-border bg-chip-alert-bg p-4 sm:p-5">
+          <p className="text-sm font-medium text-chip-alert-text">{error.title}</p>
+          <p className="mt-1 text-sm leading-relaxed text-muted">
             {error.message}
           </p>
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             className="mt-3"
             onClick={() => {
               void runComparison(aId, bId);
@@ -828,35 +844,28 @@ export default function CompareView({
       {comparison && !loading && (
         <div className="space-y-6">
           {comparison.status === "partial" && (
-            <div className="border border-warn/50 p-4 sm:p-5">
-              <p className="text-sm font-medium text-warn">
+            <div className="border border-chip-partial-border bg-chip-partial-bg p-4 sm:p-5">
+              <p className="text-sm font-medium text-chip-partial-text">
                 Partial comparison — one report is stale or incomplete
               </p>
-              <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+              <p className="mt-1 text-sm leading-relaxed text-muted">
                 {comparison.staleness?.note?.trim() ||
                   "The rows below are still shown, labelled with what each report does and doesn't establish. Do not treat a stale or incomplete side as current."}
               </p>
             </div>
           )}
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <SlotHeader slot="A" label={invA} />
-            <SlotHeader slot="B" label={invB} />
-          </div>
-
           <section aria-label="Difference summary">
-            <h2 className="font-mono text-label tracking-widest text-fg-faint uppercase">
-              Difference summary
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-fg">
+            <EyebrowLabel>Difference summary</EyebrowLabel>
+            <p className="mt-2 text-sm leading-relaxed text-ink">
               {comparison.difference_summary?.trim()
                 ? comparison.difference_summary
                 : "No difference summary was recorded for this comparison."}
             </p>
           </section>
 
-          <div className="flex flex-wrap items-center gap-3 border border-line bg-surface p-4">
-            <p className="text-sm leading-relaxed text-fg-muted">
+          <SurfaceCard className="flex flex-wrap items-center gap-3">
+            <p className="text-sm leading-relaxed text-muted">
               Want the differences explained in plain English? Ask
               the assistant — it answers from the first
               investigation&apos;s stored report ({nameA}, slot A)
@@ -866,19 +875,18 @@ export default function CompareView({
             </p>
             <Button
               type="button"
+              variant="primary"
               onClick={explainDifferences}
               className="ml-auto"
             >
               Explain the differences
             </Button>
-          </div>
+          </SurfaceCard>
 
           {comparison.comparability_warnings.length > 0 && (
             <section aria-label="Comparability warnings">
-              <h2 className="font-mono text-label tracking-widest text-fg-faint uppercase">
-                Comparability warnings
-              </h2>
-              <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-fg-muted">
+              <EyebrowLabel>Comparability warnings</EyebrowLabel>
+              <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
                 {comparison.comparability_warnings.map((w, i) => (
                   <li key={i}>{w}</li>
                 ))}
@@ -887,47 +895,104 @@ export default function CompareView({
           )}
 
           <section aria-label="Compared fields">
-            <h2 className="font-mono text-label tracking-widest text-fg-faint uppercase">
-              Compared fields
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+            <EyebrowLabel>Compared fields</EyebrowLabel>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
               Market rows are CoinGecko data from each stored check —
               not live. Liquidity rows are on-chain evidence from the
               same stored reports. The two are different kinds of
               measurement, and every row below is labelled with its
               source and check time.
             </p>
-            {/* Desktop column heads; below lg the cards carry
-                their own A/B labels. */}
-            <div className="mt-2 hidden grid-cols-[minmax(0,180px)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,200px)] gap-4 px-3 pb-2 font-mono text-label tracking-widest text-fg-faint uppercase lg:grid">
-              <span>Field</span>
-              <span className="truncate">{nameA}</span>
-              <span className="truncate">{nameB}</span>
-              <span>Comparability</span>
-            </div>
             {comparison.field_comparisons.length === 0 ? (
-              <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+              <p className="mt-2 text-sm leading-relaxed text-muted">
                 No fields could be compared between these two reports
                 — the reports do not share a comparable measurement.
                 The warnings above say why.
               </p>
             ) : (
-              <div className="space-y-3 lg:space-y-2">
-                {comparison.field_comparisons.map((row) => (
-                  <FieldRow
-                    key={row.field}
-                    row={row}
-                    nameA={nameA}
-                    nameB={nameB}
-                    checkedA={checkedA}
-                    checkedB={checkedB}
-                  />
-                ))}
+              /**
+               * Spec §6.3 — side-by-side 2-column SurfaceCard
+               * comparison grid. Each card is one slot's column:
+               * its header row plus one MetricCell per field, in
+               * contract order. The cards are subgrid rows of this
+               * parent grid (`grid-rows-subgrid`, each card
+               * spanning header + all field rows), so the parent's
+               * row tracks are shared: a matching metric row in
+               * slot A and slot B always sits on the same
+               * horizontal track, whatever each side's value
+               * wraps to. Below lg the cards stack in one column
+               * and each keeps its own rows. No page-level
+               * horizontal overflow: long values wrap inside
+               * their cell.
+               */
+              <div className="mt-4 grid gap-3 lg:grid-cols-2">
+                <SurfaceCard
+                  className="grid min-w-0 grid-rows-subgrid"
+                  style={{
+                    gridRow: `span ${comparison.field_comparisons.length + 1}`,
+                  }}
+                >
+                  <SlotHeaderBlock slot="A" label={invA} />
+                  {comparison.field_comparisons.map((row) => (
+                    <MetricCell
+                      key={row.field}
+                      row={row}
+                      side="a"
+                      name={nameA}
+                      otherName={nameB}
+                      checked={checkedA}
+                    />
+                  ))}
+                </SurfaceCard>
+                <SurfaceCard
+                  className="grid min-w-0 grid-rows-subgrid"
+                  style={{
+                    gridRow: `span ${comparison.field_comparisons.length + 1}`,
+                  }}
+                >
+                  <SlotHeaderBlock slot="B" label={invB} />
+                  {comparison.field_comparisons.map((row) => (
+                    <MetricCell
+                      key={row.field}
+                      row={row}
+                      side="b"
+                      name={nameB}
+                      otherName={nameA}
+                      checked={checkedB}
+                    />
+                  ))}
+                </SurfaceCard>
               </div>
             )}
           </section>
 
-          <p className="font-mono text-xs text-fg-faint">
+          {comparison.field_comparisons.length > 0 && (
+            <section aria-label="Comparability">
+              <EyebrowLabel>Comparability</EyebrowLabel>
+              <p className="mt-2 text-sm leading-relaxed text-muted">
+                Whether each field was measured the same way for both
+                tokens. Open a field for the reason.
+              </p>
+              <ul className="mt-3 space-y-2">
+                {comparison.field_comparisons.map((row) => (
+                  <li
+                    key={row.field}
+                    className="flex flex-wrap items-center gap-x-3 gap-y-1"
+                  >
+                    <span className="text-sm font-medium text-ink">
+                      {fieldLabel(row.field)}
+                    </span>
+                    <ComparabilityBadge
+                      comparable={row.comparable}
+                      reason={row.comparability_reason}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <p className="font-mono text-xs text-faint">
             Comparison {shortAddress(comparison.comparison_id, 8, 8)} ·
             basis {comparison.basis ?? "stored-reports"} · compared
             from the stored reports as measured, not re-investigated.

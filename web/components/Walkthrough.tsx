@@ -138,6 +138,89 @@ function applyWalkthroughFocus(el: HTMLElement): void {
   focusedWalkthroughEl = el;
 }
 
+/* ------------------------------------------------------------------ */
+/* Spec §7.3 — responsive tour-target mapping                          */
+/*                                                                    */
+/* A step that targets the desktop SpineRail or the desktop           */
+/* Assistant rail on viewports < 1280px is retargeted to the mobile   */
+/* horizontal jump strip (the visible `nav[aria-label="Investigation */
+/* sections"]`) or the mobile Assistant trigger button                */
+/* (`[aria-label="Ask the assistant"]`) instead. The desktop rail    */
+/* carries `hidden lg:block` and the mobile strip `lg:hidden`, so     */
+/* the visible one is picked by layout, never by assuming which       */
+/* breakpoint class is active — the tour never points at a hidden     */
+/* element. Named anchors "spine" / "assistant-rail" resolve the      */
+/* same way for any future step that names the rail directly.         */
+/* ------------------------------------------------------------------ */
+
+/** The currently visible investigation-sections nav (desktop rail
+ *  or mobile jump strip, whichever the viewport shows). */
+function visibleSectionsNav(): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  for (const n of document.querySelectorAll(
+    'nav[aria-label="Investigation sections"]',
+  )) {
+    if (n instanceof HTMLElement && n.getClientRects().length > 0) {
+      return n;
+    }
+  }
+  return null;
+}
+
+/** The mobile Assistant trigger button, when it is on screen. */
+function visibleAssistantTrigger(): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  const trigger = document.querySelector('[aria-label="Ask the assistant"]');
+  if (trigger instanceof HTMLElement && trigger.getClientRects().length > 0) {
+    return trigger;
+  }
+  return null;
+}
+
+/**
+ * §7.3: retarget a resolved element that is (or sits inside) the
+ * desktop-only SpineRail / desktop Assistant rail to its mobile
+ * equivalent on viewports < 1280px. At >= 1280px, and for targets
+ * that are neither rail, the element is returned unchanged.
+ */
+function resolveResponsiveTourTarget(
+  el: HTMLElement | null,
+): HTMLElement | null {
+  if (!el || typeof window === "undefined") return el;
+  if (window.matchMedia("(min-width: 1280px)").matches) return el;
+  // Desktop SpineRail: the `hidden lg:block` nav. Its mobile
+  // equivalent is the visible sections nav (the jump strip).
+  const rail = el.closest('nav[aria-label="Investigation sections"]');
+  if (rail instanceof HTMLElement && rail.classList.contains("hidden")) {
+    return visibleSectionsNav() ?? el;
+  }
+  // Desktop Assistant rail (marked [data-assistant-rail] by the
+  // workspace): its mobile equivalent is the ASK trigger button.
+  if (el.closest("[data-assistant-rail]")) {
+    return visibleAssistantTrigger() ?? el;
+  }
+  return el;
+}
+
+/** Resolve a walkthrough anchor id to the element the tour should
+ *  point at, applying the §7.3 responsive mapping. */
+function resolveWalkthroughTarget(anchorId: string): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  if (anchorId === "spine") return visibleSectionsNav();
+  if (anchorId === "assistant-rail") {
+    if (typeof window !== "undefined" &&
+        window.matchMedia("(max-width: 1279px)").matches) {
+      return visibleAssistantTrigger();
+    }
+    const rail = document.querySelector("[data-assistant-rail]");
+    return rail instanceof HTMLElement ? rail : null;
+  }
+  const el = document.querySelector(`[data-walkthrough="${anchorId}"]`);
+  return resolveResponsiveTourTarget(
+    el instanceof HTMLElement ? el : null,
+  );
+}
+
 function readSeen(key: string): boolean {
   try {
     return window.localStorage.getItem(key) === "1";
@@ -236,6 +319,18 @@ export function WalkthroughProvider({
   // re-trigger it when `ready`/`report` settle afterwards.
   const dismissedRef = useRef(false);
   const autoShownRef = useRef(false);
+  const scrollOnStageChangeRef = useRef(false);
+  // §7.1 fix (6 Dec 2026) — founder decision: the tour must NOT
+  // automatically scroll the page on first load. The stage effect
+  // below scrolls the stage anchor into view ONLY when this flag
+  // is set, and the flag is set ONLY by a deliberate user action
+  // that opens or advances the tour (next, goToStage, reopen,
+  // openDemonstration). The once-only auto-show never sets it, so
+  // the first stage opens with the page unmoved (scrollY stays 0)
+  // and the card bottom-docks (see WalkthroughCard). The flag is
+  // consumed by the stage effect, so a later automatic stage
+  // change (e.g. the investigation-change reset) never inherits
+  // a stale "scroll" instruction.
 
   const liveData = useMemo(() => deriveWalkthroughData(report), [report]);
   // JOB is the labelled worked example ONLY. When there is no live
@@ -279,16 +374,22 @@ export function WalkthroughProvider({
       setStage(null);
       return;
     }
+    // Deliberate advance: bring the next stage into view (§7.1).
+    scrollOnStageChangeRef.current = true;
     setStage(stage + 1);
   }, [stage, demonstration]);
 
   const goToStage = useCallback((index: number) => {
     if (index < 0 || index >= WALKTHROUGH_STAGES.length) return;
+    // Deliberate jump (stage dots): bring the stage into view.
+    scrollOnStageChangeRef.current = true;
     setStage(index);
   }, []);
 
   const openDemonstration = useCallback(() => {
     setDemonstration(true);
+    // Deliberate open: bring the first stage into view.
+    scrollOnStageChangeRef.current = true;
     setStage(0);
   }, []);
 
@@ -298,6 +399,8 @@ export function WalkthroughProvider({
     // to replay — JOB is never substituted for it.
     if (!liveData) return;
     setDemonstration(false);
+    // Deliberate re-entry: bring the first stage into view.
+    scrollOnStageChangeRef.current = true;
     setStage(0);
   }, [liveData]);
 
@@ -336,25 +439,39 @@ export function WalkthroughProvider({
   }, [ready, liveData, seen, investigationId, stage]);
 
   // Anchor focus + scroll: the anchored section gets the solid
-  // accent outline + hairline while its stage is shown, and is
-  // scrolled into view (upper half on mobile, so the bottom sheet
-  // never covers it). No dimming, no overlay. Missing anchors
-  // (before the integration agent adds data-walkthrough attributes)
-  // are a no-op, not a crash. Clearing is belt-and-braces: the
-  // apply clears any previous highlight first, and the cleanup
-  // sweeps every anchor — so a step change, a dismiss, a skip, a
-  // tour end, an unmount, and a route change all clear it.
+  // accent outline + hairline while its stage is shown. Spec §7.1:
+  // the anchor is scrolled into view (smooth, centred) BEFORE the
+  // focus is applied and before the card computes its popover
+  // coordinates from the anchor's rect (the card measures in rAF
+  // after paint, and re-measures on scroll while the smooth scroll
+  // is in flight). The §7.3 responsive mapping in
+  // resolveWalkthroughTarget retargets rail steps on < 1280px
+  // viewports. No dimming, no overlay. Missing anchors are a
+  // no-op, not a crash. Clearing is belt-and-braces: the apply
+  // clears any previous highlight first, and the cleanup sweeps
+  // every anchor — so a step change, a dismiss, a skip, a tour
+  // end, an unmount, and a route change all clear it.
+  //
+  // §7.1 fix (6 Dec 2026) — DEVIATION from spec §7.1, founder
+  // decision governs: the scroll runs ONLY when the stage change
+  // was deliberately initiated by the user (next / goToStage /
+  // reopen / openDemonstration set scrollOnStageChangeRef). The
+  // once-only auto-show on first load does NOT scroll — the page
+  // stays at scrollY 0 and the card bottom-docks (WalkthroughCard
+  // handles an off-screen anchor). The focus outline is still
+  // applied on every stage, including the unscrolled first load;
+  // it is simply off-screen until the user scrolls or advances.
   useEffect(() => {
     if (stage === null) return;
     const anchorId = WALKTHROUGH_STAGES[stage].anchor;
-    const el = document.querySelector(`[data-walkthrough="${anchorId}"]`);
+    const el = resolveWalkthroughTarget(anchorId);
     if (!(el instanceof HTMLElement)) return;
+    const shouldScroll = scrollOnStageChangeRef.current;
+    scrollOnStageChangeRef.current = false;
+    if (shouldScroll) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
     applyWalkthroughFocus(el);
-    const isMobile = window.matchMedia("(max-width: 1023px)").matches;
-    el.scrollIntoView({
-      behavior: "auto",
-      block: isMobile ? "start" : "nearest",
-    });
     return () => {
       clearWalkthroughFocus();
     };
@@ -417,8 +534,24 @@ export function WalkthroughProvider({
  * viewport at every stage. It is now fixed-positioned on desktop
  * from the anchor's bounding rect at stage activation (and on
  * viewport resize), so it never scrolls off-screen while a stage
- * is active. The in-flow wrapper keeps its height as a placeholder
- * so fixing the card never shifts the page layout or the anchor.
+ * is active.
+ *
+ * D3 fix (6 Dec 2026): the wrapper takes no space in normal flow
+ * on desktop (zero in-flow height, overflow visible) — the old
+ * placeholder height added 639px of document height while open,
+ * pushed the report below the fold, and auto-scrolled the page on
+ * first load. The card is hidden until its fixed position is
+ * computed, so the first paint shows no card at the wrong place;
+ * visibility:hidden still reports layout height, so measurement
+ * is unaffected. Mobile is untouched: the wrapper stays the fixed
+ * bottom sheet.
+ *
+ * §7.1 fix (6 Dec 2026): the tour no longer auto-scrolls on first
+ * load, so the stage-1 anchor can be entirely below the viewport
+ * when the card first opens. In that case the card bottom-docks
+ * fully visible (the heading clamp does not apply — the heading
+ * is off-screen too); once the user scrolls or advances with Next,
+ * the card tracks the anchor as before.
  */
 export function WalkthroughCard() {
   const {
@@ -438,9 +571,11 @@ export function WalkthroughCard() {
   // section's bounding rect — below the anchor where space allows,
   // above it where there is room, otherwise docked at the viewport
   // bottom (the anchor's heading stays visible above the card).
-  // `height` is the in-flow height the wrapper keeps as a
-  // placeholder, so fixing the card never shifts the page layout
-  // or moves the anchor the stage effect just scrolled into view.
+  // D3 fix (6 Dec 2026): no placeholder height — the wrapper is
+  // zero-height on desktop, so opening the walkthrough adds no
+  // document height and never shifts the page layout or the anchor
+  // the stage effect just scrolled into view. The card is hidden
+  // until this position is computed (see the card's className).
   // Mobile is untouched: the wrapper stays the fixed bottom sheet
   // and this state stays null below the lg breakpoint.
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -456,7 +591,6 @@ export function WalkthroughCard() {
     left: number;
     width: number;
     maxHeight?: number;
-    height: number;
   } | null>(null);
 
   useEffect(() => {
@@ -479,9 +613,9 @@ export function WalkthroughCard() {
       const cardEl = cardRef.current;
       if (!cardEl) return;
       const anchorId = WALKTHROUGH_STAGES[stage].anchor;
-      const anchor = document.querySelector(
-        `[data-walkthrough="${anchorId}"]`,
-      );
+      // §7.3: the same responsive mapping as the provider effect —
+      // a rail step retargets to the mobile jump strip / trigger.
+      const anchor = resolveWalkthroughTarget(anchorId);
       // Natural height of the card's content. offsetHeight is the
       // rendered height, but it is capped once maxHeight applies;
       // scrollHeight still reports the full content height, so the
@@ -533,7 +667,19 @@ export function WalkthroughCard() {
       if (rect) {
         const below = vh - rect.bottom - GAP - EDGE;
         const above = rect.top - HEADER - GAP - EDGE;
-        if (cardHeight <= below) top = rect.bottom + GAP;
+        if (rect.top > vh) {
+          // §7.1 fix (6 Dec 2026): the anchor is entirely below
+          // the viewport — the first-load case now that the tour
+          // no longer auto-scrolls. The "above" branch would
+          // compute a top from the anchor's document position and
+          // the D12 heading clamp would push it off-screen,
+          // leaving only a ~104px sliver visible. Bottom-dock the
+          // card fully visible instead; the heading clamp does
+          // not apply — the heading is off-screen too. Once the
+          // user scrolls or advances (Next), the scroll listener
+          // re-measures and the card tracks the anchor as before.
+          top = vh - cardHeight - EDGE;
+        } else if (cardHeight <= below) top = rect.bottom + GAP;
         else if (cardHeight <= above) top = rect.top - GAP - cardHeight;
         else {
           // Bottom-docked (D12): dock to the viewport bottom, but
@@ -554,17 +700,16 @@ export function WalkthroughCard() {
       const maxHeight =
         top + cardHeight > vh - EDGE ? vh - top - EDGE : undefined;
       lastMeasuredRef.current = { stage, height: cardHeight };
-      // The in-flow wrapper keeps the height the card occupied
-      // before fixing (first pass) as its placeholder, so fixing the
-      // card never shifts the page layout; the re-measure corrects
-      // top/maxHeight only and leaves the placeholder alone.
-      setDesktopPos((prev) => ({
+      // D3 fix (6 Dec 2026): no placeholder height is stored — the
+      // wrapper is zero-height on desktop, so fixing the card never
+      // shifts the page layout; the re-measure corrects
+      // top/maxHeight only.
+      setDesktopPos({
         top,
         left,
         width,
         maxHeight,
-        height: remeasure && prev !== null ? prev.height : cardHeight,
-      }));
+      });
       // D11: one follow-up re-measure, after the fixed position has
       // been applied and painted (double rAF), so the card is
       // measured at the width it actually renders at. Bounded: the
@@ -581,12 +726,28 @@ export function WalkthroughCard() {
     raf = requestAnimationFrame(() => compute(false));
     const onResize = () => compute(false);
     window.addEventListener("resize", onResize);
+    // §7.1: the provider scrolls smooth, so the anchor is still
+    // moving when the first measure lands — re-measure on scroll
+    // (rAF-throttled) so the popover tracks the anchor until the
+    // smooth scroll settles, instead of freezing mid-scroll
+    // coordinates. Removed with the effect cleanup.
+    let scrollRaf = 0;
+    const onScroll = () => {
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = 0;
+        compute(false);
+      });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
       cancelAnimationFrame(raf2);
       cancelAnimationFrame(raf3);
+      cancelAnimationFrame(scrollRaf);
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll);
     };
   }, [stage, step, demonstration]);
 
@@ -603,17 +764,31 @@ export function WalkthroughCard() {
     <div
       role="dialog"
       aria-label={`Walkthrough, stage ${stage + 1} of ${total}: ${step.meta.label}`}
-      className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50"
-      style={desktopPos ? { height: desktopPos.height } : undefined}
+      // D3 fix (6 Dec 2026): zero in-flow height on desktop with
+      // visible overflow — the wrapper reserves no document space
+      // (the old placeholder height added 639px while open and
+      // pushed the report below the fold). Mobile bottom sheet
+      // unchanged (max-lg:fixed).
+      className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 lg:h-0 lg:overflow-visible"
     >
       <div
         ref={cardRef}
         className={cn(
-          "border border-line-strong bg-surface shadow-lg lg:shadow-none",
+          // Spec §7.2, exact: no backdrop blur, no drop-shadow glow.
+          // The desktop fixed width below (inline style) overrides
+          // the width class on desktop; on mobile the sheet wrapper
+          // is full-width and mx-auto centres the 360px card.
+          "w-[min(360px,calc(100vw-2rem))] rounded-[var(--radius-card)] border border-border-strong bg-ground p-4 text-ink mx-auto",
           desktopPos?.maxHeight !== undefined && "overflow-y-auto",
+          // D3 fix (6 Dec 2026): hidden on desktop until the fixed
+          // position is computed, so the card never flashes at its
+          // in-flow spot on first paint. visibility:hidden still
+          // reports layout height, so the measurement above is
+          // unaffected. Mobile is untouched: desktopPos is null
+          // below lg, but lg:invisible only applies at >= 1024px.
+          desktopPos === null && "lg:invisible",
         )}
         style={{
-          borderRadius: "0.75rem",
           ...(desktopPos
             ? {
                 position: "fixed",
@@ -630,10 +805,10 @@ export function WalkthroughCard() {
       >
         {/* Drag handle — mobile bottom sheet only. */}
         <div aria-hidden className="flex justify-center pt-2 lg:hidden">
-          <span className="h-1 w-10 rounded-full bg-line-strong" />
+          <span className="h-1 w-10 rounded-full bg-border-strong" />
         </div>
 
-        <div className="px-4 pt-3 pb-4 sm:px-5 sm:pb-5">
+        <div className="pt-2">
           {/* Dots + counter + close. Dots: active 22px, inactive
               5px, accent only (doc 06 §5.4 — accent is deep blue
               in the light theme). */}
@@ -642,20 +817,19 @@ export function WalkthroughCard() {
               {steps.map((s, i) => (
                 <span
                   key={s.meta.id}
-                  className={i === stage ? "h-1 bg-accent" : "h-1 bg-line-strong"}
+                  className={i === stage ? "h-1 bg-accent" : "h-1 bg-border-strong"}
                   style={{ width: i === stage ? 22 : 5 }}
                 />
               ))}
             </div>
-            <p className="font-mono text-xs text-fg-faint tabular-nums">
+            <p className="tabular-data font-mono text-xs text-faint">
               {stage + 1} of {total}
             </p>
             <button
               type="button"
               onClick={dismiss}
               aria-label="Close walkthrough"
-              className="flex size-8 touch-manipulation items-center justify-center border border-line-strong text-base text-fg-muted select-none hover:text-fg"
-              style={{ borderRadius: "999px" }}
+              className="flex size-8 touch-manipulation items-center justify-center rounded-full border border-border-strong text-base text-muted select-none hover:text-ink"
             >
               ×
             </button>
@@ -665,8 +839,7 @@ export function WalkthroughCard() {
           <div className="mt-3 flex items-start gap-3">
             <span
               aria-hidden
-              className="flex size-10 shrink-0 items-center justify-center border border-accent/30 bg-accent/10 text-lg font-extrabold text-accent"
-              style={{ borderRadius: "0.75rem" }}
+              className="flex size-10 shrink-0 items-center justify-center rounded-[var(--radius-card)] border border-accent/30 bg-accent/10 text-lg font-extrabold text-accent"
             >
               {stage + 1}
             </span>
@@ -674,40 +847,40 @@ export function WalkthroughCard() {
               <span className="inline-block border border-accent/40 bg-accent/15 px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.15em] text-accent uppercase">
                 {step.meta.badge}
               </span>
-              <h3 className="mt-1.5 text-[17px] leading-snug font-extrabold tracking-tight text-fg">
+              <h3 className="mt-1.5 text-[17px] leading-snug font-extrabold tracking-tight text-ink">
                 {step.meta.label}
               </h3>
             </div>
           </div>
 
           {/* Four-part copy (§1.2): what / why / concrete / next. */}
-          <div className="mt-3 max-h-[38vh] space-y-2 overflow-y-auto text-[13px] leading-relaxed text-fg-muted lg:max-h-none lg:overflow-visible">
+          <div className="mt-3 max-h-[38vh] space-y-2 overflow-y-auto text-[13px] leading-relaxed text-muted lg:max-h-none lg:overflow-visible">
             <p>
-              <strong className="font-semibold text-fg">
+              <strong className="font-semibold text-ink">
                 What is this?{" "}
               </strong>
               {step.whatIs}
             </p>
             <p>
-              <strong className="font-semibold text-fg">
+              <strong className="font-semibold text-ink">
                 What does it do for me?{" "}
               </strong>
               {step.whatDoes}
             </p>
             <p>
-              <strong className="font-semibold text-fg">
+              <strong className="font-semibold text-ink">
                 One concrete thing it tells me:{" "}
               </strong>
               {step.concrete}
             </p>
             <p>
-              <strong className="font-semibold text-fg">
+              <strong className="font-semibold text-ink">
                 What to look at next:{" "}
               </strong>
               {step.next}
             </p>
             {demonstration ? (
-              <p className="text-xs text-fg-faint">{DEMONSTRATION_LABEL}</p>
+              <p className="text-xs text-faint">{DEMONSTRATION_LABEL}</p>
             ) : null}
           </div>
 
@@ -718,11 +891,11 @@ export function WalkthroughCard() {
               demonstration mode; the live flow never previews a
               later stage (doc 06 §1.7). */}
           {demonstration && (
-            <div className="mt-4 border-t border-line pt-3">
-              <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
+            <div className="mt-4 border-t border-border pt-3">
+              <p className="font-mono text-label tracking-widest text-faint uppercase">
                 The four stages
               </p>
-              <p className="mt-1 text-xs text-fg-faint">
+              <p className="mt-1 text-xs text-faint">
                 {WORKED_EXAMPLE_LABEL}
               </p>
               <ol className="mt-2 space-y-1">
@@ -738,7 +911,7 @@ export function WalkthroughCard() {
                           "flex w-full touch-manipulation items-start gap-2.5 border px-2.5 py-2 text-left",
                           current
                             ? "border-accent/60 bg-accent/5"
-                            : "border-line hover:border-line-strong",
+                            : "border-border hover:border-border-strong",
                         )}
                       >
                         <span
@@ -746,8 +919,8 @@ export function WalkthroughCard() {
                           className={cn(
                             "mt-0.5 flex size-5 shrink-0 items-center justify-center font-mono text-[11px] font-bold",
                             current
-                              ? "bg-accent text-accent-ink"
-                              : "bg-surface-2 text-fg-muted",
+                              ? "bg-accent text-white"
+                              : "bg-surface text-muted",
                           )}
                         >
                           {i + 1}
@@ -756,12 +929,12 @@ export function WalkthroughCard() {
                           <span
                             className={cn(
                               "block text-[13px] font-semibold",
-                              current ? "text-fg" : "text-fg-muted",
+                              current ? "text-ink" : "text-muted",
                             )}
                           >
                             {s.meta.label}
                           </span>
-                          <span className="mt-0.5 block text-xs leading-relaxed text-fg-faint">
+                          <span className="mt-0.5 block text-xs leading-relaxed text-faint">
                             {s.demoFact}
                           </span>
                         </span>
@@ -779,8 +952,8 @@ export function WalkthroughCard() {
               not change. Rendered only when the integration agent
               wired the mode setter. */}
           {step.meta.id === "verify" && onRequestModeChange && (
-            <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-3">
-              <p className="w-full text-xs leading-relaxed text-fg-muted">
+            <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-3">
+              <p className="w-full text-xs leading-relaxed text-muted">
                 Try it: switch to Evidence, look at the measured
                 pool&apos;s address and creation time, then switch back
                 — the finding does not change.
@@ -788,14 +961,14 @@ export function WalkthroughCard() {
               <button
                 type="button"
                 onClick={() => onRequestModeChange("verify")}
-                className="min-h-11 touch-manipulation border border-line-strong px-3 py-2 text-sm font-medium text-fg hover:border-accent hover:text-accent"
+                className="min-h-11 touch-manipulation border border-border-strong px-3 py-2 text-sm font-medium text-ink hover:border-accent hover:text-accent"
               >
                 Switch to Evidence
               </button>
               <button
                 type="button"
                 onClick={() => onRequestModeChange("understand")}
-                className="min-h-11 touch-manipulation border border-line-strong px-3 py-2 text-sm font-medium text-fg hover:border-accent hover:text-accent"
+                className="min-h-11 touch-manipulation border border-border-strong px-3 py-2 text-sm font-medium text-ink hover:border-accent hover:text-accent"
               >
                 Back to Verdict
               </button>
@@ -803,13 +976,11 @@ export function WalkthroughCard() {
           )}
 
           {/* Counter + primary action + skip. No glow here: the
-              one-glow-per-screen rule (globals.css
-              --shadow-glow-primary) puts the single permitted glow
-              on the home mint card's "Start investigation →" key —
-              solid accent blue, never a gradient.
+              spec forbids box-shadow glows anywhere — the primary
+              action is solid accent blue, never a gradient.
               D12: when the card scrolls internally (maxHeight set),
               the footer is sticky at the card's bottom edge, on a
-              solid surface background with a hairline above it, so
+              solid ground background with a hairline above it, so
               Skip / progress / Next stay visible and reachable
               without scrolling the card body to the bottom. When the
               card fits, the footer is plain in-flow content,
@@ -818,12 +989,12 @@ export function WalkthroughCard() {
           <div
             className={cn(
               desktopPos?.maxHeight !== undefined &&
-                "sticky bottom-0 -mx-4 border-t border-line bg-surface px-4 pt-3 pb-4 sm:-mx-5 sm:px-5 sm:pb-5",
+                "sticky bottom-0 -mx-4 border-t border-border bg-ground px-4 pt-3",
             )}
           >
             <p
               className={cn(
-                "text-center font-mono text-xs text-fg-faint tabular-nums",
+                "tabular-data text-center font-mono text-xs text-faint",
                 desktopPos?.maxHeight === undefined && "mt-4",
               )}
             >
@@ -832,18 +1003,18 @@ export function WalkthroughCard() {
             <button
               type="button"
               onClick={next}
-              className="mt-2 flex min-h-12 w-full touch-manipulation items-center justify-center gap-2 bg-accent px-4 py-2 text-sm font-extrabold text-accent-ink select-none"
+              className="mt-2 flex min-h-12 w-full touch-manipulation items-center justify-center gap-2 rounded-[var(--radius-control)] bg-accent px-4 py-2 text-sm font-extrabold text-white select-none"
             >
               {isLast ? "Got it — let's go" : "Next →"}
             </button>
             <button
               type="button"
               onClick={dismiss}
-              className="mt-1 min-h-11 w-full touch-manipulation px-2 py-2 text-center text-xs text-fg-muted select-none hover:text-fg"
+              className="mt-1 min-h-11 w-full touch-manipulation px-2 py-2 text-center text-xs text-muted select-none hover:text-ink"
             >
               Skip walkthrough
             </button>
-            <p className="mt-1 text-center text-[11px] leading-relaxed text-fg-faint">
+            <p className="mt-1 text-center text-[11px] leading-relaxed text-faint">
               Skipping counts as seen — this walkthrough shows once. No
               dimming, no glow ring: the page stays at full brightness.
             </p>
@@ -901,7 +1072,7 @@ export function WalkthroughDemoLink({ className }: { className?: string }) {
 
 function FeatureMono({ children }: { children: ReactNode }) {
   return (
-    <span className="font-mono text-xs text-fg break-all">{children}</span>
+    <span className="font-mono text-xs text-ink break-all">{children}</span>
   );
 }
 
@@ -1010,7 +1181,7 @@ export function WalkthroughReentryLink() {
       type="button"
       onClick={reopen}
       aria-label="Replay the How to investigate walkthrough"
-      className="min-h-11 touch-manipulation text-xs text-fg-muted underline-offset-4 hover:text-fg hover:underline"
+      className="min-h-11 touch-manipulation text-xs text-muted underline-offset-4 hover:text-ink hover:underline"
     >
       How to investigate
     </button>
@@ -1108,7 +1279,12 @@ export function useFeatureWalkthrough(feature: string) {
  * The contextual card for one advanced feature. Renders only when
  * it is the active feature. The feature's element should carry
  * `data-feature-walkthrough="<feature>"` for the focus treatment.
- * Mobile: bottom sheet, same as the four-stage card.
+ * Mobile: bottom sheet, same as the four-stage card. Desktop: the
+ * position is measured from the anchor's rect (below the anchor
+ * where space allows, above it where there is room, otherwise
+ * bottom-docked) — O6 fix (6 Dec 2026): the old fixed bottom-left
+ * placement covered the tabs it explains, so the tabs were not
+ * visible until the card was dismissed.
  */
 export function FeatureWalkthroughCard({
   feature,
@@ -1134,17 +1310,199 @@ export function FeatureWalkthroughCard({
   // Focus the feature's element with the same solid-accent
   // treatment while this card is visible. Cleared by the shared
   // sweep on dismiss, on unmount, and when the next feature's
-  // card takes over — never left behind.
+  // card takes over — never left behind. §7.3: the responsive
+  // mapping retargets rail elements on < 1280px.
+  //
+  // D2 fix (6 Dec 2026) — DEVIATION from spec §7.1, founder
+  // acceptance governs: §7.1 mandates a smooth centred scroll
+  // before focus, but centring the tabs scrolled the page to
+  // scrollY ~580 while this card sat in-flow near the top of the
+  // document, pushing its "Got it" button to y=-118 — above the
+  // viewport until the user scrolled back to the top. Two changes:
+  // (1) scroll only when the anchor is not already fully visible,
+  // and then only the minimal `block: "nearest"` scroll — in the
+  // normal first-entry case (user at the top of the page, tabs in
+  // view) no scroll happens at all; (2) the card itself is out of
+  // normal flow on desktop (fixed bottom-left, see below), so no
+  // scroll can ever move it off-screen. Focus is still applied
+  // exactly as before.
   useEffect(() => {
     if (!isActive) return;
-    const el = document.querySelector(
+    const raw = document.querySelector(
       `[data-feature-walkthrough="${feature}"]`,
     );
+    const el = resolveResponsiveTourTarget(
+      raw instanceof HTMLElement ? raw : null,
+    );
     if (!(el instanceof HTMLElement)) return;
+    const rect = el.getBoundingClientRect();
+    const fullyVisible =
+      rect.top >= 0 && rect.bottom <= window.innerHeight;
+    if (!fullyVisible) {
+      el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
     applyWalkthroughFocus(el);
-    el.scrollIntoView({ behavior: "auto", block: "nearest" });
     return () => {
       clearWalkthroughFocus();
+    };
+  }, [isActive, feature]);
+
+  // O6 fix (6 Dec 2026): desktop position is measured from the
+  // anchor's rect — below the tabs where space allows, above them
+  // where there is room, otherwise bottom-docked with internal
+  // scroll — so the card NEVER covers the tabs it explains. The
+  // old fixed bottom-left placement (D2) covered the tabs region
+  // (591–624 at 1440×900) while open: the tabs were not visible
+  // until "Got it" dismissed the card. The D2 scroll behaviour
+  // (the effect above) is untouched; only the card's placement
+  // changes. Left stays at the viewport edge (16px), which covers
+  // the least report content — the content column starts ~175px
+  // in, so the card sits mostly over the left margin. The card is
+  // hidden until its position is computed (lg:invisible below;
+  // visibility:hidden still reports layout height, so the
+  // measurement is unaffected). Mobile bottom sheet unchanged.
+  // The position re-measures on scroll (rAF-throttled, like the
+  // four-stage card) so it tracks the anchor while the D2 minimal
+  // scroll settles, and on resize; the write guard below keeps it
+  // from looping. The card stays fully in-viewport in every case
+  // (top clamped to [72, vh-120]), so "Got it" can never be
+  // pushed off-screen — the D2 guarantee is preserved.
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const [desktopPos, setDesktopPos] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    maxHeight?: number;
+  } | null>(null);
+  const lastFeaturePosRef = useRef<{
+    top: number;
+    left: number;
+    width: number;
+    maxHeight?: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let raf = 0;
+    let raf2 = 0;
+    let raf3 = 0;
+    let cancelled = false;
+    const compute = (remeasure: boolean) => {
+      if (cancelled) return;
+      if (!isActive) {
+        // Inactive: clear the position (guarded by the ref so a
+        // scroll while inactive does not call setState every time).
+        // The setState lives in this rAF callback, not in the
+        // effect body (react-hooks/set-state-in-effect).
+        if (lastFeaturePosRef.current !== null) {
+          lastFeaturePosRef.current = null;
+          setDesktopPos(null);
+        }
+        return;
+      }
+      if (!window.matchMedia("(min-width: 1024px)").matches) {
+        lastFeaturePosRef.current = null;
+        setDesktopPos(null);
+        return;
+      }
+      const cardEl = cardRef.current;
+      if (!cardEl) return;
+      const raw = document.querySelector(
+        `[data-feature-walkthrough="${feature}"]`,
+      );
+      const anchor = resolveResponsiveTourTarget(
+        raw instanceof HTMLElement ? raw : null,
+      );
+      // Natural height of the card's content. offsetHeight is the
+      // rendered height, but it is capped once maxHeight applies;
+      // scrollHeight still reports the full content height, so the
+      // max of the two is the true height in both cases.
+      const cardHeight = Math.max(cardEl.offsetHeight, cardEl.scrollHeight);
+      if (cardHeight === 0) return;
+      const vh = window.innerHeight;
+      const vw = window.innerWidth;
+      const GAP = 12;
+      // Sticky app header is ~63px tall; keep the card clear of it.
+      const HEADER = 72;
+      const EDGE = 16;
+      const width = Math.min(360, vw - EDGE * 2);
+      const rect =
+        anchor instanceof HTMLElement
+          ? anchor.getBoundingClientRect()
+          : null;
+      const left = EDGE;
+      let top: number;
+      let maxHeight: number | undefined;
+      if (rect) {
+        const below = vh - rect.bottom - GAP - EDGE;
+        const above = rect.top - HEADER - GAP - EDGE;
+        if (rect.top > vh) {
+          // Anchor entirely below the viewport (the D2 minimal
+          // scroll still in flight): bottom-dock fully visible
+          // rather than computing a top from a document position
+          // that is off-screen.
+          top = vh - cardHeight - EDGE;
+        } else if (cardHeight <= below) top = rect.bottom + GAP;
+        else if (cardHeight <= above) top = rect.top - GAP - cardHeight;
+        else {
+          // Neither below nor above fits: bottom-dock, capped to
+          // the viewport bottom with internal scroll.
+          top = vh - cardHeight - EDGE;
+          maxHeight = vh - top - EDGE;
+        }
+      } else {
+        // No anchor in the DOM: fixed corner below the header.
+        top = HEADER;
+      }
+      top = Math.max(HEADER, Math.min(top, vh - 120));
+      if (maxHeight !== undefined) {
+        maxHeight = vh - top - EDGE;
+      }
+      const pos = { top, left, width, maxHeight };
+      const last = lastFeaturePosRef.current;
+      if (
+        last &&
+        last.top === pos.top &&
+        last.left === pos.left &&
+        last.width === pos.width &&
+        last.maxHeight === pos.maxHeight
+      ) {
+        return;
+      }
+      lastFeaturePosRef.current = pos;
+      setDesktopPos(pos);
+      // One follow-up re-measure, after the fixed position has
+      // been applied and painted (double rAF), so the card is
+      // measured at the width it actually renders at. Bounded: the
+      // re-measure never schedules another.
+      if (!remeasure) {
+        raf2 = requestAnimationFrame(() => {
+          raf3 = requestAnimationFrame(() => compute(true));
+        });
+      }
+    };
+    // requestAnimationFrame: the D2 focus effect above runs before
+    // this component's effects, so measure after paint, once the
+    // minimal scroll (if any) has landed.
+    raf = requestAnimationFrame(() => compute(false));
+    const onResize = () => compute(false);
+    window.addEventListener("resize", onResize);
+    let scrollRaf = 0;
+    const onScroll = () => {
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = 0;
+        compute(false);
+      });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      cancelAnimationFrame(raf2);
+      cancelAnimationFrame(raf3);
+      cancelAnimationFrame(scrollRaf);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll);
     };
   }, [isActive, feature]);
 
@@ -1154,45 +1512,71 @@ export function FeatureWalkthroughCard({
     <div
       role="dialog"
       aria-label={`About ${title}`}
-      className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50"
+      // O6 fix (6 Dec 2026): out of normal flow on desktop too —
+      // fixed, positioned from the anchor's rect (see the effect
+      // above), clear of the docked "Ask assistant" trigger
+      // (bottom-right, < 1280px) and never covering the tabs. The
+      // mobile bottom sheet is unchanged (max-lg:fixed).
+      className={cn(
+        "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 lg:fixed lg:z-50",
+        desktopPos === null && "lg:invisible",
+      )}
+      style={
+        desktopPos
+          ? {
+              top: desktopPos.top,
+              left: desktopPos.left,
+              width: desktopPos.width,
+              zIndex: 50,
+            }
+          : undefined
+      }
     >
       <div
-        className="border border-line-strong bg-surface"
-        style={{ borderRadius: "0.75rem" }}
+        ref={cardRef}
+        // Spec §7.2, exact — same popover as the four-stage card.
+        className={cn(
+          "w-[min(360px,calc(100vw-2rem))] rounded-[var(--radius-card)] border border-border-strong bg-ground p-4 text-ink mx-auto",
+          desktopPos?.maxHeight !== undefined && "overflow-y-auto",
+        )}
+        style={
+          desktopPos?.maxHeight !== undefined
+            ? { maxHeight: desktopPos.maxHeight }
+            : undefined
+        }
       >
         <div aria-hidden className="flex justify-center pt-2 lg:hidden">
-          <span className="h-1 w-10 rounded-full bg-line-strong" />
+          <span className="h-1 w-10 rounded-full bg-border-strong" />
         </div>
-        <div className="px-4 pt-3 pb-4 sm:px-5 sm:pb-5">
+        <div className="pt-2">
           <div className="flex items-start justify-between gap-3">
-            <h3 className="text-[15px] leading-snug font-bold tracking-tight text-fg">
+            <h3 className="text-[15px] leading-snug font-bold tracking-tight text-ink">
               {title}
             </h3>
             <button
               type="button"
               onClick={ctx.dismissActive}
               aria-label={`Dismiss the ${title} explanation`}
-              className="flex size-8 shrink-0 touch-manipulation items-center justify-center border border-line-strong text-base text-fg-muted select-none hover:text-fg"
-              style={{ borderRadius: "999px" }}
+              className="flex size-8 shrink-0 touch-manipulation items-center justify-center rounded-full border border-border-strong text-base text-muted select-none hover:text-ink"
             >
               ×
             </button>
           </div>
-          <div className="mt-2 space-y-2 text-[13px] leading-relaxed text-fg-muted">
+          <div className="mt-2 space-y-2 text-[13px] leading-relaxed text-muted">
             <p>
-              <strong className="font-semibold text-fg">
+              <strong className="font-semibold text-ink">
                 What is this?{" "}
               </strong>
               {whatIs}
             </p>
             <p>
-              <strong className="font-semibold text-fg">
+              <strong className="font-semibold text-ink">
                 What does it do for you?{" "}
               </strong>
               {whatDoes}
             </p>
             <p>
-              <strong className="font-semibold text-fg">
+              <strong className="font-semibold text-ink">
                 One concrete example:{" "}
               </strong>
               {example}
@@ -1201,7 +1585,7 @@ export function FeatureWalkthroughCard({
           <button
             type="button"
             onClick={ctx.dismissActive}
-            className="mt-4 min-h-11 w-full touch-manipulation border border-line-strong px-3 py-2 text-sm font-medium text-fg hover:border-accent hover:text-accent"
+            className="mt-4 min-h-11 w-full touch-manipulation rounded-[var(--radius-control)] border border-border-strong px-3 py-2 text-sm font-medium text-ink hover:border-accent hover:text-accent"
           >
             Got it
           </button>

@@ -4,7 +4,12 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AssistantPanel } from "@/components/AssistantPanel";
-import { Button } from "@/components/ui/button";
+import {
+  Button,
+  ClassificationPill,
+  EyebrowLabel,
+  SurfaceCard,
+} from "@/components/ui/telemetry";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   fetchInvestigation,
@@ -41,6 +46,11 @@ import type { Investigation } from "@/lib/types";
  *   action;
  * - failed → the reason, asking disabled;
  * - completed → the panel, ready to ask.
+ *
+ * Spec §6.3 (Assistant): telemetry primitives + spec tokens for
+ * visual consistency. Assistant functionality is unchanged. The
+ * report workspace's assistant rail is untouched — the citation
+ * jump links live there.
  */
 function AssistantPageInner() {
   const searchParams = useSearchParams();
@@ -112,17 +122,18 @@ function AssistantPageInner() {
     inv?.report?.generated_at_utc ?? inv?.created_at ?? null;
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6">
       <section aria-label="Assistant">
-        <h1 className="text-2xl font-semibold tracking-tight text-fg sm:text-3xl">
+        <EyebrowLabel>Assistant</EyebrowLabel>
+        <h1 className="mt-3 text-[28px] font-bold leading-[1.2] tracking-[-0.025em] text-ink">
           Assistant
         </h1>
-        <p className="mt-1 max-w-2xl text-sm leading-relaxed text-fg-muted">
+        <p className="mt-4 max-w-2xl text-sm leading-[1.6] text-muted">
           Ask questions about the investigation you&apos;re looking
           at. Answers quote the stored report — market figures are
           CoinGecko data from when the investigation ran, not live.
         </p>
-        <p className="mt-2 text-xs leading-relaxed text-fg-muted">
+        <p className="mt-2 text-xs leading-relaxed text-muted">
           Agent tasks are the durable record of the assistant&apos;s
           investigations.{" "}
           <Link
@@ -133,29 +144,52 @@ function AssistantPageInner() {
           </Link>
         </p>
         {inv && (
-          <p className="mt-3 border border-line bg-surface p-3 text-sm leading-relaxed text-fg">
-            The assistant is answering about this investigation:
-            <span className="font-semibold">
-              {" "}
-              {inv.status === "completed" || inv.status === "failed"
-                ? `${tokenName}${tokenSymbol ? ` / ${tokenSymbol}` : ""}`
-                : "Investigation in progress"}
-            </span>{" "}
-            <span className="font-mono text-xs text-fg-muted break-all">
-              {shortAddress(inv.mint, 8, 8)}
-            </span>
-            {checkedAt && (
-              <span className="block text-xs text-fg-faint tabular-nums sm:inline sm:before:content-['·_']">
-                Checked {formatGeneratedAt(checkedAt)}
+          <SurfaceCard className="mt-3">
+            <p className="text-sm leading-relaxed text-ink">
+              The assistant is answering about this investigation:
+              <span className="font-semibold">
+                {" "}
+                {inv.status === "completed" || inv.status === "failed"
+                  ? `${tokenName}${tokenSymbol ? ` / ${tokenSymbol}` : ""}`
+                  : "Investigation in progress"}
+              </span>{" "}
+              <span className="tabular-data font-mono text-xs text-muted break-all">
+                {shortAddress(inv.mint, 8, 8)}
               </span>
-            )}
-            <Link
-              href={`/investigations/${inv.investigation_id}`}
-              className="block text-sm text-accent underline-offset-4 hover:underline sm:mt-1"
-            >
-              Open the full report
-            </Link>
-          </p>
+              {inv.status === "completed" && (
+                <ClassificationPill
+                  label="Completed"
+                  tone="exact"
+                  className="ml-2 align-middle"
+                />
+              )}
+              {inv.status === "running" && (
+                <ClassificationPill
+                  label="Running"
+                  tone="accent"
+                  className="ml-2 align-middle"
+                />
+              )}
+              {inv.status === "failed" && (
+                <ClassificationPill
+                  label="Failed"
+                  tone="alert"
+                  className="ml-2 align-middle"
+                />
+              )}
+              {checkedAt && (
+                <span className="tabular-data block text-xs text-faint sm:inline sm:before:content-['·_']">
+                  Checked {formatGeneratedAt(checkedAt)}
+                </span>
+              )}
+              <Link
+                href={`/investigations/${inv.investigation_id}`}
+                className="block text-sm text-accent underline-offset-4 hover:underline sm:mt-1"
+              >
+                Open the full report
+              </Link>
+            </p>
+          </SurfaceCard>
         )}
       </section>
 
@@ -168,51 +202,51 @@ function AssistantPageInner() {
       )}
 
       {phase === "missing" && (
-        <div className="border border-line bg-surface p-4 sm:p-5">
-          <p className="text-sm font-medium text-fg">
+        <SurfaceCard>
+          <p className="text-sm font-medium text-ink">
             No investigation open yet
           </p>
-          <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+          <p className="mt-1 text-sm leading-relaxed text-muted">
             The assistant answers questions about an investigation
             you&apos;re looking at. Start one, or pick one you
             already ran.
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
-            <Button asChild>
+            <Button asChild variant="primary">
               <Link href="/#investigate">Start an investigation</Link>
             </Button>
-            <Button asChild variant="outline">
+            <Button asChild variant="secondary">
               <Link href="/history">Pick one from history</Link>
             </Button>
-            <Button asChild variant="outline">
+            <Button asChild variant="secondary">
               <Link href="/tasks">View agent tasks</Link>
             </Button>
           </div>
-        </div>
+        </SurfaceCard>
       )}
 
       {phase === "error" && (
-        <div className="border border-danger/40 p-4 sm:p-5">
-          <p className="text-sm font-medium text-danger">
+        <div className="rounded-[var(--radius-card)] border border-chip-alert-border bg-chip-alert-bg p-4 sm:p-5">
+          <p className="text-sm font-medium text-chip-alert-text">
             Couldn&apos;t open the current investigation
           </p>
-          <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+          <p className="mt-1 text-sm leading-relaxed text-muted">
             {errorMessage}
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
             {storedId && (
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 onClick={() => void load(storedId)}
               >
                 Try again
               </Button>
             )}
-            <Button asChild>
+            <Button asChild variant="primary">
               <Link href="/#investigate">Start an investigation</Link>
             </Button>
-            <Button asChild variant="outline">
+            <Button asChild variant="secondary">
               <Link href="/history">Pick one from history</Link>
             </Button>
           </div>
@@ -222,27 +256,29 @@ function AssistantPageInner() {
       {phase === "ready" && inv && (
         <div className="space-y-4">
           {inv.status === "running" && (
-            <div className="border border-line bg-surface p-4">
-              <p className="text-sm leading-relaxed text-fg-muted">
+            <SurfaceCard>
+              <p className="text-sm leading-relaxed text-muted">
                 {askDisabledReason} Asking is disabled until the
                 report is ready.
               </p>
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 className="mt-3"
                 onClick={() => void load(inv.investigation_id)}
               >
                 Check again
               </Button>
-            </div>
+            </SurfaceCard>
           )}
           {inv.status === "failed" && (
-            <p className="border border-line bg-surface p-4 text-sm leading-relaxed text-fg-muted">
-              {askDisabledReason} {inv.error ? `(${inv.error})` : ""}
-              Run a new investigation for the same mint instead.
-            </p>
+            <SurfaceCard>
+              <p className="text-sm leading-relaxed text-muted">
+                {askDisabledReason} {inv.error ? `(${inv.error})` : ""}
+                Run a new investigation for the same mint instead.
+              </p>
+            </SurfaceCard>
           )}
           <AssistantPanel
             mint={inv.mint}

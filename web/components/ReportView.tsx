@@ -38,15 +38,32 @@
  * belong.
  */
 
-import { Fragment } from "react";
+"use client";
+
+import { Fragment, useMemo, useState } from "react";
+import Link from "next/link";
+import * as Tabs from "@radix-ui/react-tabs";
 import {
+  ArrowLeftRight,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
+  Info,
   Minus,
   XCircle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { CopyButton } from "@/components/CopyButton";
+import { ShareInvestigation } from "@/components/ShareInvestigation";
+import {
+  Button,
+  ClassificationPill,
+  CopyHashPill,
+  EyebrowLabel,
+  SurfaceCard,
+} from "@/components/ui/telemetry";
+import { buildShareSummary } from "@/lib/share";
 import {
   HolderDistributionChart,
   LiquidityPointChart,
@@ -644,6 +661,104 @@ function programLabel(program: string | null): string {
   }
 }
 
+/** The seeded JOB record (API_CONTRACT.md §1): the only record for
+ *  which the prototype-replay note applies. Any other record is a
+ *  live investigation result, not a replay. (Same constant as
+ *  InvestigationWorkspace; kept in sync by the contract, not by
+ *  import, so the report header stays self-contained.) */
+const SEEDED_JOB_INVESTIGATION_ID =
+  "aa440eb7c9ec487884b20011717af3f9";
+
+/**
+ * Spec §6.1.3 — the Radix Tabs segmented control that replaces the
+ * old Verdict/Evidence mode toggle. Tab values are "verdict" |
+ * "evidence"; the mode values stay "understand" | "verify".
+ * `data-feature-walkthrough="verify-mode"` preserves the
+ * walkthrough anchor the old toggle carried.
+ */
+export function VerdictEvidenceTabs({
+  mode,
+  onModeChange,
+}: {
+  mode: WorkspaceMode;
+  onModeChange: (mode: WorkspaceMode) => void;
+}) {
+  const value = mode === "verify" ? "evidence" : "verdict";
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <Tabs.Root
+        value={value}
+        onValueChange={(v) =>
+          onModeChange(v === "evidence" ? "verify" : "understand")
+        }
+        data-feature-walkthrough="verify-mode"
+      >
+        <Tabs.List
+          aria-label="Verdict or Evidence"
+          className="inline-flex items-center rounded-[var(--radius-control)] border border-border bg-surface p-1"
+        >
+          <Tabs.Trigger
+            value="verdict"
+            className="rounded-[6px] px-4 py-1.5 text-sm font-medium text-muted transition-colors data-[state=active]:bg-ground data-[state=active]:text-ink data-[state=active]:border data-[state=active]:border-border-strong cursor-pointer"
+          >
+            Verdict
+          </Tabs.Trigger>
+          <Tabs.Trigger
+            value="evidence"
+            className="rounded-[6px] px-4 py-1.5 text-sm font-medium text-muted transition-colors data-[state=active]:bg-ground data-[state=active]:text-ink data-[state=active]:border data-[state=active]:border-border-strong cursor-pointer"
+          >
+            Evidence
+          </Tabs.Trigger>
+        </Tabs.List>
+      </Tabs.Root>
+      <p className="text-xs text-faint">
+        Evidence adds detail. It never changes a finding, a
+        classification, or the verdict.
+      </p>
+    </div>
+  );
+}
+
+/** Tone for an inline classification badge in verdict prose. */
+function classificationTone(
+  word: string,
+): "exact" | "partial" | "neutral" {
+  if (word === "EXACT" || word === "VERIFIED") return "exact";
+  if (word === "PARTIAL" || word === "APPROXIMATE" || word === "MEDIUM")
+    return "partial";
+  return "neutral";
+}
+
+/**
+ * Render the engine's verdict reason, turning cited
+ * classification words (EXACT, PARTIAL, …) into inline
+ * ClassificationPill badges. The wording is the engine's, never
+ * reworded; only the cited words gain a badge.
+ */
+function ReasonWithPills({ text }: { text: string }) {
+  const parts = text.split(
+    /\b(EXACT|APPROXIMATE|PARTIAL|MEDIUM|UNKNOWN|OBSERVED|VERIFIED|INFERRED|UNAVAILABLE)\b/g,
+  );
+  return (
+    <>
+      {parts.map((part, i) =>
+        /^(EXACT|APPROXIMATE|PARTIAL|MEDIUM|UNKNOWN|OBSERVED|VERIFIED|INFERRED|UNAVAILABLE)$/.test(
+          part,
+        ) ? (
+          <ClassificationPill
+            key={i}
+            label={part}
+            tone={classificationTone(part)}
+            className="mx-0.5 align-middle"
+          />
+        ) : (
+          <Fragment key={i}>{part}</Fragment>
+        ),
+      )}
+    </>
+  );
+}
+
 /**
  * Report header — the overview line plus the verdict as a status line.
  * One ruled sentence (identity · boundary liquidity · first-24h
@@ -655,13 +770,38 @@ function programLabel(program: string | null): string {
  * observations are CoinGecko (cached), the liquidity measurement is
  * verified on-chain.
  */
-export function ReportHeader({ investigation }: { investigation: Investigation }) {
+export function ReportHeader({
+  investigation,
+  mode,
+  onModeChange,
+}: {
+  investigation: Investigation;
+  mode: WorkspaceMode;
+  onModeChange: (mode: WorkspaceMode) => void;
+}) {
   const report: CheckReport | null = investigation.report;
+  /* Hooks first (before the null return): the copy-summary state
+     and the share URL/summary memos. */
+  const [summaryCopied, setSummaryCopied] = useState(false);
+  const url = useMemo(
+    () =>
+      typeof window === "undefined"
+        ? ""
+        : `${window.location.origin}/investigations/${investigation.investigation_id}`,
+    [investigation.investigation_id],
+  );
+  const summary = useMemo(
+    () => buildShareSummary(investigation, url),
+    [investigation, url],
+  );
   if (!report) return null;
 
   const identity = report.identity;
+  const tokenName = identity.name ?? "Unknown token";
+  const tokenSymbol = identity.symbol ?? null;
+  const isSeededJob =
+    investigation.investigation_id === SEEDED_JOB_INVESTIGATION_ID;
   const pools = identity.pools ?? [];
-  const measurableCandidates = pools.filter((pool) => pool.measurable_candidate);
   // Select a pool only when its own candidate has a usable, classified
   // observation. Candidate order is not evidence and array position
   // must never attach a measurement to a different pool.
@@ -687,122 +827,260 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
     selectedPool ? item.pool === selectedPool.address : false,
   ) ?? null;
   const liquidity = measuredPair?.observation ?? null;
-  const overviewParts: React.ReactNode[] = [
-    <>
-      Identity{" "}
-      <strong className="font-semibold text-fg">
-        {identity.confidence ?? "Unknown"}
-      </strong>
-    </>,
-    liquidity?.classification === "UNAVAILABLE" || liquidity?.error ? (
-      <>
-        Boundary liquidity{" "}
-        <strong className="font-semibold text-fg">No usable measurement</strong>
-        {" "}at T
-      </>
-    ) : liquidity?.boundary_liquidity_usd != null ? (
-      <>
-        Boundary liquidity{" "}
-        <strong className="font-semibold text-fg tabular-nums">
-          {formatBoundaryLiquidity(
-            liquidity.boundary_liquidity_usd,
-            liquidity.classification,
-          )}
-        </strong>{" "}
-        {liquidity.classification ?? "unclassified"} at T
-      </>
-    ) : (
-      <>
-        Boundary liquidity{" "}
-        <strong className="font-semibold text-fg">Unknown</strong>
-      </>
-    ),
-    market?.volume_usd != null ? (
-      <>
-        First-24h volume{" "}
-        <strong className="font-semibold text-fg tabular-nums">
-          {formatUsd(market.volume_usd)}
-        </strong>
-        {market.volume_complete ? "" : " PARTIAL, lower bound"}
-      </>
-    ) : (
-      <>
-        First-24h volume{" "}
-        <strong className="font-semibold text-fg">Unknown</strong>
-      </>
-    ),
-    market?.trade_count != null ? (
-      <>
-        <strong className="font-semibold text-fg tabular-nums">
-          {formatInt(market.trade_count)}
-        </strong>{" "}
-        trades{market.volume_complete ? "" : ", page-capped"}
-      </>
-    ) : (
-      <>
-        trades{" "}
-        <strong className="font-semibold text-fg">Unknown</strong>
-      </>
-    ),
-    <>
-      <strong className="font-semibold text-fg tabular-nums">
-        {formatInt(pools.length)}
-      </strong>{" "}
-      pools, {measurableCandidates.length}{" "}
-      {measurableCandidates.length === 1 ? "candidate" : "candidates"} for
-      measurement
-    </>,
-  ];
+  /* KPI derivations — every figure comes from this report; a
+     missing figure renders "Unknown", never zero, never invented. */
+  const measuredCount = new Set(
+    report.liquidity_observations
+      .filter(
+        (observation) =>
+          !observation.error &&
+          Boolean(observation.classification) &&
+          observation.classification !== "UNAVAILABLE" &&
+          observation.boundary_liquidity_usd !== null &&
+          pools.some(
+            (pool) =>
+              pool.address === observation.pool &&
+              pool.measurable_candidate,
+          ),
+      )
+      .map((observation) => observation.pool),
+  ).size;
+  const volumeComplete = market?.volume_complete ?? false;
+
+  async function copySummary() {
+    try {
+      await navigator.clipboard.writeText(summary);
+      setSummaryCopied(true);
+      setTimeout(() => setSummaryCopied(false), 1600);
+    } catch {
+      // Clipboard fallback silent
+    }
+  }
+
+  /* KPI pill labels/tones, derived from the report's own
+     classifications — never hardcoded JOB figures. */
+  const confidence = identity.confidence ?? null;
+  const identityPill = {
+    label: confidence ? `${confidence} CONFIDENCE` : "UNKNOWN CONFIDENCE",
+    tone: (confidence === "MEDIUM"
+      ? "partial"
+      : confidence === "HIGH"
+        ? "exact"
+        : "neutral") as "exact" | "partial" | "neutral",
+  };
+  const liquidityPill =
+    liquidity?.classification === "EXACT"
+      ? { label: "EXACT AT T", tone: "exact" as const }
+      : liquidity?.classification === "APPROXIMATE"
+        ? { label: "APPROXIMATE AT T", tone: "partial" as const }
+        : liquidity?.classification
+          ? { label: `${liquidity.classification} AT T`, tone: "neutral" as const }
+          : { label: "UNKNOWN", tone: "neutral" as const };
+  const volumePill = !market
+    ? { label: "UNKNOWN", tone: "neutral" as const }
+    : volumeComplete
+      ? { label: "COMPLETE", tone: "neutral" as const }
+      : { label: "PARTIAL \u00b7 LOWER BOUND", tone: "partial" as const };
+  const coveragePill =
+    market?.trade_count != null
+      ? {
+          label: volumeComplete
+            ? `${formatInt(market.trade_count)} TRADES`
+            : `${formatInt(market.trade_count)} TRADES \u00b7 PAGE-CAPPED`,
+          tone: "neutral" as const,
+        }
+      : { label: "TRADES UNKNOWN", tone: "neutral" as const };
 
   return (
-    <div>
-      <p className="border-b border-line pb-3 text-[15px] leading-relaxed text-fg-muted">
-        <span className="font-mono text-label tracking-widest text-fg-faint uppercase">
-          Overview ·{" "}
-        </span>
-        {overviewParts.map((part, i) => (
-          <Fragment key={i}>
-            {i > 0 ? <span aria-hidden> · </span> : null}
-            {/* Each fact is one non-breaking segment above 640px, so
-                wrapping happens at fact boundaries only (R-15).
-                Below 640px a fact can be wider than the column
-                ("First-24h volume $53,796.66 PARTIAL, lower bound"
-                is 363px in a 320px column at 360px) — there the
-                fact wraps at spaces; figures stay whole because
-                they contain no spaces. Fixed 5 Dec 2026: the
-                nowrap fact was cut off at the viewport's right
-                edge. */}
-            <span className="whitespace-normal sm:whitespace-nowrap">
-              {part}
-            </span>
-          </Fragment>
-        ))}
-      </p>
-      <div className="py-3">
-        <p className="text-lg leading-snug">
-          <span className="font-mono text-label tracking-widest text-fg-faint uppercase">
-            Verdict —{" "}
-          </span>
-          <span className="font-semibold text-fg">{report.verdict}</span>
-        </p>
-        <p className="mt-1.5 text-sm leading-relaxed text-fg-muted">
-          <span className="font-mono text-label tracking-widest text-fg-faint uppercase">
-            Reason —{" "}
-          </span>
-          {report.verdict_reason}
-        </p>
-        <p className="mt-1.5 text-xs leading-relaxed text-fg-faint">
-          Generated {formatGeneratedAt(generatedAt)} — the figures below
-          are as of that check, not live.
-        </p>
-        <p className="mt-1 text-xs leading-relaxed text-fg-faint">
-          Market observations (identity, pools, trading): CoinGecko,
-          cached from the stored report. Boundary liquidity: verified
-          on-chain (E4). The two sources are kept apart — a CoinGecko
-          figure is never presented as on-chain evidence, and cached
-          data is never presented as live.
-        </p>
+    <div className="space-y-6">
+      {/* Row 1 — breadcrumb + action cluster. */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link
+          href="/"
+          className="text-xs font-medium text-faint hover:text-ink"
+        >
+          &larr; New investigation
+        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" size="sm" asChild className="max-md:h-10">
+            <Link href={`/compare?a=${investigation.investigation_id}`}>
+              <ArrowLeftRight className="h-4 w-4" aria-hidden />
+              Compare
+            </Link>
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void copySummary()}
+            className="max-md:h-10"
+          >
+            {summaryCopied ? (
+              <>
+                <Check
+                  className="h-4 w-4 text-chip-exact-text"
+                  aria-hidden
+                />
+                Copied
+              </>
+            ) : (
+              <>
+                <Copy className="h-4 w-4" aria-hidden />
+                Copy summary
+              </>
+            )}
+          </Button>
+          <ShareInvestigation
+            investigation={investigation}
+            className="max-md:h-10"
+          />
+        </div>
       </div>
+
+      {/* Row 2 — token title + symbol pill. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="text-2xl sm:text-[28px] font-bold tracking-[-0.025em] text-ink">
+          {tokenName}
+        </h1>
+        <ClassificationPill tone="neutral" label={tokenSymbol ?? "Unknown"} />
+      </div>
+
+      {/* Row 3 — mint, investigation ID, timestamp. */}
+      <div className="flex flex-wrap items-center gap-2 mt-2.5">
+        <CopyHashPill
+          value={report.mint}
+          shortValue={shortAddress(report.mint, 8, 8)}
+        />
+        <CopyHashPill
+          prefix="ID"
+          value={investigation.investigation_id}
+          shortValue={shortAddress(investigation.investigation_id, 8, 6)}
+        />
+        <span className="font-mono text-xs text-faint">
+          Generated {formatGeneratedAt(generatedAt)}
+        </span>
+      </div>
+
+      {/* Row 4 — seeded-record notice (conditional). */}
+      {isSeededJob ? (
+        <p className="mt-4 flex items-center gap-2.5 rounded-[var(--radius-control)] border border-chip-partial-border bg-chip-partial-bg px-3.5 py-2 text-xs text-chip-partial-text">
+          <Info className="h-4 w-4 shrink-0" aria-hidden />
+          <span>
+            Seeded record — prototype replay, not a live investigation.
+            This screen replays the seeded JOB record from{" "}
+            {formatGeneratedAt(generatedAt)} (investigation{" "}
+            {shortAddress(investigation.investigation_id, 8, 6)}).
+            Nothing here is current market activity.
+          </span>
+        </p>
+      ) : null}
+
+      {/* KPI grid + Tabs + Verdict in one flex column (D1 fix,
+          6 Dec 2026, founder Option C): on mobile ONLY the visual
+          order is Tabs, Verdict, KPI — the Verdict must be above
+          the fold at 390x844 — while the DOM order stays KPI,
+          Tabs, Verdict, so desktop is unchanged. No duplicated
+          Verdict card, no duplicate id="verdict". The wrapper's
+          gap replaces the parent space-y-6 spacing between these
+          three (the KPI grid's mt-6 is removed for the same
+          reason), so desktop geometry is identical. */}
+      <div className="flex flex-col gap-6">
+        {/* 4-card KPI telemetry grid (#overview). Replaces the dense
+            inline OVERVIEW paragraph. */}
+        <div
+          id="overview"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:order-3"
+        >
+          <SurfaceCard>
+            <EyebrowLabel>Identity</EyebrowLabel>
+            <div className="text-lg font-semibold text-ink mt-1">
+              {confidence ?? "Unknown"}
+            </div>
+            <ClassificationPill
+              label={identityPill.label}
+              tone={identityPill.tone}
+              className="mt-2.5"
+            />
+          </SurfaceCard>
+          <SurfaceCard>
+            <EyebrowLabel>Boundary Liquidity</EyebrowLabel>
+            <div className="tabular-data text-xl font-semibold text-ink mt-1">
+              {liquidity?.boundary_liquidity_usd != null
+                ? formatBoundaryLiquidity(
+                    liquidity.boundary_liquidity_usd,
+                    liquidity.classification,
+                  )
+                : "Unknown"}
+            </div>
+            <ClassificationPill
+              label={liquidityPill.label}
+              tone={liquidityPill.tone}
+              className="mt-2.5"
+            />
+          </SurfaceCard>
+          <SurfaceCard>
+            <EyebrowLabel>First-24h Volume</EyebrowLabel>
+            <div className="tabular-data text-xl font-semibold text-ink mt-1">
+              {market?.volume_usd != null
+                ? formatUsd(market.volume_usd)
+                : "Unknown"}
+            </div>
+            <ClassificationPill
+              label={volumePill.label}
+              tone={volumePill.tone}
+              className="mt-2.5"
+            />
+          </SurfaceCard>
+          <SurfaceCard>
+            <EyebrowLabel>Pool Coverage</EyebrowLabel>
+            <div className="tabular-data text-xl font-semibold text-ink mt-1">
+              {measuredCount} / {pools.length} pools
+            </div>
+            <ClassificationPill
+              label={coveragePill.label}
+              tone={coveragePill.tone}
+              className="mt-2.5"
+            />
+          </SurfaceCard>
+        </div>
+
+        {/* Radix Tabs segmented control (spec §6.1 item 3): after the
+            KPI grid, before the Verdict & Reason card. The Tabs are
+            the only mode switch; the workspace `modeToggle` slot is
+            gone (founder, 6 Dec 2026 — "Follow this strictly").
+            D1: the Tabs move with the Verdict on mobile — they are
+            the mode switch for the Verdict card, so they come first
+            (max-sm:order-1). */}
+        <div className="max-sm:order-1">
+          <VerdictEvidenceTabs mode={mode} onModeChange={onModeChange} />
+        </div>
+
+        {/* Verdict & Reason card (#verdict). D1: second on mobile,
+            directly after the Tabs (max-sm:order-2). */}
+        <SurfaceCard
+          id="verdict"
+          className="border-l-4 border-l-accent space-y-4 max-sm:order-2"
+        >
+          <EyebrowLabel>Verdict</EyebrowLabel>
+          <p className="text-base sm:text-lg font-semibold text-ink leading-snug">
+            {report.verdict}
+          </p>
+          <hr className="border-border" />
+          <EyebrowLabel>Reason</EyebrowLabel>
+          <p className="text-sm leading-relaxed text-muted">
+            <ReasonWithPills text={report.verdict_reason} />
+          </p>
+        </SurfaceCard>
+      </div>
+
+      {/* Provenance, kept apart: market observations are CoinGecko
+          (cached), the liquidity measurement is verified on-chain. */}
+      <p className="text-xs leading-relaxed text-faint">
+        Market observations (identity, pools, trading): CoinGecko,
+        cached from the stored report. Boundary liquidity: verified
+        on-chain (E4). The two sources are kept apart — a CoinGecko
+        figure is never presented as on-chain evidence, and cached
+        data is never presented as live.
+      </p>
     </div>
   );
 }
@@ -1226,11 +1504,15 @@ export function ReportView({
   );
 
   return (
-    <div className="space-y-12 sm:space-y-14">
+    <div className="space-y-12 sm:space-y-14 xl:max-w-3xl">
       {/* A — Overview: identity, what was checked, findings, C1,
-          what remains unknown for the whole investigation. */}
+          what remains unknown for the whole investigation. The
+          #overview anchor belongs to the KPI telemetry grid in
+          ReportHeader (spec §6.1.2); this section keeps its own
+          anchor so the rail's Overview jump lands on the grid and
+          the section content follows directly below it. */}
       <SpineSection
-        id="overview"
+        id="overview-section"
         letter="A"
         title="Overview"
         question="What is this token?"

@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import CompareView from "@/components/CompareView";
+import { EyebrowLabel } from "@/components/ui/telemetry";
 import { Skeleton } from "@/components/ui/skeleton";
 
 /**
@@ -12,6 +13,15 @@ import { Skeleton } from "@/components/ui/skeleton";
  * POST /api/comparisons creates one) and renders loading / partial
  * / error states; a slot that is not a completed investigation is
  * a plain-language message, never an empty table.
+ *
+ * Spec §6.3 (Comparisons): side-by-side 2-column SurfaceCard
+ * comparison grid where matching metric rows align horizontally
+ * with tabular-data figures and ClassificationPill deltas. Route
+ * mapping: "Comparisons (/comparisons)" is this route /compare —
+ * there is no /comparisons route. The grid itself lives in
+ * CompareView (slots a/b, stored-record reuse) and is untouched
+ * here; this page applies the spec's header system and tokens,
+ * and the grid styling is flagged to that component's owner.
  */
 async function CompareRouteInner({
   searchParams,
@@ -32,12 +42,13 @@ export default function CompareRoute({
   searchParams: Promise<{ a?: string; b?: string }>;
 }) {
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6">
       <section aria-label="Compare investigations">
-        <h1 className="text-2xl font-semibold tracking-tight text-fg sm:text-3xl">
+        <EyebrowLabel>Comparisons</EyebrowLabel>
+        <h1 className="mt-3 text-[28px] font-bold leading-[1.2] tracking-[-0.025em] text-ink">
           Compare
         </h1>
-        <p className="mt-1 max-w-2xl text-sm leading-relaxed text-fg-muted">
+        <p className="mt-4 max-w-2xl text-sm leading-[1.6] text-muted">
           Two completed investigations, side by side over the same
           fields. A difference is only stated where both values were
           measured the same way — otherwise the row says why they
