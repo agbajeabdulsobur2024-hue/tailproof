@@ -733,10 +733,21 @@ class MonitorService:
         self, subscription_id: str, event_type: str,
     ) -> str | None:
         """Most recent notification time for (subscription, event
-        type), for the cooldown check (decision 7)."""
+        type), for the cooldown check (decision 7).
+
+        D-WS5V-1 fix (master closure D2): the scan used to read
+        only the newest 100 events. Once a subscription holds
+        more than 100 events, the most recent notification for
+        the type can sit beyond that window — the cooldown then
+        fails to suppress and the same change is investigated
+        and alerted twice. The scan now reads up to 10,000
+        events, the same bound run_due and the task drains use;
+        events are newest-first, so the first notified match
+        for the type is the answer.
+        """
         latest: str | None = None
         for event in self.store.list_monitor_events(
-            subscription_id, limit=100,
+            subscription_id, limit=10000,
         ):
             if event.get("event_type") != event_type:
                 continue
@@ -744,6 +755,35 @@ class MonitorService:
             if notified_at and (latest is None or notified_at > latest):
                 latest = notified_at
         return latest
+
+    def _save_event_deduped(
+        self, event: dict,
+    ) -> tuple[dict | None, dict | None]:
+        """Save an event, tolerating the dedup race (D-WS5V-2).
+
+        Returns ``(saved, None)`` on a normal save, or
+        ``(None, existing)`` when a concurrent duplicate won the
+        UNIQUE index on ``dedup_key``. Only a unique violation
+        (psycopg ``UniqueViolation``) is swallowed — the lookup
+        above and the save are not atomic, so a concurrent
+        duplicate delivery can pass the lookup and hit the
+        index; that is the duplicate the index exists to catch.
+        Every other error propagates.
+        """
+        try:
+            return self.store.save_monitor_event(event), None
+        except Exception as exc:  # noqa: BLE001 - dedup race only
+            if exc.__class__.__name__ != "UniqueViolation":
+                raise
+            existing = self.store.get_monitor_event_by_dedup_key(
+                event["dedup_key"]
+            )
+            logger.info(json.dumps({
+                "event": "monitor_event_duplicate_race",
+                "subscription_id": event["subscription_id"],
+                "dedup_key": event["dedup_key"],
+            }))
+            return None, existing
 
     def _handle_event(
         self, subscription: dict, observation: dict, event: dict,
@@ -771,7 +811,12 @@ class MonitorService:
                 # recorded, but no second investigation and no
                 # second alert.
                 event["status"] = "cooldown_suppressed"
-                saved = self.store.save_monitor_event(event)
+                saved, duplicate = self._save_event_deduped(event)
+                if duplicate is not None:
+                    return {
+                        "outcome": "duplicate",
+                        "event_id": duplicate["event_id"],
+                    }
                 logger.info(json.dumps({
                     "event": "monitor_event_cooldown_suppressed",
                     "event_id": saved["event_id"],
@@ -782,7 +827,12 @@ class MonitorService:
                     "outcome": "cooldown_suppressed",
                     "event_id": saved["event_id"],
                 }
-        saved = self.store.save_monitor_event(event)
+        saved, duplicate = self._save_event_deduped(event)
+        if duplicate is not None:
+            return {
+                "outcome": "duplicate",
+                "event_id": duplicate["event_id"],
+            }
         subscription["last_event_id"] = saved["event_id"]
         self.store.save_monitor_subscription(subscription)
         task = self.tasks.create_task(

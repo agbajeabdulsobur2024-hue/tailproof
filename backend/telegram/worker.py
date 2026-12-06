@@ -46,6 +46,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import signal
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -392,6 +394,31 @@ class TelegramWorker:
         self._bot_username = bot_username
         self._bot_id = bot_id
         self._monitor = monitor_service
+        # Graceful shutdown (master closure D1/D2): Railway stops
+        # a service with SIGTERM. The flag is set by the signal
+        # handler; run_forever() exits between polls/updates
+        # instead of dying mid-reply.
+        self._stop_requested = threading.Event()
+
+    def _request_stop(self, signum, frame) -> None:
+        self._stop_requested.set()
+        logger.info(json.dumps({
+            "event": "telegram_worker_stop_requested",
+            "signal": signum,
+        }))
+
+    def _install_stop_handlers(self) -> None:
+        """Install SIGTERM/SIGINT handlers (main thread only).
+
+        Raises ValueError outside the main thread (tests) — the
+        worker then simply has no signal handlers, which is the
+        correct behaviour there.
+        """
+        try:
+            signal.signal(signal.SIGTERM, self._request_stop)
+            signal.signal(signal.SIGINT, self._request_stop)
+        except ValueError:
+            pass
 
     # -- sending ------------------------------------------------------------
 
@@ -447,7 +474,17 @@ class TelegramWorker:
 
     def handle_update(self, update: dict) -> None:
         """Route one ``getUpdates`` update. Never raises: a bad
-        update is logged and skipped so the poll loop continues."""
+        update is logged and skipped so the poll loop continues.
+
+        NOTE: duplicate delivery is guarded in run_forever()
+        (the poll loop), not here. Telegram update ids are
+        unique per delivery, but the existing handler tests
+        (and the E2E harness) drive handle_update() directly
+        with reused synthetic ids — claiming here would drop
+        those legitimate direct calls. The poll loop is the
+        only production entry point, and it claims each update
+        before routing (see _claim_update).
+        """
         try:
             if "message" in update:
                 self._handle_message(update["message"])
@@ -461,6 +498,38 @@ class TelegramWorker:
                 "update_id": update.get("update_id"),
                 "error": exc.__class__.__name__,
             }))
+
+    def _claim_update(self, update_id) -> bool:
+        """Claim one polled update id in the shared store.
+
+        True means process it; False means it was already
+        claimed — a re-delivery after a restart, or a second
+        concurrent poller — and the caller must skip it.
+        Updates with no integer id are always processed.
+        A claim failure (store unavailable) logs and processes
+        the update anyway: dedup must never drop a live
+        update. Stores without the seam (old test doubles)
+        process as before.
+        """
+        if not isinstance(update_id, int):
+            return True
+        claim = getattr(self._store, "claim_telegram_update", None)
+        if claim is None:
+            return True
+        try:
+            if not claim(update_id):
+                logger.info(json.dumps({
+                    "event": "telegram_duplicate_update_skipped",
+                    "update_id": update_id,
+                }))
+                return False
+        except Exception as exc:  # noqa: BLE001 - fail open
+            logger.warning(json.dumps({
+                "event": "telegram_update_claim_failed",
+                "update_id": update_id,
+                "error": exc.__class__.__name__,
+            }))
+        return True
 
     def _handle_callback(self, callback: dict) -> None:
         query_id = callback.get("id", "")
@@ -1381,9 +1450,30 @@ class TelegramWorker:
 
     def run_forever(self, *, poll_timeout: int = 30) -> None:
         """Long-poll forever. A failed poll is logged and retried;
-        the loop only exits on KeyboardInterrupt."""
+        the loop only exits on a stop request (SIGTERM/SIGINT)
+        or KeyboardInterrupt. Shutdown completes within one poll
+        cycle (<= ``poll_timeout`` + the backoff wait): the
+        stop flag is checked between polls and between updates,
+        and the poll-failure backoff waits on the flag instead
+        of sleeping blindly, so a stop during backoff is prompt.
+
+        NOTE on the offset: it advances BEFORE each update is
+        handled, and Telegram only confirms it on the NEXT
+        getUpdates call — so a restart in that window still
+        re-delivers the update. That is now harmless: each
+        polled update is claimed in the shared store before
+        routing, so a re-delivery (restart, or a second
+        concurrent poller during a Railway redeploy) is
+        skipped — one /start can never produce two replies and
+        one /investigate can never start two investigations.
+        Claim-before-handle keeps the existing loss semantics:
+        a crash mid-handle loses the update today, as the
+        offset already advanced; the claim does not make that
+        worse.
+        """
+        self._install_stop_handlers()
         offset: int | None = None
-        while True:
+        while not self._stop_requested.is_set():
             try:
                 updates = self._bot.get_updates(
                     offset=offset, timeout=poll_timeout
@@ -1393,11 +1483,16 @@ class TelegramWorker:
                     "event": "telegram_poll_failed",
                     "error": str(exc),
                 }))
-                time.sleep(5)
+                self._stop_requested.wait(5)
                 continue
             for update in updates:
+                if self._stop_requested.is_set():
+                    break
                 offset = update.get("update_id", 0) + 1
+                if not self._claim_update(update.get("update_id")):
+                    continue
                 self.handle_update(update)
+        logger.info(json.dumps({"event": "telegram_worker_stopped"}))
 
 
 # -- entrypoint ---------------------------------------------------------------

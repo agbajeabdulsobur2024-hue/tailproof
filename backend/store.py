@@ -102,11 +102,14 @@ Record shapes (plain JSON-serialisable dicts, shared by both stores):
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
+
+logger = logging.getLogger("tailproof.store")
 
 
 def _now_iso() -> str:
@@ -492,6 +495,14 @@ class Store(Protocol):
     def get_worker_heartbeat(
         self, worker_id: str,
     ) -> dict | None: ...
+    # -- Telegram update dedup (master closure D1) ----------------------
+    # Claim-before-handle: True when this update_id is newly
+    # claimed (caller processes it), False when already seen
+    # (caller skips it). Telegram re-delivers an update when a
+    # poller restarts before its next getUpdates confirms the
+    # offset, and two concurrent pollers both receive it — the
+    # claim is the durable guard against a double reply.
+    def claim_telegram_update(self, update_id: int) -> bool: ...
     # -- WS5 claim-by-id (kind-filtered worker claim) --------------------
     def claim_task(
         self, task_id: str, worker_id: str, lease_seconds: int,
@@ -528,6 +539,9 @@ class MemoryStore:
         # WS7 health reporting (IDs 61/63): worker heartbeats,
         # keyed by worker id.
         self._worker_heartbeats: dict[str, dict] = {}
+        # Telegram update dedup (master closure D1): claimed
+        # update ids -> claim time (ISO). Pruned on claim.
+        self._telegram_updates: dict[int, str] = {}
 
     def save_investigation(self, record: dict) -> dict:
         record = dict(record)
@@ -1269,6 +1283,30 @@ class MemoryStore:
             record = self._worker_heartbeats.get(str(worker_id))
             return dict(record) if record is not None else None
 
+    def claim_telegram_update(self, update_id: int) -> bool:
+        """Claim one Telegram update id (master closure D1).
+
+        True when newly claimed (process it), False when already
+        seen (skip it — a re-delivery after a restart, or a
+        second concurrent poller). Rows older than the 48 h
+        retention window (Telegram only re-delivers within 24 h)
+        are pruned on claim so the set stays bounded.
+        """
+        now = _now_iso()
+        cutoff = (
+            datetime.now(timezone.utc) - timedelta(hours=48)
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with self._lock:
+            for seen_id in [
+                k for k, v in self._telegram_updates.items()
+                if v < cutoff
+            ]:
+                del self._telegram_updates[seen_id]
+            if update_id in self._telegram_updates:
+                return False
+            self._telegram_updates[update_id] = now
+            return True
+
     def claim_task(
         self, task_id: str, worker_id: str, lease_seconds: int,
         *, now: str | None = None,
@@ -1427,6 +1465,12 @@ CREATE TABLE IF NOT EXISTS tailproof_worker_heartbeats (
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tailproof_telegram_updates (
+    id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
 """
 
 
@@ -1514,6 +1558,37 @@ class PostgresStore:
             with conn.cursor() as cur:
                 cur.execute(_SCHEMA)
             conn.commit()
+            # D-WS5V-2 hardening: a UNIQUE index on the monitor
+            # event dedup key, so a concurrent duplicate delivery
+            # can never persist two events for one detection.
+            # Best-effort and never fatal to startup: if the
+            # table already holds duplicate keys (e.g. written
+            # before this index existed) the index build fails
+            # and the lookup-then-save check in
+            # MonitorService._handle_event remains the guard —
+            # the API must still start.
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS "
+                        "tailproof_monitor_events_dedup_key_idx ON "
+                        "tailproof_monitor_events "
+                        "((data->>'dedup_key'))"
+                    )
+                conn.commit()
+            except Exception as exc:  # noqa: BLE001 - best-effort
+                # The rollback itself is best-effort too: test
+                # doubles (and some drivers) have no rollback,
+                # and a failure here must never escape — this
+                # block guards startup, it is not on its path.
+                try:
+                    conn.rollback()
+                except Exception:  # noqa: BLE001 - best-effort
+                    pass
+                logger.warning(
+                    "monitor dedup-key unique index not created: %s",
+                    exc.__class__.__name__,
+                )
             self._schema_ready = True
 
     @staticmethod
@@ -2781,6 +2856,50 @@ class PostgresStore:
         finally:
             conn.close()
         return self._decode(row[0]) if row else None
+
+    def claim_telegram_update(self, update_id: int) -> bool:
+        """Claim one Telegram update id (master closure D1).
+
+        INSERT ... ON CONFLICT DO NOTHING is the atomic claim:
+        True when this process inserted the row (process the
+        update), False when another poller — or an earlier
+        incarnation of this worker across a restart — already
+        claimed it (skip it). Rows older than 48 h are pruned
+        best-effort on claim; a prune failure never blocks the
+        claim itself.
+        """
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            now = _now_iso()
+            with conn.cursor() as cur:
+                try:
+                    cur.execute(
+                        "DELETE FROM tailproof_telegram_updates"
+                        " WHERE created_at < NOW() - INTERVAL '48 hours'"
+                    )
+                except Exception:  # noqa: BLE001 - best-effort prune
+                    try:
+                        conn.rollback()
+                    except Exception:  # noqa: BLE001 - best-effort
+                        pass
+                cur.execute(
+                    "INSERT INTO tailproof_telegram_updates"
+                    " (id, data, created_at, updated_at)"
+                    " VALUES (%s, %s::jsonb, %s, %s)"
+                    " ON CONFLICT (id) DO NOTHING RETURNING id",
+                    (
+                        str(update_id),
+                        json.dumps({"update_id": update_id}),
+                        now,
+                        now,
+                    ),
+                )
+                claimed = cur.fetchone() is not None
+            conn.commit()
+            return claimed
+        finally:
+            conn.close()
 
     # -- WS5 claim-by-id (kind-filtered worker claim) ------------------------
 

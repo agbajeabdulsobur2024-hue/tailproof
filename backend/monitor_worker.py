@@ -59,6 +59,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import signal
+import threading
 import time
 
 from backend.monitor_service import DEFAULT_WORKER_ID
@@ -84,7 +86,35 @@ class MonitorWorker:
         self.service = service
         self.worker_id = worker_id
         self._sleep = sleep_fn or time.sleep
+        self._default_sleep = sleep_fn is None
         self._clock = clock or time.monotonic
+        # Graceful shutdown (master closure D2): Railway stops a
+        # service with SIGTERM. The flag is set by the signal
+        # handler; run_forever() exits between ticks instead of
+        # dying mid-tick. With the default sleep the wait is
+        # interrupted promptly; an injected sleep_fn (tests) is
+        # honoured as before and the flag is checked after it.
+        self._stop_event = threading.Event()
+
+    def _request_stop(self, signum, frame) -> None:
+        self._stop_event.set()
+        logger.info(json.dumps({
+            "event": "monitor_worker_stop_requested",
+            "signal": signum,
+        }))
+
+    def _install_stop_handlers(self) -> None:
+        """Install SIGTERM/SIGINT handlers (main thread only).
+
+        Raises ValueError outside the main thread (tests) — the
+        worker then simply has no signal handlers, which is the
+        correct behaviour there.
+        """
+        try:
+            signal.signal(signal.SIGTERM, self._request_stop)
+            signal.signal(signal.SIGINT, self._request_stop)
+        except ValueError:
+            pass
 
     def run_once(self, *, worker_id: str | None = None,
                  poll_interval_s: float | None = None) -> dict:
@@ -160,11 +190,20 @@ class MonitorWorker:
                     stop_after: int | None = None,
                     on_tick=None) -> int:
         """Run ticks until interrupted (``stop_after`` caps the
-        tick count; tests use it). Returns the tick count. A
-        failing tick is logged and retried on the next poll —
-        the loop never dies on one bad tick."""
+        tick count; tests use it) or a stop is requested
+        (SIGTERM/SIGINT — Railway stop). Returns the tick count.
+        A failing tick is logged and retried on the next poll —
+        the loop never dies on one bad tick. A stop requested
+        between ticks ends the loop without starting another
+        tick; a stop requested mid-tick finishes that tick (its
+        work is already claimed in the store) and then exits.
+        Shutdown therefore completes within one tick plus one
+        poll interval at most."""
+        self._install_stop_handlers()
         ticks = 0
         while stop_after is None or ticks < stop_after:
+            if self._stop_event.is_set():
+                break
             try:
                 summary = self.run_once(poll_interval_s=poll_interval_s)
             except Exception as exc:  # noqa: BLE001 - one bad tick
@@ -178,7 +217,16 @@ class MonitorWorker:
                 on_tick(ticks, summary)
             if stop_after is not None and ticks >= stop_after:
                 break
-            self._sleep(poll_interval_s)
+            if self._stop_event.is_set():
+                break
+            if self._default_sleep:
+                self._stop_event.wait(poll_interval_s)
+            else:
+                self._sleep(poll_interval_s)
+        logger.info(json.dumps({
+            "event": "monitor_worker_stopped",
+            "ticks": ticks,
+        }))
         return ticks
 
 
