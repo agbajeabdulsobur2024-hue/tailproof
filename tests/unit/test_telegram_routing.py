@@ -13,7 +13,14 @@ import pytest
 
 from backend.store import MemoryStore
 from backend.telegram.bot_api import BotApi
-from backend.telegram.worker import BackendClient, BackendError, TelegramWorker, main
+from backend.telegram.worker import (
+    HELP_TEXT,
+    START_TEXT,
+    BackendClient,
+    BackendError,
+    TelegramWorker,
+    main,
+)
 
 MINT = "So11111111111111111111111111111111111111112"
 ORIGIN = "https://tailproof.example"
@@ -161,6 +168,23 @@ def test_help_lists_commands(worker_env):
     worker.handle_update(_message(111, "/help"))
     assert "/investigate" in transport.sent[0]
     assert "/evidence" in transport.sent[0]
+
+
+def test_help_text_has_no_literal_backslash_n():
+    """Regression: /link and /unlink lines once ended with a literal
+    ``\\n`` (backslash + n) instead of a real newline, so Telegram
+    rendered the two characters instead of a line break."""
+    assert "\\n" not in HELP_TEXT
+    assert "\\n" not in START_TEXT
+    lines = HELP_TEXT.split("\n")
+    link = next(i for i, line in enumerate(lines) if line.startswith("/link"))
+    unlink = next(i for i, line in enumerate(lines) if line.startswith("/unlink"))
+    help_line = next(i for i, line in enumerate(lines) if line.startswith("/help"))
+    assert unlink == link + 1
+    assert help_line == unlink + 1
+    assert lines[link] == "/link <code> — link this chat to your Tailproof account"
+    assert lines[unlink] == "/unlink — remove the account link"
+    assert lines[help_line] == "/help — this message"
 
 
 def test_investigate_without_arg_shows_usage(worker_env):
