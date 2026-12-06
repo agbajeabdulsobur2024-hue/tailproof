@@ -254,6 +254,94 @@ def extract_ambiguous_symbol(text: str) -> str | None:
     return None
 
 
+def symbol_needs_input_reason(symbol: str) -> str:
+    """The needs-input reason for a bare symbol without a mint."""
+    return (
+        f"Token symbol {symbol!r} was named without a mint "
+        "address; the mint cannot be guessed from a symbol. "
+        "Please supply the Solana mint address."
+    )
+
+
+# D-A6 (6 Dec 2026, ACCEPTANCE_RUN_3.md §5): the "What about X"
+# form — the symbol follows "about", not an investigation verb,
+# so extract_ambiguous_symbol misses it ("What about BONK —
+# investigate that too" captures only "THAT", a stopword). The
+# §3 gate in backend/assistant_tasks.py uses the wider detector
+# below instead: a bare symbol named in a turn that asks to turn
+# to a new token.
+_WHAT_ABOUT_RE = re.compile(
+    r"\b(?:what|how)\s+about\s+(?:\$)?([A-Za-z]{2,10})\b",
+    re.IGNORECASE,
+)
+_AND_SYMBOL_RE = re.compile(
+    r"\b(?:and|also)\s+(?:\$)?([A-Za-z]{2,10})\b\s*[?.!]*$",
+    re.IGNORECASE,
+)
+_LOOK_AT_RE = re.compile(
+    r"\blook\s+at\s+(?:the\s+)?([A-Za-z]{2,10})\b",
+    re.IGNORECASE,
+)
+
+# Words that can sit in the symbol slot of those constructions
+# in an ordinary follow-up about the finished task — never
+# tickers there. The shared _SYMBOL_STOPWORDS apply as well.
+# Pronouns / function words ("What about it?", "...and then?"),
+# and report-content nouns ("Look at the report / volume /
+# boundary liquidity") that a "look at" question names.
+_NEW_TOKEN_EXTRA_STOPWORDS = frozenset({
+    "IT", "ITS", "ME", "MY", "US", "YOU", "HE", "SHE", "WE",
+    "THEY", "HIM", "HER", "THEM", "SO", "TOO", "MORE", "ALL",
+    "ANY", "ONE", "THEN", "NOW", "HERE", "THERE", "MEAN",
+    "REPORT", "VOLUME", "BOUNDARY", "FINDINGS", "EVIDENCE",
+    "TRADES", "ACTIVITY", "DATA", "RESULTS", "SUMMARY", "CHART",
+    "PROGRESS", "STATUS", "DETAILS", "OVERVIEW", "IDENTITY",
+    "VERDICT", "HISTORY", "POOLS",
+})
+
+
+def extract_new_token_symbol(
+    text: str, *, current_symbol: str | None = None,
+) -> str | None:
+    """A NEW token symbol named in a follow-up turn, else None.
+
+    The verb-anchored / ``$`` detection of
+    :func:`extract_ambiguous_symbol` first (unchanged — a
+    lowercase ticker after "investigate" is still a ticker,
+    D-A4-R1), then the forms that detector misses:
+
+    - "What about X" / "How about X" (the D-A6 evidence form),
+    - "And X?" / "Also X" with the symbol ending the turn,
+    - "look at X" ("Also look at WIF").
+
+    A candidate is excluded when it is a stopword (shared or
+    the extra set above — ordinary words in the symbol slot)
+    or when it is the current token's own symbol (a turn about
+    the token already in context is a follow-up, not a new
+    token). The exclusion applies only to the three wider
+    forms: the verb-anchored / ``$`` path is preserved exactly
+    as it was, so no existing behaviour changes there.
+    """
+    text = text or ""
+    symbol = extract_ambiguous_symbol(text)
+    if symbol is not None:
+        return symbol
+    current = (current_symbol or "").upper() or None
+    for pattern in (_WHAT_ABOUT_RE, _AND_SYMBOL_RE, _LOOK_AT_RE):
+        match = pattern.search(text)
+        if not match:
+            continue
+        candidate = match.group(1).upper()
+        if candidate in _SYMBOL_STOPWORDS:
+            continue
+        if candidate in _NEW_TOKEN_EXTRA_STOPWORDS:
+            continue
+        if current is not None and candidate == current:
+            continue
+        return candidate
+    return None
+
+
 def interpret_objective(
     request: str,
     objective_id: str,
@@ -293,10 +381,8 @@ def interpret_objective(
     if mint is None:
         symbol = extract_ambiguous_symbol(request)
         if symbol is not None:
-            objective.needs_input_reason = (
-                f"Token symbol {symbol!r} was named without a mint "
-                "address; the mint cannot be guessed from a symbol. "
-                "Please supply the Solana mint address."
+            objective.needs_input_reason = symbol_needs_input_reason(
+                symbol
             )
             return objective
         if _INVESTIGATE_VERB_RE.search(request):

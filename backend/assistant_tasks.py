@@ -51,9 +51,10 @@ from __future__ import annotations
 import re
 
 from backend.agent_objective import (
-    extract_ambiguous_symbol,
     extract_mint,
+    extract_new_token_symbol,
     interpret_objective,
+    symbol_needs_input_reason,
 )
 from backend.agent_service import submit_objective
 from backend.assistant import (
@@ -533,48 +534,73 @@ def route_assistant_turn(
     if current_task is not None and is_terminal(
         current_task.get("state")
     ):
-        if interpreted.needs_input_reason:
-            # D-A4: a mint-less follow-up about the finished task
-            # (progress, findings, report) is answered from the
-            # task's stored result below — the session already
-            # knows the token (session current_mint / task
-            # objective mint), so demanding the mint again is
-            # wrong. Only a turn asking to investigate a NEW
-            # token (a named symbol) or explicitly requesting a
-            # fresh run is a needs-input case here.
-            symbol = extract_ambiguous_symbol(message or "")
-            if symbol is not None or fresh_run:
-                # "Investigate BONK" with a finished task in
-                # context: the mint is still missing — say so,
-                # don't guess.
-                return _task_turn(
-                    store, session, message, current_task,
-                    f"{interpreted.needs_input_reason} (Task "
-                    f"{current_task['task_id']} is finished; send the "
-                    "mint address to start a fresh investigation.)",
-                )
-            # Else: fall through to the report-grounded path
-            # below — the follow-up is about the finished task.
+        result = current_task.get("result") or {}
+        investigation_id = result.get("investigation_id")
+        record = None
+        if investigation_id:
+            try:
+                record = store.get_investigation(investigation_id)
+            except Exception:  # noqa: BLE001 - treat as no record
+                record = None
+        # D-A4: a mint-less follow-up about the finished task
+        # (progress, findings, report) is answered from the
+        # task's stored result below — the session already
+        # knows the token (session current_mint / task
+        # objective mint), so demanding the mint again is
+        # wrong. Only a turn asking to investigate a NEW
+        # token (a named symbol) or explicitly requesting a
+        # fresh run is a needs-input case here.
+        # D-A6: the new-token check uses the widened detector —
+        # the verb-anchored one misses the "What about X" form,
+        # where the symbol follows "about" rather than a verb
+        # ("What about BONK — investigate that too" captures
+        # only stopword "THAT"). The widened detector also
+        # catches "How about X", "And X?" and "look at X", and
+        # excludes the current token's own symbol (from the
+        # stored report) and ordinary words in the symbol slot,
+        # so a follow-up about the finished task still returns
+        # the stored report. A no-verb form ("What about BONK")
+        # sets no needs_input_reason, so the symbol reason is
+        # built here; when the interpreter did name a symbol
+        # the two reasons are the same text.
+        current_symbol = (
+            ((record or {}).get("report") or {}).get("identity") or {}
+        ).get("symbol")
+        symbol = extract_new_token_symbol(
+            message or "", current_symbol=current_symbol,
+        )
+        if symbol is not None or (
+            fresh_run and interpreted.needs_input_reason
+        ):
+            # "Investigate BONK" with a finished task in
+            # context: the mint is still missing — say so,
+            # don't guess.
+            if symbol is not None:
+                reason = symbol_needs_input_reason(symbol)
+            else:
+                reason = interpreted.needs_input_reason
+            return _task_turn(
+                store, session, message, current_task,
+                f"{reason} (Task "
+                f"{current_task['task_id']} is finished; send the "
+                "mint address to start a fresh investigation.)",
+            )
+        # Else: fall through to the report-grounded path below —
+        # the follow-up is about the finished task.
         state = current_task.get("state")
         if state in ("failed", "cancelled"):
             return _task_turn(
                 store, session, message, current_task,
                 _render_terminal_reply(current_task),
             )
-        result = current_task.get("result") or {}
-        investigation_id = result.get("investigation_id")
         if investigation_id:
             # G2: before answering from the stored report, decide
             # whether it can answer this follow-up. A stale report
             # plus a current-state question starts a fresh
             # investigation task instead of a stale answer; a
             # stale report asked about historically is answered
-            # from it, with its age disclosed.
-            record = None
-            try:
-                record = store.get_investigation(investigation_id)
-            except Exception:  # noqa: BLE001 - treat as no record
-                record = None
+            # from it, with its age disclosed. (The record was
+            # fetched above for the D-A6 symbol check.)
             assessment = assess_follow_up(message, record)
             if (
                 not assessment["sufficient"]
