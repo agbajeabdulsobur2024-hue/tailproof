@@ -42,6 +42,13 @@ class AssistantReply:
     tool_calls: list[ToolCall] = field(default_factory=list)
     usage: dict = field(default_factory=dict)
     provider: str = "deterministic-fallback"
+    # D-V-1 (6 Dec 2026): True when the tool-calling loop stopped
+    # with the model still wanting tools — the budget cut the turn
+    # off. The caller discloses this on the reply; the flag itself
+    # is never evidence, only a record that the answer may be
+    # incomplete. Default False keeps every existing constructor
+    # working.
+    budget_truncated: bool = False
 
 
 class LLMProvider(Protocol):

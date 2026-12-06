@@ -588,6 +588,11 @@ class AssistantReply:
     tool_calls: list[ToolCall] = field(default_factory=list)
     usage: dict = field(default_factory=dict)
     provider: str = "deterministic-fallback"
+    # D-V-1: mirrors src/tailproof/ai/protocol.py — True when
+    # the tool-calling loop stopped with the model still wanting
+    # tools. Kept in step with the protocol copy; both must
+    # carry the flag or _normalise_reply cannot preserve it.
+    budget_truncated: bool = False
 
 
 def _extract_mint(message: str) -> str | None:
@@ -717,7 +722,11 @@ def _normalise_reply(raw, provider_name: str) -> AssistantReply:
     if not isinstance(usage, dict):
         usage = {}
     return AssistantReply(
-        text=text, tool_calls=calls, usage=usage, provider=provider_name
+        text=text, tool_calls=calls, usage=usage, provider=provider_name,
+        # D-V-1: preserve the tool-loop's budget-truncation flag
+        # (set by complete_with_tools) so the caller can disclose
+        # it; a provider reply built elsewhere defaults to False.
+        budget_truncated=bool(getattr(raw, "budget_truncated", False)),
     )
 
 
@@ -1686,6 +1695,10 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
     tool_results_compact: list[dict] = []
     interpretation: dict | None = None
     fallback_reason: str | None = None
+    # D-V-1: True only when the LLM turn's tool budget cut the
+    # turn off with the model still wanting tools. The
+    # deterministic path never sets it.
+    budget_truncated = False
 
     if provider is None:
         # No live LLM: execute the plan's read steps through the
@@ -1809,6 +1822,26 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
                 "The provider returned no text. The executed tool "
                 "calls are listed in this reply."
             )
+            budget_truncated = bool(
+                getattr(reply, "budget_truncated", False)
+            )
+            if budget_truncated:
+                # D-V-1 (G1): the tool budget stopped the turn
+                # with the model still wanting tools. Disclose
+                # it on the reply itself — before the session
+                # save, transcript write and response are built,
+                # so all three agree — instead of delivering a
+                # thin or empty answer with no explanation. The
+                # executed calls are already listed in the
+                # response's tool_calls; only the unexecuted ones
+                # were cut off.
+                reply_text += (
+                    "\n\nNote: the assistant reached its tool-call "
+                    f"budget ({QA_MAX_TOOL_CALLS} calls) while it "
+                    "still wanted more information, so this answer "
+                    "may be incomplete. Ask a narrower follow-up "
+                    "for the missing part."
+                )
             current = session.get("current_investigation_id")
             if current:
                 current_record = store.get_investigation(current)
@@ -1934,6 +1967,12 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
         "provider": provider_name,
         "fallback": fallback,
         "fallback_reason": fallback_reason,
+        # D-V-1: structured form of the budget-truncation
+        # disclosure above, for clients that render it. False on
+        # the deterministic path (its plan executes whole; there
+        # is no model still wanting tools) and on untruncated
+        # LLM turns.
+        "budget_truncated": budget_truncated,
         "plan": plan.to_dict(),
         "tool_results": tool_results_compact,
     }
