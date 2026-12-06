@@ -7,12 +7,13 @@ know — in plain language, with the evidence next to every claim.
 **Live app:** https://accomplished-optimism-production-d09a7522.up.railway.app
 
 **Repo:** public, `agbajeabdulsobur2024-hue/tailproof`, branch `main`
-(230 commits, 2–5 Dec 2026; HEAD `ee7a85e` at the time of writing).
+(262 commits, 2–6 Dec 2026; HEAD `cb4964c` at the time of writing).
 
 **Track:** AI Agents — CoinGecko × Superteam Long Tail hackathon.
 
-**Status (5 Dec 2026):** Stage 1 investigation engine shipped and live-verified;
-workstreams WS1–WS6 all merged to `main` (see "What was built"). G55 is
+**Status (6 Dec 2026):** Stage 1 investigation engine shipped and live-verified;
+workstreams WS1–WS6 all merged to `main` (see "What was built"), and the WS7
+gaps (46, 52, 65) and frontend audit fixes are merged too. G55 is
 explicitly PARTIAL (see "In progress — not yet shipped").
 No safety score, no trading, no signal. Signal A is UNVALIDATED; the
 experiment verdict is INCONCLUSIVE — see `docs/RESEARCH_STATUS.md`.
@@ -154,17 +155,16 @@ backend.telegram.worker`).
 
 ## Verification status
 
-- **Backend suite (5 Dec 2026, branch `docs/readme-submission` after merging
-  origin/main `ee7a85e`):** standard run (live files excluded) 1,427 passed,
-  13 skipped, 1 warning, 0 failures (70.59 s); live-Postgres run (scratch
-  database, local PostgreSQL 16) 1,439 passed, 1 skipped, 1 warning,
-  0 failures (82.71 s). Zero live CoinGecko calls in either run — the two
+- **Backend suite (6 Dec 2026, merged `main` `cb4964c`):** standard run (live files excluded) 1,515 passed,
+  13 skipped, 1 warning, 0 failures; live-Postgres run (scratch
+  database, local PostgreSQL 16) 1,527 passed, 1 skipped, 1 warning,
+  0 failures. Zero live CoinGecko calls in either run — the two
   live files `tests/integration/test_route_c_live.py` and
   `test_route_c_accuracy_live.py` are always excluded from routine runs.
-  The known pre-existing flaky websocket-proxy test did not appear in
-  either run. Frontend: `tsc` / `eslint` / `next build` clean (verified in
-  the frontend audit against base `ee7a85e`, 5 Dec 2026); no frontend test
-  suite.
+  The known pre-existing flaky websocket-proxy test is intermittent and
+  passes on re-run. Frontend: `tsc` / `eslint` / `next build` clean on the
+  merged branch (verified in the frontend audit, 5 Dec 2026, including the
+  360px fix re-verification); no frontend test suite.
 - **Live verification (4 Dec 2026):** OHLCV steps 0 and 5 pass; ABR and
   GROKTIMUS investigations completed end to end on the deployed app; breaker
   verified live; Groq-through-app verified live; restart persistence verified
@@ -176,8 +176,8 @@ backend.telegram.worker`).
 
 ## What was built from 1 Dec onwards
 
-The repository was created 2 Dec 2026 (first commit `32eb61e`); 230 commits
-to 5 Dec 2026 (HEAD `ee7a85e`). Research predating 1 Dec 2026 lives frozen in `research/`
+The repository was created 2 Dec 2026 (first commit `32eb61e`); 262 commits
+to 6 Dec 2026 (HEAD `cb4964c`). Research predating 1 Dec 2026 lives frozen in `research/`
 (imported with provenance in `research/PROVENANCE.md`) — it is not December
 product work.
 
@@ -185,7 +185,8 @@ product work.
   market data → on-chain evidence → report); P0 web application (Next.js +
   FastAPI + Railway); CoinGecko client with budget accounting and breaker;
   Route C measurement, verified on five pools; 15-pool validation.
-- **4 Dec 2026:** AI investigator (Groq); Telegram worker and channel
+- **4 Dec 2026:** AI investigator (Groq, including the D7 per-investigation
+  transcript restore, merged `10c306c`); Telegram worker and channel
   publishing; safety breaker reconciliation; backend-integration package
   (evidence references, structured findings, on-chain locators, accounting
   enforcement); PR #3 frontend — evidence integrity, Understand/Verify
@@ -223,7 +224,14 @@ product work.
   surface disabled by default, Telegram /monitor, /watch, /alerts;
   G56–G60 passing, G55 explicitly PARTIAL — the shared monitoring
   worker and unified web/Telegram identity are outstanding follow-ups;
-  suite green, 1,427 passed, 1,439 with the live-Postgres flag).
+  suite green, 1,427 passed, 1,439 with the live-Postgres flag);
+  WS7 gaps 46 (degraded-mode investigations on Solana evidence when
+  CoinGecko is blocked), 52 (per-request CoinGecko accounting) and 65
+  (deployment version on `/health`) merged, all PASS (merges `b64236d`,
+  `48470ac`, `494fe03`); frontend audit fixes merged (360px
+  mobile-overflow fix, task-detail crash fix; merge `4b56f73`).
+  Suite on merged `main`: 1,515 passed standard, 1,527 with the
+  live-Postgres flag.
 
 ## In progress — not yet shipped
 
@@ -232,26 +240,19 @@ as shipped anywhere above.
 
 - **G55 — shared monitoring worker + unified identity (PARTIAL):**
   implemented and independently verified on branch
-  `feat/g55-unification` (`392f862`), NOT merged to `main`. The shared
+  `feat/g55-unification` (now `9be20c3`, after the F4 OIDC trailing-slash
+  fix merged into the branch), NOT merged to `main`. The shared
   monitoring worker (G55-A) and unified web/Telegram identity (G55-B)
   are outstanding follow-ups; the live Auth0 check is still owed — the
   founder created the Auth0 tenant (`tailproof.eu.auth0.com`, EU),
-  application `Tailproof` and API `Tailproof API` on 5 Dec 2026, but the
-  client-secret step is blocked on the founder's side (password
-  mismatch) and no live login has run yet.
-- **Frontend audit fixes:** branch `feat/frontend-audit-fix`
-  (`26b9292`) — the 360px mobile-overflow fix (the pool/venue chip
-  strip no longer extends past the viewport), the task-detail crash
-  fix (empty classification), and state-aware no-result copy.
-  Implemented and render-verified locally (18/19 harness checks);
-  NOT merged, NOT deployed. Until it merges and deploys, journey
-  point 13 (usable mobile) stays a GAP on the deployed app.
-- **D7 per-investigation transcript restore:** branch
-  `fix/d7-transcript-restore` (`5d6d041`) — server-side append-only
-  transcript per investigation, restored by the frontend. Implemented;
-  independent verification in progress; NOT merged.
-- **WS7 evaluation and production verification:** gap work in progress
-  on separate branches (gaps 46, 52, 65), not merged. The public API
+  application `Tailproof` and API `Tailproof API` on 5 Dec 2026 and
+  completed the connector OAuth the same day (the tenant user exists and
+  is verified); the live check then found defect F4 (Auth0's discovery
+  issuer carries a trailing slash), now fixed and merged into the G55
+  branch, and the O2 re-run (browser login, callback, `/api/auth/me`)
+  is still owed.
+- **WS7 evaluation and production verification:** gaps 46, 52 and 65 are
+  merged and PASS (see "What was built"). The public API
   and MCP stay closed until the authentication mechanism, tenant
   boundaries and authorisation tests are implemented and verified
   (founder decision 6, 4 Dec 2026).
@@ -304,9 +305,9 @@ from the 60 s cache or the persisted last-known snapshot, labelled
 "snapshot" or "stale" — a live `/key` read happens only with
 `TAILPROOF_HEALTH_LIVE_USAGE=1`.
 
-Deployment identification (WS7 gap 65, spec §17 ID 65) is implemented on
-branch `fix/ws7-gap65-deployment-version` (commit `927cddd`) and
-independently verified — **not merged, not deployed**. It adds an
+Deployment identification (WS7 gap 65, spec §17 ID 65) is implemented
+(commit `927cddd`), independently verified, and merged 5 Dec 2026
+(merge `494fe03`). It adds an
 additive `deployment` key to `/health`: the exact deployed commit SHA,
 resolved `RAILWAY_GIT_COMMIT_SHA` → `TAILPROOF_DEPLOY_SHA` override →
 build-time `backend/VERSION` → local git HEAD → honest `"unknown"`,
@@ -315,8 +316,7 @@ and behaviour flags — names and booleans only, no secrets. All existing
 health fields are unchanged. Two limits: the Dockerfile build-time step
 was read-verified only (no Docker binary locally), and the live check —
 deployed `deployment.commit_sha` against the Railway deploy log — is
-still outstanding; it needs the merge, a deploy, and a fresh authorised
-`/health` hit.
+still outstanding; it needs a fresh authorised `/health` hit.
 
 ## Demo video
 
