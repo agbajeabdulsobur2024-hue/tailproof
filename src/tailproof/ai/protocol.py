@@ -18,6 +18,7 @@ __all__ = [
     "LLMError",
     "LLMProvider",
     "NotConfigured",
+    "PromptTooLargeError",
     "ToolCall",
 ]
 
@@ -65,4 +66,16 @@ class LLMError(Exception):
 
     The message describes the failure (status code, provider name)
     without ever including the API key.
+    """
+
+
+class PromptTooLargeError(LLMError):
+    """The prompt itself exceeds the provider's token budget.
+
+    Raised BEFORE any HTTP call is spent — by the provider's
+    pre-flight estimate, or by the tool loop's per-turn cumulative
+    budget. Never retryable by waiting (a 413 fails again on the
+    same request) and never fixed by switching provider (the
+    prompt is the problem, not the provider): the caller degrades
+    to the deterministic fallback instead of retrying.
     """

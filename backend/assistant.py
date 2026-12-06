@@ -118,6 +118,7 @@ from dataclasses import dataclass, field
 from backend.agent_budgets import SYSTEM_CEILINGS
 from tailproof.ai.interpreter import interpret_tool_results, pool_inventory_lines
 from tailproof.ai.planner import InvestigationPlan, PlanContext, build_plan
+from tailproof.ai.protocol import PromptTooLargeError
 
 logger = logging.getLogger("tailproof.backend")
 
@@ -131,6 +132,26 @@ logger = logging.getLogger("tailproof.backend")
 QA_MAX_TOOL_CALLS = min(6, SYSTEM_CEILINGS["max_tool_calls"])
 MAX_HISTORY_MESSAGES = 20
 MAX_SUMMARY_CHARS = 4000
+
+# History size budget (Groq 413, 6 Dec 2026): MAX_HISTORY_MESSAGES
+# counts messages, not tokens — after one failed turn the history
+# carried a ~9.5 KB deterministic-fallback quote, after four
+# failed turns ~34 KB (~8,500 estimated tokens, over Groq's whole
+# 8,000/min ceiling by itself), so each failure guaranteed the
+# next one. The char budget below caps what the LLM is ever shown:
+# 2,500 chars ≈ 625 estimated tokens, newest first, the current
+# question always kept whole. Long assistant replies (the fallback
+# quotes) are truncated per message first, so one huge reply
+# cannot spend the whole budget. The transcript store keeps the
+# full replies — this budget bounds LLM context only, never the
+# record of what was said. 2,500 (not 3,000): the measured worst
+# case — a 39-pool turn with history at the cap — totals ~5,880
+# estimated tokens against the 6,000 per-turn budget, so the extra
+# 500 chars of headroom is what keeps a long session on the LLM
+# path instead of tripping the turn budget into the deterministic
+# fallback.
+MAX_HISTORY_CHARS = 2500
+MAX_ASSISTANT_MESSAGE_CHARS = 1200
 
 _SYSTEM_PROMPT = (
     "You are Tailproof's investigation assistant. Answer only from "
@@ -714,13 +735,19 @@ def _build_report_summary(record: dict, max_chars: int = MAX_SUMMARY_CHARS) -> s
     can answer directly and tools become a supplement.
 
     The pool list is COMPLETE, never sampled: every discovered
-    pool is listed. Pool lines are compact (address, name,
-    measurable flag, reason when present) so a 17-pool inventory
-    still fits the character cap with the evidence refs and
-    footer intact; the per-pool on-chain program is omitted here
-    and left to get_market_overview, which returns the full pool
-    records. Truncating the inventory would let the model present
-    five pools as though they were the whole identified set.
+    pool is listed. Pools are GROUPED by status and reason —
+    measurable candidates under one header, each identified-only
+    reason under its own — with the pool addresses listed under
+    their group, instead of one line per pool repeating the
+    (up to 135-char) reason text for every pool. Grouping is what
+    makes completeness affordable: the per-pool-line form blew
+    the 4,000-char cap on the real 39-pool ABR investigation and
+    the truncation cut 4 pool addresses out of the inventory
+    entirely (6 Dec 2026). Every address still appears exactly
+    once, with its measured/identified status and reason carried
+    by its group header; the per-pool on-chain program is omitted
+    here and left to get_market_overview, which returns the
+    compact pool records.
     """
     report = record.get("report") or {}
     mint = report.get("mint") or record.get("mint") or "UNKNOWN"
@@ -743,17 +770,28 @@ def _build_report_summary(record: dict, max_chars: int = MAX_SUMMARY_CHARS) -> s
             f"{identity.get('confidence') or 'UNKNOWN'}; "
             f"{len(pools)} pool(s) discovered."
         )
+        groups: dict[tuple[bool, str], list[str]] = {}
         for pool in pools:
             if isinstance(pool, dict):
-                line = (
-                    f"- {pool.get('address')}: "
-                    f"{pool.get('name') or pool.get('dex') or 'unnamed'}; "
-                    f"measurable={pool.get('measurable_candidate')}"
+                key = (
+                    bool(pool.get("measurable_candidate")),
+                    str(pool.get("not_measured_reason") or ""),
                 )
-                reason = pool.get("not_measured_reason")
-                if reason:
-                    line += f"; {reason}"
-                lines.append(line)
+                groups.setdefault(key, []).append(
+                    pool.get("address") or "UNKNOWN"
+                )
+        for (measurable, reason), addresses in groups.items():
+            if measurable:
+                lines.append(
+                    f"Measurable candidates ({len(addresses)}):"
+                )
+            else:
+                lines.append(
+                    "Identified only — "
+                    f"{reason or 'no reason recorded'} "
+                    f"({len(addresses)}):"
+                )
+            lines.append(", ".join(addresses))
         lines.append(
             f"Listed above: all {len(pools)} discovered pool(s); "
             "the list is complete, not a sample."
@@ -802,14 +840,18 @@ def _build_report_summary(record: dict, max_chars: int = MAX_SUMMARY_CHARS) -> s
             )
     if observations:
         lines.append("")
+    # Evidence refs for grounding (filenames / tx hashes the model
+    # can pass to get_evidence). Capped at 6 and filename-only for
+    # file entries: the 64-char sha256 per file cost ~500 chars of
+    # summary for no grounding value — the full "filename sha256
+    # …" refs still ride on the deterministic reply path, which is
+    # the provenance record, not this summary.
     refs: list[str] = []
     for entry in record.get("evidence_entries") or []:
-        refs.append(
-            f"{entry.get('filename', '?')} sha256 {entry.get('sha256', '?')}"
-        )
+        refs.append(f"{entry.get('filename', '?')}")
     for obs in observations:
         refs.extend(obs.get("evidence_refs") or [])
-    for ref in refs[:10]:
+    for ref in refs[:6]:
         lines.append(f"Evidence: {ref}")
     if refs:
         lines.append("")
@@ -1242,17 +1284,54 @@ def _investigate_deterministically(
 # entry for that turn, never a transcript entry with no session.
 
 def _truncate_history(messages: list[dict]) -> list[dict]:
-    """Bound session history to MAX_HISTORY_MESSAGES, by whole pairs.
+    """Bound session history to MAX_HISTORY_MESSAGES AND MAX_HISTORY_CHARS.
 
     The plain ``[-20:]`` slice can strand an assistant entry at the
     front (its user entry dropped); dropping one more entry when
     the first remaining entry is an assistant entry keeps the
     history pair-aligned for the LLM context.
+
+    The char budget (Groq 413, 6 Dec 2026) is the second bound:
+    a message COUNT cannot bound prompt size — a single
+    deterministic-fallback quote is ~9.5 KB, so 20 messages could
+    carry ~34 KB of history (~8,500 estimated tokens, over Groq's
+    whole per-minute ceiling by itself). Long assistant replies
+    are truncated per message first, then the oldest entries are
+    dropped (pair-aligned where possible) until the total fits.
+    The current (last) message is always kept whole: truncating
+    the question being answered would be worse than the budget
+    overrun, and the tool loop's pre-flight refuses an
+    over-budget prompt instead of sending it.
     """
     kept = messages[-MAX_HISTORY_MESSAGES:]
     if len(kept) == MAX_HISTORY_MESSAGES and kept[0].get("role") == "assistant":
         kept = kept[1:]
-    return kept
+    truncated: list[dict] = []
+    for entry in kept:
+        content = entry.get("content", "")
+        if (
+            entry.get("role") == "assistant"
+            and isinstance(content, str)
+            and len(content) > MAX_ASSISTANT_MESSAGE_CHARS
+        ):
+            entry = {
+                **entry,
+                "content": content[:MAX_ASSISTANT_MESSAGE_CHARS]
+                + "\n[earlier assistant reply truncated: showing "
+                f"first {MAX_ASSISTANT_MESSAGE_CHARS} of "
+                f"{len(content)} chars]",
+            }
+        truncated.append(entry)
+    total = sum(len(m.get("content", "") or "") for m in truncated)
+    while len(truncated) > 1 and total > MAX_HISTORY_CHARS:
+        dropped = truncated.pop(0)
+        total -= len(dropped.get("content", "") or "")
+        # Keep pair alignment: dropping a user entry strands the
+        # assistant reply that followed it.
+        if truncated and truncated[0].get("role") == "assistant":
+            dropped = truncated.pop(0)
+            total -= len(dropped.get("content", "") or "")
+    return truncated
 
 
 def _seed_messages_from_transcript(store, investigation_id: str) -> list[dict]:
@@ -1703,7 +1782,15 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
             # configured): retry the turn, but ONLY when no tool
             # has executed yet — re-running after a tool call could
             # start a second investigation or repeat a side effect.
-            if not tool_calls_executed:
+            # A prompt that is too large is NEVER retried on the
+            # next provider (Groq 413, 6 Dec 2026): the prompt is
+            # the problem, not the provider, so the same request
+            # would fail there too and burn that provider's budget
+            # for nothing. The turn degrades to the deterministic
+            # fallback below instead.
+            if not tool_calls_executed and not isinstance(
+                exc, PromptTooLargeError
+            ):
                 nxt = _load_next_provider(provider_name)
                 if nxt is not None:
                     provider_name = getattr(nxt, "name", "llm")

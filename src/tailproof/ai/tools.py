@@ -14,6 +14,26 @@ loop always terminates; only executed calls are ever recorded
 (the caller records executions, never the reply's raw list).
 Tool results are JSON-encoded into ``role: "tool"`` messages;
 the provider's own reply text is never treated as evidence.
+
+Prompt-size budgeting (Groq 413, 6 Dec 2026): the deployed
+follow-up turns failed because round 2 fed back a 21,646-char
+``get_market_overview`` result on top of a round-1 prompt that
+already carried the full pool inventory and the session history,
+pushing the turn over Groq's 8,000 tokens/min ceiling. So this
+loop bounds what it feeds back AND what it spends per turn:
+
+- every tool result is truncated to ``MAX_TOOL_RESULT_CHARS``
+  (the whole round's feedback to
+  ``MAX_TOOL_RESULTS_CHARS_PER_ROUND``), with a marker stating
+  how much was omitted — the model is never shown a silent
+  partial result;
+- before each ``complete`` the loop estimates the request's
+  tokens and refuses to send it when the turn's cumulative
+  estimate would exceed ``MAX_PROMPT_TOKENS_PER_TURN``. The
+  refusal raises :class:`PromptTooLargeError` before any HTTP
+  call is spent; the caller degrades to the deterministic
+  fallback, which re-uses the full (untruncated) tool results
+  already executed — nothing already collected is lost.
 """
 
 from __future__ import annotations
@@ -22,9 +42,86 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-from .protocol import AssistantReply, LLMProvider, ToolCall
+from .budget import (
+    MAX_PROMPT_TOKENS_PER_TURN,
+    MAX_TOOL_RESULTS_CHARS_PER_ROUND,
+    MAX_TOOL_RESULT_CHARS,
+    estimate_prompt_tokens,
+)
+from .protocol import (
+    AssistantReply,
+    LLMProvider,
+    PromptTooLargeError,
+    ToolCall,
+)
 
 __all__ = ["complete_with_tools"]
+
+# A tool result is never fed back below this many chars: the round
+# fit below shrinks the longest results first but always leaves
+# each result at least this much of its head, so the model still
+# sees every tool it called return something substantive.
+_MIN_TOOL_RESULT_CHARS = 500
+
+
+def _fit_tool_contents(raw_contents: list[str]) -> list[str]:
+    """Fit one round's tool results into the feedback budget.
+
+    Each result is capped at ``MAX_TOOL_RESULT_CHARS``; the
+    round's total is then capped at
+    ``MAX_TOOL_RESULTS_CHARS_PER_ROUND`` by shrinking the longest
+    results first (never below ``_MIN_TOOL_RESULT_CHARS`` each).
+    A result that lost content carries a marker stating how much
+    of the original was shown — never a silent partial result.
+    """
+    capped = [text[:MAX_TOOL_RESULT_CHARS] for text in raw_contents]
+    total = sum(len(text) for text in capped)
+    while total > MAX_TOOL_RESULTS_CHARS_PER_ROUND:
+        longest = max(range(len(capped)), key=lambda i: len(capped[i]))
+        if len(capped[longest]) <= _MIN_TOOL_RESULT_CHARS:
+            break
+        excess = total - MAX_TOOL_RESULTS_CHARS_PER_ROUND
+        cut = min(excess, len(capped[longest]) - _MIN_TOOL_RESULT_CHARS)
+        capped[longest] = capped[longest][:-cut]
+        total -= cut
+    fitted: list[str] = []
+    for original, text in zip(raw_contents, capped):
+        if len(text) < len(original):
+            text += (
+                "\n[tool result truncated: showing first "
+                f"{len(text)} of {len(original)} chars]"
+            )
+        fitted.append(text)
+    return fitted
+
+
+def _call_within_turn_budget(
+    provider: LLMProvider,
+    history: list[dict],
+    tools: list[dict] | None,
+    spent_tokens: int,
+) -> tuple[AssistantReply, int]:
+    """One ``provider.complete``, refused when the turn is over budget.
+
+    Groq's limit is per MINUTE, not per request: round 1 + round 2
+    of one turn must fit together. ``spent_tokens`` is the
+    estimated tokens of the requests already sent this turn; when
+    this request would take the turn past
+    ``MAX_PROMPT_TOKENS_PER_TURN`` the call is refused with
+    :class:`PromptTooLargeError` BEFORE any HTTP is spent. The
+    provider's own per-call pre-flight still applies inside
+    ``complete`` for real providers.
+    """
+    estimate = estimate_prompt_tokens(history, tools)
+    if spent_tokens + estimate > MAX_PROMPT_TOKENS_PER_TURN:
+        raise PromptTooLargeError(
+            f"prompt too large: this turn has already spent "
+            f"~{spent_tokens} estimated tokens and the next "
+            f"request needs ~{estimate} more, over the "
+            f"{MAX_PROMPT_TOKENS_PER_TURN}-token per-turn budget "
+            "(Groq free tier: 8,000 tokens/min)"
+        )
+    return provider.complete(history, tools=tools), spent_tokens + estimate
 
 
 def complete_with_tools(
@@ -51,7 +148,10 @@ def complete_with_tools(
     ceiling of 24 tool calls.
     """
     history = list(messages)
-    reply = provider.complete(history, tools=tools)
+    spent_tokens = 0
+    reply, spent_tokens = _call_within_turn_budget(
+        provider, history, tools, spent_tokens
+    )
     executed = 0
     round_no = 0
     while reply.tool_calls and executed < max_tool_calls:
@@ -87,13 +187,24 @@ def complete_with_tools(
         if serialised_calls:
             assistant_message["tool_calls"] = serialised_calls
         history.append(assistant_message)
-        for call, call_id in zip(reply.tool_calls, call_ids):
+        raw_contents: list[str] = []
+        for call in reply.tool_calls:
             result = execute_tool(call)
             content = (
                 result
                 if isinstance(result, str)
                 else json.dumps(result, default=str)
             )
+            raw_contents.append(content)
+        # Fit the round's feedback into the per-round budget
+        # BEFORE it joins the history: an unbounded tool result
+        # (get_market_overview returned 21,646 chars for the 39
+        # pools of the ABR investigation) is what pushed round 2
+        # over Groq's per-minute ceiling on the deployment.
+        fitted = _fit_tool_contents(raw_contents)
+        for call, call_id, content in zip(
+            reply.tool_calls, call_ids, fitted
+        ):
             history.append(
                 {
                     "role": "tool",
@@ -102,5 +213,7 @@ def complete_with_tools(
                 }
             )
         executed += len(reply.tool_calls)
-        reply = provider.complete(history, tools=tools)
+        reply, spent_tokens = _call_within_turn_budget(
+            provider, history, tools, spent_tokens
+        )
     return reply
