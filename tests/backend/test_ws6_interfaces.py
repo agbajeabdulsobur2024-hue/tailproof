@@ -708,6 +708,62 @@ def test_assistant_ambiguous_symbol_parks_as_needs_input(client):
     assert followup.json()["task_id"] != data["task_id"]
 
 
+def test_assistant_mint_field_creates_task_with_subject(client):
+    """D-A1: the web UI submits the mint as a separate field, not
+    in the message text. The task's subject must carry it, so the
+    runtime resolves the subject and the task runs instead of
+    parking at needs_user_input asking for the mint the user
+    already supplied. (A–M acceptance run, 6 Dec 2026.)"""
+    resp = _assistant(
+        client,
+        "Investigate this token fresh. I want to understand its "
+        "market position, liquidity, on-chain activity and whether "
+        "there are any meaningful concerns or developments I should "
+        "know about.",
+        mint=JOB_MINT,
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["task_id"]
+    task = client.store.get_task(data["task_id"])
+    assert (task.get("subject") or {}).get("mint") == JOB_MINT
+    done = _wait_task(
+        client.store, data["task_id"],
+        ("completed", "partial", "failed"),
+    )
+    assert done["state"] == "completed"
+
+
+def test_assistant_supplying_mint_resumes_parked_task(client):
+    """D-A1 recovery: a task parked at needs_user_input for a
+    missing mint resumes when the mint is supplied in a
+    follow-up. The ORIGINAL task runs — with the mint attached
+    to its subject — instead of the turn falling through to the
+    legacy path and starting a separate investigation while the
+    original stays parked. (A–M acceptance run, 6 Dec 2026.)"""
+    first = _assistant(client, "Investigate BONK")
+    assert first.status_code == 200
+    task_id = first.json()["task_id"]
+    parked = _wait_task(client.store, task_id, ("needs_user_input",))
+    assert (parked.get("subject") or {}).get("mint") is None
+    followup = _assistant(
+        client, f"The mint is {JOB_MINT}",
+        session_id=first.json()["session_id"],
+    )
+    assert followup.status_code == 200
+    data = followup.json()
+    assert data["task_id"] == task_id
+    assert "resumed" in data["reply"].lower()
+    task = client.store.get_task(task_id)
+    assert (task.get("subject") or {}).get("mint") == JOB_MINT
+    done = _wait_task(
+        client.store, task_id, ("completed", "partial", "failed"),
+    )
+    assert done["state"] == "completed"
+    # No second task: the follow-up resumed the original.
+    assert len(client.store.list_tasks(limit=100)) == 1
+
+
 def test_assistant_general_question_keeps_legacy_path(client):
     resp = _assistant(client, "What is Tailproof?")
     assert resp.status_code == 200

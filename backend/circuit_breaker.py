@@ -19,7 +19,14 @@ Contract (the Telegram worker codes against exactly this):
   the safer behaviour, consistent across Tier 1 and Telegram;
   the previous allow-on-unknown policy is superseded). When a
   usable value exists and usage is at or above 90% of the
-  monthly allowance, the breaker refuses.
+  monthly allowance, the breaker refuses. D-A2: when the
+  in-memory cache has no usable value, the check first re-seeds
+  from the persisted snapshot (``seed_coingecko_usage_cache``)
+  — a disk read only, never a live ``/key`` call — so an
+  investigation submitted at an arbitrary time is not refused
+  merely because the 60 s live-read TTL expired while a fresh
+  snapshot sits on disk. A stale snapshot never seeds, so an
+  unknown budget still refuses.
 - ``check_caller_rate(caller_key, limit_per_hour)`` → ``{"allowed":
   bool, "retry_after_s": int}``. In-memory per-caller sliding
   window (1 hour). ``retry_after_s`` is 0 when allowed, else the
@@ -95,10 +102,28 @@ def check_coingecko_budget(config) -> dict:
     last-known snapshot within its freshness window counts as
     known usage (founder decision 2, FD-2026-12-04-05); a stale
     snapshot never authorises spend.
+
+    D-A2: when the in-memory cache has no usable value, the
+    check re-seeds from the persisted snapshot before refusing.
+    The cache is seeded only at startup, so after a fresh
+    deploy a live read can write a snapshot that the running
+    process never sees — and once the 60 s live-read TTL
+    expires the breaker refuses every investigation even
+    though a fresh snapshot sits on disk. Re-seeding reads the
+    snapshot file only (never a live ``/key`` call) and seeds
+    only within the freshness window, so the refusal policy is
+    unchanged: unknown or stale usage still refuses, and spend
+    is allowed only on known usage below 90% of the allowance.
     """
-    from backend.engine import get_cached_usage
+    from backend.engine import get_cached_usage, seed_coingecko_usage_cache
 
     usage = get_cached_usage()
+    if usage is None:
+        # D-A2: re-seed from the persisted snapshot (disk read
+        # only — seed_coingecko_usage_cache never performs a live
+        # /key call and never seeds a stale snapshot).
+        seed_coingecko_usage_cache(config)
+        usage = get_cached_usage()
     if usage is None:
         return {
             "allowed": False,
