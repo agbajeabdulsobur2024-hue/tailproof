@@ -974,86 +974,103 @@ export function ReportHeader({
         </p>
       ) : null}
 
-      {/* 4-card KPI telemetry grid (#overview). Replaces the dense
-          inline OVERVIEW paragraph. */}
-      <div
-        id="overview"
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-6"
-      >
-        <SurfaceCard>
-          <EyebrowLabel>Identity</EyebrowLabel>
-          <div className="text-lg font-semibold text-ink mt-1">
-            {confidence ?? "Unknown"}
-          </div>
-          <ClassificationPill
-            label={identityPill.label}
-            tone={identityPill.tone}
-            className="mt-2.5"
-          />
-        </SurfaceCard>
-        <SurfaceCard>
-          <EyebrowLabel>Boundary Liquidity</EyebrowLabel>
-          <div className="tabular-data text-xl font-semibold text-ink mt-1">
-            {liquidity?.boundary_liquidity_usd != null
-              ? formatBoundaryLiquidity(
-                  liquidity.boundary_liquidity_usd,
-                  liquidity.classification,
-                )
-              : "Unknown"}
-          </div>
-          <ClassificationPill
-            label={liquidityPill.label}
-            tone={liquidityPill.tone}
-            className="mt-2.5"
-          />
-        </SurfaceCard>
-        <SurfaceCard>
-          <EyebrowLabel>First-24h Volume</EyebrowLabel>
-          <div className="tabular-data text-xl font-semibold text-ink mt-1">
-            {market?.volume_usd != null
-              ? formatUsd(market.volume_usd)
-              : "Unknown"}
-          </div>
-          <ClassificationPill
-            label={volumePill.label}
-            tone={volumePill.tone}
-            className="mt-2.5"
-          />
-        </SurfaceCard>
-        <SurfaceCard>
-          <EyebrowLabel>Pool Coverage</EyebrowLabel>
-          <div className="tabular-data text-xl font-semibold text-ink mt-1">
-            {measuredCount} / {pools.length} pools
-          </div>
-          <ClassificationPill
-            label={coveragePill.label}
-            tone={coveragePill.tone}
-            className="mt-2.5"
-          />
+      {/* KPI grid + Tabs + Verdict in one flex column (D1 fix,
+          6 Dec 2026, founder Option C): on mobile ONLY the visual
+          order is Tabs, Verdict, KPI — the Verdict must be above
+          the fold at 390x844 — while the DOM order stays KPI,
+          Tabs, Verdict, so desktop is unchanged. No duplicated
+          Verdict card, no duplicate id="verdict". The wrapper's
+          gap replaces the parent space-y-6 spacing between these
+          three (the KPI grid's mt-6 is removed for the same
+          reason), so desktop geometry is identical. */}
+      <div className="flex flex-col gap-6">
+        {/* 4-card KPI telemetry grid (#overview). Replaces the dense
+            inline OVERVIEW paragraph. */}
+        <div
+          id="overview"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:order-3"
+        >
+          <SurfaceCard>
+            <EyebrowLabel>Identity</EyebrowLabel>
+            <div className="text-lg font-semibold text-ink mt-1">
+              {confidence ?? "Unknown"}
+            </div>
+            <ClassificationPill
+              label={identityPill.label}
+              tone={identityPill.tone}
+              className="mt-2.5"
+            />
+          </SurfaceCard>
+          <SurfaceCard>
+            <EyebrowLabel>Boundary Liquidity</EyebrowLabel>
+            <div className="tabular-data text-xl font-semibold text-ink mt-1">
+              {liquidity?.boundary_liquidity_usd != null
+                ? formatBoundaryLiquidity(
+                    liquidity.boundary_liquidity_usd,
+                    liquidity.classification,
+                  )
+                : "Unknown"}
+            </div>
+            <ClassificationPill
+              label={liquidityPill.label}
+              tone={liquidityPill.tone}
+              className="mt-2.5"
+            />
+          </SurfaceCard>
+          <SurfaceCard>
+            <EyebrowLabel>First-24h Volume</EyebrowLabel>
+            <div className="tabular-data text-xl font-semibold text-ink mt-1">
+              {market?.volume_usd != null
+                ? formatUsd(market.volume_usd)
+                : "Unknown"}
+            </div>
+            <ClassificationPill
+              label={volumePill.label}
+              tone={volumePill.tone}
+              className="mt-2.5"
+            />
+          </SurfaceCard>
+          <SurfaceCard>
+            <EyebrowLabel>Pool Coverage</EyebrowLabel>
+            <div className="tabular-data text-xl font-semibold text-ink mt-1">
+              {measuredCount} / {pools.length} pools
+            </div>
+            <ClassificationPill
+              label={coveragePill.label}
+              tone={coveragePill.tone}
+              className="mt-2.5"
+            />
+          </SurfaceCard>
+        </div>
+
+        {/* Radix Tabs segmented control (spec §6.1 item 3): after the
+            KPI grid, before the Verdict & Reason card. The Tabs are
+            the only mode switch; the workspace `modeToggle` slot is
+            gone (founder, 6 Dec 2026 — "Follow this strictly").
+            D1: the Tabs move with the Verdict on mobile — they are
+            the mode switch for the Verdict card, so they come first
+            (max-sm:order-1). */}
+        <div className="max-sm:order-1">
+          <VerdictEvidenceTabs mode={mode} onModeChange={onModeChange} />
+        </div>
+
+        {/* Verdict & Reason card (#verdict). D1: second on mobile,
+            directly after the Tabs (max-sm:order-2). */}
+        <SurfaceCard
+          id="verdict"
+          className="border-l-4 border-l-accent space-y-4 max-sm:order-2"
+        >
+          <EyebrowLabel>Verdict</EyebrowLabel>
+          <p className="text-base sm:text-lg font-semibold text-ink leading-snug">
+            {report.verdict}
+          </p>
+          <hr className="border-border" />
+          <EyebrowLabel>Reason</EyebrowLabel>
+          <p className="text-sm leading-relaxed text-muted">
+            <ReasonWithPills text={report.verdict_reason} />
+          </p>
         </SurfaceCard>
       </div>
-
-      {/* Radix Tabs segmented control (spec §6.1 item 3): after the
-          KPI grid, before the Verdict & Reason card. The Tabs are
-          the only mode switch; the workspace `modeToggle` slot is
-          gone (founder, 6 Dec 2026 — "Follow this strictly"). */}
-      <VerdictEvidenceTabs mode={mode} onModeChange={onModeChange} />
-
-      {/* Verdict & Reason card (#verdict). */}
-      <SurfaceCard
-        id="verdict"
-        className="border-l-4 border-l-accent space-y-4"
-      >
-        <EyebrowLabel>Verdict</EyebrowLabel>
-        <p className="text-base sm:text-lg font-semibold text-ink leading-snug">
-          {report.verdict}
-        </p>
-        <hr className="border-border" />
-        <EyebrowLabel>Reason</EyebrowLabel>
-        <p className="text-sm leading-relaxed text-muted">
-          <ReasonWithPills text={report.verdict_reason} />
-        </p>
-      </SurfaceCard>
 
       {/* Provenance, kept apart: market observations are CoinGecko
           (cached), the liquidity measurement is verified on-chain. */}

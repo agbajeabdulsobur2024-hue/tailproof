@@ -500,8 +500,17 @@ export function WalkthroughProvider({
  * viewport at every stage. It is now fixed-positioned on desktop
  * from the anchor's bounding rect at stage activation (and on
  * viewport resize), so it never scrolls off-screen while a stage
- * is active. The in-flow wrapper keeps its height as a placeholder
- * so fixing the card never shifts the page layout or the anchor.
+ * is active.
+ *
+ * D3 fix (6 Dec 2026): the wrapper takes no space in normal flow
+ * on desktop (zero in-flow height, overflow visible) — the old
+ * placeholder height added 639px of document height while open,
+ * pushed the report below the fold, and auto-scrolled the page on
+ * first load. The card is hidden until its fixed position is
+ * computed, so the first paint shows no card at the wrong place;
+ * visibility:hidden still reports layout height, so measurement
+ * is unaffected. Mobile is untouched: the wrapper stays the fixed
+ * bottom sheet.
  */
 export function WalkthroughCard() {
   const {
@@ -521,9 +530,11 @@ export function WalkthroughCard() {
   // section's bounding rect — below the anchor where space allows,
   // above it where there is room, otherwise docked at the viewport
   // bottom (the anchor's heading stays visible above the card).
-  // `height` is the in-flow height the wrapper keeps as a
-  // placeholder, so fixing the card never shifts the page layout
-  // or moves the anchor the stage effect just scrolled into view.
+  // D3 fix (6 Dec 2026): no placeholder height — the wrapper is
+  // zero-height on desktop, so opening the walkthrough adds no
+  // document height and never shifts the page layout or the anchor
+  // the stage effect just scrolled into view. The card is hidden
+  // until this position is computed (see the card's className).
   // Mobile is untouched: the wrapper stays the fixed bottom sheet
   // and this state stays null below the lg breakpoint.
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -539,7 +550,6 @@ export function WalkthroughCard() {
     left: number;
     width: number;
     maxHeight?: number;
-    height: number;
   } | null>(null);
 
   useEffect(() => {
@@ -637,17 +647,16 @@ export function WalkthroughCard() {
       const maxHeight =
         top + cardHeight > vh - EDGE ? vh - top - EDGE : undefined;
       lastMeasuredRef.current = { stage, height: cardHeight };
-      // The in-flow wrapper keeps the height the card occupied
-      // before fixing (first pass) as its placeholder, so fixing the
-      // card never shifts the page layout; the re-measure corrects
-      // top/maxHeight only and leaves the placeholder alone.
-      setDesktopPos((prev) => ({
+      // D3 fix (6 Dec 2026): no placeholder height is stored — the
+      // wrapper is zero-height on desktop, so fixing the card never
+      // shifts the page layout; the re-measure corrects
+      // top/maxHeight only.
+      setDesktopPos({
         top,
         left,
         width,
         maxHeight,
-        height: remeasure && prev !== null ? prev.height : cardHeight,
-      }));
+      });
       // D11: one follow-up re-measure, after the fixed position has
       // been applied and painted (double rAF), so the card is
       // measured at the width it actually renders at. Bounded: the
@@ -702,8 +711,12 @@ export function WalkthroughCard() {
     <div
       role="dialog"
       aria-label={`Walkthrough, stage ${stage + 1} of ${total}: ${step.meta.label}`}
-      className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50"
-      style={desktopPos ? { height: desktopPos.height } : undefined}
+      // D3 fix (6 Dec 2026): zero in-flow height on desktop with
+      // visible overflow — the wrapper reserves no document space
+      // (the old placeholder height added 639px while open and
+      // pushed the report below the fold). Mobile bottom sheet
+      // unchanged (max-lg:fixed).
+      className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 lg:h-0 lg:overflow-visible"
     >
       <div
         ref={cardRef}
@@ -714,6 +727,13 @@ export function WalkthroughCard() {
           // is full-width and mx-auto centres the 360px card.
           "w-[min(360px,calc(100vw-2rem))] rounded-[var(--radius-card)] border border-border-strong bg-ground p-4 text-ink mx-auto",
           desktopPos?.maxHeight !== undefined && "overflow-y-auto",
+          // D3 fix (6 Dec 2026): hidden on desktop until the fixed
+          // position is computed, so the card never flashes at its
+          // in-flow spot on first paint. visibility:hidden still
+          // reports layout height, so the measurement above is
+          // unaffected. Mobile is untouched: desktopPos is null
+          // below lg, but lg:invisible only applies at >= 1024px.
+          desktopPos === null && "lg:invisible",
         )}
         style={{
           ...(desktopPos
@@ -1232,9 +1252,22 @@ export function FeatureWalkthroughCard({
   // Focus the feature's element with the same solid-accent
   // treatment while this card is visible. Cleared by the shared
   // sweep on dismiss, on unmount, and when the next feature's
-  // card takes over — never left behind. Spec §7.1: smooth,
-  // centred scroll BEFORE the focus is applied; §7.3: the
-  // responsive mapping retargets rail elements on < 1280px.
+  // card takes over — never left behind. §7.3: the responsive
+  // mapping retargets rail elements on < 1280px.
+  //
+  // D2 fix (6 Dec 2026) — DEVIATION from spec §7.1, founder
+  // acceptance governs: §7.1 mandates a smooth centred scroll
+  // before focus, but centring the tabs scrolled the page to
+  // scrollY ~580 while this card sat in-flow near the top of the
+  // document, pushing its "Got it" button to y=-118 — above the
+  // viewport until the user scrolled back to the top. Two changes:
+  // (1) scroll only when the anchor is not already fully visible,
+  // and then only the minimal `block: "nearest"` scroll — in the
+  // normal first-entry case (user at the top of the page, tabs in
+  // view) no scroll happens at all; (2) the card itself is out of
+  // normal flow on desktop (fixed bottom-left, see below), so no
+  // scroll can ever move it off-screen. Focus is still applied
+  // exactly as before.
   useEffect(() => {
     if (!isActive) return;
     const raw = document.querySelector(
@@ -1244,7 +1277,12 @@ export function FeatureWalkthroughCard({
       raw instanceof HTMLElement ? raw : null,
     );
     if (!(el instanceof HTMLElement)) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const rect = el.getBoundingClientRect();
+    const fullyVisible =
+      rect.top >= 0 && rect.bottom <= window.innerHeight;
+    if (!fullyVisible) {
+      el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
     applyWalkthroughFocus(el);
     return () => {
       clearWalkthroughFocus();
@@ -1257,7 +1295,14 @@ export function FeatureWalkthroughCard({
     <div
       role="dialog"
       aria-label={`About ${title}`}
-      className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50"
+      // D2 fix (6 Dec 2026): out of normal flow on desktop too —
+      // fixed bottom-left, clear of the docked "Ask assistant"
+      // trigger (bottom-right, < 1280px). In-flow on desktop, the
+      // card sat near the top of the document while the §7.1 scroll
+      // moved the page away from it; fixed, no scroll can push its
+      // "Got it" button above the viewport. The mobile bottom sheet
+      // is unchanged (max-lg:fixed).
+      className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 lg:fixed lg:bottom-4 lg:left-4 lg:z-50"
     >
       <div
         // Spec §7.2, exact — same popover as the four-stage card.
