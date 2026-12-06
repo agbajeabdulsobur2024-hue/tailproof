@@ -60,6 +60,7 @@ from backend.assistant import (
     _truncate_history,
     handle_assistant,
 )
+from backend.freshness import assess_follow_up, staleness_note
 from backend.progress import build_progress
 from backend.tasks import is_terminal
 
@@ -73,6 +74,55 @@ _INVESTIGATE_VERB_RE = re.compile(
     r"check\b|research\b|review\b|explain\b|monitor\b|watch\b)\b",
     re.IGNORECASE,
 )
+
+
+def _stored_investigation(store, session, investigation_id):
+    """The stored investigation in context, or None.
+
+    The request's investigation id wins; else the session's
+    current investigation. A missing record is None, never an
+    error — the router falls back to the legacy path.
+    """
+    record_id = investigation_id or session.get("current_investigation_id")
+    if not record_id:
+        return None
+    try:
+        return store.get_investigation(record_id)
+    except Exception:  # noqa: BLE001 - treat as no record
+        return None
+
+
+def _create_follow_up_task(
+    store, session, task_service, run_task, message, mint, reason,
+):
+    """Create a fresh investigation task for a stale follow-up.
+
+    G2: the stored report is stale and the question is about
+    current state, so the stored evidence cannot answer it. The
+    task's objective is the follow-up message; the mint comes
+    from the stored investigation (the message need not repeat
+    it). The reply is the task acknowledgement, so the user sees
+    a new task, never a stale answer.
+    """
+    task = submit_objective(
+        task_service,
+        message,
+        _session_owner(session),
+        source="assistant",
+        subject={"kind": "token_investigation", "mint": mint},
+    )
+    session["current_task_id"] = task["task_id"]
+    session["current_mint"] = mint
+    if run_task is not None:
+        run_task(task["task_id"])
+    reply = (
+        "The stored report for this token is over a day old and "
+        "this question is about what is true now, so the stored "
+        "evidence cannot answer it. I've started a fresh "
+        f"investigation task (task {task['task_id']}) and I'll "
+        "report what it finds. Ask me for progress any time."
+    )
+    return _task_turn(store, session, message, task, reply)
 
 
 def _session_owner(session: dict) -> str:
@@ -448,6 +498,29 @@ def route_assistant_turn(
         result = current_task.get("result") or {}
         investigation_id = result.get("investigation_id")
         if investigation_id:
+            # G2: before answering from the stored report, decide
+            # whether it can answer this follow-up. A stale report
+            # plus a current-state question starts a fresh
+            # investigation task instead of a stale answer; a
+            # stale report asked about historically is answered
+            # from it, with its age disclosed.
+            record = None
+            try:
+                record = store.get_investigation(investigation_id)
+            except Exception:  # noqa: BLE001 - treat as no record
+                record = None
+            assessment = assess_follow_up(message, record)
+            if (
+                not assessment["sufficient"]
+                and task_service is not None
+                and runtime is not None
+            ):
+                return _create_follow_up_task(
+                    store, session, task_service, run_task, message,
+                    result.get("objective", {}).get("mint")
+                    or current_investigation_mint,
+                    assessment["reason"],
+                )
             # Report-grounded follow-up: bind the session to the
             # task's investigation and use the existing path, so
             # evidence refs and the D7 transcript are unchanged.
@@ -457,6 +530,7 @@ def route_assistant_turn(
             response = handle_assistant(
                 store, tools, session, message, mint,
                 investigation_id, retry=retry,
+                staleness_note=staleness_note(record),
             )
             response["task_id"] = current_task["task_id"]
             response["task_state"] = state
@@ -467,9 +541,28 @@ def route_assistant_turn(
         )
 
     # -- 4. everything else: the existing assistant path ----------
+    # G2: the same sufficiency decision applies when a stored
+    # investigation is in context but no task is — a stale report
+    # plus a current-state question starts a fresh task; a stale
+    # report asked about historically is answered with its age
+    # disclosed. With no stored investigation the assessment is
+    # a no-op and the legacy path is unchanged.
+    record = _stored_investigation(store, session, investigation_id)
+    assessment = assess_follow_up(message, record)
+    if (
+        not assessment["sufficient"]
+        and record is not None
+        and task_service is not None
+        and runtime is not None
+    ):
+        return _create_follow_up_task(
+            store, session, task_service, run_task, message,
+            record.get("mint") or current_investigation_mint,
+            assessment["reason"],
+        )
     response = handle_assistant(
         store, tools, session, message, mint, investigation_id,
-        retry=retry,
+        retry=retry, staleness_note=staleness_note(record),
     )
     response["task_id"] = session.get("current_task_id")
     response["task_state"] = (

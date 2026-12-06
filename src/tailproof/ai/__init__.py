@@ -6,13 +6,15 @@ conversational layer on top of it: it turns an investigation report
 into plain language, and — when a provider is configured — lets an LLM
 call registered backend tools.
 
-Rules (blueprint §6–§7, brief §8; founder decision 3 Dec 2026):
-primary provider Gemini (an available Flash model with reliable
-function calling), fallback Groq (speed + OpenAI-compatible API,
-subject to separate testing), OpenRouter not a primary
-dependency. No live AI integration yet — integration comes after
-the web app (sequencing step 4); this package is evaluation +
-abstraction only, ready so step 4 is a wiring step.
+Rules (blueprint §6–§7, brief §8; founder decisions 3–6 Dec 2026):
+primary provider Groq (openai/gpt-oss-120b, the live-tested
+model), optional secondary OpenRouter (explicitly selected only,
+never auto-selected). Gemini is HARD-EXCLUDED (founder, 6 Dec
+2026) — its provider code was removed from the codebase, not
+gated; it is not evaluated, used, or proposed here. No live AI
+integration yet — integration comes after the web app
+(sequencing step 4); this package is evaluation + abstraction
+only, ready so step 4 is a wiring step.
 
 - One provider at a time, behind this protocol, so the model can be
   swapped without rebuilding the AI layer.
@@ -37,26 +39,34 @@ from .protocol import (
     ToolCall,
 )
 from .providers import (
-    GeminiProvider,
     GroqProvider,
     OpenRouterProvider,
+    check_provider_health,
+    get_llm_health,
     get_provider,
     get_provider_chain,
+    get_usage_snapshot,
+    reset_health_cache,
+    reset_usage,
 )
 
 __all__ = [
     "AssistantReply",
     "DeterministicFallback",
-    "GeminiProvider",
     "GroqProvider",
     "LLMError",
     "LLMProvider",
     "NotConfigured",
     "OpenRouterProvider",
     "ToolCall",
+    "check_provider_health",
     "complete_with_tools",
+    "get_llm_health",
     "get_provider",
     "get_provider_chain",
+    "get_usage_snapshot",
+    "reset_health_cache",
+    "reset_usage",
 ]
 
 def __getattr__(name: str):  # lazy: keeps the import cheap, no cycles

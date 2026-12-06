@@ -92,7 +92,43 @@ class StructuredObjective:
         )
 
 
-def default_success_criteria() -> list[dict]:
+# G4 (autonomous-agent spec, 6 Dec 2026): the topic detectors
+# that decide whether the runtime's criteria include the Stage 2
+# tools. The risk patterns are the assistant's risk category
+# (``backend.assistant._CATEGORY_PATTERNS["risk"]``); the
+# volume/liquidity patterns are the assistant's volume-market and
+# liquidity categories, reduced to their head terms so a combined
+# question is detected without the category tie-break rules.
+_RISK_PATTERNS = (
+    r"\brisk",
+    r"\bdanger",
+    r"\bsafe\b",
+    r"\bsafety\b",
+    r"\bscam\b",
+    r"\brug pull\b",
+    r"\brugpull\b",
+    r"\bshould i buy\b",
+    r"\bshould i sell\b",
+)
+_VOLUME_PATTERNS = (r"\bvolume\b", r"\btrade\b", r"\bmarket\b")
+_LIQUIDITY_PATTERNS = (r"\bliquid", r"\bboundary\b", r"\bdepth\b")
+
+
+def asks_about_risk(request: str | None) -> bool:
+    """True when the objective asks about risk/safety."""
+    text = (request or "").lower()
+    return any(re.search(p, text) for p in _RISK_PATTERNS)
+
+
+def asks_about_volume_and_liquidity(request: str | None) -> bool:
+    """True when the objective asks about both volume and liquidity."""
+    text = (request or "").lower()
+    has_volume = any(re.search(p, text) for p in _VOLUME_PATTERNS)
+    has_liquidity = any(re.search(p, text) for p in _LIQUIDITY_PATTERNS)
+    return has_volume and has_liquidity
+
+
+def default_success_criteria(request: str | None = None) -> list[dict]:
     """Default criteria for a token investigation.
 
     Each criterion names the evidence that satisfies it; the
@@ -100,8 +136,18 @@ def default_success_criteria() -> list[dict]:
     only. ``findings_explained`` is finishable: it is satisfied
     by the runtime composing the final result with its gaps and
     unknowns stated — no tool call addresses it.
+
+    G4 (autonomous-agent spec, 6 Dec 2026): when the objective
+    itself asks about risk, a ``risk`` criterion is added (the
+    runtime must call ``get_risk_findings`` and record that no
+    risk conclusion is drawn); when it asks about both volume
+    and liquidity, a ``volume_liquidity_relationship`` criterion
+    is added (the runtime must call
+    ``analyse_volume_liquidity_relationship``). Without those
+    topics in the request the criteria are the plain five, so a
+    plain investigation's plan is unchanged.
     """
-    return [
+    criteria = [
         {
             "id": "resolve_identity",
             "description": "Resolve token identity",
@@ -122,13 +168,34 @@ def default_success_criteria() -> list[dict]:
             "description": "Attach traceable evidence references",
             "evidence": "get_evidence returning a matching record",
         },
-        {
-            "id": "findings_explained",
-            "description": "Explain material findings and unknowns",
-            "evidence": "final result summary with gaps stated",
-            "finishable": True,
-        },
     ]
+    if asks_about_risk(request):
+        criteria.append({
+            "id": "risk",
+            "description": "Assess the risk question from the stored report",
+            "evidence": (
+                "get_risk_findings returning the verdict with "
+                "risk_conclusion none_drawn"
+            ),
+        })
+    if asks_about_volume_and_liquidity(request):
+        criteria.append({
+            "id": "volume_liquidity_relationship",
+            "description": (
+                "Relate the volume to the liquidity from the stored report"
+            ),
+            "evidence": (
+                "analyse_volume_liquidity_relationship returning market "
+                "and liquidity side by side with relationship not_assessed"
+            ),
+        })
+    criteria.append({
+        "id": "findings_explained",
+        "description": "Explain material findings and unknowns",
+        "evidence": "final result summary with gaps stated",
+        "finishable": True,
+    })
+    return criteria
 
 
 def _validate_mint(candidate: str) -> str | None:
@@ -190,7 +257,7 @@ def interpret_objective(
     mint = subject.get("mint") or extract_mint(request or "")
     if mint is not None:
         mint = _validate_mint(mint)
-    criteria = _normalise_criteria(success_criteria)
+    criteria = _normalise_criteria(success_criteria, request)
     resolved_budgets = resolve_budgets(budgets, constraints)
     objective = StructuredObjective(
         objective_id=objective_id,
@@ -229,18 +296,25 @@ def interpret_objective(
     return objective
 
 
-def _normalise_criteria(success_criteria: list | None) -> list[dict]:
+def _normalise_criteria(
+    success_criteria: list | None, request: str | None = None,
+) -> list[dict]:
     """Caller criteria (strings or dicts) -> criterion dicts.
 
     Plain strings keep their text; the evaluator maps known
-    keywords (identity / market / liquidity / evidence) to
-    coverage and reports unmapped criteria as unknowns rather
-    than blocking on them. Defaults apply when none are given.
+    keywords (identity / market / liquidity / evidence / risk /
+    volume-liquidity) to coverage and reports unmapped criteria
+    as unknowns rather than blocking on them. Defaults apply
+    when none are given — and the defaults are request-aware
+    (G4): a risk or volume+liquidity objective gains the
+    matching criterion, so the runtime must collect that
+    evidence before it can complete.
     """
     if not success_criteria:
-        return default_success_criteria()
+        return default_success_criteria(request)
     by_description = {
-        c["description"]: c["id"] for c in default_success_criteria()
+        c["description"]: c["id"]
+        for c in default_success_criteria(request)
     }
     criteria: list[dict] = []
     for index, item in enumerate(success_criteria):
@@ -255,4 +329,4 @@ def _normalise_criteria(success_criteria: list | None) -> list[dict]:
                 "id": by_description.get(text, f"custom_{index}"),
                 "description": text,
             })
-    return criteria or default_success_criteria()
+    return criteria or default_success_criteria(request)

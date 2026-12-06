@@ -75,8 +75,11 @@ def test_compare_tokens_tool_rejects_unknown_id(store, tools):
     assert "unknown investigation" in result["error"]
 
 
-def test_five_tools_registered(tools):
-    # WS2 added await_investigation as the sixth registered tool.
+def test_eight_tools_registered(tools):
+    # WS2 added await_investigation as the sixth registered tool;
+    # Stage 2 (6 Dec 2026) added get_risk_findings and
+    # analyse_volume_liquidity_relationship as the seventh and
+    # eighth.
     assert set(tools) == {
         "investigate_token",
         "await_investigation",
@@ -84,6 +87,8 @@ def test_five_tools_registered(tools):
         "get_liquidity_observations",
         "get_evidence",
         "compare_tokens",
+        "get_risk_findings",
+        "analyse_volume_liquidity_relationship",
     }
 
 

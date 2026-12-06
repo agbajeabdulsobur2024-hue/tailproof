@@ -2,10 +2,11 @@
 
 Covers: provider-specific env var resolution
 (``GROQ_API_KEY`` with ``LLM_API_KEY`` as generic fallback, and
-the live Railway case — ``GEMINI_API_KEY`` alone now resolves to
-nothing: Gemini is STOPPED by the founder's 4 Dec 2026 decision,
-so no Gemini call is made even when its key is set); the Groq →
-deterministic chain at the assistant endpoint (provider failure
+the live Railway case — ``GEMINI_API_KEY`` alone resolves to
+nothing: Gemini is HARD-EXCLUDED by the founder's 6 Dec 2026
+decision (its provider code was removed, not gated), so no
+Gemini call is possible even when its key is set); the Groq →
+OpenRouter chain at the assistant endpoint (provider failure
 retries with the next configured provider when no tool has
 executed; a failure after a tool executed never retries, so no
 tool runs twice; both failing degrades to the honest
@@ -72,12 +73,13 @@ def client(tmp_path, monkeypatch):
 # -- env resolution ----------------------------------------------------------
 
 def test_gemini_api_key_alone_resolves_to_nothing(monkeypatch):
-    """GEMINI STOP (founder, 4 Dec 2026): the live Railway case.
+    """GEMINI HARD-EXCLUDED (founder, 6 Dec 2026): the live
+    Railway case.
 
-    Only GEMINI_API_KEY is set (D-32), and Gemini is excluded
-    from the chain — no Gemini call is made while the stop
-    stands, even with its key present. The assistant degrades to
-    the deterministic fallback until a live provider is configured.
+    Only GEMINI_API_KEY is set (D-32), and Gemini's provider
+    code was removed — no Gemini call is possible even with its
+    key present. The assistant degrades to the deterministic
+    fallback until a live provider is configured.
     """
     monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
     assert get_provider_chain() == []
@@ -92,7 +94,7 @@ def test_groq_api_key_alone_resolves_to_groq(monkeypatch):
 
 
 def test_both_specific_keys_chain_groq_only(monkeypatch):
-    """Gemini stopped: both keys set still yields Groq alone."""
+    """Gemini hard-excluded: both keys set still yields Groq alone."""
     monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
     monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
     chain = get_provider_chain()
@@ -108,8 +110,8 @@ def test_bare_llm_api_key_without_provider_selects_nothing(monkeypatch):
 
 
 def test_llm_provider_with_generic_key_selects_it(monkeypatch):
-    # Gemini is stopped: selecting it joins nothing, even with a
-    # generic key. Groq selects itself.
+    # Gemini is hard-excluded: selecting it joins nothing, even
+    # with a generic key. Groq selects itself.
     monkeypatch.setenv("LLM_PROVIDER", "gemini")
     monkeypatch.setenv("LLM_API_KEY", "fake-generic-key")
     assert get_provider_chain() == []
@@ -118,12 +120,17 @@ def test_llm_provider_with_generic_key_selects_it(monkeypatch):
     assert [p.name for p in chain] == ["groq"]
 
 
-def test_llm_provider_gemini_stopped_groq_key_still_joins(monkeypatch):
-    """LLM_PROVIDER=gemini + a Groq key: Gemini skipped, Groq joins."""
+def test_llm_provider_gemini_excluded_selects_nothing(monkeypatch):
+    """LLM_PROVIDER=gemini is an explicit selection of a
+    hard-excluded provider: it joins nothing, and no provider is
+    substituted — the explicit selection fails closed rather
+    than silently swapping in Groq. (A GROQ_API_KEY implies Groq
+    only when LLM_PROVIDER is unset.)"""
     monkeypatch.setenv("LLM_PROVIDER", "gemini")
     monkeypatch.setenv("LLM_API_KEY", "fake-generic-key")
     monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
-    assert [p.name for p in get_provider_chain()] == ["groq"]
+    assert get_provider_chain() == []
+    assert isinstance(get_provider(), DeterministicFallback)
 
 
 def test_unknown_provider_selects_nothing(monkeypatch):
@@ -196,20 +203,20 @@ class _ToolThenFailProvider:
         raise RuntimeError(f"{self.name} exploded mid-loop")
 
 
-def test_chain_gemini_failure_retries_with_groq(
+def test_chain_groq_failure_retries_with_openrouter(
     client, monkeypatch
 ):
-    """Gemini fails before any tool runs → Groq answers the turn."""
+    """Groq fails before any tool runs → OpenRouter answers the turn."""
     monkeypatch.setattr(
         "backend.assistant._load_provider",
-        lambda: _FailingProvider("gemini"),
+        lambda: _FailingProvider("groq"),
     )
-    groq = _AnsweringProvider(
-        "groq",
+    openrouter = _AnsweringProvider(
+        "openrouter",
         "Liquidity for JOB: boundary liquidity $131859.82, EXACT.",
     )
     monkeypatch.setattr(
-        "backend.assistant._load_next_provider", lambda failed: groq
+        "backend.assistant._load_next_provider", lambda failed: openrouter
     )
     record = _completed_investigation(client)
     resp = client.post(
@@ -221,23 +228,23 @@ def test_chain_gemini_failure_retries_with_groq(
     )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["provider"] == "groq"
+    assert body["provider"] == "openrouter"
     assert body["fallback"] is False
     assert "131859.82" in body["reply"]
-    assert groq.calls == 1
+    assert openrouter.calls == 1
 
 
 def test_chain_both_providers_failing_degrades_to_fallback(
     client, monkeypatch
 ):
-    """Gemini and Groq both fail → honest deterministic fallback."""
+    """Groq and OpenRouter both fail → honest deterministic fallback."""
     monkeypatch.setattr(
         "backend.assistant._load_provider",
-        lambda: _FailingProvider("gemini"),
+        lambda: _FailingProvider("groq"),
     )
     monkeypatch.setattr(
         "backend.assistant._load_next_provider",
-        lambda failed: _FailingProvider("groq"),
+        lambda failed: _FailingProvider("openrouter"),
     )
     record = _completed_investigation(client)
     resp = client.post(
@@ -261,7 +268,8 @@ def test_chain_both_providers_failing_degrades_to_fallback(
         in body["reply"].lower()
     )
     assert "no llm configured" not in body["reply"].lower()
-    assert "gemini" not in body["reply"].lower()
+    assert "groq" not in body["reply"].lower()
+    assert "openrouter" not in body["reply"].lower()
     assert body["fallback_reason"] == "provider_failed"
     assert "131859.82" in body["reply"]
     assert "not generated by an ai model" in body["reply"].lower()
@@ -275,11 +283,13 @@ def test_chain_never_retries_after_a_tool_has_executed(
     inv = record["investigation_id"]
     monkeypatch.setattr(
         "backend.assistant._load_provider",
-        lambda: _ToolThenFailProvider("gemini", inv),
+        lambda: _ToolThenFailProvider("groq", inv),
     )
-    groq = _AnsweringProvider("groq", "Groq should never be reached.")
+    openrouter = _AnsweringProvider(
+        "openrouter", "OpenRouter should never be reached."
+    )
     monkeypatch.setattr(
-        "backend.assistant._load_next_provider", lambda failed: groq
+        "backend.assistant._load_next_provider", lambda failed: openrouter
     )
     resp = client.post(
         "/api/assistant",
@@ -292,7 +302,7 @@ def test_chain_never_retries_after_a_tool_has_executed(
     body = resp.json()
     assert body["provider"] == "deterministic-fallback"
     assert body["fallback"] is True
-    assert groq.calls == 0, "the next provider must not run after a tool"
+    assert openrouter.calls == 0, "the next provider must not run after a tool"
     assert body["tool_calls"] == [
         {
             "name": "get_liquidity_observations",
@@ -308,7 +318,7 @@ def test_startup_logging_names_provider_without_key_value(
     """llm_provider_configured is consumed: startup logs name + boolean."""
     import logging
 
-    monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq-key")
     config = BackendConfig(
         frontend_origin="http://localhost:3000",
         port=8000,
@@ -318,7 +328,7 @@ def test_startup_logging_names_provider_without_key_value(
         evidence_dir=tmp_path / "evidence",
         coingecko_key_configured=False,
         llm_provider_configured=True,
-        llm_provider="gemini",
+        llm_provider="groq",
     )
     monkeypatch.setattr(
         "backend.main.get_coingecko_usage_live",
@@ -329,6 +339,6 @@ def test_startup_logging_names_provider_without_key_value(
     logged = "\n".join(
         r.getMessage() for r in caplog.records if "llm_provider" in r.getMessage()
     )
-    assert '"provider": "gemini"' in logged
+    assert '"provider": "groq"' in logged
     assert '"configured": true' in logged
-    assert "fake-gemini-key" not in logged
+    assert "fake-groq-key" not in logged

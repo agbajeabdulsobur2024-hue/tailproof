@@ -15,7 +15,6 @@ import urllib.error
 import pytest
 
 from tailproof.ai import (
-    GeminiProvider,
     GroqProvider,
     NotConfigured,
     OpenRouterProvider,
@@ -86,28 +85,9 @@ GROQ_REPLY = {
     "usage": {"prompt_tokens": 120, "completion_tokens": 9},
 }
 
-GEMINI_REPLY = {
-    "candidates": [
-        {
-            "content": {
-                "parts": [
-                    {"text": "Here is what the evidence shows. "},
-                    {
-                        "functionCall": {
-                            "name": "resolve_token_identity",
-                            "args": {"mint": "MINTADDR"},
-                        }
-                    },
-                ]
-            }
-        }
-    ],
-    "usageMetadata": {"promptTokenCount": 120},
-}
-
 
 def test_providers_raise_not_configured_without_keys(no_keys):
-    for cls in (GeminiProvider, GroqProvider, OpenRouterProvider):
+    for cls in (GroqProvider, OpenRouterProvider):
         with pytest.raises(NotConfigured) as excinfo:
             cls()
         assert "LLM_API_KEY" in str(excinfo.value)
@@ -117,7 +97,6 @@ def test_providers_raise_not_configured_without_keys(no_keys):
 def test_providers_read_key_from_env(monkeypatch, no_keys):
     monkeypatch.setenv("LLM_API_KEY", FAKE_KEY)
     assert GroqProvider().model == "openai/gpt-oss-120b"
-    assert GeminiProvider().model == "gemini-3.8-flash"
     assert OpenRouterProvider().model == "openrouter/free"
 
 
@@ -177,188 +156,12 @@ def test_all_providers_send_descriptive_user_agent(monkeypatch, no_keys):
     """
     for cls, reply in (
         (GroqProvider, GROQ_REPLY),
-        (GeminiProvider, GEMINI_REPLY),
         (OpenRouterProvider, GROQ_REPLY),
     ):
         recorder = _install(monkeypatch, reply)
         cls(api_key=FAKE_KEY).complete([{"role": "user", "content": "hi"}])
         request = recorder.requests[0]
         assert request.get_header("User-agent") == "Tailproof/1.0"
-
-
-def test_gemini_parses_text_and_function_call(monkeypatch, no_keys):
-    recorder = _install(monkeypatch, GEMINI_REPLY)
-    reply = GeminiProvider(api_key=FAKE_KEY).complete(
-        [
-            {"role": "system", "content": "You explain Tailproof reports."},
-            {"role": "user", "content": "Investigate this mint."},
-        ],
-        tools=[
-            {
-                "type": "function",
-                "function": {
-                    "name": "resolve_token_identity",
-                    "description": "Resolve a mint.",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {"mint": {"type": "string"}},
-                    },
-                },
-            }
-        ],
-    )
-    assert reply.provider == "gemini"
-    assert reply.text == "Here is what the evidence shows. "
-    assert len(reply.tool_calls) == 1
-    assert reply.tool_calls[0].name == "resolve_token_identity"
-    assert reply.tool_calls[0].arguments == {"mint": "MINTADDR"}
-    request = recorder.requests[0]
-    assert request.full_url == (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        "gemini-3.8-flash:generateContent"
-    )
-    assert request.get_header("X-goog-api-key") == FAKE_KEY
-    assert FAKE_KEY not in request.full_url
-    body = json.loads(request.data.decode("utf-8"))
-    assert body["systemInstruction"]["parts"] == [
-        {"text": "You explain Tailproof reports."}
-    ]
-    assert body["contents"][0]["role"] == "user"
-    assert body["tools"][0]["functionDeclarations"][0]["name"] == (
-        "resolve_token_identity"
-    )
-
-
-def test_gemini_strips_additional_properties_from_real_tool_schemas(
-    monkeypatch, no_keys
-):
-    """Regression: the live 400 (3 Dec 2026).
-
-    The real tool schemas (backend/tools.py, the source of truth)
-    carry ``additionalProperties: false`` — OpenAI-style, required
-    by OpenAI/Anthropic strict mode — but Gemini's Schema resource
-    has no such field, so generateContent rejected every assistant
-    turn with HTTP 400 INVALID_ARGUMENT ("Unknown name
-    additionalProperties ..."). The Gemini boundary must strip it
-    (and any other unsupported field) at every nesting level, and
-    must not mutate the shared schemas.
-    """
-    from backend.tools import build_tools
-
-    tools = build_tools(store=None, start_investigation=lambda m, p: {})
-    schemas = [tool.schema() for tool in tools.values()]
-    # WS2 added await_investigation (6th tool).
-    assert len(schemas) == 6
-    # The source schemas really do carry the offending field.
-    assert all(
-        s["function"]["parameters"].get("additionalProperties") is False
-        for s in schemas
-    )
-    recorder = _install(monkeypatch, GEMINI_REPLY)
-    reply = GeminiProvider(api_key=FAKE_KEY).complete(
-        [{"role": "user", "content": "Is the volume suspicious?"}],
-        tools=schemas,
-    )
-    assert reply.provider == "gemini"
-    request = recorder.requests[0]
-    body = json.loads(request.data.decode("utf-8"))
-
-    def _walk(node):
-        if isinstance(node, dict):
-            yield from node.items()
-            for value in node.values():
-                yield from _walk(value)
-        elif isinstance(node, list):
-            for item in node:
-                yield from _walk(item)
-
-    declarations = body["tools"][0]["functionDeclarations"]
-    assert [d["name"] for d in declarations] == [
-        "investigate_token",
-        "await_investigation",
-        "get_market_overview",
-        "get_liquidity_observations",
-        "compare_tokens",
-        "get_evidence",
-    ]
-    for declaration in declarations:
-        params = declaration["parameters"]
-        assert "additionalProperties" not in dict(_walk(params))
-        assert params["type"] == "OBJECT"
-        assert params["required"]
-    # Nested schemas are stripped too (a property carrying the field).
-    nested = {
-        "type": "function",
-        "function": {
-            "name": "nested_tool",
-            "description": "Nested schema probe.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "filter": {
-                        "type": "object",
-                        "properties": {"mint": {"type": "string"}},
-                        "additionalProperties": False,
-                        "$ref": "#/$defs/Filter",
-                    }
-                },
-                "required": ["filter"],
-                "additionalProperties": False,
-                "oneOf": [{"type": "object"}],
-            },
-        },
-    }
-    recorder = _install(monkeypatch, GEMINI_REPLY)
-    GeminiProvider(api_key=FAKE_KEY).complete(
-        [{"role": "user", "content": "hi"}], tools=[nested]
-    )
-    request = recorder.requests[0]
-    body = json.loads(request.data.decode("utf-8"))
-    params = body["tools"][0]["functionDeclarations"][0]["parameters"]
-    assert "additionalProperties" not in dict(_walk(params))
-    assert "$ref" not in dict(_walk(params))
-    assert "oneOf" not in dict(_walk(params))
-    assert params["properties"]["filter"]["type"] == "OBJECT"
-    # The source schema was not mutated by the boundary.
-    assert nested["function"]["parameters"]["additionalProperties"] is False
-
-
-def test_gemini_schema_sanitizer_drops_unsupported_fields():
-    from tailproof.ai.providers import _sanitize_gemini_schema
-
-    schema = {
-        "type": "object",
-        "description": "Probe.",
-        "properties": {
-            "mint": {"type": "string", "description": "Mint."},
-            "opts": {
-                "type": "object",
-                "properties": {"limit": {"type": "integer"}},
-                "additionalProperties": {"type": "string"},
-            },
-        },
-        "required": ["mint"],
-        "additionalProperties": False,
-        "$ref": "#/$defs/X",
-        "const": "x",
-    }
-    cleaned = _sanitize_gemini_schema(schema)
-    assert cleaned["type"] == "OBJECT"
-    assert cleaned["description"] == "Probe."
-    assert cleaned["properties"]["mint"] == {
-        "type": "STRING",
-        "description": "Mint.",
-    }
-    assert cleaned["properties"]["opts"] == {
-        "type": "OBJECT",
-        "properties": {"limit": {"type": "INTEGER"}},
-    }
-    assert "additionalProperties" not in cleaned
-    assert "$ref" not in cleaned
-    assert "const" not in cleaned
-    # Input untouched.
-    assert schema["additionalProperties"] is False
-    assert schema["type"] == "object"
 
 
 def test_malformed_tool_arguments_become_empty_dict(monkeypatch, no_keys):
@@ -468,7 +271,7 @@ def test_complete_with_tools_runs_one_round_then_final_answer():
     assert provider.calls == 2  # one tool round + one final answer
 
 
-def test_complete_with_tools_stops_after_max_rounds():
+def test_complete_with_tools_stops_after_tool_call_budget():
     from tailproof.ai import AssistantReply, ToolCall
 
     class _AlwaysTools:
@@ -491,11 +294,88 @@ def test_complete_with_tools_stops_after_max_rounds():
         [{"role": "user", "content": "hi"}],
         tools=[],
         execute_tool=lambda call: {},
-        max_rounds=2,
+        max_tool_calls=2,
     )
-    # 2 tool rounds + 1 final complete = 3 calls, then it stops.
+    # 2 tool executions + 1 final complete = 3 calls, then it stops.
     assert provider.calls == 3
     assert reply.tool_calls  # last reply still wants tools; loop ended anyway
+
+
+def test_complete_with_tools_allows_more_than_two_tool_calls():
+    # G1 (autonomous-agent spec): the old fixed two-round cap cut
+    # off a follow-up needing three tools. A budget of 6 lets a
+    # three-tool turn complete.
+    from tailproof.ai import AssistantReply, ToolCall
+
+    wanted = ["get_market_overview", "get_liquidity_observations", "get_evidence"]
+    calls: list[str] = []
+
+    class _ThreeTools:
+        name = "three-tools"
+
+        def __init__(self):
+            self.calls = 0
+
+        def complete(self, messages, tools=None):
+            self.calls += 1
+            if self.calls <= len(wanted):
+                return AssistantReply(
+                    text="",
+                    tool_calls=[ToolCall(wanted[self.calls - 1], {})],
+                    provider=self.name,
+                )
+            return AssistantReply(
+                text="done", tool_calls=[], provider=self.name
+            )
+
+    provider = _ThreeTools()
+    reply = complete_with_tools(
+        provider,
+        [{"role": "user", "content": "hi"}],
+        tools=[],
+        execute_tool=lambda call: calls.append(call.name) or {},
+    )
+    assert calls == wanted
+    assert reply.text == "done"
+    assert not reply.tool_calls
+
+
+def test_complete_with_tools_never_exceeds_budget_in_one_round():
+    # A round returning more calls than the remaining budget is
+    # skipped whole: no tool call is left without its result.
+    from tailproof.ai import AssistantReply, ToolCall
+
+    executed: list[str] = []
+
+    class _Greedy:
+        name = "greedy"
+
+        def __init__(self):
+            self.calls = 0
+
+        def complete(self, messages, tools=None):
+            self.calls += 1
+            if self.calls == 1:
+                return AssistantReply(
+                    text="",
+                    tool_calls=[ToolCall("a", {}), ToolCall("b", {}), ToolCall("c", {})],
+                    provider=self.name,
+                )
+            return AssistantReply(text="done", tool_calls=[], provider=self.name)
+
+    provider = _Greedy()
+    reply = complete_with_tools(
+        provider,
+        [{"role": "user", "content": "hi"}],
+        tools=[],
+        execute_tool=lambda call: executed.append(call.name) or {},
+        max_tool_calls=2,
+    )
+    # The 3-call round does not fit the budget of 2, so nothing
+    # executes and the loop ends with the unexecuted reply.
+    assert executed == []
+    assert provider.calls == 1
+    assert reply.tool_calls
 
 
 # -- HTTP 429 retry (live Groq, 4 Dec 2026) ----------------------------------

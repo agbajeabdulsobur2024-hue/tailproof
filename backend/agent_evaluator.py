@@ -24,18 +24,46 @@ Decisions: ``continue`` (a justified next tool exists),
 ``partial`` (useful result, some criteria blocked),
 ``needs_input`` (essential input missing),
 ``failed`` (no usable result and no way forward).
+``replan`` is a seventh decision value in the founder's
+vocabulary (autonomous-agent spec, 6 Dec 2026): the plan was
+rejected or invalid, so a new plan must be generated. It is
+recorded by the runtime on plan rejection (see
+``backend.agent_runtime``) — ``evaluate`` itself never returns
+it, because the evaluator does not see plan rejections.
+``cancelled`` is a WS1 task state, not an evaluator decision:
+cancellation is user-initiated and the runtime enforces it.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+# The founder's autonomous-decision vocabulary (spec §10):
+# CONTINUE / REPLAN / NEEDS_USER_INPUT / PARTIAL / COMPLETED /
+# FAILED, plus CANCELLED as a WS1 task state. ``evaluate`` returns
+# the five values it can decide from observations; ``replan`` is
+# recorded by the runtime on plan rejection.
+DECISIONS = (
+    "continue",
+    "replan",
+    "complete",
+    "partial",
+    "needs_input",
+    "failed",
+)
+
 # Criterion id -> the tool whose success can satisfy it.
+# G4: ``risk`` is satisfied by get_risk_findings (verdict +
+# none_drawn); ``volume_liquidity_relationship`` by
+# analyse_volume_liquidity_relationship (market + liquidity side
+# by side, relationship not_assessed).
 _CRITERION_TOOL = {
     "resolve_identity": "get_market_overview",
     "market_context": "get_market_overview",
     "solana_evidence": "get_liquidity_observations",
     "evidence_references": "get_evidence",
+    "risk": "get_risk_findings",
+    "volume_liquidity_relationship": "analyse_volume_liquidity_relationship",
 }
 
 
@@ -52,6 +80,13 @@ def _criterion_kind(description: str) -> str | None:
         return "evidence_references"
     if "explain" in text or "finding" in text or "unknown" in text:
         return "findings_explained"
+    if (
+        "risk" in text or "safe" in text or "scam" in text
+        or "rug" in text
+    ):
+        return "risk"
+    if "volume" in text and "liquid" in text:
+        return "volume_liquidity_relationship"
     return None
 
 
@@ -155,6 +190,40 @@ def _criterion_status(criterion: dict, observations: list[dict],
         if not state.evidence_refs:
             return "blocked", "no evidence references exist to retrieve"
         return "open", "evidence references not yet retrieved"
+    if kind == "risk":
+        # The criterion is about the risk tool having been run and
+        # its (non-)conclusion recorded — the engine draws no risk
+        # conclusion, so the tool's verdict + none_drawn is the
+        # satisfaction, never a risk judgement.
+        for env in succeeded:
+            data = env.get("data") or {}
+            if data.get("verdict") and data.get("risk_conclusion") == "none_drawn":
+                return (
+                    "satisfied",
+                    "risk tool returned the verdict with no risk conclusion drawn",
+                )
+        if succeeded:
+            return "open", "risk tool returned no verdict"
+        if _failed(observations, tool):
+            return "blocked", "risk tool could not be read"
+        return "open", "risk tool not yet run"
+    if kind == "volume_liquidity_relationship":
+        for env in succeeded:
+            data = env.get("data") or {}
+            if (
+                "market" in data
+                and "liquidity_observations" in data
+                and data.get("relationship") == "not_assessed"
+            ):
+                return (
+                    "satisfied",
+                    "volume and liquidity returned side by side; no relationship assessed",
+                )
+        if succeeded:
+            return "open", "relationship tool returned no market/liquidity data"
+        if _failed(observations, tool):
+            return "blocked", "relationship tool could not be read"
+        return "open", "relationship tool not yet run"
     return "blocked", "no coverage rule for this criterion"
 
 

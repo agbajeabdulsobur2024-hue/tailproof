@@ -1,13 +1,13 @@
-"""HTTP LLM providers: Gemini, Groq, OpenRouter.
+"""HTTP LLM providers: Groq and OpenRouter.
 
 Stdlib only (``urllib``). Each provider is inert without a key:
 constructing one with no key raises :class:`NotConfigured` naming
 the missing env var. Keys come from the environment (or an explicit
 constructor argument, used by tests with fake keys) and are sent
-only in the ``Authorization`` / ``x-goog-api-key`` header — never
-in a URL, never in an error message, never logged.
+only in the ``Authorization`` header — never in a URL, never in an
+error message, never logged.
 
-Request/response shapes (verified against each provider's docs,
+Request/response shape (verified against each provider's docs,
 see docs/LLM_PROVIDER_EVALUATION.md):
 
 - Groq and OpenRouter speak the OpenAI chat-completions shape:
@@ -16,39 +16,40 @@ see docs/LLM_PROVIDER_EVALUATION.md):
   replies carry ``choices[0].message.content`` and
   ``message.tool_calls[].function.{name, arguments}`` (arguments a
   JSON string).
-- Gemini speaks its own shape: ``POST
-  https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent``
-  with ``contents`` (``role``/``parts``), an optional
-  ``systemInstruction``, and ``tools: [{functionDeclarations}]``;
-  replies carry ``candidates[0].content.parts`` with ``text`` or
-  ``functionCall {name, args}`` parts.
 
-Tools arrive in the OpenAI function shape and are translated to
-Gemini's ``functionDeclarations`` at the boundary. A tool call
-whose arguments are not valid JSON is returned with empty
-arguments rather than raising — the backend validates tool calls
-before executing them.
+Tools arrive in the OpenAI function shape. A tool call whose
+arguments are not valid JSON is returned with empty arguments
+rather than raising — the backend validates tool calls before
+executing them.
 
 API keys — provider-specific env vars, generic fallback, selection
 (see :func:`get_provider_chain` for the exact resolution order):
 
-- Gemini reads ``GEMINI_API_KEY`` first, then ``LLM_API_KEY``.
 - Groq reads ``GROQ_API_KEY`` first, then ``LLM_API_KEY``.
 - OpenRouter reads ``OPENROUTER_API_KEY`` first, then ``LLM_API_KEY``.
-- ``LLM_PROVIDER`` (``gemini`` | ``groq`` | ``openrouter``) selects
-  one provider explicitly. When it is unset, a provider-specific
-  key implies its provider. A bare ``LLM_API_KEY`` with no
+- ``LLM_PROVIDER`` (``groq`` | ``openrouter``) selects one
+  provider explicitly. When it is unset, a provider-specific key
+  implies its provider. A bare ``LLM_API_KEY`` with no
   ``LLM_PROVIDER`` and no provider-specific key implies NO provider
   (it is a generic key, not a selector). Keys are never logged;
   only their presence (boolean) is ever reported.
 
-GEMINI STOP (founder decision, 4 Dec 2026): Gemini is excluded
-from :func:`get_provider_chain` — no Gemini call is made while
-the stop stands, even when ``GEMINI_API_KEY`` is set (the live
-Railway configuration sets it) or ``LLM_PROVIDER=gemini``. The
-class remains for explicit construction and tests; a future
-founder decision to revisit removes the gate in
-``get_provider_chain``, not a rewrite.
+GEMINI HARD-EXCLUDED (founder decision, 6 Dec 2026): Gemini was
+stopped 4 Dec 2026 after five consecutive deployed failures and
+is now hard-excluded — the provider code was REMOVED from this
+module, not gated. ``LLM_PROVIDER=gemini`` and ``GEMINI_API_KEY``
+select nothing and resolve to nothing. Re-adding Gemini would
+require a new founder decision and new code, not a gate flip.
+This supersedes D-25's "Gemini primary, Groq fallback" order;
+the conflict is named here deliberately.
+
+Usage tracking and health checks (Stage 2, 6 Dec 2026): every
+``complete()`` call records per-provider usage (requests, tokens,
+errors, rate-limit hits) in a module-level tracker — see
+:func:`get_usage_snapshot`. :func:`check_provider_health` probes
+``GET {base}/models`` (a metadata call: no chat tokens, no
+investigation cost) and :func:`get_llm_health` reports the chain
+with cached health + usage for ``GET /api/llm/health``.
 """
 
 from __future__ import annotations
@@ -63,11 +64,15 @@ from .fallback import DeterministicFallback
 from .protocol import AssistantReply, LLMError, NotConfigured, ToolCall
 
 __all__ = [
-    "GeminiProvider",
     "GroqProvider",
     "OpenRouterProvider",
+    "check_provider_health",
+    "get_llm_health",
     "get_provider",
     "get_provider_chain",
+    "get_usage_snapshot",
+    "reset_health_cache",
+    "reset_usage",
 ]
 
 _TIMEOUT_SECONDS = 60
@@ -83,11 +88,8 @@ _USER_AGENT = "Tailproof/1.0"
 
 # Provider-specific key env vars, in resolution order per provider.
 # The provider-specific name is tried first; LLM_API_KEY is the
-# generic fallback. The live Railway configuration sets
-# GEMINI_API_KEY only (no LLM_API_KEY), so Gemini must resolve
-# from GEMINI_API_KEY alone — do not require LLM_API_KEY.
+# generic fallback.
 _PROVIDER_KEY_ENVS: dict[str, tuple[str, ...]] = {
-    "gemini": ("GEMINI_API_KEY", "LLM_API_KEY"),
     "groq": ("GROQ_API_KEY", "LLM_API_KEY"),
     "openrouter": ("OPENROUTER_API_KEY", "LLM_API_KEY"),
 }
@@ -126,6 +128,91 @@ def _require_key(
             "no key is obtained or stored by this code."
         )
     return key
+
+
+# -- usage tracking ---------------------------------------------------------
+# Module-level, per-provider counters (Stage 2, 6 Dec 2026). The
+# assistant rebuilds provider instances per turn, so per-instance
+# counters would be lost; the module-level tracker survives across
+# turns in the same process. It records only counts and token
+# totals — never prompts, replies, or key values. Reset by
+# :func:`reset_usage` (tests). Read by :func:`get_usage_snapshot`
+# (``GET /api/llm/health``).
+
+_USAGE: dict[str, dict] = {}
+
+
+def _usage_entry(name: str) -> dict:
+    return _USAGE.setdefault(
+        name,
+        {
+            "requests": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+            "errors": 0,
+            "rate_limit_hits": 0,
+            "health_checks": 0,
+            "last_error": None,
+            "last_call_at": None,
+        },
+    )
+
+
+def _record(
+    name: str,
+    *,
+    usage: dict | None = None,
+    error: str | None = None,
+    rate_limited: bool = False,
+    health_check: bool = False,
+    count_request: bool = True,
+) -> None:
+    """Record one provider event in the usage tracker.
+
+    A health check is not a chat request: it increments only
+    ``health_checks`` (and ``errors`` when it failed), never
+    ``requests`` or token totals. A rate-limit hit mid-call is
+    not a separate request either: the 429 branch records it
+    with ``count_request=False`` so one logical call that 429d
+    and retried still counts as one request.
+    """
+    entry = _usage_entry(name)
+    if count_request and not health_check:
+        entry["requests"] += 1
+    entry["last_call_at"] = time.time()
+    if usage:
+        prompt = usage.get("prompt_tokens") or 0
+        completion = usage.get("completion_tokens") or 0
+        total = usage.get("total_tokens") or (prompt + completion)
+        try:
+            entry["prompt_tokens"] += int(prompt)
+            entry["completion_tokens"] += int(completion)
+            entry["total_tokens"] += int(total)
+        except (TypeError, ValueError):
+            pass
+    if error:
+        entry["errors"] += 1
+        entry["last_error"] = str(error)[:200]
+    if rate_limited:
+        entry["rate_limit_hits"] += 1
+    if health_check:
+        entry["health_checks"] += 1
+
+
+def get_usage_snapshot() -> dict[str, dict]:
+    """Per-provider usage counters (a copy; keys never included)."""
+    return {name: dict(entry) for name, entry in _USAGE.items()}
+
+
+def reset_usage() -> None:
+    """Clear all usage counters (tests)."""
+    _USAGE.clear()
+
+
+def reset_health_cache() -> None:
+    """Clear the cached health probes (tests)."""
+    _HEALTH_CACHE.clear()
 
 
 def _post_json(url: str, payload: dict, headers: dict, *, provider: str) -> dict:
@@ -167,6 +254,13 @@ def _post_json(url: str, payload: dict, headers: dict, *, provider: str) -> dict
             raw = resp.read()
     except urllib.error.HTTPError as exc:
         if exc.code == 429:
+            # A rate-limit hit is recorded in usage even when the
+            # retry then succeeds: the hit is the signal the free
+            # tier's token budget was exceeded, and the counter is
+            # what GET /api/llm/health reports. It is not a
+            # separate request (count_request=False): one logical
+            # call that 429d and retried counts once.
+            _record(provider, rate_limited=True, count_request=False)
             wait = _retry_after_seconds(exc)
             if wait is not None:
                 time.sleep(wait)
@@ -311,13 +405,19 @@ class _OpenAICompatibleProvider:
             "Content-Type": "application/json",
             **self._extra_headers,
         }
-        data = _post_json(
-            f"{self._base_url}/chat/completions",
-            payload,
-            headers,
-            provider=self.name,
-        )
-        return _parse_openai_reply(data, provider=self.name)
+        try:
+            data = _post_json(
+                f"{self._base_url}/chat/completions",
+                payload,
+                headers,
+                provider=self.name,
+            )
+        except LLMError as exc:
+            _record(self.name, error=str(exc))
+            raise
+        reply = _parse_openai_reply(data, provider=self.name)
+        _record(self.name, usage=reply.usage)
+        return reply
 
 
 class GroqProvider(_OpenAICompatibleProvider):
@@ -354,243 +454,6 @@ class OpenRouterProvider(_OpenAICompatibleProvider):
     }
 
 
-def _gemini_contents(messages: list[dict]) -> tuple[dict | None, list[dict]]:
-    """Split messages into a Gemini systemInstruction + contents.
-
-    Gemini roles are ``user``/``model`` (system goes in
-    ``systemInstruction``; ``assistant`` maps to ``model``). Tool
-    result messages (``role == "tool"``) are passed through as
-    user text naming the tool, because this layer does not keep
-    Gemini-native function-response parts.
-    """
-    system_parts: list[dict] = []
-    contents: list[dict] = []
-    for message in messages:
-        role = message.get("role", "user")
-        content = message.get("content", "")
-        if isinstance(content, dict):
-            content = json.dumps(content)
-        content = "" if content is None else str(content)
-        if role == "system":
-            system_parts.append({"text": content})
-        elif role == "assistant":
-            parts: list[dict] = []
-            if content:
-                parts.append({"text": content})
-            for call in message.get("tool_calls") or []:
-                if isinstance(call, dict):
-                    fn = call.get("function") or {}
-                    args = fn.get("arguments") or {}
-                    if isinstance(args, str):
-                        try:
-                            args = json.loads(args) if args.strip() else {}
-                        except json.JSONDecodeError:
-                            args = {}
-                    parts.append(
-                        {
-                            "functionCall": {
-                                "name": fn.get("name", ""),
-                                "args": args if isinstance(args, dict) else {},
-                            }
-                        }
-                    )
-            if parts:
-                contents.append({"role": "model", "parts": parts})
-        elif role == "tool":
-            name = message.get("name", "tool")
-            contents.append(
-                {
-                    "role": "user",
-                    "parts": [
-                        {"text": f"Tool result from {name}: {content}"}
-                    ],
-                }
-            )
-        else:
-            contents.append({"role": "user", "parts": [{"text": content}]})
-    system = (
-        {"parts": system_parts} if system_parts else None
-    )
-    return system, contents
-
-
-# Gemini's FunctionDeclaration parameters use the API's Schema
-# resource, a select subset of OpenAPI 3.0 (ai.google.dev
-# /api/generate-content, Resource: Schema, read 3 Dec 2026). Only
-# these fields exist on that Schema. Anything else — notably
-# ``additionalProperties``, which OpenAI-style tool schemas carry —
-# is rejected with HTTP 400 INVALID_ARGUMENT ("Unknown name
-# additionalProperties ...", observed live 3 Dec 2026 on every
-# assistant turn). The sanitizer below is an allowlist applied at
-# the Gemini boundary only; backend/tools.py stays the source of
-# truth and Groq/OpenRouter keep the full schemas untouched.
-_GEMINI_SCHEMA_FIELDS = frozenset(
-    {
-        "type",
-        "format",
-        "title",
-        "description",
-        "nullable",
-        "enum",
-        "items",
-        "maxItems",
-        "minItems",
-        "properties",
-        "required",
-        "minProperties",
-        "maxProperties",
-        "minimum",
-        "maximum",
-        "minLength",
-        "maxLength",
-        "pattern",
-        "example",
-        "anyOf",
-        "propertyOrdering",
-        "default",
-    }
-)
-
-# Schema.type is an enum (STRING, NUMBER, INTEGER, BOOLEAN, ARRAY,
-# OBJECT, NULL). OpenAI-style schemas use lowercase names; normalise
-# them at the boundary so a lowercase type cannot 400 after the
-# field stripping. Unknown values pass through unchanged.
-_GEMINI_TYPE_NAMES = {
-    "string": "STRING",
-    "number": "NUMBER",
-    "integer": "INTEGER",
-    "boolean": "BOOLEAN",
-    "array": "ARRAY",
-    "object": "OBJECT",
-    "null": "NULL",
-}
-
-
-def _sanitize_gemini_schema(schema):
-    """Return a copy of ``schema`` valid for Gemini declarations.
-
-    Recursively drops every field the Gemini Schema resource does
-    not define (``additionalProperties``, ``$ref``, ``oneOf``,
-    ``allOf``, ``const``, ...) and upper-cases ``type`` values to
-    the documented enum. The input dict is never mutated, so the
-    shared tool definitions stay intact for other providers.
-    Non-dict values pass through unchanged.
-    """
-    if not isinstance(schema, dict):
-        return schema
-    cleaned: dict = {}
-    for key, value in schema.items():
-        if key not in _GEMINI_SCHEMA_FIELDS:
-            continue
-        if key == "type" and isinstance(value, str):
-            cleaned[key] = _GEMINI_TYPE_NAMES.get(value, value)
-        elif key == "properties" and isinstance(value, dict):
-            cleaned[key] = {
-                name: _sanitize_gemini_schema(sub)
-                for name, sub in value.items()
-            }
-        elif key == "items" and isinstance(value, dict):
-            cleaned[key] = _sanitize_gemini_schema(value)
-        elif key == "anyOf" and isinstance(value, list):
-            cleaned[key] = [
-                _sanitize_gemini_schema(sub) for sub in value
-            ]
-        else:
-            cleaned[key] = value
-    return cleaned
-
-
-def _gemini_tools(tools: list[dict] | None) -> list[dict] | None:
-    if not tools:
-        return None
-    declarations: list[dict] = []
-    for tool in tools:
-        function = tool.get("function") or tool
-        if not isinstance(function, dict) or not function.get("name"):
-            continue
-        declaration: dict = {"name": function["name"]}
-        if function.get("description"):
-            declaration["description"] = function["description"]
-        if function.get("parameters"):
-            declaration["parameters"] = _sanitize_gemini_schema(
-                function["parameters"]
-            )
-        declarations.append(declaration)
-    if not declarations:
-        return None
-    return [{"functionDeclarations": declarations}]
-
-
-class GeminiProvider:
-    """Google Gemini Developer API (``generateContent``).
-
-    Default model: ``gemini-3.8-flash`` (free tier: free of charge
-    for input and output; see docs/LLM_PROVIDER_EVALUATION.md).
-    The key is sent in the ``x-goog-api-key`` header, never in
-    the URL.
-    """
-
-    name = "gemini"
-    _key_envs = _PROVIDER_KEY_ENVS["gemini"]
-
-    def __init__(self, *, api_key: str | None = None, model: str = "") -> None:
-        self._api_key = _require_key(
-            api_key, *self._key_envs, env_name=self._key_envs[0]
-        )
-        self.model = model or "gemini-3.8-flash"
-
-    def complete(
-        self, messages: list[dict], tools: list[dict] | None = None
-    ) -> AssistantReply:
-        system, contents = _gemini_contents(messages)
-        payload: dict = {"contents": contents}
-        if system is not None:
-            payload["systemInstruction"] = system
-        gemini_tools = _gemini_tools(tools)
-        if gemini_tools:
-            payload["tools"] = gemini_tools
-        url = (
-            "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self.model}:generateContent"
-        )
-        data = _post_json(
-            url,
-            payload,
-            {
-                "x-goog-api-key": self._api_key,
-                "Content-Type": "application/json",
-            },
-            provider=self.name,
-        )
-        candidates = data.get("candidates") or []
-        if not candidates or not isinstance(candidates[0], dict):
-            raise LLMError("gemini returned no candidates")
-        parts = (candidates[0].get("content") or {}).get("parts") or []
-        text_parts: list[str] = []
-        tool_calls: list[ToolCall] = []
-        for part in parts:
-            if not isinstance(part, dict):
-                continue
-            if isinstance(part.get("text"), str):
-                text_parts.append(part["text"])
-            call = part.get("functionCall")
-            if isinstance(call, dict) and call.get("name"):
-                args = call.get("args") or {}
-                tool_calls.append(
-                    ToolCall(
-                        name=str(call["name"]),
-                        arguments=args if isinstance(args, dict) else {},
-                    )
-                )
-        usage = data.get("usageMetadata") or {}
-        return AssistantReply(
-            text="".join(text_parts),
-            tool_calls=tool_calls,
-            usage=usage if isinstance(usage, dict) else {},
-            provider=self.name,
-        )
-
-
 # Provider name (LLM_PROVIDER) -> (provider class, default model).
 # Defaults are the free-tier models named in
 # docs/LLM_PROVIDER_EVALUATION.md, except Groq: the founder's
@@ -602,7 +465,6 @@ class GeminiProvider:
 # `tailproof.ai.get_provider` re-exports it. Defined here, after the
 # provider classes, because the mapping references them.
 _PROVIDER_DEFAULTS: dict[str, tuple[type, str]] = {
-    "gemini": (GeminiProvider, "gemini-3.8-flash"),
     "groq": (GroqProvider, "openai/gpt-oss-120b"),
     "openrouter": (OpenRouterProvider, "openrouter/free"),
 }
@@ -612,31 +474,23 @@ def get_provider_chain() -> list:
     """Configured real providers, in try order: Groq (then OpenRouter
     only when explicitly selected).
 
-    GEMINI STOP (founder decision, 4 Dec 2026): Gemini is EXCLUDED
-    from the chain — after five consecutive deployed failures the
-    founder stopped Gemini, and no more Gemini calls are made
-    until a separate decision revisits it. The exclusion is
-    absolute here: neither ``GEMINI_API_KEY`` alone nor an
-    explicit ``LLM_PROVIDER=gemini`` puts Gemini in the chain.
-    The ``GeminiProvider`` class itself remains (explicit
-    construction and unit tests still work) so a future founder
-    decision to revisit needs only this gate removed, not a
-    rewrite. This supersedes D-25's "Gemini primary, Groq
-    fallback" order for Gemini; the conflict is named here
-    deliberately.
+    GEMINI HARD-EXCLUDED (founder decision, 6 Dec 2026): Gemini
+    is removed from this module — ``LLM_PROVIDER=gemini`` and
+    ``GEMINI_API_KEY`` select and resolve to nothing. This
+    supersedes D-25's "Gemini primary, Groq fallback" order; the
+    conflict is named here deliberately.
 
-    Resolution order with Gemini stopped:
+    Resolution order:
 
     - ``LLM_PROVIDER`` names one provider explicitly: that
       provider joins when its key resolves (provider-specific key
-      first, ``LLM_API_KEY`` as generic fallback). ``gemini``
-      selects nothing while stopped. ``groq`` / ``openrouter``
-      select only themselves. An unknown name joins nothing.
+      first, ``LLM_API_KEY`` as generic fallback). ``groq`` /
+      ``openrouter`` select only themselves. ``gemini`` (or any
+      unknown name) joins nothing.
     - ``LLM_PROVIDER`` unset: a provider-specific key implies its
       provider — ``GROQ_API_KEY`` present resolves to Groq.
-      ``GEMINI_API_KEY`` alone resolves to nothing while Gemini
-      is stopped. OpenRouter is never auto-selected (D-25 rules
-      it out as a primary dependency).
+      OpenRouter is never auto-selected (D-25 rules it out as a
+      primary dependency).
     - A bare ``LLM_API_KEY`` with no ``LLM_PROVIDER`` and no
       provider-specific key implies NO provider: it is a generic
       key, not a selector. A missing key for a provider skips it
@@ -648,9 +502,6 @@ def get_provider_chain() -> list:
     chain: list = []
 
     def _add(name: str, *, generic_ok: bool) -> None:
-        # Founder stop (4 Dec 2026): Gemini never joins the chain.
-        if name == "gemini":
-            return
         entry = _PROVIDER_DEFAULTS.get(name)
         if entry is None:
             return
@@ -666,17 +517,13 @@ def get_provider_chain() -> list:
         except NotConfigured:
             return
 
-    if selected == "gemini":
-        _add("gemini", generic_ok=True)
-        _add("groq", generic_ok=False)
-    elif selected == "groq":
+    if selected == "groq":
         _add("groq", generic_ok=True)
     elif selected == "openrouter":
         _add("openrouter", generic_ok=True)
     elif selected:
-        return []  # Unknown provider name: no provider configured.
+        return []  # Unknown name (incl. "gemini"): no provider configured.
     else:
-        _add("gemini", generic_ok=False)
         _add("groq", generic_ok=False)
     return chain
 
@@ -686,14 +533,136 @@ def get_provider() -> LLMProvider:
 
     The first entry of :func:`get_provider_chain` (Groq when its
     key resolves, else OpenRouter when explicitly selected).
-    Gemini never joins the chain while the founder's 4 Dec 2026
-    stop stands. Anything else — no env vars, an unknown name, a
-    missing key — returns :class:`DeterministicFallback`. This
-    function never raises for a missing key: an unconfigured LLM
-    is a normal state, and the deterministic engine still returns
-    its report. A bare ``LLM_API_KEY`` with no ``LLM_PROVIDER``
-    and no provider-specific key returns the fallback: the generic
-    key alone does not select a provider.
+    Gemini is hard-excluded (removed from the codebase, 6 Dec
+    2026) and never returns a provider. Anything else — no env
+    vars, an unknown name, a missing key — returns
+    :class:`DeterministicFallback`. This function never raises for
+    a missing key: an unconfigured LLM is a normal state, and the
+    deterministic engine still returns its report. A bare
+    ``LLM_API_KEY`` with no ``LLM_PROVIDER`` and no
+    provider-specific key returns the fallback: the generic key
+    alone does not select a provider.
     """
     chain = get_provider_chain()
     return chain[0] if chain else DeterministicFallback()
+
+
+# -- provider health checks -------------------------------------------------
+# GET {base}/models is a metadata call: it proves the provider is
+# reachable and the key is accepted without spending chat tokens
+# or starting an investigation. Health is cached for 60s so a
+# status endpoint polled in a loop does not hammer the provider.
+# The check never logs or returns a key value.
+
+_HEALTH_TTL_SECONDS = 60.0
+_HEALTH_TIMEOUT_SECONDS = 10
+_HEALTH_CACHE: dict[str, tuple[float, dict]] = {}
+
+
+def _get_json(url: str, headers: dict, *, provider: str) -> dict:
+    """GET JSON and return the parsed response dict.
+
+    Raises LLMError (never including any credential) on transport
+    failure, non-2xx status, or a non-JSON response.
+    """
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": _USER_AGENT, **headers},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(
+            request, timeout=_HEALTH_TIMEOUT_SECONDS
+        ) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        raise _http_error(exc, provider) from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise LLMError(f"{provider} request failed: {exc}") from exc
+    return _parse_json_response(raw, provider)
+
+
+def check_provider_health(provider) -> dict:
+    """Probe one provider's /models endpoint (no chat tokens).
+
+    Returns ``{"provider", "model", "ok", "status", "latency_ms",
+    "models", "error"}``. ``ok`` is False (never an exception)
+    when the provider is unreachable or the key is rejected. The
+    check is recorded in usage (``health_checks``).
+    """
+    name = getattr(provider, "name", "unknown")
+    base_url = getattr(provider, "_base_url", "")
+    api_key = getattr(provider, "_api_key", "")
+    started = time.monotonic()
+    result: dict = {
+        "provider": name,
+        "model": getattr(provider, "model", ""),
+        "ok": False,
+        "status": None,
+        "latency_ms": None,
+        "models": None,
+        "error": None,
+    }
+    if not base_url or not api_key:
+        result["error"] = "provider is not configured"
+        return result
+    try:
+        data = _get_json(
+            f"{base_url}/models",
+            {"Authorization": f"Bearer {api_key}"},
+            provider=name,
+        )
+    except LLMError as exc:
+        result["error"] = str(exc)[:200]
+        result["latency_ms"] = round(
+            (time.monotonic() - started) * 1000, 1
+        )
+        _record(name, health_check=True, error=str(exc))
+        return result
+    models = data.get("data")
+    result["ok"] = True
+    result["status"] = 200
+    result["models"] = len(models) if isinstance(models, list) else None
+    result["latency_ms"] = round((time.monotonic() - started) * 1000, 1)
+    _record(name, health_check=True)
+    return result
+
+
+def get_llm_health(*, force_refresh: bool = False) -> dict:
+    """Chain health + usage for ``GET /api/llm/health``.
+
+    ``{"chain": [names], "providers": [{name, model, configured,
+    "health", "usage"}], "fallback": "deterministic-fallback"}``.
+    Health probes are cached for 60s unless ``force_refresh`` is
+    set. No key value is ever included. An unconfigured chain
+    returns an empty provider list with the fallback named.
+    """
+    chain = get_provider_chain()
+    now = time.monotonic()
+    providers: list[dict] = []
+    for provider in chain:
+        cache_key = f"{provider.name}:{provider.model}"
+        cached = _HEALTH_CACHE.get(cache_key)
+        if (
+            not force_refresh
+            and cached is not None
+            and now - cached[0] < _HEALTH_TTL_SECONDS
+        ):
+            health = dict(cached[1])
+        else:
+            health = check_provider_health(provider)
+            _HEALTH_CACHE[cache_key] = (now, dict(health))
+        providers.append(
+            {
+                "name": provider.name,
+                "model": provider.model,
+                "configured": True,
+                "health": health,
+                "usage": dict(_usage_entry(provider.name)),
+            }
+        )
+    return {
+        "chain": [p["name"] for p in providers],
+        "providers": providers,
+        "fallback": "deterministic-fallback",
+    }

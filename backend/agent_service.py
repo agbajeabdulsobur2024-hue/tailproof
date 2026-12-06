@@ -36,6 +36,7 @@ def submit_objective(
     requested_output: str | None = None,
     source: str | None = None,
     idempotency_key: str | None = None,
+    subject: dict | None = None,
 ) -> dict:
     """Create a WS1 task from a natural-language objective.
 
@@ -47,6 +48,12 @@ def submit_objective(
     run, with the reason on the result. An unsupported request
     (not a token investigation at all) also creates the task;
     the runtime fails it with a clear error. Nothing is guessed.
+
+    ``subject`` (G2): an explicit subject — e.g. the mint a
+    follow-up is about when the request text does not repeat it.
+    ``interpret_objective`` prefers the subject's mint over one
+    extracted from the text. Omitted, the mint comes from the
+    request text alone (existing behaviour, unchanged).
     """
     # Interpret once for the stored subject/budgets; the runtime
     # re-interprets from the same inputs on its first run, so the
@@ -54,7 +61,7 @@ def submit_objective(
     interpreted = interpret_objective(
         request,
         objective_id="pending",
-        subject={},
+        subject=dict(subject or {}),
         success_criteria=success_criteria,
         constraints=constraints,
         budgets=budgets,

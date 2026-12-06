@@ -864,6 +864,30 @@ def create_app(
             })
         return summaries
 
+    @app.get("/api/llm/health")
+    def llm_health(refresh: bool = False):
+        """AI-layer provider status (Stage 2, 6 Dec 2026).
+
+        The configured provider chain (Groq primary, OpenRouter
+        optional secondary), each provider's health probe (GET
+        /models — a metadata call, no chat tokens, no
+        investigation cost) and its usage counters (requests,
+        tokens, errors, rate-limit hits). Health probes are
+        cached for 60s unless ``refresh=true``. No key value is
+        ever included; the endpoint carries no user data and no
+        credentials, like /health. Gemini is hard-excluded and
+        never appears here.
+        """
+        try:
+            from tailproof.ai.providers import get_llm_health
+        except ImportError:
+            return {
+                "chain": [],
+                "providers": [],
+                "fallback": "deterministic-fallback",
+            }
+        return get_llm_health(force_refresh=bool(refresh))
+
     @app.post("/api/assistant")
     def assistant(body: AssistantRequest):
         if not isinstance(body.message, str) or not body.message.strip():

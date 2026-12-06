@@ -62,13 +62,18 @@ def test_configured_provider_selected(monkeypatch, name, cls, default_model):
     assert provider.model == default_model
 
 
-def test_gemini_configured_but_stopped_returns_fallback(monkeypatch):
-    """GEMINI STOP (founder, 4 Dec 2026): a configured Gemini is
-    never selected — get_provider returns the fallback even with
-    its key present. GeminiProvider itself stays constructible;
-    only the chain excludes it."""
+def test_gemini_is_hard_excluded(monkeypatch):
+    """GEMINI HARD-EXCLUDED (founder, 6 Dec 2026): Gemini was
+    removed from the provider code, not gated — selecting it (or
+    setting only its key) yields no provider, and get_provider
+    returns the fallback. There is no GeminiProvider class to
+    construct any more."""
     monkeypatch.setenv("LLM_PROVIDER", "gemini")
     monkeypatch.setenv("LLM_API_KEY", "sk-test-fake-key")
+    assert isinstance(get_provider(), DeterministicFallback)
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "sk-test-fake-key")
     assert isinstance(get_provider(), DeterministicFallback)
 
 
