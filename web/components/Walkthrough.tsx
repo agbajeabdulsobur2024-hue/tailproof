@@ -319,6 +319,18 @@ export function WalkthroughProvider({
   // re-trigger it when `ready`/`report` settle afterwards.
   const dismissedRef = useRef(false);
   const autoShownRef = useRef(false);
+  const scrollOnStageChangeRef = useRef(false);
+  // §7.1 fix (6 Dec 2026) — founder decision: the tour must NOT
+  // automatically scroll the page on first load. The stage effect
+  // below scrolls the stage anchor into view ONLY when this flag
+  // is set, and the flag is set ONLY by a deliberate user action
+  // that opens or advances the tour (next, goToStage, reopen,
+  // openDemonstration). The once-only auto-show never sets it, so
+  // the first stage opens with the page unmoved (scrollY stays 0)
+  // and the card bottom-docks (see WalkthroughCard). The flag is
+  // consumed by the stage effect, so a later automatic stage
+  // change (e.g. the investigation-change reset) never inherits
+  // a stale "scroll" instruction.
 
   const liveData = useMemo(() => deriveWalkthroughData(report), [report]);
   // JOB is the labelled worked example ONLY. When there is no live
@@ -362,16 +374,22 @@ export function WalkthroughProvider({
       setStage(null);
       return;
     }
+    // Deliberate advance: bring the next stage into view (§7.1).
+    scrollOnStageChangeRef.current = true;
     setStage(stage + 1);
   }, [stage, demonstration]);
 
   const goToStage = useCallback((index: number) => {
     if (index < 0 || index >= WALKTHROUGH_STAGES.length) return;
+    // Deliberate jump (stage dots): bring the stage into view.
+    scrollOnStageChangeRef.current = true;
     setStage(index);
   }, []);
 
   const openDemonstration = useCallback(() => {
     setDemonstration(true);
+    // Deliberate open: bring the first stage into view.
+    scrollOnStageChangeRef.current = true;
     setStage(0);
   }, []);
 
@@ -381,6 +399,8 @@ export function WalkthroughProvider({
     // to replay — JOB is never substituted for it.
     if (!liveData) return;
     setDemonstration(false);
+    // Deliberate re-entry: bring the first stage into view.
+    scrollOnStageChangeRef.current = true;
     setStage(0);
   }, [liveData]);
 
@@ -431,12 +451,26 @@ export function WalkthroughProvider({
   // clears any previous highlight first, and the cleanup sweeps
   // every anchor — so a step change, a dismiss, a skip, a tour
   // end, an unmount, and a route change all clear it.
+  //
+  // §7.1 fix (6 Dec 2026) — DEVIATION from spec §7.1, founder
+  // decision governs: the scroll runs ONLY when the stage change
+  // was deliberately initiated by the user (next / goToStage /
+  // reopen / openDemonstration set scrollOnStageChangeRef). The
+  // once-only auto-show on first load does NOT scroll — the page
+  // stays at scrollY 0 and the card bottom-docks (WalkthroughCard
+  // handles an off-screen anchor). The focus outline is still
+  // applied on every stage, including the unscrolled first load;
+  // it is simply off-screen until the user scrolls or advances.
   useEffect(() => {
     if (stage === null) return;
     const anchorId = WALKTHROUGH_STAGES[stage].anchor;
     const el = resolveWalkthroughTarget(anchorId);
     if (!(el instanceof HTMLElement)) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const shouldScroll = scrollOnStageChangeRef.current;
+    scrollOnStageChangeRef.current = false;
+    if (shouldScroll) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
     applyWalkthroughFocus(el);
     return () => {
       clearWalkthroughFocus();
@@ -511,6 +545,13 @@ export function WalkthroughProvider({
  * visibility:hidden still reports layout height, so measurement
  * is unaffected. Mobile is untouched: the wrapper stays the fixed
  * bottom sheet.
+ *
+ * §7.1 fix (6 Dec 2026): the tour no longer auto-scrolls on first
+ * load, so the stage-1 anchor can be entirely below the viewport
+ * when the card first opens. In that case the card bottom-docks
+ * fully visible (the heading clamp does not apply — the heading
+ * is off-screen too); once the user scrolls or advances with Next,
+ * the card tracks the anchor as before.
  */
 export function WalkthroughCard() {
   const {
@@ -626,7 +667,19 @@ export function WalkthroughCard() {
       if (rect) {
         const below = vh - rect.bottom - GAP - EDGE;
         const above = rect.top - HEADER - GAP - EDGE;
-        if (cardHeight <= below) top = rect.bottom + GAP;
+        if (rect.top > vh) {
+          // §7.1 fix (6 Dec 2026): the anchor is entirely below
+          // the viewport — the first-load case now that the tour
+          // no longer auto-scrolls. The "above" branch would
+          // compute a top from the anchor's document position and
+          // the D12 heading clamp would push it off-screen,
+          // leaving only a ~104px sliver visible. Bottom-dock the
+          // card fully visible instead; the heading clamp does
+          // not apply — the heading is off-screen too. Once the
+          // user scrolls or advances (Next), the scroll listener
+          // re-measures and the card tracks the anchor as before.
+          top = vh - cardHeight - EDGE;
+        } else if (cardHeight <= below) top = rect.bottom + GAP;
         else if (cardHeight <= above) top = rect.top - GAP - cardHeight;
         else {
           // Bottom-docked (D12): dock to the viewport bottom, but
@@ -1226,7 +1279,12 @@ export function useFeatureWalkthrough(feature: string) {
  * The contextual card for one advanced feature. Renders only when
  * it is the active feature. The feature's element should carry
  * `data-feature-walkthrough="<feature>"` for the focus treatment.
- * Mobile: bottom sheet, same as the four-stage card.
+ * Mobile: bottom sheet, same as the four-stage card. Desktop: the
+ * position is measured from the anchor's rect (below the anchor
+ * where space allows, above it where there is room, otherwise
+ * bottom-docked) — O6 fix (6 Dec 2026): the old fixed bottom-left
+ * placement covered the tabs it explains, so the tabs were not
+ * visible until the card was dismissed.
  */
 export function FeatureWalkthroughCard({
   feature,
@@ -1289,24 +1347,203 @@ export function FeatureWalkthroughCard({
     };
   }, [isActive, feature]);
 
+  // O6 fix (6 Dec 2026): desktop position is measured from the
+  // anchor's rect — below the tabs where space allows, above them
+  // where there is room, otherwise bottom-docked with internal
+  // scroll — so the card NEVER covers the tabs it explains. The
+  // old fixed bottom-left placement (D2) covered the tabs region
+  // (591–624 at 1440×900) while open: the tabs were not visible
+  // until "Got it" dismissed the card. The D2 scroll behaviour
+  // (the effect above) is untouched; only the card's placement
+  // changes. Left stays at the viewport edge (16px), which covers
+  // the least report content — the content column starts ~175px
+  // in, so the card sits mostly over the left margin. The card is
+  // hidden until its position is computed (lg:invisible below;
+  // visibility:hidden still reports layout height, so the
+  // measurement is unaffected). Mobile bottom sheet unchanged.
+  // The position re-measures on scroll (rAF-throttled, like the
+  // four-stage card) so it tracks the anchor while the D2 minimal
+  // scroll settles, and on resize; the write guard below keeps it
+  // from looping. The card stays fully in-viewport in every case
+  // (top clamped to [72, vh-120]), so "Got it" can never be
+  // pushed off-screen — the D2 guarantee is preserved.
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const [desktopPos, setDesktopPos] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    maxHeight?: number;
+  } | null>(null);
+  const lastFeaturePosRef = useRef<{
+    top: number;
+    left: number;
+    width: number;
+    maxHeight?: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let raf = 0;
+    let raf2 = 0;
+    let raf3 = 0;
+    let cancelled = false;
+    const compute = (remeasure: boolean) => {
+      if (cancelled) return;
+      if (!isActive) {
+        // Inactive: clear the position (guarded by the ref so a
+        // scroll while inactive does not call setState every time).
+        // The setState lives in this rAF callback, not in the
+        // effect body (react-hooks/set-state-in-effect).
+        if (lastFeaturePosRef.current !== null) {
+          lastFeaturePosRef.current = null;
+          setDesktopPos(null);
+        }
+        return;
+      }
+      if (!window.matchMedia("(min-width: 1024px)").matches) {
+        lastFeaturePosRef.current = null;
+        setDesktopPos(null);
+        return;
+      }
+      const cardEl = cardRef.current;
+      if (!cardEl) return;
+      const raw = document.querySelector(
+        `[data-feature-walkthrough="${feature}"]`,
+      );
+      const anchor = resolveResponsiveTourTarget(
+        raw instanceof HTMLElement ? raw : null,
+      );
+      // Natural height of the card's content. offsetHeight is the
+      // rendered height, but it is capped once maxHeight applies;
+      // scrollHeight still reports the full content height, so the
+      // max of the two is the true height in both cases.
+      const cardHeight = Math.max(cardEl.offsetHeight, cardEl.scrollHeight);
+      if (cardHeight === 0) return;
+      const vh = window.innerHeight;
+      const vw = window.innerWidth;
+      const GAP = 12;
+      // Sticky app header is ~63px tall; keep the card clear of it.
+      const HEADER = 72;
+      const EDGE = 16;
+      const width = Math.min(360, vw - EDGE * 2);
+      const rect =
+        anchor instanceof HTMLElement
+          ? anchor.getBoundingClientRect()
+          : null;
+      const left = EDGE;
+      let top: number;
+      let maxHeight: number | undefined;
+      if (rect) {
+        const below = vh - rect.bottom - GAP - EDGE;
+        const above = rect.top - HEADER - GAP - EDGE;
+        if (rect.top > vh) {
+          // Anchor entirely below the viewport (the D2 minimal
+          // scroll still in flight): bottom-dock fully visible
+          // rather than computing a top from a document position
+          // that is off-screen.
+          top = vh - cardHeight - EDGE;
+        } else if (cardHeight <= below) top = rect.bottom + GAP;
+        else if (cardHeight <= above) top = rect.top - GAP - cardHeight;
+        else {
+          // Neither below nor above fits: bottom-dock, capped to
+          // the viewport bottom with internal scroll.
+          top = vh - cardHeight - EDGE;
+          maxHeight = vh - top - EDGE;
+        }
+      } else {
+        // No anchor in the DOM: fixed corner below the header.
+        top = HEADER;
+      }
+      top = Math.max(HEADER, Math.min(top, vh - 120));
+      if (maxHeight !== undefined) {
+        maxHeight = vh - top - EDGE;
+      }
+      const pos = { top, left, width, maxHeight };
+      const last = lastFeaturePosRef.current;
+      if (
+        last &&
+        last.top === pos.top &&
+        last.left === pos.left &&
+        last.width === pos.width &&
+        last.maxHeight === pos.maxHeight
+      ) {
+        return;
+      }
+      lastFeaturePosRef.current = pos;
+      setDesktopPos(pos);
+      // One follow-up re-measure, after the fixed position has
+      // been applied and painted (double rAF), so the card is
+      // measured at the width it actually renders at. Bounded: the
+      // re-measure never schedules another.
+      if (!remeasure) {
+        raf2 = requestAnimationFrame(() => {
+          raf3 = requestAnimationFrame(() => compute(true));
+        });
+      }
+    };
+    // requestAnimationFrame: the D2 focus effect above runs before
+    // this component's effects, so measure after paint, once the
+    // minimal scroll (if any) has landed.
+    raf = requestAnimationFrame(() => compute(false));
+    const onResize = () => compute(false);
+    window.addEventListener("resize", onResize);
+    let scrollRaf = 0;
+    const onScroll = () => {
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = 0;
+        compute(false);
+      });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      cancelAnimationFrame(raf2);
+      cancelAnimationFrame(raf3);
+      cancelAnimationFrame(scrollRaf);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, [isActive, feature]);
+
   if (!isActive || !ctx) return null;
 
   return (
     <div
       role="dialog"
       aria-label={`About ${title}`}
-      // D2 fix (6 Dec 2026): out of normal flow on desktop too —
-      // fixed bottom-left, clear of the docked "Ask assistant"
-      // trigger (bottom-right, < 1280px). In-flow on desktop, the
-      // card sat near the top of the document while the §7.1 scroll
-      // moved the page away from it; fixed, no scroll can push its
-      // "Got it" button above the viewport. The mobile bottom sheet
-      // is unchanged (max-lg:fixed).
-      className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 lg:fixed lg:bottom-4 lg:left-4 lg:z-50"
+      // O6 fix (6 Dec 2026): out of normal flow on desktop too —
+      // fixed, positioned from the anchor's rect (see the effect
+      // above), clear of the docked "Ask assistant" trigger
+      // (bottom-right, < 1280px) and never covering the tabs. The
+      // mobile bottom sheet is unchanged (max-lg:fixed).
+      className={cn(
+        "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 lg:fixed lg:z-50",
+        desktopPos === null && "lg:invisible",
+      )}
+      style={
+        desktopPos
+          ? {
+              top: desktopPos.top,
+              left: desktopPos.left,
+              width: desktopPos.width,
+              zIndex: 50,
+            }
+          : undefined
+      }
     >
       <div
+        ref={cardRef}
         // Spec §7.2, exact — same popover as the four-stage card.
-        className="w-[min(360px,calc(100vw-2rem))] rounded-[var(--radius-card)] border border-border-strong bg-ground p-4 text-ink mx-auto"
+        className={cn(
+          "w-[min(360px,calc(100vw-2rem))] rounded-[var(--radius-card)] border border-border-strong bg-ground p-4 text-ink mx-auto",
+          desktopPos?.maxHeight !== undefined && "overflow-y-auto",
+        )}
+        style={
+          desktopPos?.maxHeight !== undefined
+            ? { maxHeight: desktopPos.maxHeight }
+            : undefined
+        }
       >
         <div aria-hidden className="flex justify-center pt-2 lg:hidden">
           <span className="h-1 w-10 rounded-full bg-border-strong" />
