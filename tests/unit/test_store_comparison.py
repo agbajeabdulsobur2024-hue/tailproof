@@ -31,6 +31,11 @@ class _FakeCursor:
         self._conn.executed.append(sql)
         if "CREATE TABLE" in sql:
             return
+        # Integration: the schema advisory lock is a no-op in the
+        # fake (no real locking semantics to simulate).
+        if sql.startswith("SELECT pg_advisory_xact_lock"):
+            self._result = [(True,)]
+            return
         if sql.startswith("INSERT INTO tailproof_comparisons"):
             self._conn.tables["tailproof_comparisons"][params[0]] = params[1]
             return
