@@ -63,6 +63,19 @@ logger = logging.getLogger("tailproof.monitoring")
 # resolve_budgets; these are ceilings, not targets).
 FOLLOW_UP_BUDGETS = {"max_actions": 12, "max_tool_calls": 24}
 
+# The one shared monitoring worker's id (WS7 IDs 61/63). One
+# worker process per deployment (backend/monitor_worker.py);
+# its heartbeat row in the store is keyed by this id, and
+# /health reads it back through worker_health() /
+# scheduler_health() below.
+DEFAULT_WORKER_ID = "monitor-worker-1"
+
+# Worker-health staleness (WS7 IDs 61/63): a tick is expected
+# every poll interval (60 s default); a heartbeat older than
+# this is "stale". 180 s = 3x the default interval, so one
+# missed tick plus scheduling jitter does not flip the status.
+WORKER_HEARTBEAT_STALE_AFTER_S = 180.0
+
 FOLLOW_UP_CRITERIA_NOTE = (
     "Retrieve prior observations and current evidence; "
     "investigate the event context and corroborate where possible; "
@@ -1062,6 +1075,125 @@ class MonitorService:
             "due_observations": due,
             "events": events_by_status,
             "notifications": notifications_by_status,
+        }
+
+    # -- worker / scheduler health (WS7 IDs 61/63) --------------------
+    #
+    # The shared monitoring worker (backend/monitor_worker.py)
+    # writes one heartbeat row per tick to the shared store;
+    # /health reads it back through these methods. The worker IS
+    # the scheduler — the poll loop in MonitorWorker.run_forever()
+    # is the only scheduler — so both entries read the same
+    # heartbeat record and present different facets of it:
+    # "worker" is liveness, "scheduler" is the loop state (last
+    # tick, tick count, poll interval, last tick outcome).
+    # No heartbeat at all is "unknown" — never "healthy", because
+    # absence of a heartbeat is not evidence the worker is alive.
+
+    def record_worker_heartbeat(
+        self, worker_id: str, *, tick_summary: dict | None = None,
+        status: str = "ok", error: str | None = None,
+        poll_interval_s: float | None = None,
+        now: str | None = None,
+    ) -> dict:
+        """Persist this tick's heartbeat. ``tick_summary`` is the
+        run_once() return (enqueued/expired/observations/
+        follow_ups); ``status`` is "ok" or "error". ``started_at``
+        and ``tick_count`` carry forward from the previous row,
+        so the count survives as long as the store does.
+        Returns the saved record."""
+        now = now or self._now()
+        previous = self.store.get_worker_heartbeat(worker_id) or {}
+        counts = {}
+        if tick_summary:
+            counts = {
+                "enqueued": len(tick_summary.get("enqueued") or []),
+                "expired": len(tick_summary.get("expired") or []),
+                "observations": len(
+                    tick_summary.get("observations") or []
+                ),
+                "follow_ups": len(tick_summary.get("follow_ups") or []),
+            }
+        record = {
+            "worker_id": worker_id,
+            "started_at": previous.get("started_at") or now,
+            "last_tick_at": now,
+            "last_tick_status": status,
+            "last_tick_error": error,
+            "tick_count": int(previous.get("tick_count") or 0) + 1,
+            "poll_interval_s": poll_interval_s,
+            "last_tick": counts,
+        }
+        return self.store.save_worker_heartbeat(record)
+
+    def _heartbeat_liveness(
+        self, record: dict | None, *, now: str | None = None,
+        stale_after_s: float | None = None,
+    ) -> tuple[str, float | None]:
+        """Liveness of a heartbeat row: ("healthy" | "stale" |
+        "unknown", seconds since the last tick, or None). A row
+        whose timestamp cannot be parsed is "unknown", not
+        healthy — a corrupt heartbeat must not read as alive."""
+        if record is None:
+            return "unknown", None
+        now = now or self._now()
+        try:
+            age = (
+                _parse_iso(now) - _parse_iso(record["last_tick_at"])
+            ).total_seconds()
+        except (KeyError, TypeError, ValueError):
+            return "unknown", None
+        threshold = (
+            stale_after_s
+            if stale_after_s is not None
+            else WORKER_HEARTBEAT_STALE_AFTER_S
+        )
+        return ("healthy" if age <= threshold else "stale"), age
+
+    def worker_health(
+        self, worker_id: str = DEFAULT_WORKER_ID, *,
+        now: str | None = None,
+        stale_after_s: float | None = None,
+    ) -> dict:
+        """Worker liveness for /health (ID 61). Names and
+        timestamps only — no secrets, no counts that could leak
+        user data."""
+        record = self.store.get_worker_heartbeat(worker_id)
+        status, age = self._heartbeat_liveness(
+            record, now=now, stale_after_s=stale_after_s,
+        )
+        return {
+            "status": status,
+            "worker_id": worker_id,
+            "last_tick_at": (record or {}).get("last_tick_at"),
+            "seconds_since_tick": age,
+            "tick_count": int((record or {}).get("tick_count") or 0),
+            "last_tick_status": (record or {}).get("last_tick_status"),
+        }
+
+    def scheduler_health(
+        self, worker_id: str = DEFAULT_WORKER_ID, *,
+        now: str | None = None,
+        stale_after_s: float | None = None,
+    ) -> dict:
+        """Scheduler loop state for /health (ID 63): the last
+        tick, the tick count, the poll interval and the last
+        tick's outcome. The scheduler is the worker's poll loop,
+        so this reads the same heartbeat row as worker_health."""
+        record = self.store.get_worker_heartbeat(worker_id)
+        status, age = self._heartbeat_liveness(
+            record, now=now, stale_after_s=stale_after_s,
+        )
+        return {
+            "status": status,
+            "worker_id": worker_id,
+            "last_tick_at": (record or {}).get("last_tick_at"),
+            "seconds_since_tick": age,
+            "tick_count": int((record or {}).get("tick_count") or 0),
+            "poll_interval_s": (record or {}).get("poll_interval_s"),
+            "last_tick_status": (record or {}).get("last_tick_status"),
+            "last_tick_error": (record or {}).get("last_tick_error"),
+            "last_tick": (record or {}).get("last_tick") or {},
         }
 
     @staticmethod

@@ -48,6 +48,9 @@ EXPECTED_TABLES = {
     "tailproof_monitor_notifications",
     # G55-B identity (5 Dec 2026): Telegram chat -> tenant links.
     "tailproof_identity_links",
+    # WS7 health reporting (6 Dec 2026): one heartbeat row per
+    # worker, keyed by worker id (IDs 61/63).
+    "tailproof_worker_heartbeats",
 }
 
 EXPECTED_COLUMNS = ("id", "data", "created_at", "updated_at")

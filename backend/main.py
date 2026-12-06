@@ -774,6 +774,16 @@ def create_app(
             monitoring = monitor_service.monitor_stats()
         except Exception:  # noqa: BLE001 - health must never fail here
             monitoring = {"status": "unavailable"}
+        try:
+            # WS7 IDs 61/63: worker liveness + scheduler loop
+            # state, read from the heartbeat the shared worker
+            # writes per tick. "unknown" when no heartbeat has
+            # ever been written — never "healthy" by default.
+            worker_health = monitor_service.worker_health()
+            scheduler_health = monitor_service.scheduler_health()
+        except Exception:  # noqa: BLE001 - health must never fail here
+            worker_health = {"status": "unavailable"}
+            scheduler_health = {"status": "unavailable"}
         return {
             "status": "ok",
             "version": __version__,
@@ -784,6 +794,8 @@ def create_app(
             "queue": _queue_status(store),
             "public_api": public_api,
             "monitoring": monitoring,
+            "worker": worker_health,
+            "scheduler": scheduler_health,
             # WS7 gap 46: whether a budget-refused investigation
             # degrades to a Solana-only run instead of failing.
             # True exactly when the starter was wired with a

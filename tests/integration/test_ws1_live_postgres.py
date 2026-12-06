@@ -155,7 +155,7 @@ def test_ws1_task_surface_on_real_postgres(live_db_url):
     store = PostgresStore(url)
     store.verify()
 
-    # 1. Schema: all 14 tables exist, WS1 tables have the standard columns.
+    # 1. Schema: all 15 tables exist, WS1 tables have the standard columns.
     with psycopg.connect(url) as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -182,8 +182,10 @@ def test_ws1_task_surface_on_real_postgres(live_db_url):
         "tailproof_monitor_events", "tailproof_monitor_notifications",
         # G55-B identity table (5 Dec 2026).
         "tailproof_identity_links",
+        # WS7 health reporting table (6 Dec 2026).
+        "tailproof_worker_heartbeats",
     }
-    assert expected <= tables, f"schema: all 14 tables exist, found={sorted(tables)}"
+    assert expected <= tables, f"schema: all 15 tables exist, found={sorted(tables)}"
     assert all(
         {"id", "data", "created_at", "updated_at"} <= cols.get(t, set())
         for t in ("tailproof_tasks", "tailproof_task_queue",
@@ -434,7 +436,7 @@ def test_ws1_migration_rollback_on_real_postgres(live_db_url):
     """WS1 migration rollback, on a REAL PostgreSQL server.
 
     The 8 checks from the 4 Dec 2026 scratch verification: the
-    migration applies (14 tables); dropping the 3 WS1 tables leaves
+    migration applies (15 tables); dropping the 3 WS1 tables leaves
     the 4 pre-existing tables, the 2 WS3 tables, the 4 WS5 tables
     and the G55-B identity table and their data byte-identical;
     re-running verify() recreates the
@@ -473,7 +475,9 @@ def test_ws1_migration_rollback_on_real_postgres(live_db_url):
         "tailproof_monitor_events", "tailproof_monitor_notifications",
         # G55-B identity table (5 Dec 2026).
         "tailproof_identity_links",
-    }, f"migrate: all 14 tables created, found={sorted(before)}"
+        # WS7 health reporting table (6 Dec 2026).
+        "tailproof_worker_heartbeats",
+    }, f"migrate: all 15 tables created, found={sorted(before)}"
 
     # Pre-existing data (what production already holds) + WS1 data.
     from seed_job import build_job_record  # noqa: E402
@@ -515,7 +519,10 @@ def test_ws1_migration_rollback_on_real_postgres(live_db_url):
         "tailproof_monitor_events", "tailproof_monitor_notifications",
         # G55-B identity table (5 Dec 2026): untouched by a WS1 rollback.
         "tailproof_identity_links",
-    }, f"rollback: WS1 tables gone, 4 pre-existing + 2 WS3 + 4 WS5 + 1 G55-B tables remain, remaining={sorted(after)}"
+        # WS7 health reporting table (6 Dec 2026): untouched by a
+        # WS1 rollback.
+        "tailproof_worker_heartbeats",
+    }, f"rollback: WS1 tables gone, 4 pre-existing + 2 WS3 + 4 WS5 + 1 G55-B + 1 WS7 tables remain, remaining={sorted(after)}"
     assert all(post_counts[t] == pre_counts[t] for t in after), \
         f"rollback: pre-existing row counts unchanged, before={pre_counts} after={post_counts}"
     got = store.get_investigation(job["investigation_id"])
