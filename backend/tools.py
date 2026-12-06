@@ -155,6 +155,17 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
         if error is not None:
             return error
         identity = report.get("identity") or {}
+        # Compact pool records (Groq 413, 6 Dec 2026): the full
+        # pool records carried 13 fields each (fdv, reserve,
+        # program, timestamps, base/quote addresses) — 21,646
+        # chars for the 39 pools of the ABR investigation — and
+        # no consumer in src/, backend/ or tests reads any of
+        # them. Every consumer reads address (evidence refs,
+        # pool-set comparison, inventory lines), name/dex
+        # (inventory lines), measurable_candidate and
+        # not_measured_reason (inventory lines). Those five fields
+        # are all that is returned; the stored record still holds
+        # the full pools.
         return {
             "mint": report.get("mint"),
             "verdict": report.get("verdict"),
@@ -166,7 +177,21 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
                 "decimals": identity.get("decimals"),
                 "confidence": identity.get("confidence"),
                 "pools_discovered": len(identity.get("pools") or []),
-                "pools": identity.get("pools") or [],
+                "pools": [
+                    {
+                        "address": pool.get("address"),
+                        "name": pool.get("name"),
+                        "dex": pool.get("dex"),
+                        "measurable_candidate": pool.get(
+                            "measurable_candidate"
+                        ),
+                        "not_measured_reason": pool.get(
+                            "not_measured_reason"
+                        ),
+                    }
+                    for pool in (identity.get("pools") or [])
+                    if isinstance(pool, dict)
+                ],
             },
             "market": report.get("market") or [],
         }

@@ -36,6 +36,7 @@ from .protocol import (
     LLMError,
     LLMProvider,
     NotConfigured,
+    PromptTooLargeError,
     ToolCall,
 )
 from .providers import (
@@ -58,6 +59,7 @@ __all__ = [
     "LLMProvider",
     "NotConfigured",
     "OpenRouterProvider",
+    "PromptTooLargeError",
     "ToolCall",
     "check_provider_health",
     "complete_with_tools",

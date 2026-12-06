@@ -60,8 +60,18 @@ import time
 import urllib.error
 import urllib.request
 
+from .budget import (
+    MAX_PROMPT_TOKENS_PER_CALL,
+    estimate_prompt_tokens,
+)
 from .fallback import DeterministicFallback
-from .protocol import AssistantReply, LLMError, NotConfigured, ToolCall
+from .protocol import (
+    AssistantReply,
+    LLMError,
+    NotConfigured,
+    PromptTooLargeError,
+    ToolCall,
+)
 
 __all__ = [
     "GroqProvider",
@@ -152,6 +162,7 @@ def _usage_entry(name: str) -> dict:
             "total_tokens": 0,
             "errors": 0,
             "rate_limit_hits": 0,
+            "too_large_hits": 0,
             "health_checks": 0,
             "last_error": None,
             "last_call_at": None,
@@ -165,6 +176,7 @@ def _record(
     usage: dict | None = None,
     error: str | None = None,
     rate_limited: bool = False,
+    too_large: bool = False,
     health_check: bool = False,
     count_request: bool = True,
 ) -> None:
@@ -175,7 +187,14 @@ def _record(
     ``requests`` or token totals. A rate-limit hit mid-call is
     not a separate request either: the 429 branch records it
     with ``count_request=False`` so one logical call that 429d
-    and retried still counts as one request.
+    and retried still counts as one request. A too-large hit
+    (HTTP 413, or a pre-flight refusal) is likewise recorded
+    with ``count_request=False`` when no request was sent, and
+    always increments ``too_large_hits`` so GET /api/llm/health
+    surfaces prompt-size failures distinctly from rate limits.
+    ``last_error`` keeps 500 chars: Groq's 413 body puts the
+    diagnostic tail ("Limit 8000, Requested 9521 …") past the old
+    200-char clip, so the health endpoint cut it off.
     """
     entry = _usage_entry(name)
     if count_request and not health_check:
@@ -193,9 +212,11 @@ def _record(
             pass
     if error:
         entry["errors"] += 1
-        entry["last_error"] = str(error)[:200]
+        entry["last_error"] = str(error)[:500]
     if rate_limited:
         entry["rate_limit_hits"] += 1
+    if too_large:
+        entry["too_large_hits"] += 1
     if health_check:
         entry["health_checks"] += 1
 
@@ -253,6 +274,16 @@ def _post_json(url: str, payload: dict, headers: dict, *, provider: str) -> dict
         ) as resp:
             raw = resp.read()
     except urllib.error.HTTPError as exc:
+        if exc.code == 413:
+            # Request too large (Groq: over the 8,000 TPM ceiling
+            # for this model). NOT retryable — the same request
+            # fails again — and NOT a rate-limit hit: record it
+            # distinctly (too_large_hits, no extra request count)
+            # so GET /api/llm/health surfaces it as a prompt-size
+            # failure. The caller's error record (in complete())
+            # still counts the failed request once.
+            _record(provider, too_large=True, count_request=False)
+            raise _http_error(exc, provider) from exc
         if exc.code == 429:
             # A rate-limit hit is recorded in usage even when the
             # retry then succeeds: the hit is the signal the free
@@ -400,6 +431,22 @@ class _OpenAICompatibleProvider:
         openai_tools = _openai_tools(tools)
         if openai_tools:
             payload["tools"] = openai_tools
+        # Pre-flight (Groq 413, 6 Dec 2026): estimate the prompt
+        # BEFORE spending the call. A request over the per-call
+        # ceiling cannot succeed even alone — refuse it here so
+        # the caller degrades to the deterministic fallback
+        # instead of burning a Groq call on a certain 413.
+        estimate = estimate_prompt_tokens(messages, openai_tools)
+        if estimate > MAX_PROMPT_TOKENS_PER_CALL:
+            error = (
+                f"prompt too large: ~{estimate} estimated tokens "
+                f"exceeds the {MAX_PROMPT_TOKENS_PER_CALL}-token "
+                "per-call ceiling for "
+                f"{self.name}/{self.model} "
+                "(Groq free tier: 8,000 tokens/min)"
+            )
+            _record(self.name, error=error, too_large=True)
+            raise PromptTooLargeError(error)
         headers = {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
