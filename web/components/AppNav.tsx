@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowRight, Menu, X } from "lucide-react";
 import { Button, cn } from "./ui/telemetry";
+import { BrandLogo } from "./BrandLogo";
 import {
   clearAuthSessionId,
   getAuthSessionId,
@@ -177,11 +178,8 @@ export function AppNav() {
       <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         {/* Brand Wordmark & Desktop Links */}
         <div className="flex items-center gap-8">
-          <Link
-            href="/"
-            className="font-sans text-base font-bold tracking-[0.08em] text-ink uppercase"
-          >
-            TAILPROOF<span className="text-accent">.</span>
+          <Link href="/" aria-label="Tailproof home">
+            <BrandLogo />
           </Link>
 
           <nav aria-label="Primary" className="hidden md:flex items-center gap-1">
@@ -232,8 +230,8 @@ export function AppNav() {
               <Dialog.Content className="fixed inset-y-0 right-0 z-50 flex w-full max-w-xs flex-col justify-between border-l border-border bg-ground p-6">
                 <div>
                   <div className="flex items-center justify-between border-b border-border pb-4">
-                    <Dialog.Title className="font-sans text-sm font-bold tracking-[0.08em] uppercase text-ink">
-                      TAILPROOF<span className="text-accent">.</span>
+                    <Dialog.Title>
+                      <BrandLogo />
                     </Dialog.Title>
                     <Dialog.Close asChild>
                       <Button variant="ghost" size="icon" aria-label="Close menu">
