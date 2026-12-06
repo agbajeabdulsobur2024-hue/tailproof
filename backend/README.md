@@ -69,6 +69,11 @@ The start command is `uvicorn backend.main:app --host 0.0.0.0
   Session context (current mint/investigation) persists, so follow-ups
   need not repeat the mint. An unknown `session_id` starts a fresh
   session (the response carries the new id) rather than failing the turn.
+  With `"async_turn": true` (D-INT-2) the turn is created as a WS1 task
+  and returns 202 with the turn stub; poll `GET /api/assistant/turns/{turn_id}`
+  (or list `GET /api/assistant/turns?session_id=…`) for the answer. One
+  active turn per session (409 while one runs); `Idempotency-Key` replays
+  the original turn instead of executing twice.
 
 ## Tools (server-side only)
 
