@@ -75,13 +75,29 @@ export async function fetchAuthMe(sessionId?: string | null): Promise<AuthMe> {
  * all (network failure, or an unexpected status such as the 500 a
  * sandbox rewrite produces) — the caller shows "couldn't check
  * right now" instead of claiming sign-in is or isn't set up.
+ *
+ * M-10 (6 Dec 2026): pass the stored session id when one exists.
+ * The backend creates a new session record when none is supplied
+ * (backend/main.py: the login handler loads or creates one), so a
+ * bare probe minted an orphan server session on every /signin
+ * visit. Passing the id reuses the stored session instead. When
+ * no session id exists yet there is nothing to reuse, and the
+ * backend still creates one — that case needs a backend change,
+ * not a frontend one.
  */
-export async function checkLoginAvailable(): Promise<{
+export async function checkLoginAvailable(
+  sessionId?: string | null,
+): Promise<{
   available: boolean;
   checked: boolean;
 }> {
   try {
-    const res = await fetch("/api/auth/login", { redirect: "manual" });
+    const suffix = sessionId
+      ? `?session_id=${encodeURIComponent(sessionId)}`
+      : "";
+    const res = await fetch(`/api/auth/login${suffix}`, {
+      redirect: "manual",
+    });
     // A redirect is the configured answer. Browsers report a
     // manual redirect as status 0 / type "opaqueredirect"; a
     // same-origin 302 surfaces as status 302. Either means the

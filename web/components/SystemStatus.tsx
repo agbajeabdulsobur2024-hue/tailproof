@@ -8,8 +8,13 @@ import { useEffect, useState } from "react";
  * No usage numbers, no version, no diagnostics.
  *
  * - /api/health `status: "ok"` → "Investigations: working."
- * - /api/llm/health groq provider `health.ok` → "Assistant:
- *   working."
+ * - /api/llm/health: any provider in the reported chain whose
+ *   health check passes → "Assistant: working." (M-14: the old
+ *   code only recognised Groq by name, so an OpenRouter-only
+ *   chain would have read "not working" while a provider was
+ *   healthy. The provider set comes from the health response —
+ *   `chain` names the configured providers, `providers[]` carries
+ *   each one's `health.ok`.)
  * - Any fetch failure → "System status: couldn't check right
  *   now." (honest, not an error.)
  *
@@ -35,25 +40,30 @@ function unwrap(body: unknown): Record<string, unknown> {
   return body as Record<string, unknown>;
 }
 
-function groqOk(body: unknown): boolean {
-  const root = unwrap(body);
-  const providers = root.providers;
-  if (!Array.isArray(providers)) {
-    // Some shapes report a top-level ok instead.
-    return root.ok === true;
-  }
-  const groq = providers.find(
-    (p): p is Record<string, unknown> =>
-      p !== null &&
-      typeof p === "object" &&
-      (p as Record<string, unknown>).name === "groq",
-  );
-  if (!groq) return false;
-  const health = groq.health;
+function providerHealthOk(provider: unknown): boolean {
+  if (provider === null || typeof provider !== "object") return false;
+  const record = provider as Record<string, unknown>;
+  const health = record.health;
   if (health !== null && typeof health === "object") {
     return (health as Record<string, unknown>).ok === true;
   }
-  return groq.ok === true;
+  return record.ok === true;
+}
+
+/** True when any provider in the /api/llm/health response is
+ *  healthy. The response names its chain (`chain: [names]`) and
+ *  reports each provider's health (`providers[].health.ok`) — the
+ *  check follows that set instead of hard-coding a provider name.
+ *  A provider entry marked configured but unhealthy does not count;
+ *  an empty or absent provider list is not healthy. */
+function anyProviderOk(body: unknown): boolean {
+  const root = unwrap(body);
+  const providers = root.providers;
+  if (Array.isArray(providers)) {
+    return providers.some(providerHealthOk);
+  }
+  // Some shapes report a top-level ok instead.
+  return root.ok === true;
 }
 
 export function SystemStatus() {
@@ -81,7 +91,7 @@ export function SystemStatus() {
           cache: "no-store",
         });
         if (!res.ok) throw new Error("llm health check failed");
-        const ok = groqOk(await res.json());
+        const ok = anyProviderOk(await res.json());
         if (!cancelled) setAssistant(ok ? "working" : "not-working");
       } catch {
         if (!cancelled) setAssistant("unknown");

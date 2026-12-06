@@ -232,6 +232,16 @@ export function MonitorView() {
     }
     if (conditions.length === 0)
       return "Add at least one condition to watch.";
+    // M-11: the backend rejects duplicate condition types
+    // (backend/monitoring.py `validate_conditions` — "duplicate
+    // condition type" → 422). Each type may be used only once, so
+    // a duplicate is a form error here, not a failed create.
+    const seenTypes = new Set<string>();
+    for (const row of conditions) {
+      if (seenTypes.has(row.type))
+        return "Each condition type can be used only once — remove the duplicate type.";
+      seenTypes.add(row.type);
+    }
     for (const row of conditions) {
       const def = CONDITION_TYPES.find((c) => c.value === row.type);
       if (!def) return "Unknown condition type.";
@@ -413,6 +423,14 @@ export function MonitorView() {
                 const def = CONDITION_TYPES.find(
                   (c) => c.value === row.type,
                 );
+                // M-11: a type already used by another row cannot be
+                // picked again — the select disables it, so a
+                // duplicate cannot be built in the first place.
+                const usedByOthers = new Set(
+                  conditions
+                    .filter((r) => r.id !== row.id)
+                    .map((r) => r.type),
+                );
                 return (
                   <div key={row.id} className="flex flex-wrap items-center gap-2">
                     <select
@@ -430,7 +448,11 @@ export function MonitorView() {
                       }
                     >
                       {CONDITION_TYPES.map((c) => (
-                        <option key={c.value} value={c.value}>
+                        <option
+                          key={c.value}
+                          value={c.value}
+                          disabled={usedByOthers.has(c.value)}
+                        >
                           {c.label}
                         </option>
                       ))}
@@ -477,15 +499,28 @@ export function MonitorView() {
               variant="outline"
               size="sm"
               className="mt-2"
+              // M-11: a new row defaults to the first unused type;
+              // when all six types are already used there is
+              // nothing left to add, so the button disables.
+              disabled={conditions.length >= CONDITION_TYPES.length}
               onClick={() =>
-                setConditions((rows) => [
-                  ...rows,
-                  {
-                    id: nextConditionId.current++,
-                    type: "liquidity_change_pct",
-                    threshold: "50",
-                  },
-                ])
+                setConditions((rows) => {
+                  const used = new Set(rows.map((r) => r.type));
+                  const firstUnused =
+                    CONDITION_TYPES.find((c) => !used.has(c.value)) ??
+                    CONDITION_TYPES[0];
+                  const def = CONDITION_TYPES.find(
+                    (c) => c.value === firstUnused.value,
+                  );
+                  return [
+                    ...rows,
+                    {
+                      id: nextConditionId.current++,
+                      type: firstUnused.value,
+                      threshold: def?.needsThreshold ? "50" : "",
+                    },
+                  ];
+                })
               }
             >
               Add another condition

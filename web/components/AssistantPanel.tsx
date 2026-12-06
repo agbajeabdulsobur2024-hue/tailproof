@@ -7,8 +7,21 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Markdown } from "@/lib/markdown";
 import { isStoreUnavailableError, fetchInvestigation, fetchTranscript, sendAssistantMessage } from "@/lib/api";
-import type { AssistantToolCall, TranscriptEntry } from "@/lib/types";
-import { formatGeneratedAt, shortAddress, solscanTxUrl } from "@/lib/format";
+import type {
+  AssistantInterpretation,
+  AssistantPlan,
+  AssistantToolCall,
+  AssistantToolResult,
+  TranscriptEntry,
+} from "@/lib/types";
+import {
+  formatBoundaryLiquidity,
+  formatGeneratedAt,
+  formatInt,
+  formatUsd,
+  shortAddress,
+  solscanTxUrl,
+} from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 interface ChatMessage {
@@ -28,6 +41,14 @@ interface ChatMessage {
    *  task id, so restored turns have none — only live turns link. */
   taskId?: string | null;
   taskState?: string | null;
+  /** M-05: the execution trace for this turn — the backend's plan,
+   *  the compact results of the tools it ran, and the
+   *  interpreter's reading of those results. Restored transcript
+   *  turns carry the plan only (tool results and interpretation
+   *  are not stored in the transcript). */
+  plan?: AssistantPlan | null;
+  toolResults?: AssistantToolResult[] | null;
+  interpretation?: AssistantInterpretation | null;
 }
 
 const SESSION_KEY = (investigationId: string) =>
@@ -66,6 +87,12 @@ function toolLabel(call: AssistantToolCall): string {
       return "Checked liquidity — on-chain evidence";
     case "get_evidence":
       return "Looked up stored evidence";
+    case "get_risk_findings":
+      return "Checked what the investigation establishes about risk — no risk conclusion is drawn";
+    case "analyse_volume_liquidity_relationship":
+      return "Compared volume and liquidity side by side — no validated relationship assessed";
+    case "await_investigation":
+      return "Checked whether the investigation had finished";
     case "compare_tokens": {
       const args = call.arguments ?? {};
       const a =
@@ -107,6 +134,7 @@ function transcriptEntryToMessage(entry: TranscriptEntry): ChatMessage | null {
     provider: entry.provider,
     fallback: entry.fallback,
     fallbackReason: entry.fallback_reason ?? null,
+    plan: entry.plan ?? null,
   };
 }
 
@@ -194,6 +222,236 @@ function CopyButton({ text, label }: { text: string; label: string }) {
       )}
       {copied ? "Copied" : "Copy"}
     </button>
+  );
+}
+
+/** M-05: one compact tool result, rendered as plain language.
+ *  The backend returns only the key scalars per tool
+ *  (backend/assistant.py `_compact_tool_result`) — never the full
+ *  result — so each known shape is read field by field, and an
+ *  unknown shape falls back to its field names rather than raw
+ *  JSON. A failed tool shows its error verbatim (truncated
+ *  server-side). */
+function ToolResultLine({ result }: { result: AssistantToolResult }) {
+  const label = toolLabel({ name: result.tool });
+  if (!result.ok) {
+    return (
+      <li>
+        {label} — failed
+        {typeof result.error === "string" && result.error
+          ? `: ${result.error}`
+          : ""}
+      </li>
+    );
+  }
+  switch (result.tool) {
+    case "get_market_overview": {
+      const trades =
+        typeof result.total_trades === "number"
+          ? formatInt(result.total_trades)
+          : null;
+      const volume =
+        typeof result.total_volume_usd === "number"
+          ? formatUsd(result.total_volume_usd)
+          : null;
+      return (
+        <li>
+          {label} —{" "}
+          {typeof result.pools_discovered === "number"
+            ? `${result.pools_discovered} pools discovered`
+            : "pools discovered: unknown"}
+          {typeof result.pools_with_market === "number"
+            ? `, ${result.pools_with_market} with market data`
+            : ""}
+          {trades !== null ? `, ${trades} trades` : ""}
+          {volume !== null ? `, ${volume}` : ""}
+          {result.volume_partial === true ? " (partial, lower bound)" : ""}
+        </li>
+      );
+    }
+    case "get_liquidity_observations": {
+      const observations = Array.isArray(result.observations)
+        ? result.observations
+        : [];
+      if (observations.length === 0) {
+        return <li>{label} — no observations returned.</li>;
+      }
+      return (
+        <li>
+          {label} —
+          <ul className="mt-0.5 list-disc pl-5">
+            {observations.map((o, i) => {
+              if (o === null || typeof o !== "object") return null;
+              const obs = o as Record<string, unknown>;
+              const pool =
+                typeof obs.pool === "string" ? obs.pool : null;
+              const classification =
+                typeof obs.classification === "string"
+                  ? obs.classification
+                  : null;
+              const figure = formatBoundaryLiquidity(
+                typeof obs.boundary_liquidity_usd === "string" ||
+                  typeof obs.boundary_liquidity_usd === "number"
+                  ? obs.boundary_liquidity_usd
+                  : null,
+                classification,
+              );
+              return (
+                <li key={i}>
+                  {pool ? shortAddress(pool, 8, 6) : "Unknown pool"}
+                  {classification ? ` — ${classification}` : ""}
+                  {figure !== "Unknown" ? ` ${figure}` : ""}
+                </li>
+              );
+            })}
+          </ul>
+        </li>
+      );
+    }
+    case "get_evidence":
+      return (
+        <li>
+          {label} —{" "}
+          {result.found === true ? "match found" : "no match"}
+          {typeof result.matches === "number"
+            ? `, ${result.matches} match${result.matches === 1 ? "" : "es"}`
+            : ""}
+        </li>
+      );
+    case "compare_tokens":
+      return (
+        <li>
+          {label} —{" "}
+          {typeof result.rows === "number"
+            ? `${result.rows} field rows compared`
+            : "compared"}
+          {typeof result.warnings === "number"
+            ? `, ${result.warnings} warning${result.warnings === 1 ? "" : "s"}`
+            : ""}
+        </li>
+      );
+    case "investigate_token":
+      return (
+        <li>
+          {label} —{" "}
+          {typeof result.investigation_id === "string"
+            ? `investigation ${shortAddress(result.investigation_id, 8, 6)}`
+            : "investigation started"}
+          {typeof result.status === "string" ? ` (${result.status})` : ""}
+        </li>
+      );
+    default: {
+      const keys = Array.isArray(result.keys)
+        ? (result.keys as unknown[]).map(String)
+        : Object.keys(result).filter(
+            (k) => k !== "tool" && k !== "ok" && k !== "error",
+          );
+      return (
+        <li>
+          {label}
+          {keys.length > 0 ? ` — fields: ${keys.join(", ")}` : ""}
+        </li>
+      );
+    }
+  }
+}
+
+/** M-05: the execution trace for one assistant turn — what the
+ *  backend planned, which tools ran in what order with their
+ *  results, and what the interpreter concluded. The plan is the
+ *  backend's own demonstrability mechanism; the trace is shown
+ *  here so tool execution is visible, not just claimed in the
+ *  reply prose. Collapsed by default: the reply is the answer,
+ *  the trace is the check. */
+function TraceDetails({
+  message,
+}: {
+  message: ChatMessage;
+}) {
+  const hasPlan = message.plan != null;
+  const hasResults =
+    Array.isArray(message.toolResults) && message.toolResults.length > 0;
+  const hasInterpretation = message.interpretation != null;
+  if (!hasPlan && !hasResults && !hasInterpretation) return null;
+  return (
+    <details className="mt-2">
+      <summary className="cursor-pointer text-xs text-fg-muted hover:text-fg">
+        How this answer was reached
+      </summary>
+      <div className="mt-1.5 space-y-2 border-l-2 border-line pl-3 text-xs leading-relaxed text-fg-muted">
+        {hasPlan && message.plan ? (
+          <div>
+            <p className="font-medium text-fg">Plan — {message.plan.category}</p>
+            {message.plan.summary ? (
+              <p>{message.plan.summary}</p>
+            ) : null}
+            {message.plan.steps.length > 0 ? (
+              <ol className="mt-1 list-decimal space-y-0.5 pl-5">
+                {message.plan.steps.map((step, i) => (
+                  <li key={i}>
+                    {toolLabel({
+                      name: step.tool,
+                      arguments: step.arguments,
+                    })}
+                    {step.purpose ? ` — ${step.purpose}` : ""}
+                  </li>
+                ))}
+              </ol>
+            ) : null}
+            {message.plan.answerable === false ? (
+              <p>
+                The plan marked this question unanswerable from the
+                stored report.
+              </p>
+            ) : null}
+            {message.plan.gaps.length > 0 ? (
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {message.plan.gaps.map((gap, i) => (
+                  <li key={i}>
+                    Could not establish: {gap.what} ({gap.why})
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+        {hasResults && message.toolResults ? (
+          <div>
+            <p className="font-medium text-fg">Tool results</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">
+              {message.toolResults.map((r, i) => (
+                <ToolResultLine key={`${r.tool}-${i}`} result={r} />
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {hasInterpretation && message.interpretation ? (
+          <div>
+            <p className="font-medium text-fg">Interpretation</p>
+            {message.interpretation.claims.length > 0 ? (
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {message.interpretation.claims.map((claim, i) => (
+                  <li key={i}>
+                    <span className="font-mono">{claim.classification}</span>
+                    {" — "}
+                    {claim.text}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {message.interpretation.unknowns.length > 0 ? (
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {message.interpretation.unknowns.map((u, i) => (
+                  <li key={i}>
+                    Unknown: {u.what} ({u.why})
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </details>
   );
 }
 
@@ -498,6 +756,9 @@ export function AssistantPanel({
           fallbackReason: res.fallback_reason ?? null,
           taskId: res.task_id ?? null,
           taskState: res.task_state ?? null,
+          plan: res.plan ?? null,
+          toolResults: res.tool_results ?? null,
+          interpretation: res.interpretation ?? null,
         },
       ]);
     } catch (err) {
@@ -736,6 +997,7 @@ export function AssistantPanel({
                 {m.toolCalls.map((t) => toolLabel(t)).join(" · ")}
               </p>
             )}
+            {m.role === "assistant" && <TraceDetails message={m} />}
             {m.evidenceRefs && m.evidenceRefs.length > 0 && (
               <details className="mt-2">
                 <summary className="cursor-pointer text-xs text-fg-muted hover:text-fg">

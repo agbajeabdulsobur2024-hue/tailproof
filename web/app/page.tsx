@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { JOB_INVESTIGATION_ID } from "@/lib/constants";
+import { AuthReturnNotice } from "@/components/AuthReturnNotice";
 import { MintForm } from "@/components/MintForm";
 import { RecentInvestigations } from "@/components/RecentInvestigations";
 import { SystemStatus } from "@/components/SystemStatus";
@@ -90,6 +91,12 @@ async function ComparisonsSection() {
 export default function Home() {
   return (
     <div className="space-y-8 md:space-y-10">
+      {/* M-02: the OIDC callback lands here with ?auth=linked /
+          ?auth=error — the notice reads it on this page, so a
+          failed login says so instead of landing silently. */}
+      <Suspense fallback={null}>
+        <AuthReturnNotice />
+      </Suspense>
       <section
         id="investigate"
         aria-label="Investigate a token"

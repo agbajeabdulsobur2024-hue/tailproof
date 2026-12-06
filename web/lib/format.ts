@@ -120,12 +120,29 @@ export function humanizeReasonCode(code: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** Unix-seconds timestamp (e.g. a Solana block time) as a UTC
+ *  string, same style as formatUtc. */
+export function formatUnixSeconds(
+  value: number | null | undefined,
+): string {
+  if (value === null || value === undefined) return UNKNOWN;
+  const d = new Date(value * 1000);
+  if (Number.isNaN(d.getTime())) return UNKNOWN;
+  return d.toISOString().replace("T", " ").replace("Z", " UTC");
+}
+
 export function solscanTxUrl(signature: string): string {
   return `https://solscan.io/tx/${signature}`;
 }
 
 export function solscanAccountUrl(address: string): string {
   return `https://solscan.io/account/${address}`;
+}
+
+/** Solscan block page for a Solana slot — the on-chain locator
+ *  for a boundary measurement (BEI-2026-12-04-01). */
+export function solscanBlockUrl(slot: number): string {
+  return `https://solscan.io/block/${slot}`;
 }
 
 export function jupiterTokenUrl(mint: string): string {

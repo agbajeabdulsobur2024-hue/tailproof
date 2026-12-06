@@ -93,6 +93,16 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
   const symbol = identity.symbol ? ` / ${identity.symbol}` : "";
   const checkedAt = formatGeneratedAt(report.generated_at_utc);
   const coingeckoNotStored = `CoinGecko response at check time (${checkedAt}) — not stored`;
+  // M-08: in degraded mode (CoinGecko unavailable) identity and
+  // pool discovery came from independent Solana RPC — the stored
+  // CoinGecko prose must not claim CoinGecko data on such a run.
+  const degraded = report.degraded_mode === true;
+  const discoveryStorage = degraded
+    ? "Independent Solana RPC observations (degraded mode — CoinGecko unavailable) — not stored"
+    : coingeckoNotStored;
+  const discoverySource = degraded
+    ? "Independent Solana RPC pool discovery"
+    : "CoinGecko's pool discovery";
 
   return [
     {
@@ -100,12 +110,17 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
       claim: `Mint presented as ${name}${symbol}`,
       classification: identity.confidence ?? "UNKNOWN",
       classificationVariant: "muted",
-      storage: coingeckoNotStored,
+      storage: discoveryStorage,
       stored: false,
       reportSection: "§1 Token identity",
       sectionAnchor: "overview",
       detail:
-        "The mint was presented as this token in CoinGecko metadata. Identity confidence is capped at MEDIUM: no creation signature was available, so originality cannot be verified from the available evidence. A matching name/symbol is not identity proof — the mint address is the token's identity.",
+        // M-07: the cap sentence is conditional on the record's own
+        // confidence — the engine can return HIGH, so "capped at
+        // MEDIUM" must not be hard-coded when the badge says
+        // otherwise. M-08: the source is the degraded-mode source
+        // when the check ran degraded.
+        `The mint was presented as this token in ${degraded ? "independent Solana RPC observations" : "CoinGecko metadata"}.${identity.confidence === "MEDIUM" ? " Identity confidence is capped at MEDIUM: no creation signature was available, so originality cannot be verified from the available evidence." : identity.confidence ? ` Identity confidence is ${identity.confidence}.` : ""} A matching name/symbol is not identity proof — the mint address is the token's identity.`,
       doesNotEstablish:
         "Does not establish that this mint is the original token or a copycat, and says nothing about a deployer, creator, or authority — all three are UNKNOWN.",
     },
@@ -114,11 +129,11 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
       claim: `${pools.length} pools identified`,
       classification: "OBSERVED",
       classificationVariant: "info",
-      storage: coingeckoNotStored,
+      storage: discoveryStorage,
       stored: false,
       reportSection: "§2 Pool overview",
       sectionAnchor: "liquidity",
-      detail: `CoinGecko's pool discovery returned ${pools.length} pools for this mint (${pools.filter((p) => p.is_base_side).length} base-side, ${pools.filter((p) => !p.is_base_side).length} quote-side). Discovery is provider-bounded: an incomplete search is not proof no other pools exist.`,
+      detail: `${discoverySource} returned ${pools.length} pools for this mint (${pools.filter((p) => p.is_base_side).length} base-side, ${pools.filter((p) => !p.is_base_side).length} quote-side). Discovery is provider-bounded: an incomplete search is not proof no other pools exist.`,
       doesNotEstablish:
         `Does not establish that no other pools exist. Venue and creation time were retrieved for the ${pools.length} discovered pools; liquidity figures were not retrieved for the identified-only pools.`,
     },
@@ -131,12 +146,12 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
           : "No pool selected for measurement",
       classification: measuredPool || selectedCandidate ? "OBSERVED" : "UNKNOWN",
       classificationVariant: measuredPool || selectedCandidate ? "info" : "muted",
-      storage: coingeckoNotStored,
+      storage: discoveryStorage,
       stored: false,
       reportSection: "§3 Market activity",
       sectionAnchor: "liquidity",
       detail: measuredPool
-        ? `A usable boundary-liquidity observation is joined to ${measuredPool.name ?? "an unnamed pool"} (${measuredPool.program ?? "unknown venue"}) by its exact address. Pool creation time is CoinGecko metadata; the liquidity classification applies only to the boundary measurement.`
+        ? `A usable boundary-liquidity observation is joined to ${measuredPool.name ?? "an unnamed pool"} (${measuredPool.program ?? "unknown venue"}) by its exact address. Pool creation time is ${degraded ? "Solana RPC" : "CoinGecko"} metadata; the liquidity classification applies only to the boundary measurement.`
         : selectedCandidate
           ? `CoinGecko selected ${selectedCandidate.name ?? "an unnamed pool"} (${selectedCandidate.program ?? "unknown venue"}) for a measurement attempt. ${selectedCandidateObservation?.error ? "The attempt returned an error." : selectedCandidateObservation?.classification === "UNAVAILABLE" ? "The observation is classified UNAVAILABLE." : "No usable classified boundary-liquidity figure was returned."} Selection is not proof of a successful measurement.`
           : "No pool was selected for a measurement attempt in this investigation.",

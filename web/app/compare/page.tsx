@@ -8,9 +8,10 @@ import { Skeleton } from "@/components/ui/skeleton";
  * The search params are runtime data, so they stay behind a
  * Suspense boundary (same pattern as the investigation route).
  * The view itself fetches the comparison from the backend contract
- * (POST /api/comparisons) and renders loading / partial / error
- * states; a slot that is not a completed investigation is a
- * plain-language message, never an empty table.
+ * (a stored record is reused when one exists for the pair, else
+ * POST /api/comparisons creates one) and renders loading / partial
+ * / error states; a slot that is not a completed investigation is
+ * a plain-language message, never an empty table.
  */
 async function CompareRouteInner({
   searchParams,

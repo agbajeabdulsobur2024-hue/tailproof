@@ -64,6 +64,7 @@ import type {
   Investigation,
   LiquidityObservation,
   MarketSummary,
+  StructuredFinding,
 } from "@/lib/types";
 import { isPlainLanguageSummary } from "@/lib/types";
 import {
@@ -71,6 +72,7 @@ import {
   formatGeneratedAt,
   formatInt,
   formatPct,
+  formatUnixSeconds,
   formatUsd,
   formatUtc,
   formatUtcShort,
@@ -78,6 +80,7 @@ import {
   jupiterTokenUrl,
   shortAddress,
   solscanAccountUrl,
+  solscanBlockUrl,
   solscanTxUrl,
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -281,6 +284,49 @@ function EvidenceAnchor({
   );
 }
 
+/** M-08: one evidence ref from an engine structured finding. A
+ *  bare pool address links to its Solscan account; anything else
+ *  (e.g. an "evidence … sha256 …" artifact ref) renders as plain
+ *  mono text — the ref is the engine's, never reworded. */
+function StructuredFindingRef({ text }: { text: string }) {
+  const isAddress = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(text);
+  if (!isAddress) {
+    return <span className="font-mono text-xs break-all">{text}</span>;
+  }
+  return (
+    <EvidenceAnchor href={solscanAccountUrl(text)}>
+      {shortAddress(text, 8, 8)}
+    </EvidenceAnchor>
+  );
+}
+
+/** M-08: the engine's own structured findings as Finding rows.
+ *  The label is the engine's classification; anything outside the
+ *  four known labels renders UNKNOWN rather than inventing a level.
+ *  The limitation rides on the body, since it qualifies the
+ *  finding. */
+function structuredFindingToRow(f: StructuredFinding): Finding {
+  const level: FindingLevel =
+    f.label === "VERIFIED" ||
+    f.label === "OBSERVED" ||
+    f.label === "INFERRED" ||
+    f.label === "UNKNOWN"
+      ? f.label
+      : "UNKNOWN";
+  return {
+    level,
+    title: f.subject ?? "Finding",
+    body: f.limitation ? `${f.text} Limitation: ${f.limitation}` : f.text,
+    evidence: (
+      <>
+        {f.evidence_refs.map((ref, i) => (
+          <StructuredFindingRef key={i} text={ref} />
+        ))}
+      </>
+    ),
+  };
+}
+
 /** One walk-checklist row: label + yes / no / unknown / count.
  *  Evidence-only detail: the walk is methodology behind the EXACT
  *  classification, shown in Evidence mode. */
@@ -390,6 +436,79 @@ function LiquidityObservationView({
               figure.
             </p>
           </div>
+          {/* M-09: the BEI on-chain locators (BEI-2026-12-04-01).
+              The boundary slot, block time, and vault addresses
+              were carried in the report for the UI to show and
+              link — and never shown. Shown in both modes, only
+              the fields the record carries; a missing locator is
+              omitted, never zero-filled. */}
+          {(obs.boundary_slot != null ||
+            obs.boundary_block_time != null ||
+            obs.sol_vault ||
+            obs.token_vault) && (
+            <div>
+              <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
+                On-chain locator
+              </p>
+              <dl className="mt-1 space-y-1 text-xs leading-relaxed text-fg-muted">
+                {obs.boundary_slot != null && (
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <dt className="shrink-0 text-fg-faint">Boundary slot</dt>
+                    <dd>
+                      <a
+                        href={solscanBlockUrl(obs.boundary_slot)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-mono text-accent underline-offset-4 hover:underline"
+                      >
+                        {formatInt(obs.boundary_slot)}
+                      </a>
+                    </dd>
+                  </div>
+                )}
+                {obs.boundary_block_time != null && (
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <dt className="shrink-0 text-fg-faint">Block time</dt>
+                    <dd className="font-mono">
+                      {formatUnixSeconds(obs.boundary_block_time)}
+                    </dd>
+                  </div>
+                )}
+                {obs.sol_vault && (
+                  <div className="flex flex-wrap items-center gap-x-2">
+                    <dt className="shrink-0 text-fg-faint">SOL vault</dt>
+                    <dd className="flex flex-wrap items-center gap-1">
+                      <a
+                        href={solscanAccountUrl(obs.sol_vault)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-mono text-accent break-all underline-offset-4 hover:underline"
+                      >
+                        {shortAddress(obs.sol_vault, 8, 8)}
+                      </a>
+                      <CopyButton value={obs.sol_vault} />
+                    </dd>
+                  </div>
+                )}
+                {obs.token_vault && (
+                  <div className="flex flex-wrap items-center gap-x-2">
+                    <dt className="shrink-0 text-fg-faint">Token vault</dt>
+                    <dd className="flex flex-wrap items-center gap-1">
+                      <a
+                        href={solscanAccountUrl(obs.token_vault)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-mono text-accent break-all underline-offset-4 hover:underline"
+                      >
+                        {shortAddress(obs.token_vault, 8, 8)}
+                      </a>
+                      <CopyButton value={obs.token_vault} />
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </div>
+          )}
           {mode === "verify" ? (
             <>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
@@ -998,7 +1117,12 @@ export function ReportView({
     findings.push({
       level: "VERIFIED",
       title: "Token identity (mint)",
-      body: `The mint address is the token's identity, with ${pools.filter((p) => p.is_base_side).length} base-side pool(s) returned by CoinGecko. Name/symbol matching is not identity proof; no creation signature was available, so confidence is at most MEDIUM.`,
+      // M-07: the cap sentence is conditional on the record's own
+      // confidence. The CoinGecko resolver path caps at MEDIUM in
+      // practice, but the engine can return HIGH — so the finding
+      // body must match the badge on the same page, never
+      // hard-code "at most MEDIUM".
+      body: `The mint address is the token's identity, with ${pools.filter((p) => p.is_base_side).length} base-side pool(s) returned by CoinGecko. Name/symbol matching is not identity proof${identity.confidence === "MEDIUM" ? "; no creation signature was available, so confidence is at most MEDIUM" : identity.confidence ? `; confidence is ${identity.confidence}` : ""}.`,
       evidence: (
         <>
           <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
@@ -1231,11 +1355,13 @@ export function ReportView({
             </Rowline>
           </dl>
           <p className="mt-3 text-xs leading-relaxed text-fg-faint">
-            Identity source: CoinGecko metadata (cached, checked{" "}
-            {formatGeneratedAt(generatedAt)}). A matching name/symbol
-            is not proof of identity. The token&apos;s identity is its
-            mint address; nothing here declares the token original or
-            authentic.
+            Identity source:{" "}
+            {report.degraded_mode
+              ? "independent Solana RPC (degraded mode — CoinGecko was unavailable for this check)"
+              : `CoinGecko metadata (cached, checked ${formatGeneratedAt(generatedAt)})`}
+            . A matching name/symbol is not proof of identity. The
+            token&apos;s identity is its mint address; nothing here
+            declares the token original or authentic.
           </p>
           {identity.confidence === "MEDIUM" && (
             <p className="mt-3 text-sm leading-relaxed text-fg-muted">
@@ -1264,13 +1390,54 @@ export function ReportView({
           </h3>
           <p className="text-sm leading-relaxed text-fg-muted">
             Where {identity.symbol ?? "this token"} trades (pool
-            discovery, CoinGecko), how much liquidity was measured in
-            the selected pool&apos;s boundary-liquidity measurement (verified on-chain, Route C), when a usable result exists, and
-            what trading was measured in that pool&apos;s first 24
-            hours (CoinGecko trade page). Signal A: INCONCLUSIVE — no
+            discovery,{" "}
+            {report.degraded_mode
+              ? "independent Solana RPC — degraded mode, CoinGecko unavailable"
+              : "CoinGecko"}
+            ), how much liquidity was measured in the selected
+            pool&apos;s boundary-liquidity measurement (verified
+            on-chain, Route C), when a usable result exists, and what
+            trading was measured in that pool&apos;s first 24 hours
+            (CoinGecko trade page). Signal A: INCONCLUSIVE — no
             validated outcome.
           </p>
         </div>
+
+        {/* M-08: degraded-mode notice and the record's own
+            attribution. Both come from the report JSON — the
+            notice only renders when the check actually ran
+            degraded, and the attribution is quoted verbatim
+            instead of the hard-coded CoinGecko prose used before
+            (which would still claim CoinGecko data on a
+            Solana-only run). */}
+        {report.degraded_mode && (
+          <div className="border border-warn/50 p-4">
+            <p className="text-sm font-medium text-warn">
+              Degraded mode — CoinGecko was unavailable for this check
+            </p>
+            <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+              Pools were discovered via independent Solana RPC, not
+              CoinGecko. Market figures are limited or missing; the
+              on-chain evidence is unaffected.
+            </p>
+          </div>
+        )}
+
+        {report.attribution && (
+          <div>
+            <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+              Attribution
+            </h3>
+            <p className="text-sm leading-relaxed text-fg-muted">
+              Market data:{" "}
+              {report.attribution.market_data ?? "Not recorded"}
+            </p>
+            <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+              On-chain evidence:{" "}
+              {report.attribution.on_chain_evidence ?? "None recorded"}
+            </p>
+          </div>
+        )}
 
         {investigation.classification ? (
           <div>
@@ -1332,6 +1499,33 @@ export function ReportView({
             the broader conclusion is true.
           </p>
         </div>
+
+        {/* M-08: the engine's own structured findings
+            (report.findings[]), as recorded in the stored report.
+            The numbered findings above are the same record
+            rendered with inline evidence links; these are the
+            engine's own list — label, subject, text, limitation —
+            shown as the engine wrote them. Absent on older records
+            whose report JSON predates structured findings. */}
+        {report.findings && report.findings.length > 0 && (
+          <div>
+            <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+              Findings — as recorded by the engine{" "}
+              <span className="font-normal text-fg-faint">
+                — the stored report&apos;s own list
+              </span>
+            </h3>
+            <ol>
+              {report.findings.map((f, i) => (
+                <FindingRow
+                  key={`${f.subject ?? "finding"}-${i}`}
+                  index={i + 1}
+                  {...structuredFindingToRow(f)}
+                />
+              ))}
+            </ol>
+          </div>
+        )}
 
         <PriceHistoryChart ohlcvStatus={market?.ohlcv_status ?? null} />
 
@@ -1396,14 +1590,17 @@ export function ReportView({
           summed across pools, and never presented as volume.
         </p>
         <p className="text-xs leading-relaxed text-fg-faint">
-          Sources, kept apart: pool discovery is CoinGecko (cached,
-          checked {formatGeneratedAt(generatedAt)}); the
-          boundary-liquidity measurement is independently verified
-          on-chain (E4). EXACT classifies only the boundary-liquidity
-          measurement — not the pool, not its creation time, not the
-          token. The {identifiedOnlyCount} identified-only pools are
-          named, not measured: their venue and creation time are shown
-          below; no liquidity figure was retrieved for them.
+          Sources, kept apart: pool discovery is{" "}
+          {report.degraded_mode
+            ? "independent Solana RPC (degraded mode — CoinGecko unavailable)"
+            : `CoinGecko (cached, checked ${formatGeneratedAt(generatedAt)})`}
+          ; the boundary-liquidity measurement is independently
+          verified on-chain (E4). EXACT classifies only the
+          boundary-liquidity measurement — not the pool, not its
+          creation time, not the token. The {identifiedOnlyCount}{" "}
+          identified-only pools are named, not measured: their venue
+          and creation time are shown below; no liquidity figure was
+          retrieved for them.
         </p>
 
         <LiquidityPointChart

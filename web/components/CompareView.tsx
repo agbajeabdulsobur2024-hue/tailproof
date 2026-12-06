@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   createComparison,
+  fetchComparison,
   fetchInvestigation,
   isStoreUnavailableError,
   listComparisons,
@@ -52,9 +53,12 @@ import { cn } from "@/lib/utils";
  * States: loading (slots resolving), partial (one slot stale or
  * incomplete — shown, labelled), error (a slot is not a completed
  * investigation — plain-language message, no empty table), and
- * comparison-unavailable (the POST /api/comparisons endpoint
- * itself 404s until the Tier 1 backend merges — a labelled state,
- * never a crash and never a fabricated comparison).
+ * comparison-unavailable (the comparison service itself cannot be
+ * reached — a labelled state, never a crash and never a fabricated
+ * comparison). A stored comparison for the same pair is reused
+ * (M-03): the view checks the stored list first and only POSTs a
+ * new record when no record for this pair exists, so re-opening
+ * the same deep link does not write a duplicate record per visit.
  * Mobile: stacked field cards, one field per card. No page-level
  * horizontal overflow (the same grid markup becomes a single
  * column below lg).
@@ -601,10 +605,14 @@ export default function CompareView({
   // The fetch itself. The slots are validated FIRST (API_CONTRACT
   // §4: unknown id → 404, running/failed/no-report → 400), so each
   // of those states gets its own plain-language message. Only then
-  // is the comparison created — so a createComparison failure after
-  // two completed slots is the comparison endpoint itself being
-  // unavailable (404 until the Tier 1 backend merges), not an
-  // unknown or unfinished slot.
+  // is a comparison obtained: a stored record for the same pair is
+  // reused (M-03 — list, then fetch the stored record by id), and
+  // a new record is POSTed only when no record for this pair
+  // exists. Re-opening the same /compare?a=&b= link must not write
+  // a duplicate comparison record per visit. A failed list lookup
+  // falls through to the POST — the create path's own error state
+  // then reports it, rather than a lookup failure masking a
+  // working comparison endpoint.
   const runComparison = useCallback(
     async (a: string, b: string) => {
       setLoading(true);
@@ -646,7 +654,23 @@ export default function CompareView({
           });
           return;
         }
-        const record = await createComparison(a, b);
+        // Reuse: same pair in the same slot order. A swapped pair
+        // is a different record (its A/B columns swap), so it is
+        // not a match — only the exact pair reuses.
+        let record: Comparison | null = null;
+        try {
+          const stored = await listComparisons(100);
+          const match = stored.find(
+            (c) =>
+              c.slot_a_investigation_id === a &&
+              c.slot_b_investigation_id === b,
+          );
+          if (match) record = await fetchComparison(match.comparison_id);
+        } catch {
+          // Lookup failed: fall through to the create path below.
+          record = null;
+        }
+        if (!record) record = await createComparison(a, b);
         setComparison(record);
         setInvA(ra);
         setInvB(rb);
@@ -660,7 +684,7 @@ export default function CompareView({
           setError({
             title: "Comparison isn't available right now",
             message:
-              "The comparison service couldn't be reached — it answers 404 until the comparison endpoint lands in this deployment. Nothing was compared and no figures were invented. Try again later, or open the two reports directly.",
+              "The comparison service couldn't be reached. Nothing was compared and no figures were invented. Try again later, or open the two reports directly.",
           });
         }
       } finally {

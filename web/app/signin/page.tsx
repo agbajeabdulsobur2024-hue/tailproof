@@ -73,7 +73,11 @@ function SignInContent({ authParam }: { authParam: string | null }) {
   useEffect(() => {
     let cancelled = false;
     async function run() {
-      const { available, checked } = await checkLoginAvailable();
+      // M-10: pass the stored session id so the availability probe
+      // reuses it instead of minting an orphan server session.
+      const sessionId = getAuthSessionId() ?? readAssistantSessionId();
+      const { available, checked } =
+        await checkLoginAvailable(sessionId);
       if (cancelled) return;
       setState(!checked ? "unknown" : available ? "available" : "unavailable");
       if (authParam === "linked") {

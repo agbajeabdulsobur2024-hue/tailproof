@@ -446,11 +446,17 @@ function MeasuredBar({
 
 /** Venue-distribution bars: counts of identified pools per venue.
  *  Grey fills count identified pools; the amber tag marks the venue
- *  holding the measured pool. */
+ *  holding the measured pool — the one pool whose matching
+ *  observation carries a usable figure (the PoolComparisonChart
+ *  rule: a measurable candidate is not itself a successful
+ *  measurement). `measuredAddress` is null when no pool was
+ *  measured, and no venue is badged then. */
 function VenueDistributionBars({
   pools,
+  measuredAddress,
 }: {
   pools: DiscoveredPool[];
+  measuredAddress: string | null;
 }) {
   const groups = groupByProgram(pools);
   const max = Math.max(1, ...groups.map((g) => g.list.length));
@@ -465,9 +471,9 @@ function VenueDistributionBars({
       </p>
       <ul className="space-y-2">
         {groups.map((g) => {
-          const measuredHere = g.list.filter(
-            (p) => p.measurable_candidate,
-          ).length;
+          const holdsMeasured =
+            measuredAddress !== null &&
+            g.list.some((p) => p.address === measuredAddress);
           return (
             <li
               key={g.program}
@@ -478,12 +484,10 @@ function VenueDistributionBars({
                   {programLabel(g.program)}
                 </strong>{" "}
                 · {g.list.length} pool{g.list.length === 1 ? "" : "s"}
-                {measuredHere > 0 ? (
+                {holdsMeasured ? (
                   <>
                     {" "}
-                    <Badge variant="accent">
-                      {measuredHere} MEASURED
-                    </Badge>
+                    <Badge variant="accent">MEASURED</Badge>
                   </>
                 ) : null}
               </span>
@@ -556,10 +560,23 @@ function longestEmptyRun(
 }
 
 /** Pool-discovery timeline: one dot per pool, placed on its
- *  creation date, stacked per day. Amber dot = the measured pool.
- *  The longest gap with no new pools is stated, computed from the
- *  data — never hardcoded. */
-function PoolDiscoveryTimeline({ pools }: { pools: DiscoveredPool[] }) {
+ *  creation date, stacked per day. Amber dot = the measured pool
+ *  only — the one pool whose matching observation carries a usable
+ *  figure. Every other dot is grey: a measurable candidate is not
+ *  itself a successful measurement, so candidate dots are never
+ *  coloured amber. `measuredAddress` is null when no pool was
+ *  measured; the caption then says so instead of naming a
+ *  measured pool. The longest gap with no new pools is stated,
+ *  computed from the data — never hardcoded. */
+function PoolDiscoveryTimeline({
+  pools,
+  measuredAddress,
+  measuredCreatedAt,
+}: {
+  pools: DiscoveredPool[];
+  measuredAddress: string | null;
+  measuredCreatedAt: string | null;
+}) {
   const dated = pools
     .map((p) => ({
       pool: p,
@@ -636,7 +653,8 @@ function PoolDiscoveryTimeline({ pools }: { pools: DiscoveredPool[] }) {
                   cy={104 - i * 12}
                   r="5"
                   className={
-                    p.measurable_candidate
+                    measuredAddress !== null &&
+                    p.address === measuredAddress
                       ? "fill-seg-measured"
                       : "fill-seg-identified"
                   }
@@ -688,10 +706,12 @@ function PoolDiscoveryTimeline({ pools }: { pools: DiscoveredPool[] }) {
         ) : null}
       </svg>
       <p className="mt-1 text-xs leading-relaxed text-fg-muted">
-        Each dot is one pool, placed on its creation date. Amber dot:
-        the measured pool (created {fmtDay(min)}). New pools by day:{" "}
-        {counts} — {dated.length} in total, across {days.length} days
-        with new pools.
+        Each dot is one pool, placed on its creation date.{" "}
+        {measuredAddress !== null
+          ? `Amber dot: the measured pool${measuredCreatedAt && Number.isFinite(Date.parse(measuredCreatedAt)) ? ` (created ${fmtDay(Date.parse(measuredCreatedAt))})` : ""}. `
+          : "No pool was measured in this investigation — every dot is an identified-only pool. "}
+        New pools by day: {counts} — {dated.length} in total, across{" "}
+        {days.length} days with new pools.
         {undated > 0
           ? ` ${undated} pool${undated === 1 ? "" : "s"} have no retrieved creation date and are not on the timeline.`
           : ""}
@@ -811,9 +831,22 @@ export function PoolComparisonChart({
           </div>
         ) : null}
 
-        <VenueDistributionBars pools={pools} />
+        <VenueDistributionBars
+          pools={pools}
+          measuredAddress={
+            hasUsableMeasurement ? (measured?.address ?? null) : null
+          }
+        />
 
-        <PoolDiscoveryTimeline pools={pools} />
+        <PoolDiscoveryTimeline
+          pools={pools}
+          measuredAddress={
+            hasUsableMeasurement ? (measured?.address ?? null) : null
+          }
+          measuredCreatedAt={
+            hasUsableMeasurement ? (measured?.pool_created_at ?? null) : null
+          }
+        />
 
         {/* The 16 identified-only pools, grouped by venue. Venue and
             creation time were retrieved for each; no liquidity figure
