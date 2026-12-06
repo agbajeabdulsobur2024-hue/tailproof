@@ -42,6 +42,10 @@ _SYMBOL_STOPWORDS = frozenset({
     "TOKEN", "SOLANA", "THIS", "THAT", "WHAT", "WHEN", "WHY", "HOW",
     "THE", "AND", "FOR", "WITH", "FROM", "ABOUT", "WHICH", "YOUR",
     "MINT", "POOL", "MARKET", "PRICE", "RISK", "LIQUIDITY",
+    # D-A4 (6 Dec 2026): "find"/"found" after "investigation"
+    # ("What did the investigation find?") are ordinary verbs,
+    # never tickers.
+    "FIND", "FOUND",
 })
 
 
@@ -223,6 +227,20 @@ def extract_ambiguous_symbol(text: str) -> str | None:
     cannot resolve reliably. Ordinary words are excluded via the
     stopword list; a symbol is only reported when the request is
     plausibly an investigation request.
+
+    D-A4 (6 Dec 2026): the bare-symbol pattern is
+    case-insensitive, so an ordinary lowercase word after
+    "investigation" — "find" in "What did the investigation
+    find?" — was reported as the symbol "FIND". That is fixed
+    by the stopwords (FIND/FOUND are ordinary verbs, never
+    tickers), NOT by requiring the candidate to be uppercase:
+    D-A4-R1 showed an uppercase requirement breaks the
+    assistant's §3 gate, which reuses this function as its
+    new-token detector — a lowercase "investigate bonk" would
+    then be answered from the old token's report instead of
+    demanding the mint. Symbol detection stays case-insensitive
+    (a lowercase ticker is still a ticker); only the stopwords
+    exclude ordinary words.
     """
     text = text or ""
     match = _SYMBOL_RE.search(text)
