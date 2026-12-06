@@ -76,16 +76,19 @@ _INVESTIGATE_VERB_RE = re.compile(
 
 
 def _session_owner(session: dict) -> str:
-    """Opaque owner for assistant tasks: the session id.
+    """Owner for assistant tasks created in a session (G55-B).
 
-    Assistant sessions are anonymous (no auth on this product
-    surface yet — decision 6 governs the public API/MCP); the
-    session id is the ownership scope, so one session's tasks
-    are never another session's. Cross-interface continuity for
-    the same *authorized* user is the tenant id on the public
-    surface (``backend/public_api.py``).
+    An authenticated session (``tenant_id`` set by the OIDC
+    login callback, or by a Telegram link sync) resolves to the
+    tenant, so web, Telegram, API and MCP share the same
+    ownership model for that user — the same tenant's tasks are
+    visible and continuable from every interface. An anonymous
+    session keeps ``session:{session_id}``; the fallback is
+    preserved, never removed. See ``backend/identity.py``.
     """
-    return f"session:{session.get('session_id') or 'unknown'}"
+    from backend.identity import resolve_session_owner
+
+    return resolve_session_owner(session)
 
 
 def _task_for_session(store, session: dict) -> dict | None:

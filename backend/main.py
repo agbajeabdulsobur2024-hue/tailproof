@@ -105,12 +105,14 @@ from __future__ import annotations
 
 import json
 import logging
+import secrets
 import threading
 import time
 import uuid
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from backend import __version__
@@ -125,10 +127,15 @@ from backend.auth import (
 )
 from backend.circuit_breaker import check_coingecko_budget
 from backend.investigation_starter import make_investigation_starter
+from backend.identity import (
+    LINK_CODE_TTL_S,
+    issue_telegram_link_code,
+)
 from backend.monitor_service import (
     EngineObservationCollector,
     MonitorService,
 )
+from backend.oidc import OidcClient, OidcError, oidc_tenant_id
 from backend.public_api import (
     PublicError,
     PublicServices,
@@ -275,6 +282,10 @@ class SubscriptionCreateRequest(BaseModel):
     cooldown_seconds: int | None = None
     notify_channels: dict | None = None
     expires_at: str | None = None
+
+
+class LogoutRequest(BaseModel):
+    session_id: str | None = None
 
 
 # -- app factory ------------------------------------------------------------
@@ -469,6 +480,7 @@ def create_app(
     monitor_service=None,
     public_services=None,
     deployment_info: dict | None = None,
+    oidc_client=None,
 ) -> FastAPI:
     """Build the app. ``store`` / ``engine_runner`` are injectable for tests.
 
@@ -654,10 +666,21 @@ def create_app(
     agent_runtime = agent_runtime or build_runtime(
         task_service, store, _agent_start
     )
+    # G55-A: this MonitorService is CRUD-only (subscription
+    # create/list/get/pause/resume/cancel + event/observation
+    # reads for the public routes). It deliberately has NO
+    # runtime attached and never runs the observation loop — the
+    # single shared monitoring worker (backend/monitor_worker.py)
+    # owns run_due / run_next_observation / process_pending_follow_ups
+    # and is the only place the runtime is attached to a monitor
+    # service. The collector stays: subscription creation still
+    # needs a baseline observation through the budget-gated
+    # starter. An event detected by the worker is investigated
+    # there; an event left awaiting_investigation is picked up
+    # by the worker's process_pending_follow_ups.
     monitor_service = monitor_service or MonitorService(
         store, task_service,
         collector=EngineObservationCollector(_monitor_start, store),
-        runtime=agent_runtime,
     )
     public_services = public_services or PublicServices(
         store=store,
@@ -686,6 +709,34 @@ def create_app(
     app.state.monitor_service = monitor_service
     app.state.public_services = public_services
     app.state.authenticator = authenticator
+    # G55-B: injectable OIDC client (tests inject a client over a
+    # mocked provider); None means "build lazily from config on
+    # first login" — discovery is fetched once and cached.
+    app.state.oidc_client = oidc_client
+
+    def _oidc_client():
+        """The OIDC client for this app, or None when login is
+        not configured. Discovery is fetched once per process."""
+        client = app.state.oidc_client
+        if client is not None:
+            return client
+        if not config.oidc_configured:
+            return None
+        try:
+            client = OidcClient.discover(
+                config.oidc_issuer,
+                client_id=config.oidc_client_id,
+                client_secret=config.oidc_client_secret,
+                redirect_uri=config.oidc_redirect_uri,
+            )
+        except OidcError as exc:
+            logger.warning(json.dumps({
+                "event": "oidc_discovery_failed",
+                "error": str(exc),
+            }))
+            return None
+        app.state.oidc_client = client
+        return client
 
     # -- endpoints ----------------------------------------------------------
 
@@ -1293,6 +1344,189 @@ def create_app(
                 "tenant, with its related follow-up investigation."
             ),
         })
+
+    # -- unified identity (G55-B, FD-2026-12-05-01) ----------------------
+    # Web login through standard OIDC (Auth0 selected; the tenant
+    # and application configuration is deliberately deferred, so
+    # login is denied while OIDC is unconfigured) and Telegram
+    # account linking via short-lived HMAC codes. A logged-in web
+    # session carries tenant_id, so its assistant tasks are owned
+    # by the tenant — the same ownership model as API/MCP for
+    # that user. These routes are NOT part of the gated public
+    # surface: login/logout/me are anonymous web endpoints (the
+    # session id is the lookup key, as on POST /api/assistant),
+    # while issuing a link code requires the authenticated public
+    # principal, exactly like every other public operation.
+
+    @app.get("/api/auth/login")
+    def auth_login(request: Request, session_id: str | None = None):
+        client = _oidc_client()
+        if client is None:
+            raise HTTPException(
+                status_code=503,
+                detail="OIDC login is not configured on this deployment",
+            )
+        try:
+            if session_id:
+                session = store.get_session(session_id)
+            else:
+                session = None
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        if session is None:
+            session = new_session()
+        # state binds the callback to this session; nonce binds
+        # the ID token to this login; the PKCE verifier stays
+        # server-side on the session record, never in a cookie.
+        state = f"{session['session_id']}.{secrets.token_hex(16)}"
+        nonce = secrets.token_hex(16)
+        try:
+            url, verifier = client.authorization_url(state, nonce)
+        except OidcError as exc:
+            raise HTTPException(status_code=503, detail=str(exc))
+        session["oidc_state"] = state
+        session["oidc_nonce"] = nonce
+        session["oidc_code_verifier"] = verifier
+        try:
+            store.save_session(session)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return RedirectResponse(url, status_code=302)
+
+    @app.get("/api/auth/callback")
+    def auth_callback(
+        request: Request, code: str | None = None,
+        state: str | None = None,
+    ):
+        # Every failure lands on the frontend with a generic flag:
+        # no token, code or provider detail ever leaks into the
+        # redirect URL; the detail is logged server-side.
+        def _fail(reason: str):
+            logger.warning(json.dumps({
+                "event": "oidc_callback_failed",
+                "reason": reason,
+            }))
+            return RedirectResponse(
+                config.frontend_origin + "?auth=error", status_code=302,
+            )
+
+        client = _oidc_client()
+        if client is None:
+            return _fail("oidc_not_configured")
+        if not code or not state or "." not in state:
+            return _fail("missing_code_or_state")
+        session_id = state.split(".", 1)[0]
+        try:
+            session = store.get_session(session_id)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        if session is None or session.get("oidc_state") != state:
+            return _fail("state_mismatch")
+        try:
+            tokens = client.exchange_code(
+                code, session.get("oidc_code_verifier") or "",
+            )
+            claims = client.validate_id_token(
+                tokens["id_token"],
+                nonce=session.get("oidc_nonce"),
+            )
+        except (OidcError, KeyError) as exc:
+            return _fail(f"token_validation_failed: {exc}")
+        tenant_id = oidc_tenant_id(client.config.issuer, claims["sub"])
+        session["tenant_id"] = tenant_id
+        for key in (
+            "oidc_state", "oidc_nonce", "oidc_code_verifier",
+        ):
+            session.pop(key, None)
+        try:
+            store.save_session(session)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        logger.info(json.dumps({
+            "event": "oidc_login",
+            "tenant_id": tenant_id,
+            "session_id": session["session_id"],
+        }))
+        return RedirectResponse(
+            config.frontend_origin + "?auth=linked", status_code=302,
+        )
+
+    @app.get("/api/auth/me")
+    def auth_me(session_id: str | None = None):
+        try:
+            session = (
+                store.get_session(session_id) if session_id else None
+            )
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        if session is None:
+            return envelope({
+                "authenticated": False,
+                "tenant_id": None,
+                "session_id": session_id,
+            }, {"coverage": "No session is logged in."})
+        tenant_id = session.get("tenant_id")
+        return envelope({
+            "authenticated": bool(tenant_id),
+            "tenant_id": tenant_id,
+            "session_id": session["session_id"],
+        }, {"coverage": (
+            "The session's login state; an authenticated session "
+            "resolves to its tenant on every interface."
+        )})
+
+    @app.post("/api/auth/logout")
+    def auth_logout(body: LogoutRequest):
+        try:
+            session = (
+                store.get_session(body.session_id)
+                if body.session_id else None
+            )
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        if session is None:
+            session = new_session()
+        session.pop("tenant_id", None)
+        for key in (
+            "oidc_state", "oidc_nonce", "oidc_code_verifier",
+        ):
+            session.pop(key, None)
+        try:
+            store.save_session(session)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope({
+            "authenticated": False,
+            "tenant_id": None,
+            "session_id": session["session_id"],
+        }, {"coverage": "The session is anonymous again."})
+
+    @app.post("/api/identity/telegram-link", status_code=201)
+    def issue_telegram_link(request: Request):
+        principal = _public_principal(request)
+        if not config.telegram_linking_configured:
+            raise HTTPException(
+                status_code=503,
+                detail="Telegram linking is not configured on this deployment",
+            )
+        try:
+            public_services.rate_limiter.check(
+                principal.tenant_id, "telegram_link",
+            )
+        except AuthError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        code = issue_telegram_link_code(
+            principal.tenant_id, config.telegram_link_secret,
+        )
+        return envelope({
+            "code": code,
+            "expires_in_s": LINK_CODE_TTL_S,
+            "tenant_id": principal.tenant_id,
+        }, {"coverage": (
+            "A short-lived code for /link in a private Telegram "
+            "chat. The code expires after 10 minutes; send it only "
+            "to the bot, never to a group or channel."
+        )})
 
     # -- comparisons (Phase E Tier 1, compare-design §§4–5) ------------
     # Stored-report comparison only: zero CoinGecko calls, zero

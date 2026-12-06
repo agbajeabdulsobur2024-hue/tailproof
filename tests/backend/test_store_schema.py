@@ -46,6 +46,8 @@ EXPECTED_TABLES = {
     "tailproof_monitor_observations",
     "tailproof_monitor_events",
     "tailproof_monitor_notifications",
+    # G55-B identity (5 Dec 2026): Telegram chat -> tenant links.
+    "tailproof_identity_links",
 }
 
 EXPECTED_COLUMNS = ("id", "data", "created_at", "updated_at")

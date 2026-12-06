@@ -473,6 +473,19 @@ class Store(Protocol):
     def list_monitor_notifications(
         self, subscription_id: str | None, limit: int = 20,
     ) -> list[dict]: ...
+    # -- G55-B identity links (chat_id -> tenant_id) ----------------------
+    # One link per chat (keyed by chat id): a re-link replaces the
+    # previous binding. The link table is the durable binding
+    # behind resolve_telegram_owner; the session's tenant_id is
+    # the same binding cached on the chat's session record.
+    def save_identity_link(self, record: dict) -> dict: ...
+    def get_identity_link_by_chat(
+        self, chat_id: int,
+    ) -> dict | None: ...
+    def delete_identity_link(self, chat_id: int) -> bool: ...
+    def list_identity_links(
+        self, tenant_id: str | None = None, limit: int = 100,
+    ) -> list[dict]: ...
     # -- WS5 claim-by-id (kind-filtered worker claim) --------------------
     def claim_task(
         self, task_id: str, worker_id: str, lease_seconds: int,
@@ -504,6 +517,8 @@ class MemoryStore:
         self._monitor_observations: dict[str, dict] = {}
         self._monitor_events: dict[str, dict] = {}
         self._monitor_notifications: dict[str, dict] = {}
+        # G55-B identity links, keyed by chat id.
+        self._identity_links: dict[int, dict] = {}
 
     def save_investigation(self, record: dict) -> dict:
         record = dict(record)
@@ -1198,6 +1213,39 @@ class MemoryStore:
             rows.sort(key=lambda r: r.get("created_at", ""), reverse=True)
             return [dict(r) for r in rows[:limit]]
 
+    # -- G55-B identity links ---------------------------------------------
+    # One link per chat, keyed by chat id (not link id): a re-link
+    # replaces the previous binding for that chat.
+
+    def save_identity_link(self, record: dict) -> dict:
+        record = dict(record)
+        record["updated_at"] = _now_iso()
+        with self._lock:
+            self._identity_links[int(record["chat_id"])] = record
+            return dict(record)
+
+    def get_identity_link_by_chat(
+        self, chat_id: int,
+    ) -> dict | None:
+        with self._lock:
+            record = self._identity_links.get(int(chat_id))
+            return dict(record) if record is not None else None
+
+    def delete_identity_link(self, chat_id: int) -> bool:
+        with self._lock:
+            return self._identity_links.pop(int(chat_id), None) is not None
+
+    def list_identity_links(
+        self, tenant_id: str | None = None, limit: int = 100,
+    ) -> list[dict]:
+        with self._lock:
+            rows = [
+                r for r in self._identity_links.values()
+                if tenant_id is None or r.get("tenant_id") == tenant_id
+            ]
+            rows.sort(key=lambda r: r.get("created_at", ""), reverse=True)
+            return [dict(r) for r in rows[:limit]]
+
     def claim_task(
         self, task_id: str, worker_id: str, lease_seconds: int,
         *, now: str | None = None,
@@ -1344,6 +1392,12 @@ CREATE TABLE IF NOT EXISTS tailproof_monitor_notifications (
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tailproof_identity_links (
+    id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
 """
 
 
@@ -1442,6 +1496,17 @@ class PostgresStore:
     def _upsert(self, table: str, record_id: str, record: dict) -> dict:
         record = dict(record)
         record["updated_at"] = _now_iso()
+        # G55-A fix (latent WS5 defect, found by the G55-A live
+        # test): observations from extract_observation and events
+        # from detect_events carry observed_at / detected_at but
+        # no created_at, so the first real threshold crossing
+        # crashed on Postgres (KeyError) while MemoryStore —
+        # which never reads created_at — passed. The store owns
+        # the row timestamps (it already overwrites updated_at
+        # here), so a missing created_at defaults to the row's
+        # write time instead of failing the save. Records that
+        # carry created_at are untouched.
+        record.setdefault("created_at", record["updated_at"])
         payload = json.dumps(record)
         conn = self._connect()
         try:
@@ -2594,6 +2659,72 @@ class PostgresStore:
                         " WHERE data->>'subscription_id' = %s"
                         " ORDER BY created_at DESC LIMIT %s",
                         (subscription_id, limit),
+                    )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return [self._decode(row[0]) for row in rows]
+
+    # -- G55-B identity links (Postgres) ----------------------------------
+    # One link per chat, keyed by chat id: the row id IS the chat
+    # id, so a re-link upserts over the previous binding.
+
+    def save_identity_link(self, record: dict) -> dict:
+        return self._upsert(
+            "tailproof_identity_links", str(int(record["chat_id"])), record
+        )
+
+    def get_identity_link_by_chat(
+        self, chat_id: int,
+    ) -> dict | None:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_identity_links"
+                    " WHERE id = %s",
+                    (str(int(chat_id)),),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._decode(row[0]) if row else None
+
+    def delete_identity_link(self, chat_id: int) -> bool:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM tailproof_identity_links WHERE id = %s",
+                    (str(int(chat_id)),),
+                )
+                deleted = cur.rowcount > 0
+            conn.commit()
+        finally:
+            conn.close()
+        return deleted
+
+    def list_identity_links(
+        self, tenant_id: str | None = None, limit: int = 100,
+    ) -> list[dict]:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                if tenant_id is None:
+                    cur.execute(
+                        "SELECT data FROM tailproof_identity_links"
+                        " ORDER BY created_at DESC LIMIT %s",
+                        (limit,),
+                    )
+                else:
+                    cur.execute(
+                        "SELECT data FROM tailproof_identity_links"
+                        " WHERE data->>'tenant_id' = %s"
+                        " ORDER BY created_at DESC LIMIT %s",
+                        (tenant_id, limit),
                     )
                 rows = cur.fetchall()
         finally:

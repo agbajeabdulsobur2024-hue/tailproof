@@ -17,6 +17,12 @@ are never logged or printed) and ``TAILPROOF_PUBLIC_API_ENABLED``
 (``1`` enables the authenticated public API/MCP surface; default
 off — the surface stays denied until the founder approves the
 authentication provider AND enables it).
+``TAILPROOF_OIDC_ISSUER`` / ``TAILPROOF_OIDC_CLIENT_ID`` /
+``TAILPROOF_OIDC_CLIENT_SECRET`` / ``TAILPROOF_OIDC_REDIRECT_URI``
+(G55-B: standard OIDC login — Auth0 selected, FD-2026-12-05-01;
+all optional; login is denied while any is unset) and
+``TAILPROOF_LINK_SECRET`` (G55-B: HMAC secret for Telegram link
+codes; linking is disabled while unset — deny by default).
 
 Production guard (D-30): when ``TAILPROOF_ENV=production``,
 ``DATABASE_URL`` is mandatory and the store is verified against
@@ -80,6 +86,30 @@ class BackendConfig:
     # a configured key alone never exposes anything.
     api_keys: dict = field(default_factory=dict, repr=False)
     public_api_enabled: bool = False
+    # G55-B unified identity (FD-2026-12-05-01: Auth0 selected,
+    # standard OIDC foundation). All optional: web login and
+    # Telegram linking are denied while their configuration is
+    # absent — an unconfigured provider never opens anything.
+    # Secrets are held in memory only, never logged or printed.
+    oidc_issuer: str = ""
+    oidc_client_id: str = ""
+    oidc_client_secret: str = field(default="", repr=False)
+    oidc_redirect_uri: str = ""
+    telegram_link_secret: str = field(default="", repr=False)
+
+    @property
+    def oidc_configured(self) -> bool:
+        """True when every OIDC login setting is present."""
+        return bool(
+            self.oidc_issuer
+            and self.oidc_client_id
+            and self.oidc_redirect_uri
+        )
+
+    @property
+    def telegram_linking_configured(self) -> bool:
+        """True when Telegram link codes can be issued/verified."""
+        return bool(self.telegram_link_secret)
 
     @property
     def require_postgres(self) -> bool:
@@ -130,6 +160,17 @@ def load_backend_config() -> BackendConfig:
         public_api_enabled=os.environ.get(
             "TAILPROOF_PUBLIC_API_ENABLED"
         ) == "1",
+        oidc_issuer=os.environ.get("TAILPROOF_OIDC_ISSUER", ""),
+        oidc_client_id=os.environ.get("TAILPROOF_OIDC_CLIENT_ID", ""),
+        oidc_client_secret=os.environ.get(
+            "TAILPROOF_OIDC_CLIENT_SECRET", ""
+        ),
+        oidc_redirect_uri=os.environ.get(
+            "TAILPROOF_OIDC_REDIRECT_URI", ""
+        ),
+        telegram_link_secret=os.environ.get(
+            "TAILPROOF_LINK_SECRET", ""
+        ),
     )
 
 
