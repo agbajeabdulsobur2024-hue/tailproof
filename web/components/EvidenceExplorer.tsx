@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { ExternalLink, FileSearch } from "lucide-react";
 import { CopyButton } from "@/components/CopyButton";
 import type { EvidenceEntry, LiquidityObservation } from "@/lib/types";
@@ -81,6 +82,16 @@ export function EvidenceExplorer({
 
   return (
     <div className="space-y-8">
+      <p className="text-xs leading-relaxed text-fg-faint">
+        Evidence from this investigation only: {entries.length} stored
+        file{entries.length === 1 ? "" : "s"},{" "}
+        {boundaryTxs.length} boundary transaction
+        {boundaryTxs.length === 1 ? "" : "s"} on{" "}
+        {pools.length} measured pool{pools.length === 1 ? "" : "s"}.
+        Pools that were only identified have no evidence here —
+        nothing was retrieved for them — and coverage beyond the
+        measured pool is not represented in this index.
+      </p>
       <section aria-label="On-chain references">
         <h3 className="mb-3 border-b border-line pb-2 text-sm font-semibold tracking-tight text-fg">
           On-chain references
@@ -90,8 +101,8 @@ export function EvidenceExplorer({
             No on-chain transaction evidence was produced for this
             investigation.
           </p>
-        ) : (
-          <ul className="divide-y divide-line border-y border-line">
+        ) : null}
+        <ul className="divide-y divide-line border-y border-line">
             {boundaryTxs.map((o) => (
               <li key={o.pool} className="py-3">
                 <p className="text-xs text-fg-faint">
@@ -99,6 +110,14 @@ export function EvidenceExplorer({
                   <span className="font-mono text-fg-muted">
                     {shortAddress(o.pool, 8, 6)}
                   </span>
+                  {o.classification ? (
+                    <span className="font-mono text-fg-muted">
+                      {" "}· measurement {o.classification}
+                      {o.classification_version
+                        ? `, rules ${o.classification_version}`
+                        : ""}
+                    </span>
+                  ) : null}
                 </p>
                 <p className="mt-1 flex flex-wrap items-center gap-1 font-mono text-xs break-all">
                   <a
@@ -156,7 +175,6 @@ export function EvidenceExplorer({
               </p>
             </li>
           </ul>
-        )}
       </section>
 
       <section aria-label="Stored evidence files">
@@ -181,6 +199,17 @@ export function EvidenceExplorer({
           Display truncates SHA-256 hashes; the full value is available
           via copy or “Show full”. Hashes are shown as received — a hash
           on its own does not prove the file.
+        </p>
+        <p className="mt-3 text-sm">
+          <Link
+            href="/evidence"
+            className="text-accent underline-offset-4 hover:underline"
+          >
+            Search all evidence →
+          </Link>{" "}
+          <span className="text-xs text-fg-faint">
+            Search stored evidence across every investigation.
+          </span>
         </p>
       </section>
     </div>

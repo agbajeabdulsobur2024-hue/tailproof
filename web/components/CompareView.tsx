@@ -10,10 +10,12 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   createComparison,
+  fetchComparison,
   fetchInvestigation,
   isStoreUnavailableError,
   listComparisons,
 } from "@/lib/api";
+import { setCurrentInvestigationId } from "@/lib/persistence";
 import {
   formatBoundaryLiquidity,
   formatUsd,
@@ -51,9 +53,12 @@ import { cn } from "@/lib/utils";
  * States: loading (slots resolving), partial (one slot stale or
  * incomplete — shown, labelled), error (a slot is not a completed
  * investigation — plain-language message, no empty table), and
- * comparison-unavailable (the POST /api/comparisons endpoint
- * itself 404s until the Tier 1 backend merges — a labelled state,
- * never a crash and never a fabricated comparison).
+ * comparison-unavailable (the comparison service itself cannot be
+ * reached — a labelled state, never a crash and never a fabricated
+ * comparison). A stored comparison for the same pair is reused
+ * (M-03): the view checks the stored list first and only POSTs a
+ * new record when no record for this pair exists, so re-opening
+ * the same deep link does not write a duplicate record per visit.
  * Mobile: stacked field cards, one field per card. No page-level
  * horizontal overflow (the same grid markup becomes a single
  * column below lg).
@@ -204,6 +209,48 @@ function differenceText(row: ComparisonFieldRow): string | null {
   return null;
 }
 
+/**
+ * Honest local bars: only the fields that are plain quantities get
+ * one, and only when BOTH slots have a real numeric value. The bar
+ * is local to this comparison — each side's width is its share of
+ * the larger of the two — never a score, never a ranking, and a
+ * missing value renders "Unknown" with no bar, never zero.
+ */
+const BAR_FIELDS = new Set([
+  "pools.discovered_count",
+  "market.trade_count",
+  "market.volume_24h_usd",
+  "liquidity.value_usd",
+]);
+
+function parseNumeric(value: string | number | null): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Small side-by-side bar for one value cell. */
+function ValueBar({
+  value,
+  max,
+  label,
+}: {
+  value: number;
+  max: number;
+  label: string;
+}) {
+  const width = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
+  return (
+    <div
+      className="mt-2 h-1.5 w-full bg-fg/10"
+      role="img"
+      aria-label={label}
+    >
+      <div className="h-full bg-accent" style={{ width: `${width}%` }} />
+    </div>
+  );
+}
+
 /** One field row: a bordered card below lg, a table row at lg+. */
 function FieldRow({
   row,
@@ -223,6 +270,15 @@ function FieldRow({
 }) {
   const diff = differenceText(row);
   const provenance = provenanceFor(row.field);
+  const numericA = BAR_FIELDS.has(row.field)
+    ? parseNumeric(row.value_a)
+    : null;
+  const numericB = BAR_FIELDS.has(row.field)
+    ? parseNumeric(row.value_b)
+    : null;
+  const showBars =
+    numericA !== null && numericB !== null && Math.max(numericA, numericB) > 0;
+  const barMax = showBars ? Math.max(numericA, numericB) : 0;
   return (
     <section
       aria-label={fieldLabel(row.field)}
@@ -230,19 +286,16 @@ function FieldRow({
     >
       <div className="min-w-0">
         <h3 className="text-sm font-semibold text-fg">{fieldLabel(row.field)}</h3>
-        <p className="mt-0.5 font-mono text-[11px] text-fg-faint break-all">
-          {row.field}
-        </p>
-        <p className="mt-1 font-mono text-[11px] text-fg-faint">
+        <p className="mt-1 text-xs text-fg-faint">
           Source: {provenance.source} — {provenance.note}
         </p>
         {diff && (
-          <p className="mt-1 font-mono text-[11px] text-fg-muted">{diff}</p>
+          <p className="mt-1 text-xs text-fg-muted">{diff}</p>
         )}
       </div>
       <div className="min-w-0">
-        <p className="font-mono text-[11px] tracking-widest text-fg-faint uppercase lg:hidden">
-          {nameA} ·
+        <p className="text-xs font-medium text-fg-muted lg:hidden">
+          {nameA}
         </p>
         <p
           className={cn(
@@ -254,20 +307,27 @@ function FieldRow({
         >
           {displayValue(row, "a")}
         </p>
+        {showBars && (
+          <ValueBar
+            value={numericA}
+            max={barMax}
+            label={`${fieldLabel(row.field)} — ${nameA}: ${displayValue(row, "a")} vs ${nameB}: ${displayValue(row, "b")}`}
+          />
+        )}
         {row.classification_a && (
           <p className={classificationClassName(row.classification_a)}>
             {row.classification_a}
           </p>
         )}
         {row.field !== "risk.observations" && checkedA && (
-          <p className="mt-0.5 font-mono text-[11px] text-fg-faint">
+          <p className="mt-0.5 text-xs text-fg-faint">
             Checked {formatUtcShort(checkedA)}
           </p>
         )}
       </div>
       <div className="min-w-0">
-        <p className="font-mono text-[11px] tracking-widest text-fg-faint uppercase lg:hidden">
-          {nameB} ·
+        <p className="text-xs font-medium text-fg-muted lg:hidden">
+          {nameB}
         </p>
         <p
           className={cn(
@@ -279,13 +339,20 @@ function FieldRow({
         >
           {displayValue(row, "b")}
         </p>
+        {showBars && (
+          <ValueBar
+            value={numericB}
+            max={barMax}
+            label={`${fieldLabel(row.field)} — ${nameB}: ${displayValue(row, "b")} vs ${nameA}: ${displayValue(row, "a")}`}
+          />
+        )}
         {row.classification_b && (
           <p className={classificationClassName(row.classification_b)}>
             {row.classification_b}
           </p>
         )}
         {row.field !== "risk.observations" && checkedB && (
-          <p className="mt-0.5 font-mono text-[11px] text-fg-faint">
+          <p className="mt-0.5 text-xs text-fg-faint">
             Checked {formatUtcShort(checkedB)}
           </p>
         )}
@@ -312,7 +379,7 @@ function SlotHeader({
   const symbol = label?.report?.identity?.symbol;
   return (
     <div className="min-w-0 border border-line bg-surface p-4">
-      <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
+      <p className="text-xs font-medium text-fg-muted">
         {slot === "A" ? "First investigation" : "Second investigation"}
       </p>
       <p className="mt-1 truncate text-base font-semibold text-fg">
@@ -379,7 +446,7 @@ function SlotPicker({
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
-          <span className="font-mono text-label tracking-widest text-fg-faint uppercase">
+          <span className="text-xs font-medium text-fg-muted">
             First investigation id
           </span>
           <Input
@@ -391,7 +458,7 @@ function SlotPicker({
           />
         </label>
         <label className="block">
-          <span className="font-mono text-label tracking-widest text-fg-faint uppercase">
+          <span className="text-xs font-medium text-fg-muted">
             Second investigation id
           </span>
           <Input
@@ -500,6 +567,7 @@ export default function CompareView({
   aId: string | null;
   bId: string | null;
 }) {
+  const router = useRouter();
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [invA, setInvA] = useState<Investigation | null>(null);
   const [invB, setInvB] = useState<Investigation | null>(null);
@@ -537,10 +605,14 @@ export default function CompareView({
   // The fetch itself. The slots are validated FIRST (API_CONTRACT
   // §4: unknown id → 404, running/failed/no-report → 400), so each
   // of those states gets its own plain-language message. Only then
-  // is the comparison created — so a createComparison failure after
-  // two completed slots is the comparison endpoint itself being
-  // unavailable (404 until the Tier 1 backend merges), not an
-  // unknown or unfinished slot.
+  // is a comparison obtained: a stored record for the same pair is
+  // reused (M-03 — list, then fetch the stored record by id), and
+  // a new record is POSTed only when no record for this pair
+  // exists. Re-opening the same /compare?a=&b= link must not write
+  // a duplicate comparison record per visit. A failed list lookup
+  // falls through to the POST — the create path's own error state
+  // then reports it, rather than a lookup failure masking a
+  // working comparison endpoint.
   const runComparison = useCallback(
     async (a: string, b: string) => {
       setLoading(true);
@@ -582,7 +654,23 @@ export default function CompareView({
           });
           return;
         }
-        const record = await createComparison(a, b);
+        // Reuse: same pair in the same slot order. A swapped pair
+        // is a different record (its A/B columns swap), so it is
+        // not a match — only the exact pair reuses.
+        let record: Comparison | null = null;
+        try {
+          const stored = await listComparisons(100);
+          const match = stored.find(
+            (c) =>
+              c.slot_a_investigation_id === a &&
+              c.slot_b_investigation_id === b,
+          );
+          if (match) record = await fetchComparison(match.comparison_id);
+        } catch {
+          // Lookup failed: fall through to the create path below.
+          record = null;
+        }
+        if (!record) record = await createComparison(a, b);
         setComparison(record);
         setInvA(ra);
         setInvB(rb);
@@ -596,7 +684,7 @@ export default function CompareView({
           setError({
             title: "Comparison isn't available right now",
             message:
-              "The comparison service couldn't be reached — it answers 404 until the comparison endpoint lands in this deployment. Nothing was compared and no figures were invented. Try again later, or open the two reports directly.",
+              "The comparison service couldn't be reached. Nothing was compared and no figures were invented. Try again later, or open the two reports directly.",
           });
         }
       } finally {
@@ -658,30 +746,35 @@ export default function CompareView({
     comparison?.staleness?.slot_b_created_at ??
     null;
 
+  /** Chat is where explaining belongs: open the assistant with a
+   *  prefilled question naming both tokens plainly. Slot A becomes
+   *  the current investigation first, so the assistant answers
+   *  about the first token's report and the question is asked
+   *  against it. M-01 is open: the explanation answers from slot A
+   *  only — the assistant does not yet ground in slot B — so the
+   *  box above says exactly that instead of claiming both reports.
+   *  No slot-B grounding is invented here; that needs a founder
+   *  product decision. */
+  function explainDifferences() {
+    if (!aId) return;
+    setCurrentInvestigationId(aId);
+    const question = `Explain the differences between ${nameA} and ${nameB}.`;
+    router.push(`/assistant?q=${encodeURIComponent(question)}`);
+  }
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-fg sm:text-3xl">
-          Compare investigations
-        </h1>
-        <p className="mt-1 text-sm leading-relaxed text-fg-muted">
-          Two completed reports, side by side, over the same fields.
-          A difference is only stated where both values were measured
-          the same way — otherwise the row says why they can&apos;t be
-          compared.
+      {compareUrl && (
+        <p>
+          <span className="inline-flex items-center gap-1 border border-line-strong px-2 py-1 text-sm text-fg">
+            Copy comparison link
+            <CopyButton value={compareUrl} label="Copy comparison link" />
+          </span>
+          <span className="ml-2 text-xs text-fg-faint">
+            This link re-opens the same two reports.
+          </span>
         </p>
-        {compareUrl && (
-          <p className="mt-3">
-            <span className="inline-flex items-center gap-1 border border-line-strong px-2 py-1 text-sm text-fg">
-              Copy comparison link
-              <CopyButton value={compareUrl} label="Copy comparison link" />
-            </span>
-            <span className="ml-2 text-xs text-fg-faint">
-              This link re-opens the same two reports.
-            </span>
-          </p>
-        )}
-      </div>
+      )}
 
       {(!aId || !bId) && <SlotPicker aId={aId} bId={bId} />}
 
@@ -761,6 +854,24 @@ export default function CompareView({
                 : "No difference summary was recorded for this comparison."}
             </p>
           </section>
+
+          <div className="flex flex-wrap items-center gap-3 border border-line bg-surface p-4">
+            <p className="text-sm leading-relaxed text-fg-muted">
+              Want the differences explained in plain English? Ask
+              the assistant — it answers from the first
+              investigation&apos;s stored report ({nameA}, slot A)
+              only. It does not yet answer from the second
+              investigation&apos;s report ({nameB}, slot B), so the
+              explanation covers slot A, not the comparison.
+            </p>
+            <Button
+              type="button"
+              onClick={explainDifferences}
+              className="ml-auto"
+            >
+              Explain the differences
+            </Button>
+          </div>
 
           {comparison.comparability_warnings.length > 0 && (
             <section aria-label="Comparability warnings">

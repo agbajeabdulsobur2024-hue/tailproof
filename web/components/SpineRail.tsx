@@ -38,18 +38,18 @@ export const SPINE_SECTIONS: SpineSectionMeta[] = [
     state: "partial",
   },
   {
-    id: "holders",
-    letter: "C",
-    title: "Holders and distribution",
-    note: "Not yet established",
-    state: "not-established",
-  },
-  {
     id: "trading",
     letter: "D",
     title: "Trading activity",
     note: "Bounded measurement",
     state: "partial",
+  },
+  {
+    id: "holders",
+    letter: "C",
+    title: "Holders and distribution",
+    note: "Not yet established",
+    state: "not-established",
   },
   {
     id: "relationships",
@@ -62,7 +62,7 @@ export const SPINE_SECTIONS: SpineSectionMeta[] = [
     id: "evidence",
     letter: "F",
     title: "Evidence and verification",
-    note: "Index",
+    note: "Index + explorer",
     state: "populated",
   },
 ];

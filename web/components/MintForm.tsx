@@ -24,15 +24,66 @@ const EXAMPLE_QUESTIONS = [
 ];
 
 /**
+ * The questions an investigation is organised around (IA §1–§2,
+ * founder 4 Dec 2026: organise the investigation around the
+ * questions a user naturally asks). Each row states honestly what
+ * the engine can answer today — two questions have no backend
+ * answer yet and say so, instead of promising a finding that does
+ * not exist. Tapping a question puts it in the question box above;
+ * it becomes the assistant's first question once the investigation
+ * runs. Coverage is stated for the worked example (JOB) where a
+ * figure is named; a new investigation's coverage is its own.
+ */
+const INVESTIGATION_QUESTIONS: {
+  question: string;
+  coverage: string;
+}[] = [
+  {
+    question: "What is this token?",
+    coverage: "Answered — identity resolved from the mint.",
+  },
+  {
+    question: "Where is its liquidity?",
+    coverage:
+      "Partial — in the worked example, 17 pools identified, 1 measured.",
+  },
+  {
+    question: "Who holds it?",
+    coverage:
+      "Not established — no holder retrieval in the current engine run.",
+  },
+  {
+    question: "Who is buying and selling?",
+    coverage:
+      "Partial — trade count and volume on the measured pool only; no buy/sell split is surfaced.",
+  },
+  {
+    question: "What is happening on-chain?",
+    coverage:
+      "Partial — one boundary transaction and the vault walk for the measured pool.",
+  },
+  {
+    question: "Which wallets are connected?",
+    coverage:
+      "Not established — no wallet-relationship records exist.",
+  },
+  {
+    question: "What evidence supports these findings?",
+    coverage:
+      "Answered — every finding carries its evidence reference and classification.",
+  },
+];
+
+/**
  * Screen A primary action — the ordinary path (D-33 condition 2:
  * the command line is gone; this form is the way in). Mint input +
  * optional natural-language question, in the prototype's rounded
- * mint card: mono input, amber "Start investigation →" key with the
- * primary-action glow. Submitting starts an investigation (202) and
- * routes to the report page, which polls until the report lands.
- * The question, when given, is sent to the assistant there as the
- * first turn. The JOB demo link below navigates to the stored
- * worked-example report — it never starts a live investigation.
+ * mint card: mono input, accent "Start investigation →" key.
+ * Submitting starts an investigation (202) and routes to the report
+ * page, which polls until the report lands. The question, when
+ * given, is sent to the assistant there as the first turn. The JOB
+ * demo link below navigates to the stored worked-example report —
+ * it never starts a live investigation.
  */
 export function MintForm() {
   const router = useRouter();
@@ -106,9 +157,6 @@ export function MintForm() {
             >
               {starting ? "Starting…" : "Start investigation →"}
             </Button>
-            <span className="text-xs whitespace-nowrap text-fg-faint">
-              Usually ~25 seconds
-            </span>
           </div>
         </div>
         {error ? (
@@ -154,6 +202,36 @@ export function MintForm() {
               >
                 <span aria-hidden className="text-fg-faint">›</span>
                 {q}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div>
+        <p className="font-mono text-xs uppercase tracking-[0.1em] text-fg-muted">
+          What an investigation answers
+        </p>
+        <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+          Tap a question to ask it about the mint above — it becomes
+          the assistant&apos;s first question. Two questions have no
+          answer yet, and say so.
+        </p>
+        <ul className="mt-2 divide-y divide-line border-y border-line">
+          {INVESTIGATION_QUESTIONS.map(({ question, coverage }) => (
+            <li key={question}>
+              <button
+                type="button"
+                onClick={() => setQuestion(question)}
+                className="flex min-h-11 w-full touch-manipulation flex-col items-start gap-0.5 py-2 text-left"
+              >
+                <span className="text-sm text-fg underline-offset-4 hover:underline">
+                  <span aria-hidden className="mr-1.5 text-fg-faint">›</span>
+                  {question}
+                </span>
+                <span className="pl-4 text-xs leading-relaxed text-fg-faint">
+                  {coverage}
+                </span>
               </button>
             </li>
           ))}

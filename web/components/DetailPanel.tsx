@@ -183,6 +183,10 @@ export function DetailPanel({
             report={report}
             poolAddress={selection.poolAddress}
             onSelectEvidence={onSelectEvidence}
+            onOpenTrading={() => {
+              onClose();
+              onBackToSection("trading");
+            }}
             onBack={() => {
               onClose();
               onBackToSection(backSectionId);

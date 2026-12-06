@@ -26,6 +26,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { EvidenceRefId } from "@/components/EvidenceIndex";
 import type { WorkspaceMode } from "@/components/ReportView";
 import { fetchInvestigation, isStoreUnavailableError, startInvestigation } from "@/lib/api";
+import { setCurrentInvestigationId } from "@/lib/persistence";
 import type { EvidenceEntry, Investigation } from "@/lib/types";
 import { formatUtc, shortAddress } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -57,7 +58,7 @@ const POLL_HARD_TIMEOUT_MS = 600_000;
 const POLL_MAX_BACKOFF_MS = 30_000;
 
 const RUNNING_NOTE =
-  "A live investigation takes about 25 seconds. The engine works through identity, market, liquidity, and classification; this page updates automatically when the report lands.";
+  "The engine works through identity, market, liquidity, and classification; this page updates automatically when the report lands.";
 
 /** The example question carried by the ASK strip (terminal.html
  *  §6). A real question about this investigation's own figures, not
@@ -89,10 +90,11 @@ const EXAMPLE_QUESTION =
  * contract — the sibling modules are wired by the integration
  * agent, not built here):
  * - `mode` / `onModeChange`: the current mode, default
- *   'understand'. Controlled when `mode` is supplied; otherwise
- *   this page owns the state, defaulting to 'understand' on every
- *   investigation, every visit. Switching never scrolls, never
- *   closes the detail panel, never clears a selection.
+ *   'understand' (labelled "Verdict"). Controlled when `mode` is
+ *   supplied; otherwise this page owns the state, defaulting to
+ *   'understand' on every investigation, every visit. Switching
+ *   never scrolls, never closes the detail panel, never clears a
+ *   selection.
  * - `modeToggle`: the sibling toggle component, rendered in the
  *   workspace header zone — either as a node, or as a render
  *   function receiving `{ mode, onModeChange }` so the toggle works
@@ -104,10 +106,10 @@ const EXAMPLE_QUESTION =
  */
 /**
  * Integration wiring (FE merge, 4 Dec 2026): the Understand/Verify
- * provider owns the mode for this investigation (Understand default,
+ * provider owns the mode for this investigation (Verdict default,
  * per-investigation, per-session). The inner page reads the mode
  * from that provider; the walkthrough provider sits inside it so
- * stage 4's "Switch to Verify" / "Back to Understand" try-it
+ * stage 4's "Switch to Evidence" / "Back to Verdict" try-it
  * buttons drive the same mode state. The "How to investigate"
  * re-entry link (WalkthroughReentryLink) renders in the workspace
  * header slot: the founder approved it 4 Dec 2026 ~15:08 WAT, and
@@ -183,12 +185,13 @@ function InvestigationPageInner({
   /** Deep-dive / evidence-detail selection (the detail panel). */
   const [selection, setSelection] = useState<WorkspaceSelection | null>(null);
 
-  /* ---- Understand/Verify mode: controlled when the parent passes
+  /* ---- Verdict/Evidence mode: controlled when the parent passes
      `mode`, otherwise owned by UnderstandVerifyProvider (default
-     'understand', reset per investigation). The sibling toggle
-     (wired below) changes the mode through onModeChange; this page
-     funnels every mode change through handleModeChange so the
-     controlled and provider paths behave identically. ---- */
+     'understand', labelled "Verdict", reset per investigation).
+     The sibling toggle (wired below) changes the mode through
+     onModeChange; this page funnels every mode change through
+     handleModeChange so the controlled and provider paths behave
+     identically. ---- */
   const { mode: providerMode, setMode } = useUnderstandVerify();
   const mode: WorkspaceMode = controlledMode ?? providerMode;
   const handleModeChange = useCallback(
@@ -213,11 +216,15 @@ function InvestigationPageInner({
   const [pollEpoch, setPollEpoch] = useState(0);
 
   /** Fetch the record and store it. Throws on any fetch failure —
-   *  callers decide whether the failure is terminal or transient. */
+   *  callers decide whether the failure is terminal or transient.
+   *  A loaded record becomes the current investigation, so it
+   *  survives navigation and reload (localStorage, no backend
+   *  call). */
   const fetchRecord = useCallback(async (investigationId: string) => {
     const record = await fetchInvestigation(investigationId);
     setInv(record);
     setError(null);
+    setCurrentInvestigationId(record.investigation_id);
     return record;
   }, []);
 

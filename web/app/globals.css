@@ -1,88 +1,81 @@
 @import "tailwindcss";
 
 /*
- * TAILPROOF — design tokens (approved research-led redesign,
- * DESIGN_INVENTORY §1; prototype susu-techniques/ v2, 4 Dec 2026).
+ * TAILPROOF — design tokens (proper light theme, founder direction
+ * 6 Dec 2026 ~11:03 + ~11:07 WAT).
  *
- * Ground obsidian #0B0B0D, panels pure black #000000, ink #F4F4F2.
- * Single functional accent amber #FFA028 — accent / attention /
- * selected / primary element / EXACT + PARTIAL signal. Amber never
- * means good, safe, inflow, or verified.
+ * A clean, professional, proper website — NOT a dark terminal, NOT a
+ * generic AI SaaS dashboard. The earlier Obsidian Intelligence +
+ * Electric Lime direction and the Canva mockup presentations are
+ * REJECTED; no obsidian tokens, no lime, no dark backgrounds.
  *
- * Glass cards: ~3.5% white fill, ~7% white border, ~14px backdrop
- * blur, 0.75rem radius (see .glass below). Layered background:
- * 56px grid ~2.8% white, radial amber lighting 4–9% (never SUSU's
- * 20–30% orbs), film grain ~3.5%. Glow is reserved for the primary
- * action only: 0 8px 28px amber at 28% (--shadow-glow-primary).
- * No green/lime/teal as identity, no decorative gradients, no hero,
- * no KPI/stat strip.
+ * Page ground #FFFFFF, sections #F8F8F7, surfaces #FFFFFF, borders
+ * #E7E5E4 / #E5E5E0. Ink text #111827, muted #4B5563, faint
+ * #6B7280, dim #9CA3AF. One accent: deep blue #1D4ED8 (hover
+ * #1E40AF, tint #EFF6FF, ink #FFFFFF).
  *
- * Classification tags — square, hairline, mono: EXACT amber;
- * PARTIAL warning amber; UNKNOWN grey #8A9A92 and NEVER red;
- * OBSERVED data-blue #7FB3D9; INFERRED violet #A78BFA.
- * VERIFIED (founder decision, 4 Dec 2026, CLOSED): the existing
- * semantic success/verified token --color-ok — no new green, no
- * hardcoded hex (--color-verified aliases it). VERIFIED means the
- * evidence was checked against its stated source and methodology —
- * NOT that the broader interpretation or conclusion is guaranteed
- * true. It stays visually distinct from EXACT/PARTIAL/OBSERVED/
- * INFERRED/UNKNOWN.
+ * Classification chips are tinted, light background, dark text:
+ * VERIFIED green tint, OBSERVED blue tint, INFERRED violet tint,
+ * UNKNOWN neutral, EXACT / PARTIAL amber tint, APPROXIMATE /
+ * UNAVAILABLE neutral. Colour never carries meaning alone — every
+ * chip also carries its word.
  *
- * Segment colours (SEGMENT_COLOUR_DECISION.md, DECIDED 4 Dec 2026):
- * measured pool amber #FFA028 (--seg-measured); identified-only pool
- * neutral grey #8A99A6 (--seg-identified). Solid fills only, no
- * opacity steps, no hatch, no pattern. Source/venue/protocol by text
- * label, never colour. Blue/violet are classification hues, never
- * segment colours.
+ * Segments: measured pool solid accent blue #1D4ED8;
+ * identified-only pool neutral grey #9CA3AF. (This changes the
+ * 4 Dec 2026 segment decision's amber to the new accent blue; the
+ * distinction — measured strong vs identified grey — is preserved.)
  *
- * Provenance (founder decision, CoinGecko centrality, 4 Dec 2026):
- * CoinGecko-sourced market observations render in the market token
- * (--color-market → OBSERVED blue) and carry their timestamp;
- * independently verified on-chain evidence renders in the on-chain
- * token (--color-onchain → VERIFIED green) or EXACT amber — market
- * and on-chain are never blurred into one undifferentiated figure.
- * Cached data is labelled cached/historical with its timestamp
- * (muted mono, never the accent) and never presented as live.
+ * Danger is red text #DC2626 on #FEF2F2, for actual failures only —
+ * never for UNKNOWN. Radius: cards 12px, controls 8px, chips pill.
+ * No glass blur, no grid, no grain, no amber lighting, no glow,
+ * no dark backgrounds. .glass is a plain white card (border +
+ * radius, no blur). Body is plain white, no background-image layers.
+ *
+ * Provenance: CoinGecko-sourced market observations render in the
+ * market token (--color-market → OBSERVED blue) and carry their
+ * timestamp; independently verified on-chain evidence renders in
+ * the on-chain token (--color-onchain → VERIFIED green) or EXACT
+ * amber — market and on-chain are never blurred into one
+ * undifferentiated figure. Cached data is labelled cached /
+ * historical with its timestamp (muted mono, never the accent) and
+ * never presented as live.
  *
  * Fonts: Plus Jakarta Sans for prose/headings (see layout.tsx),
  * Geist Mono for ALL data.
  */
 @theme {
-  --color-ink: #0b0b0d; /* page ground — obsidian */
-  --color-surface: #000000; /* panels — pure black */
-  --color-surface-2: #0b1017; /* chrome — command bar, status bar */
-  --color-surface-3: #101720; /* chrome — panel headers, raised */
-  --color-line: #202c39; /* hairline borders */
-  --color-line-strong: #293746; /* standard borders */
-  --color-line-hard: #394b5d; /* strong borders */
-  --color-fg: #f4f4f2; /* primary type — ink */
-  --color-fg-muted: rgba(244, 244, 242, 0.62); /* secondary type */
-  --color-fg-faint: rgba(244, 244, 242, 0.55); /* muted type */
-  --color-fg-dim: #536170; /* dim type */
-  --color-accent: #ffa028; /* functional amber — see header note */
-  --color-accent-dim: rgba(255, 160, 40, 0.75); /* amber border / dim amber */
-  --color-accent-bright: #ffb54d; /* primary hover — brighter, never dimmer (R-40) */
-  --color-accent-ink: #000000; /* text on an amber fill */
-  --color-warn: #ffa028; /* PARTIAL / cap marker — warning amber, same as EXACT */
-  --color-danger: #f17878; /* failed only — never used for UNKNOWN */
-  --color-info: #7fb3d9; /* links / info / OBSERVED */
-  --color-ok: #54d69a; /* semantic success/verified token — the ONLY green;
-                           VERIFIED tag only, never identity, never a judgement */
-  --color-verified: var(--color-ok); /* VERIFIED tag — aliases the existing
-                                        semantic token (founder decision,
-                                        4 Dec 2026); no new green, no hex */
-  --color-unknown: #8a9a92; /* UNKNOWN — grey, never red */
-  --color-violet: #a78bfa; /* data only, sparing — INFERRED tag */
+  --color-ink: #ffffff; /* page ground — white */
+  --color-surface: #ffffff; /* panels — white */
+  --color-surface-2: #f8f8f7; /* sections — warm off-white */
+  --color-surface-3: #f5f5f4; /* raised panels, hover fills */
+  --color-line: #e7e5e4; /* hairline borders */
+  --color-line-strong: #d6d3d1; /* standard borders */
+  --color-line-hard: #a8a29e; /* strong borders */
+  --color-fg: #111827; /* primary type — ink */
+  --color-fg-muted: #4b5563; /* secondary type */
+  --color-fg-faint: #6b7280; /* muted type */
+  --color-fg-dim: #9ca3af; /* dim type */
+  --color-accent: #1d4ed8; /* deep blue — the single accent */
+  --color-accent-dim: #93c5fd; /* blue border tint */
+  --color-accent-bright: #1e40af; /* primary hover — darker, never lighter */
+  --color-accent-ink: #ffffff; /* text on a blue fill */
+  --color-warn: #92400e; /* PARTIAL / cap marker — dark amber text, readable on white */
+  --color-danger: #dc2626; /* failed only — never used for UNKNOWN */
+  --color-info: #1d4ed8; /* links / info / OBSERVED */
+  --color-ok: #065f46; /* semantic success/verified token — VERIFIED tag only */
+  --color-verified: var(--color-ok); /* VERIFIED tag — aliases --color-ok */
+  --color-unknown: #57534e; /* UNKNOWN — warm grey, never red */
+  --color-violet: #5b21b6; /* data only, sparing — INFERRED tag */
 
-  /* Glass + hairlines (design §1). */
-  --color-glass: rgba(255, 255, 255, 0.035); /* glass fill ~3.5% */
-  --color-glass-border: rgba(255, 255, 255, 0.07); /* glass border ~7% */
-  --color-hair: rgba(255, 255, 255, 0.09);
-  --color-hair-2: rgba(255, 255, 255, 0.16);
+  /* Plain card + hairlines. .glass below is a plain white card. */
+  --color-glass: #ffffff; /* card fill — white */
+  --color-glass-border: #e7e5e4; /* card border */
+  --color-hair: rgba(17, 24, 39, 0.08);
+  --color-hair-2: rgba(17, 24, 39, 0.16);
 
-  /* Segment fills (decided 4 Dec 2026 — see header). */
-  --color-seg-measured: var(--color-accent); /* measured pool — amber */
-  --color-seg-identified: #8a99a6; /* identified-only pool — neutral grey */
+  /* Segment fills (measured blue / identified grey — see header). */
+  --color-seg-measured: #1d4ed8; /* measured pool — accent blue */
+  --color-seg-identified: #9ca3af; /* identified-only pool — neutral grey */
 
   /* Provenance (CoinGecko centrality, founder 4 Dec 2026 — see header).
      Aliases only: market observations are OBSERVED blue, on-chain
@@ -90,49 +83,80 @@
   --color-market: var(--color-info);
   --color-onchain: var(--color-verified);
 
-  /* Primary-action glow only: 0 8px 28px amber at 28% (docs 01 §4 /
-     06 §5.4; the prototype home strip's 32% is superseded, C10).
-     One glowing element per screen at most. */
-  --shadow-glow-primary: 0 8px 28px rgba(255, 160, 40, 0.28);
+  /* No glow. The primary action carries a soft neutral shadow only,
+     so the old shadow token name keeps working for existing call
+     sites without painting a glow. */
+  --shadow-glow-primary:
+    0 1px 2px rgba(17, 24, 39, 0.06), 0 4px 16px rgba(17, 24, 39, 0.08);
 
   --font-sans: var(--font-jakarta-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono",
     "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
   /*
-   * Type roles (R-01, R-02) — three voices, no new font:
-   * - display: Plus Jakarta Sans, semibold, tight tracking — token name,
-   *   verdict sentence, section titles, finding titles (used via
-   *   font-sans + font-semibold + tracking-tight at the call site).
-   * - body: sans, text-sm/leading-relaxed — already the default.
-   * - technical: Geist mono, tabular — data only (addresses, hashes,
-   *   figures, codes, timestamps, tags).
-   * One label scale (R-02): text-label (11px tracked-wide labels)
-   * and text-caption (12px captions) replace the scattered
-   * text-[11px]/text-xs + tracking-widest pairs.
+   * Type roles — three voices, no new font:
+   * - display / headings: Plus Jakarta Sans, weight + size +
+   *   leading as a set (see the type scale below) — token name,
+   *   verdict sentence, section titles, finding titles.
+   * - body: sans, text-sm, line-height 1.6 (set on `body` below)
+   *   — looser on body, tighter on headings (Apple §15).
+   * - technical: Geist mono, tabular — data only (addresses,
+   *   hashes, figures, codes, timestamps, tags), loaded with
+   *   true 400–700 weights in layout.tsx (no synthetic bolding).
+   * One label scale: text-label (11px tracked labels) and
+   * text-caption (12px captions).
+   *
+   * TYPOGRAPHY AUDIT (Apple §15 + Emil, 6 Dec 2026): the typeface
+   * was never the problem — Plus Jakarta Sans + Geist Mono are
+   * approved and stay. The problem was the scale: one fixed
+   * 0.14em tracking on the 11px label (too loose at that size —
+   * 1.54px of air per letter), no shared display/heading scale
+   * (every call site re-declared arbitrary sizes), and no body
+   * leading (preflight 1.5). Fixed here: label tracking 0.10em
+   * (the value most call sites already used via tracking-widest),
+   * a display/h1/h2/h3 scale with size-specific tracking and
+   * leading inverse to size, body leading 1.6. Plus Jakarta Sans
+   * has no optical-size axis, so there is no opsz tuning to do —
+   * hierarchy comes from weight + size + leading, as §15 directs.
    */
+  --text-display: clamp(2.25rem, 5vw, 3.125rem);
+  --text-display--line-height: 1.02;
+  --text-display--letter-spacing: -0.035em;
+  --text-h1: 1.875rem;
+  --text-h1--line-height: 1.1;
+  --text-h1--letter-spacing: -0.02em;
+  --text-h2: 1.75rem;
+  --text-h2--line-height: 1.2;
+  --text-h2--letter-spacing: -0.01em;
+  --text-h3: 1.0625rem;
+  --text-h3--line-height: 1.35;
+  --text-h3--letter-spacing: -0.01em;
   --text-label: 0.6875rem;
   --text-label--line-height: 1.45;
-  --text-label--letter-spacing: 0.14em;
+  --text-label--letter-spacing: 0.1em;
   --text-caption: 0.75rem;
   --text-caption--line-height: 1.5;
 
-  /* Glass-card radius, 0.75rem (design §1). The zero-radius scale
-     below is the terminal chrome's square corners, kept for existing
-     components; glass surfaces use --radius-glass via .glass. */
+  /* Motion curves (Emil house style): strong ease-out for UI
+     interactions — never the weak built-in easings, never ease-in
+     on an entering/exiting element. */
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1);
+
+  /* Radius: cards 12px, controls 8px, chips pill. */
   --radius-glass: 0.75rem;
-  --radius-xs: 0;
-  --radius-sm: 0;
-  --radius-md: 0;
-  --radius-lg: 0;
-  --radius-xl: 0;
-  --radius-2xl: 0;
-  --radius-3xl: 0;
-  --radius-full: 0;
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+  --radius-3xl: 1.25rem;
+  --radius-full: 9999px;
 }
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 html {
@@ -145,37 +169,21 @@ html {
 
 body {
   background-color: var(--color-ink);
-  /* Layered background (design §1): amber lighting 4–9%, 56px grid
-     ~2.8% white, film grain ~3.5%. The linear-gradients here draw
-     1px grid lines only — they are not decorative colour gradients. */
-  background-image:
-    radial-gradient(
-      ellipse 80% 50% at 50% -10%,
-      rgba(255, 160, 40, 0.06),
-      transparent 60%
-    ),
-    linear-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
-  background-size:
-    auto,
-    56px 56px,
-    56px 56px,
-    160px 160px;
-  background-attachment: fixed;
   color: var(--color-fg);
   font-family: var(--font-sans);
+  /* Body leading (Apple §15): looser on body copy than on
+     headings — 1.6 at the 14px body size. Call sites that set an
+     explicit leading-* keep their own value; this is the default
+     for unstyled prose. */
+  line-height: 1.6;
 }
 
-/* Glass card (design §1): ~3.5% fill, ~7% border, ~14px blur,
-   0.75rem radius. Mono data/tags sit at full opacity over glass,
-   never through it. */
+/* Plain white card: border + 12px radius, no blur, no fill tint.
+   Replaces the old glass card. */
 .glass {
   background: var(--color-glass);
   border: 1px solid var(--color-glass-border);
   border-radius: var(--radius-glass);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 /* Mono data never reflows: tabular figures everywhere mono is used. */
@@ -191,11 +199,10 @@ body {
   overflow-x: clip;
 }
 
-/* Amber selection: a functional state (what the reader selected),
-   kept per terminal.html §2 — not chrome. */
+/* Blue selection tint. */
 ::selection {
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
+  background: #bfdbfe;
+  color: #111827;
 }
 
 /* Thin, quiet scrollbars for evidence panels and the assistant. */
