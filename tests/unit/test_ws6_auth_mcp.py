@@ -52,6 +52,46 @@ def test_parse_api_keys_malformed_raises():
         parse_api_keys("tenant-only:")
 
 
+# -- F1: last-colon split (OIDC tenant ids contain ":") ---------------------
+# OIDC tenant ids are oidc:{host}:{sub}; splitting on the first ":"
+# truncated them to "oidc" and made the tail the secret, so an OIDC
+# tenant could never be an env API-key tenant.
+
+OIDC_TENANT = "oidc:tailproof.eu.auth0.com:auth0|6b148a066375fb983aaaa90d"
+
+
+def test_parse_api_keys_oidc_tenant_id():
+    assert parse_api_keys(f"{OIDC_TENANT}:secret-oidc") == {
+        OIDC_TENANT: "secret-oidc",
+    }
+
+
+def test_parse_api_keys_mixed_plain_and_oidc_tenants():
+    assert parse_api_keys(
+        f"tenant-a:secret-a, {OIDC_TENANT}:secret-oidc"
+    ) == {
+        "tenant-a": "secret-a",
+        OIDC_TENANT: "secret-oidc",
+    }
+
+
+def test_parse_api_keys_colon_in_secret_raises():
+    # A ":" in a secret is undetectable from the string alone (the
+    # tenant silently absorbs part of the secret), so the parser
+    # fails loudly instead: any colon-bearing tenant that is not a
+    # well-formed oidc:{host}:{sub} raises at config load.
+    with pytest.raises(ValueError):
+        parse_api_keys("tenant-a:secret:with:colons")
+    with pytest.raises(ValueError):
+        parse_api_keys(f"{OIDC_TENANT}:part1:part2")
+    with pytest.raises(ValueError):
+        parse_api_keys("custom:a:b:secret")
+    with pytest.raises(ValueError):
+        parse_api_keys("oidc::auth0|sub:secret")
+    with pytest.raises(ValueError):
+        parse_api_keys("oidc:tailproof.eu.auth0.com::secret")
+
+
 def test_load_api_keys_from_env():
     assert load_api_keys_from_env(
         {"TAILPROOF_API_KEYS": "t1:s1"}

@@ -104,6 +104,22 @@ def parse_api_keys(raw: str | None) -> dict[str, str]:
     misconfigured deploy fails loudly at config load instead of
     silently running with no usable keys. Secrets are held in
     memory only, never logged.
+
+    Split is on the LAST ``:`` (``rpartition``), so tenant ids may
+    contain ``:`` — notably OIDC tenant ids, which are
+    ``oidc:{host}:{sub}`` (three segments). The env format is
+    unchanged: the secret is the final segment.
+
+    Secrets must NOT contain ``:``. A ``:`` in a secret is
+    undetectable from the string alone — the tenant silently
+    absorbs part of the secret, creating a phantom tenant and
+    leaving the intended tenant keyless (a silent identity
+    mis-mapping in the ownership path). So a colon-bearing tenant
+    that is not a well-formed ``oidc:{host}:{sub}`` raises
+    ValueError here, at config load, per this module's fail-loud
+    rule. Consequence: a future tenant-id format containing ``:``
+    must add its shape to this parser; until then it fails loudly
+    at startup, never silently mis-maps.
     """
     keys: dict[str, str] = {}
     if not raw:
@@ -112,14 +128,41 @@ def parse_api_keys(raw: str | None) -> dict[str, str]:
         entry = entry.strip()
         if not entry:
             continue
-        tenant_id, sep, secret = entry.partition(":")
+        tenant_id, sep, secret = entry.rpartition(":")
         if not sep or not tenant_id.strip() or not secret.strip():
             raise ValueError(
                 "TAILPROOF_API_KEYS entries must be "
                 "'tenant_id:secret' pairs"
             )
-        keys[tenant_id.strip()] = secret.strip()
+        tenant_id = tenant_id.strip()
+        secret = secret.strip()
+        if ":" in tenant_id and not _is_oidc_tenant_id(tenant_id):
+            raise ValueError(
+                "TAILPROOF_API_KEYS: secrets must not contain ':'; "
+                "a tenant id containing ':' must be a well-formed "
+                f"OIDC tenant id 'oidc:{{host}}:{{sub}}', got "
+                f"{tenant_id!r}"
+            )
+        keys[tenant_id] = secret
     return keys
+
+
+def _is_oidc_tenant_id(tenant_id: str) -> bool:
+    """True when ``tenant_id`` is a well-formed OIDC tenant id.
+
+    Exactly three ``:``-separated segments, ``oidc:{host}:{sub}``,
+    with host and sub non-empty. This is the only colon-bearing
+    tenant-id shape in the system (``backend/oidc.py`` builds
+    tenant ids as ``oidc:{host}:{sub}``; an Auth0 host carries no
+    ``:`` and a sub such as ``auth0|...`` carries none either).
+    """
+    parts = tenant_id.split(":")
+    return (
+        len(parts) == 3
+        and parts[0] == "oidc"
+        and bool(parts[1])
+        and bool(parts[2])
+    )
 
 
 def load_api_keys_from_env(env: dict | None = None) -> dict[str, str]:
