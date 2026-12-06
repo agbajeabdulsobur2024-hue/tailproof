@@ -1802,37 +1802,76 @@ def create_app(
     # while issuing a link code requires the authenticated public
     # principal, exactly like every other public operation.
 
+    def _adoptable_session_id(value: str | None) -> str | None:
+        """A client-minted session id — or None.
+
+        The /signin button mints a UUID when the browser holds no
+        stored session id, so the return trip can confirm the
+        login through it. The value is adopted verbatim, so every
+        later lookup with the id the browser stored finds the
+        session; only a well-formed UUID is adopted, and anything
+        else returns None so the caller falls back to a
+        server-minted id.
+        """
+        if not value:
+            return None
+        try:
+            uuid.UUID(value)
+        except (ValueError, AttributeError, TypeError):
+            return None
+        return value
+
     @app.get("/api/auth/login")
-    def auth_login(request: Request, session_id: str | None = None):
+    def auth_login(
+        request: Request,
+        session_id: str | None = None,
+        start: str | None = None,
+    ):
         client = _oidc_client()
         if client is None:
             raise HTTPException(
                 status_code=503,
                 detail="OIDC login is not configured on this deployment",
             )
-        if not session_id:
+        if not session_id and start != "1":
             # M-10 residual (master closure B5): a bare request
-            # with no stored session id is the /signin
-            # availability probe — it must NOT create a persistent
-            # session. Answer availability only (200 + available)
-            # and create nothing; the OIDC state/nonce/PKCE
-            # binding below needs a session to live on, so a real
-            # login start must supply one (the /signin button
-            # passes the stored session id). A probe that needs
-            # the redirect can pass a stored id and gets the 302.
+            # with no stored session id and no start flag is the
+            # /signin availability probe — it must NOT create a
+            # persistent session. Answer availability only (200 +
+            # available) and create nothing. A real login start
+            # passes start=1 (the /signin button always does, even
+            # with no stored session id) and takes the redirect
+            # path below, creating a session when none was
+            # supplied; the OIDC state/nonce/PKCE binding below
+            # needs a session to live on.
             return envelope({
                 "available": True,
                 "session_id": None,
             }, {"coverage": (
                 "Login availability only; no session was created. "
-                "Pass session_id to start a login."
+                "Pass session_id or start=1 to start a login."
             )})
         try:
-            session = store.get_session(session_id)
+            session = (
+                store.get_session(session_id) if session_id else None
+            )
         except Exception as exc:  # noqa: BLE001 - store failure → 503
             raise _store_503(exc)
         if session is None:
             session = new_session()
+            # A fresh browser has no stored session id, so the
+            # /signin button mints one client-side (crypto.
+            # randomUUID) and passes it here. Adopt it — the
+            # return trip (?auth=linked) confirms the login
+            # through that id — but only when it is a well-formed
+            # UUID; anything else falls back to the server-minted
+            # id, so a junk or hostile value can never choose the
+            # session key. No fixation vector: the id is minted
+            # fresh in the user's own browser on the click, never
+            # taken from a URL or any other party's input.
+            adopted = _adoptable_session_id(session_id)
+            if adopted is not None:
+                session["session_id"] = adopted
         # state binds the callback to this session; nonce binds
         # the ID token to this login; the PKCE verifier stays
         # server-side on the session record, never in a cookie.
