@@ -73,6 +73,12 @@ Endpoints (the frontend builds against exactly this surface):
   follow-up never requires repeating the mint. ``retry: true``
   re-asks the previous question: the old assistant entry is
   superseded instead of duplicating the user entry (D7).
+  With ``"async_turn": true`` the turn is created as a WS1
+  task and the request returns 202 immediately with the turn
+  stub (D-INT-2); the answer is polled at
+  ``GET /api/assistant/turns/{turn_id}`` (``GET
+  /api/assistant/turns?session_id=…`` lists a session's
+  turns for reload recovery).
 - ``POST /api/comparisons`` ``{"investigation_a_id",
   "investigation_b_id"}`` → the stored comparison record
   (Phase E Tier 1), wrapped in the shared response-contract
@@ -112,14 +118,23 @@ import uuid
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from backend import __version__
 from backend.agent_classification import classify_report
 from backend.agent_memory import AgentMemory
 from backend.agent_service import build_runtime
-from backend.assistant_tasks import route_assistant_turn
+from backend.assistant_tasks import _session_owner, route_assistant_turn
+from backend.assistant_turns import (
+    TURN_SUBJECT_KIND,
+    create_assistant_turn,
+    reconcile_assistant_turns_at_startup,
+    reconcile_turn,
+    start_turn_run,
+    turn_view,
+)
+from backend.tasks import is_terminal as _is_task_terminal
 from backend.auth import (
     ApiKeyAuthenticator,
     AuthError,
@@ -257,6 +272,19 @@ class AssistantRequest(BaseModel):
     # backend supersedes the old assistant entry instead of
     # appending a duplicate user entry (D7 §5).
     retry: bool = False
+    # D-INT-2 (async turns): when true the turn is created as a
+    # WS1 task and this request returns 202 immediately with the
+    # turn stub; the answer is polled at
+    # GET /api/assistant/turns/{turn_id}. When false (default)
+    # the turn runs inline and returns 200 with the reply, as
+    # before — the Telegram worker and existing callers keep
+    # that path.
+    async_turn: bool = False
+    # Idempotency key for async turns (a header
+    # ``Idempotency-Key`` wins over this field): creating twice
+    # with the same key returns the original turn, never a
+    # duplicate execution.
+    idempotency_key: str | None = None
 
 
 class CompareRequest(BaseModel):
@@ -481,6 +509,7 @@ def create_app(
     public_services=None,
     deployment_info: dict | None = None,
     oidc_client=None,
+    assistant_route_fn=None,
 ) -> FastAPI:
     """Build the app. ``store`` / ``engine_runner`` are injectable for tests.
 
@@ -511,7 +540,9 @@ def create_app(
     the WS1 task service, the WS2 runtime (deterministic planner
     unless a provider is configured), the WS5 monitor service over
     the budget-gated engine collector, and the WS6 authorized
-    public operations over them.
+    public operations over them. ``assistant_route_fn`` is
+    injectable for tests (D-INT-2: the async turn worker's
+    router); the default is ``route_assistant_turn``.
     """
     config = config or load_backend_config()
     # Startup logging for the LLM provider (Phase B fix 5: the
@@ -706,6 +737,32 @@ def create_app(
     app.state.start_investigation = start_investigation
     app.state.task_service = task_service
     app.state.agent_runtime = agent_runtime
+    # D-INT-2: the router the async turn worker executes.
+    # Injectable for tests (a slow/failing fake proves the
+    # request path unblocks); the default is the real router.
+    app.state.assistant_route_fn = (
+        assistant_route_fn or route_assistant_turn
+    )
+    # D-INT-2 startup sweep (after recover_tasks, after the
+    # tools exist): interrupted turns fail honestly, completed
+    # turns finish from their checkpoint, never-started turns
+    # respawn. Best-effort — a sweep failure is logged and
+    # startup continues.
+    try:
+        reconcile_assistant_turns_at_startup(
+            store, task_service, tools,
+            route_fn=app.state.assistant_route_fn,
+            runtime=agent_runtime,
+            run_task=lambda task_id: start_task_run(
+                task_service, agent_runtime, task_id,
+                worker_prefix="assistant",
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 - startup must not fail
+        logger.warning(json.dumps({
+            "event": "assistant_turn_startup_sweep_failed",
+            "error": str(exc) or exc.__class__.__name__,
+        }))
     app.state.monitor_service = monitor_service
     app.state.public_services = public_services
     app.state.authenticator = authenticator
@@ -889,7 +946,7 @@ def create_app(
         return get_llm_health(force_refresh=bool(refresh))
 
     @app.post("/api/assistant")
-    def assistant(body: AssistantRequest):
+    def assistant(body: AssistantRequest, request: Request):
         if not isinstance(body.message, str) or not body.message.strip():
             raise HTTPException(
                 status_code=422, detail="message is empty; a message is required"
@@ -921,6 +978,22 @@ def create_app(
             # store): start a fresh session rather than failing the
             # turn. The response carries the new session id.
             session = new_session()
+        if body.async_turn:
+            # D-INT-2: create the durable turn task and return
+            # 202 immediately; the turn executes in a background
+            # worker thread and the client polls
+            # GET /api/assistant/turns/{turn_id}. Nothing on
+            # this path runs the router inline, so a slow turn
+            # never blocks the request (and never meets the
+            # proxy timeout).
+            try:
+                return _assistant_async(
+                    body, request, session, mint, investigation_id,
+                )
+            except HTTPException:
+                raise
+            except Exception as exc:  # noqa: BLE001 - store failure → 503
+                raise _store_503(exc)
         try:
             # WS6: the assistant investigates through task
             # creation (backend/assistant_tasks.py) — the WS2
@@ -941,6 +1014,113 @@ def create_app(
             )
         except Exception as exc:  # noqa: BLE001 - store failure → 503
             raise _store_503(exc)
+
+    def _assistant_async(body, request, session, mint, investigation_id):
+        """Create an async turn task and return its 202 stub.
+
+        Idempotency first (same owner + key returns the
+        original turn, never a duplicate execution), then the
+        one-active-turn-per-session guard (409 with the active
+        turn id), then creation + background worker start.
+        """
+        owner = _session_owner(session)
+        key = (
+            request.headers.get("Idempotency-Key")
+            or body.idempotency_key
+        )
+        if key:
+            existing = store.get_task_by_idempotency_key(owner, key)
+            if existing is not None and (
+                (existing.get("subject") or {}).get("kind")
+                == TURN_SUBJECT_KIND
+            ):
+                return JSONResponse(
+                    turn_view(existing), status_code=202,
+                )
+        active_id = session.get("current_turn_id")
+        if active_id:
+            active = store.get_task(active_id)
+            if active is not None and (
+                (active.get("subject") or {}).get("kind")
+                == TURN_SUBJECT_KIND
+            ):
+                active = reconcile_turn(store, task_service, active)
+                if not _is_task_terminal(active.get("state")):
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "error": "turn_already_active",
+                            "message": (
+                                "This session already has an "
+                                "assistant turn running. Poll it "
+                                "to completion, then send the next "
+                                "message."
+                            ),
+                            "active_turn_id": active.get("task_id"),
+                        },
+                    )
+        task = create_assistant_turn(
+            task_service, store, session, body.message.strip(),
+            mint=mint, investigation_id=investigation_id,
+            retry=body.retry, owner=owner, idempotency_key=key,
+        )
+        start_turn_run(
+            task_service, store, tools, task["task_id"],
+            route_fn=app.state.assistant_route_fn,
+            runtime=agent_runtime,
+            run_task=lambda task_id: start_task_run(
+                task_service, agent_runtime, task_id,
+                worker_prefix="assistant",
+            ),
+        )
+        return JSONResponse(turn_view(task), status_code=202)
+
+    @app.get("/api/assistant/turns/{turn_id}")
+    def get_assistant_turn(turn_id: str):
+        """Poll one async turn. Pure read of the persisted
+        task: polling never re-executes tools. A turn whose
+        worker died mid-turn is reconciled here to ``failed``
+        (honest interruption, no re-execution)."""
+        try:
+            task = store.get_task(turn_id)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        if task is None or (
+            (task.get("subject") or {}).get("kind")
+            != TURN_SUBJECT_KIND
+        ):
+            raise HTTPException(
+                status_code=404, detail=f"unknown turn: {turn_id}",
+            )
+        task = reconcile_turn(store, task_service, task)
+        return turn_view(task)
+
+    @app.get("/api/assistant/turns")
+    def list_assistant_turns(session_id: str | None = None,
+                             limit: int = 20):
+        """List a session's async turns, newest first (reload
+        recovery when the client kept the session id but lost
+        the turn id). ``session_id`` is required; ``limit``
+        clamps to 1–100."""
+        if not session_id:
+            raise HTTPException(
+                status_code=422,
+                detail="session_id is required",
+            )
+        limit = max(1, min(100, int(limit)))
+        try:
+            tasks = store.list_tasks(limit=100)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        turns = [
+            turn_view(reconcile_turn(store, task_service, task))
+            for task in tasks
+            if (task.get("subject") or {}).get("kind")
+            == TURN_SUBJECT_KIND
+            and (task.get("subject") or {}).get("session_id")
+            == session_id
+        ]
+        return {"session_id": session_id, "turns": turns[:limit]}
 
     # -- public API (WS6, decision 6) --------------------------------------
     # Authenticated, tenant-isolated task / monitoring / evidence
