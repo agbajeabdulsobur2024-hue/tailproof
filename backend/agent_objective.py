@@ -282,6 +282,18 @@ _LOOK_AT_RE = re.compile(
     r"\blook\s+at\s+(?:the\s+)?([A-Za-z]{2,10})\b",
     re.IGNORECASE,
 )
+# D-INT-3 (master closure, 6 Dec 2026): the possessive form —
+# "What is BONK's liquidity?" names a new token just as "What
+# about BONK" does, and answering it from the current token's
+# report would be silent misattribution. The field word after
+# the possessive keeps ordinary possessives ("today's volume",
+# "the token's liquidity") out: the candidate still has to pass
+# the stopwords and the current-symbol exclusion below.
+_POSSESSIVE_SYMBOL_RE = re.compile(
+    r"\b([A-Za-z]{2,10})['\u2019]s\s+(?:liquid\w*|volume|price|"
+    r"market|pools?|trades?|supply|identity|risk|holders?|chart)\b",
+    re.IGNORECASE,
+)
 
 # Words that can sit in the symbol slot of those constructions
 # in an ordinary follow-up about the finished task — never
@@ -297,6 +309,9 @@ _NEW_TOKEN_EXTRA_STOPWORDS = frozenset({
     "TRADES", "ACTIVITY", "DATA", "RESULTS", "SUMMARY", "CHART",
     "PROGRESS", "STATUS", "DETAILS", "OVERVIEW", "IDENTITY",
     "VERDICT", "HISTORY", "POOLS",
+    # D-INT-3: time words in the possessive slot ("today's
+    # volume") are ordinary language, never tickers.
+    "TODAY", "YESTERDAY", "TONIGHT",
 })
 
 
@@ -312,7 +327,8 @@ def extract_new_token_symbol(
 
     - "What about X" / "How about X" (the D-A6 evidence form),
     - "And X?" / "Also X" with the symbol ending the turn,
-    - "look at X" ("Also look at WIF").
+    - "look at X" ("Also look at WIF"),
+    - "X's <field>" ("What is BONK's liquidity?", D-INT-3).
 
     A candidate is excluded when it is a stopword (shared or
     the extra set above — ordinary words in the symbol slot)
@@ -327,7 +343,12 @@ def extract_new_token_symbol(
     if symbol is not None:
         return symbol
     current = (current_symbol or "").upper() or None
-    for pattern in (_WHAT_ABOUT_RE, _AND_SYMBOL_RE, _LOOK_AT_RE):
+    for pattern in (
+        _WHAT_ABOUT_RE,
+        _AND_SYMBOL_RE,
+        _LOOK_AT_RE,
+        _POSSESSIVE_SYMBOL_RE,
+    ):
         match = pattern.search(text)
         if not match:
             continue

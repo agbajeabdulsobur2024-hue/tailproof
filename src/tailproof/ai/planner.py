@@ -144,6 +144,10 @@ class PlanContext:
     execute_investigations: bool = True
     category_tools: dict[str, tuple[str, ...]] = field(default_factory=dict)
     available_tools: frozenset[str] = frozenset()
+    # D-INT-3: the symbol a "new-token" question names (no mint,
+    # no investigation for it). Carried so the plan's gap can name
+    # the token instead of speaking about it abstractly.
+    new_token_symbol: str | None = None
 
 
 def _gap(topic: str, **overrides: str) -> PlanGap:
@@ -237,6 +241,45 @@ def build_plan(ctx: PlanContext) -> InvestigationPlan:
     steps: list[PlanStep] = []
     answerable = True
     summary = ""
+
+    # D-INT-3 (master closure, 6 Dec 2026): an out-of-scope
+    # question, or one naming a token with no investigation,
+    # cannot be answered from the stored report — plan no read
+    # steps at all, so neither the deterministic path nor the LLM
+    # grounding pass can quote unrelated report sections as an
+    # answer. Scoped to a conversation that HAS an investigation:
+    # with none in context the existing no-investigation branch
+    # below already answers honestly ("no token supplied"), and
+    # its wording is pinned by existing tests.
+    if ctx.primary in ("out-of-scope", "new-token") and ctx.has_investigation:
+        if ctx.primary == "new-token" and ctx.new_token_symbol:
+            gaps.append(
+                _gap(
+                    "new-token",
+                    what=(
+                        "Findings about the newly named token "
+                        f"({ctx.new_token_symbol})."
+                    ),
+                )
+            )
+            summary = (
+                f"Token {ctx.new_token_symbol} was named without "
+                "a mint; no investigation exists for it."
+            )
+        else:
+            gaps.append(_gap("out-of-scope"))
+            summary = (
+                "The question is not about the investigation in "
+                "context."
+            )
+        return InvestigationPlan(
+            category=ctx.primary,
+            categories=list(ctx.tied),
+            steps=steps,
+            gaps=gaps,
+            answerable=False,
+            summary=summary,
+        )
 
     # -- honesty-boundary topics: figures are grounded, the verdict
     #    itself is a gap -------------------------------------------
