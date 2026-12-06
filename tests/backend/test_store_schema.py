@@ -51,6 +51,9 @@ EXPECTED_TABLES = {
     # WS7 health reporting (6 Dec 2026): one heartbeat row per
     # worker, keyed by worker id (IDs 61/63).
     "tailproof_worker_heartbeats",
+    # Master closure D1 (6 Dec 2026): claimed Telegram update
+    # ids — the durable duplicate-delivery guard.
+    "tailproof_telegram_updates",
 }
 
 EXPECTED_COLUMNS = ("id", "data", "created_at", "updated_at")

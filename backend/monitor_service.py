@@ -741,10 +741,29 @@ class MonitorService:
         paging through the newest 100 events. A notification
         older than the 100 newest events of other types used to
         be missed by the cooldown and re-notified.
+
+        Reconciliation (master closure integration): workstream D
+        fixed the same defect by widening the scan to 10,000
+        events; the store-query form above (workstream B) is
+        kept instead — it answers the same question with no scan
+        bound at all on Postgres, so D's 10,000-event scan is
+        not stacked on top of it. See INTEGRATION.md.
         """
         return self.store.get_last_notified_at(
             subscription_id, event_type,
         )
+
+    # NOTE (master closure integration): workstream D's
+    # ``_save_event_deduped`` wrapper (catch a UniqueViolation
+    # escaping save_monitor_event, re-read the winner) is NOT
+    # kept. Workstream B's store handles the race itself:
+    # ``PostgresStore.save_monitor_event`` catches the conflict
+    # behind a SAVEPOINT and returns the winner row, and
+    # ``MemoryStore.save_monitor_event`` dedups under its lock,
+    # so no UniqueViolation ever escapes the save — the wrapper
+    # would be dead code duplicating the store's contract.
+    # ``_handle_event`` below detects the lost race by the
+    # returned row's event_id instead. See INTEGRATION.md.
 
     def _handle_event(
         self, subscription: dict, observation: dict, event: dict,
