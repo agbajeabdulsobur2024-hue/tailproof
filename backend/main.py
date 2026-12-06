@@ -1402,11 +1402,25 @@ def create_app(
                 status_code=503,
                 detail="OIDC login is not configured on this deployment",
             )
+        if not session_id:
+            # M-10 residual (master closure B5): a bare request
+            # with no stored session id is the /signin
+            # availability probe — it must NOT create a persistent
+            # session. Answer availability only (200 + available)
+            # and create nothing; the OIDC state/nonce/PKCE
+            # binding below needs a session to live on, so a real
+            # login start must supply one (the /signin button
+            # passes the stored session id). A probe that needs
+            # the redirect can pass a stored id and gets the 302.
+            return envelope({
+                "available": True,
+                "session_id": None,
+            }, {"coverage": (
+                "Login availability only; no session was created. "
+                "Pass session_id to start a login."
+            )})
         try:
-            if session_id:
-                session = store.get_session(session_id)
-            else:
-                session = None
+            session = store.get_session(session_id)
         except Exception as exc:  # noqa: BLE001 - store failure → 503
             raise _store_503(exc)
         if session is None:
@@ -1521,7 +1535,15 @@ def create_app(
         except Exception as exc:  # noqa: BLE001 - store failure → 503
             raise _store_503(exc)
         if session is None:
-            session = new_session()
+            # M-10 residual (same principle as the login probe):
+            # logging out with no stored session must not mint a
+            # persistent session for the sake of recording an
+            # anonymous logout. There is nothing to clear.
+            return envelope({
+                "authenticated": False,
+                "tenant_id": None,
+                "session_id": body.session_id,
+            }, {"coverage": "No session was logged in."})
         session.pop("tenant_id", None)
         for key in (
             "oidc_state", "oidc_nonce", "oidc_code_verifier",
