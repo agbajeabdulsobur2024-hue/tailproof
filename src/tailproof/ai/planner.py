@@ -293,7 +293,22 @@ def build_plan(ctx: PlanContext) -> InvestigationPlan:
         gaps.append(_gap("volume-signal"))
 
     # -- no investigation in context --------------------------------
-    if not ctx.has_investigation or not ctx.investigation_id:
+    # M-01: a comparison turn whose two slot reports are both
+    # known has its context already — the pair IS the context, so
+    # it falls through to the comparison branch below instead of
+    # refusing for want of a primary investigation. (The frontend
+    # normally sends investigation_id = slot A as well; this
+    # covers a pair sent on its own.)
+    _comparison_ready = (
+        ctx.primary == "comparison"
+        and bool(ctx.comparison_slots)
+        and bool(ctx.comparison_slots[0])
+        and bool(ctx.comparison_slots[1])
+    )
+    if (
+        (not ctx.has_investigation or not ctx.investigation_id)
+        and not _comparison_ready
+    ):
         if ctx.named_mints or ctx.current_mint:
             mint = (ctx.named_mints or (ctx.current_mint,))[0]
             if (

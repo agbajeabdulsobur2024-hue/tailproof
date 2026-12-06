@@ -67,7 +67,7 @@ Endpoints (the frontend builds against exactly this surface):
 - ``GET /api/investigations`` → recent investigations, newest
   first (summary fields; ``?limit=`` default 20, max 100).
 - ``POST /api/assistant`` ``{"session_id"?, "message", "mint"?,
-  "investigation_id"?, "retry"?}`` → ``{"session_id", "reply", "tool_calls",
+  "investigation_id"?, "comparison"?, "retry"?}`` → ``{"session_id", "reply", "tool_calls",
   "evidence_refs", "provider", "fallback"}``. Session context
   (current mint/investigation) persists in the store, so a
   follow-up never requires repeating the mint. ``retry: true``
@@ -79,6 +79,13 @@ Endpoints (the frontend builds against exactly this surface):
   ``GET /api/assistant/turns/{turn_id}`` (``GET
   /api/assistant/turns?session_id=…`` lists a session's
   turns for reload recovery).
+  ``comparison`` (M-01) is a per-turn pair
+  ``{"investigation_a_id", "investigation_b_id"}`` naming the two
+  stored reports a comparison question is about; both ids are
+  validated server-side (unknown → 404, not completed → 400)
+  and the pair applies to that turn only — it is never written
+  to the session, and no client-supplied session-slot mutation
+  exists.
 - ``POST /api/comparisons`` ``{"investigation_a_id",
   "investigation_b_id"}`` → the stored comparison record
   (Phase E Tier 1), wrapped in the shared response-contract
@@ -263,11 +270,32 @@ class InvestigateRequest(BaseModel):
     pool: str | None = None
 
 
+class AssistantComparisonRequest(BaseModel):
+    """Per-turn comparison context for POST /api/assistant (M-01).
+
+    Both slot ids are explicit and required together. The pair is
+    validated server-side (both investigations must exist and be
+    completed, exactly like POST /api/comparisons) and applies to
+    THIS turn only: it is never written to the session. There is
+    deliberately no field that sets session comparison slots —
+    a client must not be able to rebind a session's stored slots.
+    """
+
+    investigation_a_id: str
+    investigation_b_id: str
+
+
 class AssistantRequest(BaseModel):
     session_id: str | None = None
     message: str
     mint: str | None = None
     investigation_id: str | None = None
+    # Per-turn comparison context (M-01): both stored reports the
+    # question is about. Validated in the endpoint; see
+    # AssistantComparisonRequest. Absent means "no comparison
+    # context supplied with this turn" (session slots, set only by
+    # a server-side compare_tokens execution, still apply).
+    comparison: AssistantComparisonRequest | None = None
     # True when the frontend re-asks the previous question: the
     # backend supersedes the old assistant entry instead of
     # appending a duplicate user entry (D7 §5).
@@ -338,6 +366,46 @@ def _store_503(exc: Exception) -> HTTPException:
             "Please try again shortly."
         ),
     )
+
+
+def _evidence_coverage_summary(classification: dict) -> dict | None:
+    """Project the stored WS3 classification to a list-size shape.
+
+    Master-closure C3. Returns None when the record carries no
+    stored classification (running / failed / legacy record) —
+    the list never recomputes a classification and never reports
+    zero coverage for a record that was never classified. When
+    present, the shape is additive and backward-compatible: the
+    five coverage areas (``token_identity``, ``pool_discovery``,
+    ``market_context``, ``liquidity_measurement``,
+    ``on_chain_evidence`` — see
+    ``backend.agent_classification._coverage_matrix``) with their
+    stored status, plus claim counts by evidence classification
+    (VERIFIED / OBSERVED / INFERRED / UNKNOWN) counted from the
+    stored claims. Pure projection of already-fetched record
+    data: no extra store read, no recomputation.
+    """
+    if not isinstance(classification, dict) or not classification:
+        return None
+    coverage = classification.get("coverage")
+    claims = classification.get("claims")
+    if not isinstance(coverage, list) and not isinstance(claims, list):
+        return None
+    areas = [
+        {"area": entry.get("area"), "status": entry.get("status")}
+        for entry in (coverage or [])
+        if isinstance(entry, dict)
+    ]
+    counts: dict[str, int] = {}
+    for claim in claims or []:
+        if not isinstance(claim, dict):
+            continue
+        label = claim.get("classification") or "UNKNOWN"
+        counts[label] = counts.get(label, 0) + 1
+    return {
+        "areas": areas,
+        "claims_by_classification": counts,
+    }
 
 
 def _reconcile_running_investigations(store) -> int:
@@ -918,6 +986,23 @@ def create_app(
                 # fetching every record (None until the run
                 # completes and the classification is attached).
                 "completion_status": completion.get("status"),
+                # Master-closure C3: the stored WS3 evidence
+                # coverage, projected small (per-area status +
+                # claim counts by classification) so a list view
+                # can show what each report establishes without
+                # fetching every record. None when no stored
+                # classification exists (running / failed /
+                # legacy unclassified record) — never computed
+                # on the fly here, and never zero-filled: a
+                # missing classification is missing, not empty
+                # coverage. No "objective" field: no objective is
+                # stored on an investigation record (the objective
+                # lives on the agent task that started it, when
+                # one did; direct investigations have none), so a
+                # list field for it would be invented data.
+                "evidence_coverage": _evidence_coverage_summary(
+                    classification
+                ),
             })
         return summaries
 
@@ -958,6 +1043,70 @@ def create_app(
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc))
         investigation_id = body.investigation_id
+        comparison_context: tuple[str, str] | None = None
+        comparison_records: tuple[dict, dict] | None = None
+        if body.comparison is not None:
+            # M-01 per-turn comparison context: both ids explicit,
+            # both validated server-side with the same rules as
+            # POST /api/comparisons (unknown → 404, running /
+            # failed / no report → 400). The pair is passed to the
+            # turn handler for this turn only — it is never
+            # written to the session (no client-controlled session
+            # mutation exists anywhere in this path).
+            from backend.comparison import ComparisonError as _CmpErr
+
+            comp = body.comparison
+            if comp.investigation_a_id == comp.investigation_b_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "A comparison needs two different "
+                        "investigations: slot A and slot B are the "
+                        "same investigation."
+                    ),
+                )
+            try:
+                record_a = load_completed_investigation(
+                    store, comp.investigation_a_id, "A"
+                )
+                record_b = load_completed_investigation(
+                    store, comp.investigation_b_id, "B"
+                )
+            except _CmpErr as exc:
+                raise HTTPException(
+                    status_code=exc.status_code, detail=str(exc)
+                )
+            except Exception as exc:  # noqa: BLE001 - store → 503
+                raise _store_503(exc)
+            comparison_context = (
+                comp.investigation_a_id,
+                comp.investigation_b_id,
+            )
+            comparison_records = (record_a, record_b)
+            if (
+                investigation_id is not None
+                and investigation_id not in comparison_context
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "investigation_id must be one of the two "
+                        "comparison investigations (slot A or slot "
+                        "B); it names a third investigation."
+                    ),
+                )
+            if mint is not None and mint not in (
+                record_a.get("mint"),
+                record_b.get("mint"),
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "mint must be the mint of one of the two "
+                        "comparison investigations (slot A or slot "
+                        "B); it names a third token."
+                    ),
+                )
         try:
             if investigation_id is not None:
                 if store.get_investigation(investigation_id) is None:
@@ -1005,6 +1154,7 @@ def create_app(
             return route_assistant_turn(
                 store, tools, session, body.message.strip(),
                 mint, investigation_id, retry=body.retry,
+                comparison_context=comparison_context,
                 task_service=task_service,
                 runtime=agent_runtime,
                 run_task=lambda task_id: start_task_run(

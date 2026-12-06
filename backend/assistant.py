@@ -306,7 +306,7 @@ _CATEGORY_PATTERNS: dict[str, tuple[str, ...]] = {
         r"\bcompar",
         r"\bversus\b",
         r"\bvs\b",
-        r"\bdifference between\b",
+        r"\bdifferences? between\b",
         r"\bwhich is better\b",
         r"\btwo tokens\b",
     ),
@@ -384,7 +384,7 @@ def _is_report_seeking(text: str) -> bool:
 # two-entity phrases and two distinct valid mint addresses.
 _COMPARISON_STRONG_PATTERNS = (
     r"\btwo tokens\b",
-    r"\bdifference between\b",
+    r"\bdifferences? between\b",
     r"\bwhich is better\b",
 )
 
@@ -405,7 +405,7 @@ def _distinct_valid_mints(message: str) -> set[str]:
 def _has_two_entity_signal(message: str, text: str) -> bool:
     """True when the message names two entities to compare.
 
-    An explicit two-entity phrase (``two tokens``, ``difference
+    An explicit two-entity phrase (``two tokens``, ``difference(s)
     between``, ``which is better``) or two distinct valid mint
     addresses. Bare ``vs`` / ``versus`` / ``compar*`` is not a
     signal on its own.
@@ -793,6 +793,80 @@ def _normalise_reply(raw, provider_name: str) -> AssistantReply:
 
 # -- bounded report summary (LLM path) --------------------------------------
 
+def _comparison_slot_label(record: dict) -> str:
+    """One slot's label: symbol/name + short mint, for slot A/B text."""
+    report = record.get("report") or {}
+    identity = report.get("identity") or {}
+    name = identity.get("symbol") or identity.get("name") or ""
+    mint = record.get("mint") or ""
+    return (
+        f"{name + ' ' if name else ''}({mint[:8]}…)"
+        if mint
+        else (name or "unknown token")
+    )
+
+
+def _build_comparison_summary(
+    record_a: dict, record_b: dict,
+    max_chars: int = MAX_SUMMARY_CHARS,
+) -> str:
+    """Bounded two-report summary for the LLM's context (M-01).
+
+    The slot-A-only bug was here: the LLM path grounded its reply
+    in ``_build_report_summary(current_record)`` alone, so the
+    second report was never in the prompt. This summary carries
+    BOTH reports — slot labels with investigation ids, the
+    deterministic difference summary (field rows with
+    comparability, never a verdict/ranking/score), and the
+    staleness note — built from the stored records only, capped
+    like the single-report summary. Per-field values stay with
+    the ``compare_tokens`` tool result; this is grounding, not
+    the answer.
+    """
+    from backend.comparison import compute_field_comparisons
+
+    computed = compute_field_comparisons(record_a, record_b)
+    lines = [
+        "Comparison summary (two stored reports): slot A is "
+        f"{_comparison_slot_label(record_a)} (investigation "
+        f"{record_a.get('investigation_id')}); slot B is "
+        f"{_comparison_slot_label(record_b)} (investigation "
+        f"{record_b.get('investigation_id')}). Attribute every "
+        "figure to its slot — never quote slot B's figures as "
+        "slot A's, or vice versa.",
+        "",
+        computed["difference_summary"],
+        "",
+        computed["staleness"]["note"],
+    ]
+    text = "\n".join(lines)
+    if len(text) > max_chars:
+        text = text[:max_chars].rsplit("\n", 1)[0]
+        text += "\n[summary truncated]"
+    return text
+
+
+def _comparison_response_view(record_a: dict, record_b: dict) -> dict:
+    """Response echo proving which two reports grounded a turn.
+
+    Slot metadata (id / mint / symbol / name) plus the computed
+    comparison status and staleness, so the frontend can state
+    honestly — and only when this field is present — that the
+    reply was answered from both stored reports. The ids here
+    are the server-validated pair, never client echo: the caller
+    passes the records the endpoint loaded.
+    """
+    from backend.comparison import _slot_meta, compute_field_comparisons
+
+    computed = compute_field_comparisons(record_a, record_b)
+    return {
+        "slot_a": _slot_meta(record_a),
+        "slot_b": _slot_meta(record_b),
+        "status": computed["status"],
+        "staleness": computed["staleness"],
+    }
+
+
 def _build_report_summary(record: dict, max_chars: int = MAX_SUMMARY_CHARS) -> str:
     """Bounded summary of the stored report, for the LLM's context.
 
@@ -1009,7 +1083,8 @@ _VERIFIED_RE = re.compile(r"\bVERIFIED\b")
 
 
 def _attach_evidence_refs(
-    record: dict, report: dict, primary: str, reply_text: str
+    record: dict, report: dict, primary: str, reply_text: str,
+    extra_records: list[dict] | None = None,
 ) -> tuple[str, list]:
     """Attach the evidence refs for a reply, enforcing provenance.
 
@@ -1022,13 +1097,32 @@ def _attach_evidence_refs(
     with no refs. If the record holds no evidence at all, the
     claim is returned with an explicit uncited caveat rather
     than standing as though it were cited.
+
+    ``extra_records`` (M-01) are the other report(s) of a
+    comparison turn: their refs are unioned with the first
+    report's, so evidence is attributed to both reports instead
+    of slot A only. Refs are deduplicated; a ref string that
+    appears in both reports is the same evidence, not two
+    attributions.
     """
     refs = _section_evidence_refs(record, report, primary)
+    for extra_record in extra_records or []:
+        extra_refs = _deduped_evidence_refs(
+            extra_record, extra_record.get("report") or {}
+        )
+        seen = set(refs)
+        refs = refs + [r for r in extra_refs if r not in seen]
     if refs:
         return reply_text, refs
     if not _VERIFIED_RE.search(reply_text or ""):
         return reply_text, refs
     full = _deduped_evidence_refs(record, report)
+    for extra_record in extra_records or []:
+        extra_full = _deduped_evidence_refs(
+            extra_record, extra_record.get("report") or {}
+        )
+        seen = set(full)
+        full = full + [r for r in extra_full if r not in seen]
     if full:
         return reply_text, full
     return (
@@ -1316,6 +1410,7 @@ _NO_REPORT_LABEL = (
 def _investigate_deterministically(
     store, tools, session, message, plan, *,
     tool_calls_executed, tool_results,
+    comparison_slots: tuple[str | None, str | None] | None = None,
 ) -> tuple[str, list, list, dict]:
     """Execute the plan through the registered tools and interpret.
 
@@ -1329,10 +1424,15 @@ def _investigate_deterministically(
     so this function never starts an engine run. Every claim in
     the text comes from an executed tool result; every gap in the
     plan and every failed tool becomes an explicit unknown.
+    ``comparison_slots`` is an explicit per-turn pair (M-01);
+    when None the session's stored slots apply to the ambiguity
+    check and the evidence union below.
     """
     if (
         plan.category in ("liquidity", "volume-market", "identity")
-        and _comparison_ambiguous(store, session, message)
+        and _comparison_ambiguous(
+            store, session, message, slots=comparison_slots
+        )
     ):
         # Tier 1 rule, preserved across the planner migration: an
         # unqualified field question inside an active comparison
@@ -1372,13 +1472,57 @@ def _investigate_deterministically(
         None,
     )
     current = planned_id or session.get("current_investigation_id")
+    if current is None and plan.category == "comparison":
+        # M-01: no primary investigation in context, but the turn
+        # named two reports — anchor the evidence attachment on
+        # slot A (the other slot is unioned in below), instead of
+        # reporting "no investigation report is available" for a
+        # reply that quotes two stored reports.
+        slots = comparison_slots
+        if slots is None:
+            session_slots = _session_comparison_slots(session)
+            slots = (
+                session_slots["slot_a"],
+                session_slots["slot_b"],
+            )
+        if slots and slots[0]:
+            current = slots[0]
     record = store.get_investigation(current) if current else None
     if record is not None and record.get("status") == "completed":
+        # M-01: a comparison turn's evidence comes from BOTH
+        # reports, not slot A alone. The pair is the explicit
+        # per-turn pair when supplied, else the session slots as
+        # set by a successful compare_tokens execution during
+        # this turn's tool steps above.
+        extra_record = None
+        if plan.category == "comparison":
+            slots = comparison_slots
+            if slots is None:
+                session_slots = _session_comparison_slots(session)
+                slots = (
+                    session_slots["slot_a"],
+                    session_slots["slot_b"],
+                )
+            other_id = None
+            if slots[0] and slots[1]:
+                other_id = (
+                    slots[1]
+                    if slots[0] == current
+                    else slots[0]
+                )
+            if other_id:
+                try:
+                    other = store.get_investigation(other_id)
+                except Exception:  # noqa: BLE001 - refs best-effort
+                    other = None
+                if other is not None and other.get("status") == "completed":
+                    extra_record = other
         text, evidence_refs = _attach_evidence_refs(
             record,
             record.get("report") or {},
             plan.category,
             interpretation.text,
+            extra_records=[extra_record] if extra_record else None,
         )
         text = _DETERMINISTIC_LABEL + "\n\n" + text
     else:
@@ -1576,38 +1720,38 @@ def _comparison_referent(message: str) -> str | None:
     return None
 
 
-def _comparison_context_note(session: dict, store) -> str | None:
+def _comparison_context_note(
+    session: dict, store, slots: tuple[str | None, str | None] | None = None
+) -> str | None:
     """System note carrying the slot A/B labels for the LLM path.
 
-    Returns None when the session has no complete pair of slots.
+    Returns None when there is no complete pair of slots. ``slots``
+    is an explicit per-turn pair (M-01, validated by the endpoint
+    before this turn); when None the session's stored slots apply.
     The note names each slot's token and investigation id (so the
     model can call ``compare_tokens`` with them) and states the
     referent + clarification rules.
     """
-    slots = _session_comparison_slots(session)
-    if not slots["slot_a"] or not slots["slot_b"]:
+    if slots is None:
+        slots = _session_comparison_slots(session)
+        slot_a, slot_b = slots["slot_a"], slots["slot_b"]
+    else:
+        slot_a, slot_b = slots
+    if not slot_a or not slot_b:
         return None
-    record_a = store.get_investigation(slots["slot_a"])
-    record_b = store.get_investigation(slots["slot_b"])
+    record_a = store.get_investigation(slot_a)
+    record_b = store.get_investigation(slot_b)
     if record_a is None or record_b is None:
         return None
 
     def _label(record: dict) -> str:
-        report = record.get("report") or {}
-        identity = report.get("identity") or {}
-        name = identity.get("symbol") or identity.get("name") or ""
-        mint = record.get("mint") or ""
-        return (
-            f"{name + ' ' if name else ''}({mint[:8]}…)"
-            if mint
-            else (name or "unknown token")
-        )
+        return _comparison_slot_label(record)
 
     return (
         "Comparison in this conversation: slot A is "
-        f"{_label(record_a)} (investigation {slots['slot_a']}); "
+        f"{_label(record_a)} (investigation {slot_a}); "
         f"slot B is {_label(record_b)} (investigation "
-        f"{slots['slot_b']}). 'The first one' / 'first token' means "
+        f"{slot_b}). 'The first one' / 'first token' means "
         "slot A; 'the second one' / 'second token' means slot B. "
         "To compare them, call compare_tokens with those two "
         "investigation ids. An unqualified 'its liquidity', 'its "
@@ -1616,16 +1760,28 @@ def _comparison_context_note(session: dict, store) -> str | None:
     )
 
 
-def _comparison_ambiguous(store, session: dict, message: str) -> bool:
+def _comparison_ambiguous(
+    store, session: dict, message: str,
+    slots: tuple[str | None, str | None] | None = None,
+) -> bool:
     """True when a field question inside a comparison names no slot.
 
     Both slots must be set (otherwise the primary slot resolves
     "its"), the message must ask about a compared field, and it
     must name no referent: no slot phrase, no "both"/"each", no
     comparison word, and neither slot's mint, symbol, or name.
+    ``slots`` is an explicit per-turn pair (M-01); when None the
+    session's stored slots apply.
     """
-    slots = _session_comparison_slots(session)
-    if not slots["slot_a"] or not slots["slot_b"]:
+    if slots is None:
+        session_slots = _session_comparison_slots(session)
+        slot_a, slot_b = (
+            session_slots["slot_a"],
+            session_slots["slot_b"],
+        )
+    else:
+        slot_a, slot_b = slots
+    if not slot_a or not slot_b:
         return False
     text = (message or "").lower()
     if not any(re.search(p, text) for p in _COMPARISON_FIELD_PATTERNS):
@@ -1634,7 +1790,7 @@ def _comparison_ambiguous(store, session: dict, message: str) -> bool:
         return False
     if re.search(r"\b(compar\w*|both|each|versus|vs)\b", text):
         return False
-    for slot_id in (slots["slot_a"], slots["slot_b"]):
+    for slot_id in (slot_a, slot_b):
         record = store.get_investigation(slot_id)
         if record is None:
             continue
@@ -1651,7 +1807,10 @@ def _comparison_ambiguous(store, session: dict, message: str) -> bool:
     return True
 
 
-def _deterministic_comparison_reply(store, session: dict):
+def _deterministic_comparison_reply(
+    store, session: dict,
+    slots: tuple[str | None, str | None] | None = None,
+):
     """Deterministic comparison reply from the stored reports.
 
     Returns ``(text, evidence_refs)`` when both comparison slots
@@ -1659,6 +1818,12 @@ def _deterministic_comparison_reply(store, session: dict):
     ``(None, [])`` so the caller falls back to the single-report
     path. The text is the deterministic difference summary plus
     one line per field row — no generated claims, no verdict.
+    ``slots`` is an explicit per-turn pair (M-01); when None the
+    session's stored slots apply. (No live caller at present: the
+    deterministic path reaches the same rows through the
+    ``compare_tokens`` tool + interpreter. Kept as the direct
+    two-report renderer and now slot-parameterised so a future
+    caller can use a per-turn pair without touching the session.)
     """
     from backend.comparison import (
         ComparisonError,
@@ -1666,12 +1831,19 @@ def _deterministic_comparison_reply(store, session: dict):
         load_completed_investigation,
     )
 
-    slots = _session_comparison_slots(session)
-    if not slots["slot_a"] or not slots["slot_b"]:
+    if slots is None:
+        session_slots = _session_comparison_slots(session)
+        slot_a, slot_b = (
+            session_slots["slot_a"],
+            session_slots["slot_b"],
+        )
+    else:
+        slot_a, slot_b = slots
+    if not slot_a or not slot_b:
         return None, []
     try:
-        record_a = load_completed_investigation(store, slots["slot_a"], "A")
-        record_b = load_completed_investigation(store, slots["slot_b"], "B")
+        record_a = load_completed_investigation(store, slot_a, "A")
+        record_b = load_completed_investigation(store, slot_b, "B")
     except ComparisonError:
         return None, []
     computed = compute_field_comparisons(record_a, record_b)
@@ -1761,7 +1933,8 @@ def _short_circuit_reply(
 # -- main handler ------------------------------------------------------------
 
 def handle_assistant(store, tools, session, message, mint, investigation_id,
-                     retry: bool = False, staleness_note: str | None = None):
+                     retry: bool = False, staleness_note: str | None = None,
+                     comparison_context: tuple[str, str] | None = None):
     """Handle one assistant turn. Returns the API response dict.
 
     ``session`` is the stored session record (already resolved by
@@ -1778,6 +1951,19 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
     question: when the last stored pair's user content equals this
     message, the old assistant entry is marked superseded and only
     the new assistant entry is appended (no duplicate user entry).
+
+    ``comparison_context`` (M-01) is a server-validated pair of
+    completed investigation ids for THIS turn only. It overrides
+    the session's stored comparison slots for the plan, the LLM
+    context note, the ambiguity check, and the evidence union —
+    and it is never written to the session by this function. The
+    one session write that can still follow is the pre-existing
+    server-side one: a successful ``compare_tokens`` tool
+    execution during the turn fills the session slots with the
+    two ids the tool itself compared (see ``_make_tool_executor``)
+    — validated ids, via a server-side computation, never direct
+    client input. When ``comparison_context`` is None the
+    session's stored slots apply, unchanged from before.
     """
     # -- resolve context from the request/session ----------------------
     # The rebind rule (D7 §6a) compares against the session's
@@ -1895,13 +2081,19 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
             if _slots.get("slot_a") and _slots.get("slot_b"):
                 primary, tied = "general", ["general"]
     provider = _load_provider()
-    comparison = session.get("comparison")
-    comparison_slots: tuple[str | None, str | None] | None = None
-    if isinstance(comparison, dict):
-        comparison_slots = (
-            comparison.get("slot_a"),
-            comparison.get("slot_b"),
-        )
+    # M-01: an explicit per-turn pair overrides the session's
+    # stored slots for this turn only; otherwise the stored slots
+    # apply (set server-side by a compare_tokens execution).
+    if comparison_context is not None:
+        comparison_slots = comparison_context
+    else:
+        comparison = session.get("comparison")
+        comparison_slots = None
+        if isinstance(comparison, dict):
+            comparison_slots = (
+                comparison.get("slot_a"),
+                comparison.get("slot_b"),
+            )
     plan = build_plan(
         PlanContext(
             message=message,
@@ -1977,6 +2169,7 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
             store, tools, session, message, plan,
             tool_calls_executed=tool_calls_executed,
             tool_results=tool_results,
+            comparison_slots=comparison_slots,
         )
         provider_name = "deterministic-fallback"
         fallback = True
@@ -1984,7 +2177,31 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
     else:
         provider_name = getattr(provider, "name", "llm")
         fallback = False
-        if current_record and current_record.get("status") == "completed":
+        # M-01: with a complete comparison pair, the LLM is
+        # grounded in BOTH stored reports (two-report summary),
+        # not in the slot-A report alone. The pair is the
+        # effective slots for this turn (per-turn context or
+        # stored session slots); both records must load and be
+        # completed or the single-report summary applies.
+        comparison_records: tuple[dict, dict] | None = None
+        if comparison_slots and comparison_slots[0] and comparison_slots[1]:
+            try:
+                rec_a = store.get_investigation(comparison_slots[0])
+                rec_b = store.get_investigation(comparison_slots[1])
+            except Exception:  # noqa: BLE001 - summary best-effort
+                rec_a = rec_b = None
+            if (
+                rec_a is not None
+                and rec_b is not None
+                and rec_a.get("status") == "completed"
+                and rec_b.get("status") == "completed"
+            ):
+                comparison_records = (rec_a, rec_b)
+        if comparison_records is not None:
+            summary = _build_comparison_summary(
+                comparison_records[0], comparison_records[1]
+            )
+        elif current_record and current_record.get("status") == "completed":
             summary = _build_report_summary(current_record)
         elif current_record:
             summary = (
@@ -2013,7 +2230,9 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
             f"{session.get('current_investigation_id') or 'none'}."
         )
         messages.append({"role": "system", "content": context_note})
-        comparison_note = _comparison_context_note(session, store)
+        comparison_note = _comparison_context_note(
+            session, store, slots=comparison_slots
+        )
         if comparison_note:
             messages.append(
                 {"role": "system", "content": comparison_note}
@@ -2132,13 +2351,37 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
                     # VERIFIED-claim rule enforced (see
                     # ``_attach_evidence_refs``): no VERIFIED
                     # claim goes out without refs while the record
-                    # holds evidence.
+                    # holds evidence. M-01: on a comparison turn
+                    # the other report's refs are unioned in, so
+                    # the reply is attributed to both reports.
+                    extra_records = None
+                    if comparison_records is not None:
+                        # Records are store copies, so compare by
+                        # id, not identity: union every comparison
+                        # report other than the current one.
+                        extra_records = [
+                            r for r in comparison_records
+                            if r.get("investigation_id")
+                            != current_record.get("investigation_id")
+                        ] or None
                     reply_text, evidence_refs = _attach_evidence_refs(
                         current_record,
                         current_record.get("report") or {},
                         primary,
                         reply_text,
+                        extra_records=extra_records,
                     )
+            elif comparison_records is not None:
+                # M-01: no primary investigation in context, but
+                # the turn named two completed reports — the reply
+                # is still attributed, to both of them.
+                reply_text, evidence_refs = _attach_evidence_refs(
+                    comparison_records[0],
+                    comparison_records[0].get("report") or {},
+                    primary,
+                    reply_text,
+                    extra_records=[comparison_records[1]],
+                )
             # D-INT-4: the model may answer from the report
             # summary in context without calling any tool — the
             # reply then cites figures while the turn records
@@ -2214,6 +2457,7 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
                 store, tools, session, message, det_plan,
                 tool_calls_executed=tool_calls_executed,
                 tool_results=tool_results,
+                comparison_slots=comparison_slots,
             )
             # The raw provider errors are logged server-side only.
             # The user-facing note is one fixed sentence (audit
@@ -2269,6 +2513,28 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
     }
     if interpretation is not None:
         response["interpretation"] = interpretation
+    if comparison_context is not None:
+        # M-01 echo: the server-validated pair that grounded this
+        # turn, with slot metadata + status/staleness. Present
+        # ONLY when the turn carried an explicit per-turn pair —
+        # the frontend must not claim a two-report answer on a
+        # turn where this field is absent. The transcript
+        # attribution is unchanged (D7): the pair still goes to
+        # the primary investigation's transcript below.
+        try:
+            view_a = store.get_investigation(comparison_context[0])
+            view_b = store.get_investigation(comparison_context[1])
+        except Exception:  # noqa: BLE001 - echo best-effort
+            view_a = view_b = None
+        if (
+            view_a is not None
+            and view_b is not None
+            and view_a.get("status") == "completed"
+            and view_b.get("status") == "completed"
+        ):
+            response["comparison_context"] = _comparison_response_view(
+                view_a, view_b
+            )
     # -- per-investigation transcript append (D7 §3, §5) ---------------
     # The pair goes to the FINAL current_investigation_id after the
     # turn (a tool call may have rebound it via investigate_token);
