@@ -65,12 +65,17 @@ def live_db_url():
 
 
 def test_live_postgres_round_trips_and_restart_survival(live_db_url):
-    from seed_job import build_job_record  # Track D's seed (terminal-plan dir)
+    # Isolated seed import: a direct `from seed_job import ...` inserts
+    # the stale tailproof-product-ux/src at sys.path[0] (no
+    # tailproof.ai.interpreter there), which breaks any later
+    # `import tailproof...` in this process when the live tests run as
+    # a small subset. The helper restores sys.path exactly.
+    from tests._seed_job_isolated import seed_job_record
 
     store = PostgresStore(live_db_url)
     store.verify()
 
-    job = build_job_record()
+    job = seed_job_record()
     store.save_investigation(job)
     got = store.get_investigation(job["investigation_id"])
     assert got is not None and got["status"] == "completed"
