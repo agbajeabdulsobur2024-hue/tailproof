@@ -303,6 +303,7 @@ def _render_result_summary(task: dict) -> str:
 def route_assistant_turn(
     store, tools, session, message, mint, investigation_id, *,
     retry: bool = False,
+    comparison_context: tuple[str, str] | None = None,
     task_service=None,
     runtime=None,
     run_task=None,
@@ -314,6 +315,16 @@ def route_assistant_turn(
     background runtime run. When no task services are supplied
     the task path is unavailable and every turn takes the legacy
     path — the endpoint never fails for want of a runtime.
+
+    ``comparison_context`` (M-01) is a server-validated pair of
+    completed investigation ids supplied with this turn only
+    (see ``POST /api/assistant``). A turn carrying one is a
+    stored-report comparison question, never a new investigation
+    objective and never a task-status check: it bypasses the
+    task routing below (§1–§3) and the G2 fresh-task creation
+    entirely and goes straight to ``handle_assistant`` with the
+    pair, which grounds the answer in both reports. The pair is
+    not persisted to the session by this router.
     """
     # The session's current investigation (bound by the caller
     # from body.investigation_id / body.mint before this call in
@@ -349,6 +360,30 @@ def route_assistant_turn(
         or session.get("current_investigation_id") is not None
         or session.get("current_mint") is not None
     )
+
+    # -- 0. an explicit per-turn comparison context: stored reports --
+    # M-01: the question is about two completed investigations the
+    # caller named with this turn. It is not a new objective, not
+    # a task-status check, and not a fresh-task candidate (G2 does
+    # not apply — a comparison is by definition about stored
+    # reports, and staleness is disclosed by the comparison
+    # itself). Route straight to the report-grounded path with
+    # the pair; no task is created, resumed, or reported.
+    if comparison_context is not None:
+        record_a = None
+        try:
+            record_a = store.get_investigation(comparison_context[0])
+        except Exception:  # noqa: BLE001 - treat as no record
+            record_a = None
+        response = handle_assistant(
+            store, tools, session, message, mint, investigation_id,
+            retry=retry,
+            comparison_context=comparison_context,
+            staleness_note=staleness_note(record_a),
+        )
+        response["task_id"] = None
+        response["task_state"] = None
+        return response
 
     # -- 1. an active task: progress, needs-input, or a new token --
     if current_task is not None and not is_terminal(
