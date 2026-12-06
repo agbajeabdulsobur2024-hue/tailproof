@@ -128,6 +128,16 @@ export function useUnderstandVerify(): UnderstandVerifyContextValue {
 }
 
 /**
+ * Null-safe read of the mode context. The verify-mode feature
+ * walkthrough (Walkthrough.tsx) renders in slots that always sit
+ * inside the provider on investigation pages, but it must degrade
+ * to "no card" rather than throw if it ever renders outside one.
+ */
+export function useUnderstandVerifyOptional(): UnderstandVerifyContextValue | null {
+  return useContext(UnderstandVerifyContext);
+}
+
+/**
  * The single mode toggle (doc 06 §2.5): one control, both mode
  * names labelled, current mode marked. Desktop: inline segmented
  * control in the persistent investigation header. Mobile:
@@ -143,6 +153,10 @@ export function ModeToggle({ className }: { className?: string }) {
     <div
       role="group"
       aria-label="Verdict or Evidence"
+      // Anchor for the verify-mode feature walkthrough
+      // (Walkthrough.tsx): the contextual card highlights this
+      // toggle when it first explains Evidence mode.
+      data-feature-walkthrough="verify-mode"
       className={cn(
         "grid w-full grid-cols-2 border border-line-strong sm:inline-grid sm:w-auto",
         className,
@@ -162,7 +176,7 @@ export function ModeToggle({ className }: { className?: string }) {
             aria-pressed={active}
             onClick={() => setMode(option.id)}
             className={cn(
-              "min-h-12 touch-manipulation px-4 py-2 text-sm font-semibold select-none",
+              "min-h-12 touch-manipulation px-4 py-2 text-sm font-semibold select-none transition-colors duration-150 ease-out-strong active:scale-[0.98]",
               active
                 ? "bg-accent text-accent-ink"
                 : "text-fg-muted hover:text-fg",

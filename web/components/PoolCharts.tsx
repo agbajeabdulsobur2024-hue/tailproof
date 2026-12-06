@@ -8,19 +8,20 @@
  * data. One measurement per axis, never dual-axis. A missing
  * observation is a gap, never a zero and never an interpolation.
  *
- * Segment colours (decided 4 Dec 2026): measured pool =
- * --color-seg-measured (aliases --color-accent); identified-only
- * pool = --color-seg-identified (neutral grey). Both are semantic
- * tokens in globals.css — no hardcoded hex anywhere in this file,
- * so the light retheme carries the charts. Solid fills only, no
- * opacity steps, no hatch, no pattern. Source/venue/protocol by
- * text label, never colour.
+ * Segment colours (decided 4 Dec 2026, rethemed LIGHT): measured pool =
+ * --color-seg-measured (aliases --color-accent, deep blue #1D4ED8);
+ * identified-only pool = --color-seg-identified (neutral grey).
+ * Both are semantic tokens in globals.css — no hardcoded hex
+ * anywhere in this file, so the light retheme carries the charts.
+ * Solid fills only, no opacity steps, no hatch, no pattern.
+ * Source/venue/protocol by text label, never colour.
  *
  * Colour note: the C2/C6 single bars use the info blue
- * (--color-info, the OBSERVED hue) as an observed-series treatment,
- * matching the prototype's `.bar-fill.blue`; blue is a series
- * treatment here, never a segment colour and never a classification
- * of the bar. The C4 measured segment and the C3 point are amber.
+ * (--color-info, the OBSERVED hue, the same deep blue as the accent)
+ * as an observed-series treatment, matching the prototype's
+ * `.bar-fill.blue`; blue is a series treatment here, never a segment
+ * colour and never a classification of the bar. The C4 measured
+ * segment and the C3 point are the accent blue.
  */
 
 import { Badge } from "@/components/ui/badge";
@@ -35,6 +36,7 @@ import {
   formatUtc,
   formatUtcShort,
   shortAddress,
+  solscanAccountUrl,
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -330,6 +332,20 @@ export function LiquidityPointChart({
                 </text>
               ) : null}
             </svg>
+            {/* The walk facts, beside the point: what the
+                measurement-process timeline establishes. Row counts
+                live in the record's limitation text (rendered in the
+                caption below); the typed counts are shown here. */}
+            <p className="mt-1 font-mono text-[11px] leading-relaxed text-fg-muted">
+              Walk over (boundary, T]:{" "}
+              {obs.walk_complete === null
+                ? "unknown"
+                : obs.walk_complete
+                  ? "complete"
+                  : "incomplete"}{" "}
+              · {obs.lp_event_count ?? "Unknown"} LP events ·{" "}
+              {obs.unknown_event_count ?? "Unknown"} unknown events
+            </p>
             <p className="mt-1 text-xs leading-relaxed text-fg-muted">
               How the one measurement was taken: the boundary trade sits
               seconds before T.
@@ -886,9 +902,19 @@ export function PoolComparisonChart({
                         key={p.address}
                         className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5 font-mono text-xs"
                       >
-                        <span className="text-fg-muted">
+                        {/* One step to the record: the pool address
+                            links to its explorer account. No
+                            deep-dive is offered for identified-only
+                            pools — nothing was measured for them. */}
+                        <a
+                          href={solscanAccountUrl(p.address)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-accent underline-offset-4 hover:underline"
+                          title={p.address}
+                        >
                           {shortAddress(p.address, 8, 5)}
-                        </span>
+                        </a>
                         <span
                           className="text-fg-faint"
                           title={

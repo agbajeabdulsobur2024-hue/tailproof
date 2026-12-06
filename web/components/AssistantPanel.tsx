@@ -549,6 +549,13 @@ export function AssistantPanel({
   });
   const autoSentRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  /** D9: message count the auto-scroll baseline was last synced
+   *  to. The auto-scroll only fires when the count grows past
+   *  this baseline — a new message added during an active
+   *  conversation. Mount and transcript restore sync the
+   *  baseline instead of scrolling, so loading or restoring a
+   *  stored transcript never moves the window. */
+  const baselineMessageCountRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const externalAskRef = useRef<{ text: string; nonce: number } | null>(null);
   const idRef = useRef(0);
@@ -623,6 +630,12 @@ export function AssistantPanel({
         setTranscriptTruncated(res.truncated === true);
         setServerTranscriptEmpty(restored.length === 0);
         setMessages(restored);
+        // D9: the restore replaced the transcript — sync the
+        // scroll baseline to the restored length so the restore
+        // itself never triggers a scroll. This assignment and the
+        // setMessages above run in the same callback, so the
+        // re-render's scroll effect sees the updated baseline.
+        baselineMessageCountRef.current = restored.length;
         // The banner tracks the latest answer: sync it from the
         // latest restored assistant reply.
         const latestAssistant = [...restored]
@@ -661,8 +674,21 @@ export function AssistantPanel({
 
   // Instant scroll, never smooth: sending is a keyboard action and
   // the animate skill's gate forbids animating it.
+  // D9: scroll only when a NEW message is added during an active
+  // conversation. Mount records the baseline without scrolling,
+  // and transcript restore syncs the baseline (see the restore
+  // effect), so loading or restoring a stored transcript never
+  // moves the window.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
+    const baseline = baselineMessageCountRef.current;
+    if (baseline === null) {
+      baselineMessageCountRef.current = messages.length;
+      return;
+    }
+    if (messages.length > baseline) {
+      bottomRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
+    }
+    baselineMessageCountRef.current = messages.length;
   }, [messages, sending]);
 
   // Provenance timestamp (CoinGecko centrality): the stored
@@ -888,6 +914,15 @@ export function AssistantPanel({
         </div>
         <p className="mt-1 text-xs leading-relaxed text-fg-faint">
           Ask follow-up questions — the investigation stays in context.
+        </p>
+        <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+          Answering about investigation{" "}
+          <span className="font-mono text-fg-muted">
+            {shortAddress(investigationId, 8, 6)}
+          </span>
+          {contextLabel ? ` — ${contextLabel}` : ""}. The answers
+          below are about that investigation&apos;s stored report,
+          not about any other token.
         </p>
         <p className="mt-1 text-xs leading-relaxed text-fg-faint">
           Answers quote the stored report. Market figures are

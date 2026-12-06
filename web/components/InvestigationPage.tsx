@@ -58,7 +58,7 @@ const POLL_HARD_TIMEOUT_MS = 600_000;
 const POLL_MAX_BACKOFF_MS = 30_000;
 
 const RUNNING_NOTE =
-  "A live investigation takes about 25 seconds. The engine works through identity, market, liquidity, and classification; this page updates automatically when the report lands.";
+  "The engine works through identity, market, liquidity, and classification; this page updates automatically when the report lands.";
 
 /** The example question carried by the ASK strip (terminal.html
  *  §6). A real question about this investigation's own figures, not

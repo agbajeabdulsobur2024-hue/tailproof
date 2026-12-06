@@ -89,7 +89,7 @@ export function SettingsView() {
   return (
     <div className="space-y-10">
       <section aria-label="Access">
-        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+        <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           Access
         </h2>
         <p className="mt-3 text-sm leading-relaxed text-fg-muted">
@@ -115,7 +115,7 @@ export function SettingsView() {
       </section>
 
       <section aria-label="Monitoring and notifications">
-        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+        <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           Monitoring &amp; notifications
         </h2>
         <p className="mt-3 text-sm leading-relaxed text-fg-muted">
@@ -141,7 +141,7 @@ export function SettingsView() {
       </section>
 
       <section aria-label="Connected interfaces">
-        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+        <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           Connected interfaces
         </h2>
         <ul className="mt-3 divide-y divide-line border-y border-line text-sm text-fg-muted">
@@ -173,7 +173,7 @@ export function SettingsView() {
       </section>
 
       <section aria-label="Data">
-        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+        <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           Data in this browser
         </h2>
         <p className="mt-3 text-sm leading-relaxed text-fg-muted">
@@ -202,7 +202,7 @@ export function SettingsView() {
       </section>
 
       <section aria-label="About">
-        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+        <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           About
         </h2>
         <p className="mt-3 text-sm leading-relaxed text-fg-muted">

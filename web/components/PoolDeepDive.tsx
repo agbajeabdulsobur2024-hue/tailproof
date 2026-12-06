@@ -41,11 +41,15 @@ export function PoolDeepDive({
   report,
   poolAddress,
   onSelectEvidence,
+  onOpenTrading,
   onBack,
 }: {
   report: CheckReport;
   poolAddress: string;
   onSelectEvidence: (ref: "E1" | "E2" | "E3" | "E4" | "E5") => void;
+  /** J1 step 4: from the pool deep-dive to §D trading activity for
+   *  this pool, restoring the spine position on return. */
+  onOpenTrading?: () => void;
   onBack: () => void;
 }) {
   const pool = report.identity.pools.find((p) => p.address === poolAddress);
@@ -289,6 +293,17 @@ export function PoolDeepDive({
                 ? `${market.pages_fetched} pages × 100 trades`
                 : "10 pages × 100 trades"}
               , so the figures are a lower bound. {COVERAGE_CAPTION}
+            </p>
+          ) : null}
+          {onOpenTrading ? (
+            <p className="mt-2">
+              <button
+                type="button"
+                onClick={onOpenTrading}
+                className="min-h-11 touch-manipulation text-sm font-medium text-accent underline-offset-4 hover:underline"
+              >
+                See this pool&apos;s trading activity in §D →
+              </button>
             </p>
           ) : null}
         </div>

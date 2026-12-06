@@ -88,7 +88,7 @@ export function RecentInvestigations({
                     <span className="tabular-nums">{inv.duration_s}s</span>
                   )}
                   <span className="inline-flex items-center gap-1 text-fg-muted">
-                    Open ›
+                    {inv.status === "running" ? "Continue" : "Open"} ›
                   </span>
                 </span>
                 {inv.verdict_reason && (

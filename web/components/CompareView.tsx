@@ -750,7 +750,11 @@ export default function CompareView({
    *  prefilled question naming both tokens plainly. Slot A becomes
    *  the current investigation first, so the assistant answers
    *  about the first token's report and the question is asked
-   *  against it. */
+   *  against it. M-01 is open: the explanation answers from slot A
+   *  only — the assistant does not yet ground in slot B — so the
+   *  box above says exactly that instead of claiming both reports.
+   *  No slot-B grounding is invented here; that needs a founder
+   *  product decision. */
   function explainDifferences() {
     if (!aId) return;
     setCurrentInvestigationId(aId);
@@ -854,7 +858,11 @@ export default function CompareView({
           <div className="flex flex-wrap items-center gap-3 border border-line bg-surface p-4">
             <p className="text-sm leading-relaxed text-fg-muted">
               Want the differences explained in plain English? Ask
-              the assistant — it answers from the two stored reports.
+              the assistant — it answers from the first
+              investigation&apos;s stored report ({nameA}, slot A)
+              only. It does not yet answer from the second
+              investigation&apos;s report ({nameB}, slot B), so the
+              explanation covers slot A, not the comparison.
             </p>
             <Button
               type="button"

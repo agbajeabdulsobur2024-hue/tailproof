@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils";
  * Spotlight rules (same as the investigation walkthrough):
  * - NO dimming: the page stays at full brightness — no overlay.
  * - NO glow ring: the anchored element gets a solid accent
- *   outline only.
+ *   outline (2px) + 1px accent hairline at 30% opacity only.
  * - Progressive, dismissible, nonblocking: Next / Back / Skip
  *   from any step; skipping counts as seen.
  * - Missing anchor: the step is skipped, never a crash. If no
@@ -180,17 +180,67 @@ function firstDisplayableStep(
 }
 
 /**
- * Focus treatment: solid accent outline only — no glow, no
- * dimming. These class names must stay literal in this file so
- * Tailwind generates them. Semantic tokens only, so the light
- * retheme applies without a change here.
+ * Focus treatment: solid accent outline + 1px accent hairline at
+ * 30% opacity — no glow, no dimming. These class names must stay
+ * literal in this file so Tailwind generates them. Semantic tokens
+ * only, so the light retheme applies without a change here. The
+ * hairline is the accent token #1D4ED8 at 30% opacity, matching
+ * the walkthrough's treatment (Walkthrough.tsx) — one focus
+ * treatment for both tours.
+ *
+ * Clearing (blue-box defect, 6 Dec 2026): `clearSpotlightFocus`
+ * is the single clearing primitive — it removes the classes from
+ * the tracked element AND sweeps every tour anchor, so a node
+ * replaced between add and cleanup can never strand a highlight.
+ * It is called explicitly from finishTour, from the route-change
+ * branch, and from unmount — never only from the layout effect's
+ * cleanup.
  */
 const SPOTLIGHT_FOCUS_CLASSES = [
   "outline-2",
   "outline-solid",
   "outline-accent",
   "outline-offset-2",
+  "shadow-[0_0_0_1px_rgba(29,78,216,0.3)]",
 ];
+
+/** The element currently carrying the focus treatment, if any. */
+let focusedSpotlightEl: HTMLElement | null = null;
+
+/** Remove the focus treatment from every element that could carry
+ *  it: the tracked element, plus a sweep over all tour anchors. */
+function clearSpotlightFocus(): void {
+  if (typeof document === "undefined") return;
+  if (focusedSpotlightEl) {
+    focusedSpotlightEl.classList.remove(...SPOTLIGHT_FOCUS_CLASSES);
+    focusedSpotlightEl = null;
+  }
+  const selectors = new Set<string>();
+  for (const steps of Object.values(TOUR_STEPS)) {
+    for (const step of steps) {
+      for (const anchor of step.anchors) selectors.add(anchor);
+    }
+  }
+  for (const selector of selectors) {
+    let els: NodeListOf<Element>;
+    try {
+      els = document.querySelectorAll(selector);
+    } catch {
+      continue; // invalid selector — the anchor never resolved
+    }
+    for (const el of els) {
+      el.classList.remove(...SPOTLIGHT_FOCUS_CLASSES);
+    }
+  }
+}
+
+/** Apply the focus treatment to one element, clearing any previous
+ *  highlight first (step changes never leave two highlights). */
+function applySpotlightFocus(el: HTMLElement): void {
+  clearSpotlightFocus();
+  el.classList.add(...SPOTLIGHT_FOCUS_CLASSES);
+  focusedSpotlightEl = el;
+}
 
 type Placement =
   | { key: string; kind: "below" | "above"; top: number; left: number; width: number }
@@ -211,6 +261,7 @@ export function TourMount() {
   const finishTour = useCallback(
     (tour: TourName, value: "seen" | "skipped") => {
       markTourSeen(tour, value);
+      clearSpotlightFocus();
       activeTourRef.current = null;
       setActiveTour(null);
       setStepIndex(0);
@@ -244,6 +295,7 @@ export function TourMount() {
   useEffect(() => {
     const tour = tourForPath(pathname);
     if (activeTourRef.current && activeTourRef.current !== tour) {
+      clearSpotlightFocus();
       activeTourRef.current = null;
       setActiveTour(null);
       setStepIndex(0);
@@ -256,6 +308,9 @@ export function TourMount() {
     const timer = window.setTimeout(() => startTour(tour), 700);
     return () => window.clearTimeout(timer);
   }, [pathname, startTour]);
+
+  // Unmount: the highlight clears even if no other exit path ran.
+  useEffect(() => () => clearSpotlightFocus(), []);
 
   // Replay: an explicit "Take the tour" request starts the named
   // tour even when it was already seen or tours were opted out.
@@ -313,11 +368,11 @@ export function TourMount() {
       return () => window.clearTimeout(timer);
     }
     if (el) {
-      el.classList.add(...SPOTLIGHT_FOCUS_CLASSES);
+      applySpotlightFocus(el);
       el.scrollIntoView({ behavior: "auto", block: "center" });
     }
     return () => {
-      if (el) el.classList.remove(...SPOTLIGHT_FOCUS_CLASSES);
+      clearSpotlightFocus();
     };
   }, [activeTour, step, stepIndex, steps, finishTour]);
 

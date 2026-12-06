@@ -47,6 +47,9 @@ export interface EvidenceRef {
   stored: boolean;
   reportSection: string;
   sectionAnchor: string;
+  /** Direct explorer link to the underlying record, where one
+   *  exists — one step from the index row to the record itself. */
+  explorer?: { label: string; href: string };
   detail: string;
   doesNotEstablish: string;
 }
@@ -114,6 +117,10 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
       stored: false,
       reportSection: "§1 Token identity",
       sectionAnchor: "overview",
+      explorer: {
+        label: "Mint on Solscan",
+        href: solscanAccountUrl(report.mint),
+      },
       detail:
         // M-07: the cap sentence is conditional on the record's own
         // confidence — the engine can return HIGH, so "capped at
@@ -150,6 +157,14 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
       stored: false,
       reportSection: "§3 Market activity",
       sectionAnchor: "liquidity",
+      explorer: (measuredPool ?? selectedCandidate)
+        ? {
+            label: "Pool on Solscan",
+            href: solscanAccountUrl(
+              (measuredPool ?? selectedCandidate)!.address,
+            ),
+          }
+        : undefined,
       detail: measuredPool
         ? `A usable boundary-liquidity observation is joined to ${measuredPool.name ?? "an unnamed pool"} (${measuredPool.program ?? "unknown venue"}) by its exact address. Pool creation time is ${degraded ? "Solana RPC" : "CoinGecko"} metadata; the liquidity classification applies only to the boundary measurement.`
         : selectedCandidate
@@ -180,6 +195,12 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
       stored: Boolean(obs && report.evidence_entries.length > 0),
       reportSection: "§4 Liquidity observations",
       sectionAnchor: "liquidity",
+      explorer: obs?.boundary_tx_hash
+        ? {
+            label: "Boundary transaction on Solscan",
+            href: solscanTxUrl(obs.boundary_tx_hash),
+          }
+        : undefined,
       detail: obs
         ? `The boundary-liquidity observation is ${obs.classification ?? "unclassified"} and is joined to the selected pool by its exact address. ${report.evidence_entries.length ? "Stored boundary-trade and vault-walk files are listed below with sha256 hashes." : "No supporting evidence file was stored in this report."} The classification applies only to this measurement — not the pool, its creation time, or the token.`
         : "No usable, pool-matched boundary-liquidity observation exists in this report. A candidate selection or an observation for another pool cannot be used as a substitute.",
@@ -308,6 +329,17 @@ export function EvidenceIndex({
               >
                 {ref.reportSection} ↓
               </button>
+              {ref.explorer ? (
+                <a
+                  href={ref.explorer.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-accent underline-offset-4 hover:underline"
+                >
+                  {ref.explorer.label}
+                  <ExternalLink className="size-3" aria-hidden />
+                </a>
+              ) : null}
             </p>
             {ref.stored && report.evidence_entries.length > 0 ? (
               <ul className="mt-2 border-t border-line pt-1">
@@ -380,9 +412,10 @@ export function EvidenceIndex({
             series.
           </li>
           <li>
-            Current price / FDV are not shown — they describe the pool
-            at check time, not history — and reserve is never shown as
-            liquidity (verified unreliable).
+            Current price / FDV appear in §D only as snapshots at the
+            check time — never as history, never as live quotes — and
+            reserve is never shown as liquidity (verified
+            unreliable).
           </li>
         </ul>
       </div>

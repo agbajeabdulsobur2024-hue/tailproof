@@ -134,7 +134,9 @@ function AssistantPageInner() {
         </p>
         {inv && (
           <p className="mt-3 border border-line bg-surface p-3 text-sm leading-relaxed text-fg">
+            The assistant is answering about this investigation:
             <span className="font-semibold">
+              {" "}
               {inv.status === "completed" || inv.status === "failed"
                 ? `${tokenName}${tokenSymbol ? ` / ${tokenSymbol}` : ""}`
                 : "Investigation in progress"}
@@ -247,7 +249,7 @@ function AssistantPageInner() {
             investigationId={inv.investigation_id}
             ready={ready}
             initialQuestion={initialQuestion}
-            contextLabel={tokenSymbol}
+            contextLabel={`${tokenName}${tokenSymbol ? ` / ${tokenSymbol}` : ""}`}
             askDisabledReason={askDisabledReason}
             standalone
           />

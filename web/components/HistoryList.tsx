@@ -216,7 +216,7 @@ export function HistoryList({ items }: { items: InvestigationSummary[] }) {
                       <span className="tabular-nums">{inv.duration_s}s</span>
                     )}
                     <span className="inline-flex items-center gap-1 text-fg-muted">
-                      Open
+                      {inv.status === "running" ? "Continue" : "Open"}
                       <ArrowRight className="size-3.5" aria-hidden />
                     </span>
                   </span>

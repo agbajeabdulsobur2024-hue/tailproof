@@ -4,6 +4,7 @@ import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "rea
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { TourMount } from "@/components/TourMount";
+import { FeatureWalkthroughProvider } from "@/components/Walkthrough";
 import {
   clearAuthSessionId,
   getAuthSessionId,
@@ -46,6 +47,12 @@ import {
  * The header and footer read the URL, so they live behind Suspense
  * boundaries. TourMount also reads the pathname, so it renders
  * inside a Suspense boundary too; it is mounted once, here.
+ *
+ * FeatureWalkthroughProvider (Walkthrough.tsx) wraps the shell so
+ * contextual feature walkthroughs — e.g. the first-switch
+ * Evidence-mode card — can trigger from any page. It renders
+ * nothing itself; the cards render in context next to their
+ * feature, once per feature, dismissible, never blocking.
  */
 
 const NAV_ITEMS = [
@@ -379,8 +386,11 @@ function SiteHeader() {
         >
           TAILPROOF<span className="text-accent">.</span>
         </Link>
+        {/* Mobile header is one row: brand + Sign in only. The
+            full nav link row is not rendered below md — the bottom
+            tab bar is the mobile navigation (D7, 6 Dec 2026). */}
         <nav
-          className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm sm:gap-x-[26px] max-sm:ml-0 max-sm:w-full"
+          className="ml-auto hidden flex-wrap items-center gap-x-5 gap-y-1.5 text-sm sm:gap-x-[26px] md:flex"
           aria-label="Primary"
         >
           {NAV_ITEMS.map((item) => {
@@ -404,6 +414,9 @@ function SiteHeader() {
           <AuthStatus />
           <ContinueLink />
         </nav>
+        <div className="ml-auto flex items-center text-sm md:hidden">
+          <AuthStatus />
+        </div>
       </div>
     </header>
   );
@@ -417,7 +430,7 @@ function SiteHeaderFallback() {
           TAILPROOF<span className="text-accent">.</span>
         </span>
         <nav
-          className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm sm:gap-x-[26px] max-sm:ml-0 max-sm:w-full"
+          className="ml-auto hidden flex-wrap items-center gap-x-5 gap-y-1.5 text-sm sm:gap-x-[26px] md:flex"
           aria-label="Primary"
         >
           {NAV_ITEMS.map((item) => (
@@ -432,6 +445,11 @@ function SiteHeaderFallback() {
             Sign in
           </Link>
         </nav>
+        <div className="ml-auto flex items-center text-sm md:hidden">
+          <Link href="/signin" className="pb-0.5 text-fg-muted">
+            Sign in
+          </Link>
+        </div>
       </div>
     </header>
   );
@@ -571,31 +589,33 @@ function MobileNavFallback() {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col bg-surface text-fg">
-      <Suspense fallback={<SiteHeaderFallback />}>
-        <SiteHeader />
-      </Suspense>
+    <FeatureWalkthroughProvider>
+      <div className="flex min-h-dvh flex-col bg-surface text-fg">
+        <Suspense fallback={<SiteHeaderFallback />}>
+          <SiteHeader />
+        </Suspense>
 
-      {/* Content — the prototype's 1180px measure, 40px gutters on
-          desktop, 20px on mobile. */}
-      <main className="mx-auto w-full max-w-[1180px] flex-1 px-5 pb-28 pt-5 sm:px-10 lg:pb-16 lg:pt-6">
-        {children}
-      </main>
+        {/* Content — the prototype's 1180px measure, 40px gutters on
+            desktop, 20px on mobile. */}
+        <main className="mx-auto w-full max-w-[1180px] flex-1 px-5 pb-28 pt-5 sm:px-10 lg:pb-16 lg:pt-6">
+          {children}
+        </main>
 
-      <Suspense fallback={<ShellFooterFallback />}>
-        <ShellFooter />
-      </Suspense>
+        <Suspense fallback={<ShellFooterFallback />}>
+          <ShellFooter />
+        </Suspense>
 
-      <Suspense fallback={<MobileNavFallback />}>
-        <MobileNav />
-      </Suspense>
+        <Suspense fallback={<MobileNavFallback />}>
+          <MobileNav />
+        </Suspense>
 
-      {/* Guided tours (home spotlight tour + feature tours). Mounted
-          once, here; it reads the pathname, so it sits inside a
-          Suspense boundary like the other pathname readers. */}
-      <Suspense fallback={null}>
-        <TourMount />
-      </Suspense>
-    </div>
+        {/* Guided tours (home spotlight tour + feature tours). Mounted
+            once, here; it reads the pathname, so it sits inside a
+            Suspense boundary like the other pathname readers. */}
+        <Suspense fallback={null}>
+          <TourMount />
+        </Suspense>
+      </div>
+    </FeatureWalkthroughProvider>
   );
 }

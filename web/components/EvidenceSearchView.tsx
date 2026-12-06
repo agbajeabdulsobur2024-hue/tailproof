@@ -183,7 +183,7 @@ export function EvidenceSearchView({
 
       {searched && (
         <section aria-label="Search results">
-          <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+          <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
             Results
           </h2>
           {scanning ? (
@@ -259,7 +259,7 @@ export function EvidenceSearchView({
       )}
 
       <section aria-label="Stored investigations">
-        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+        <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           Stored investigations — evidence index per investigation
         </h2>
         {items.length === 0 ? (

@@ -361,7 +361,7 @@ export function MonitorView() {
   return (
     <div className="space-y-10">
       <section aria-label="Create a subscription" className="glass p-6">
-        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+        <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           Watch a token
         </h2>
         <form onSubmit={submitCreate} className="mt-4 space-y-4">
@@ -585,7 +585,7 @@ export function MonitorView() {
       </section>
 
       <section aria-label="Subscriptions">
-        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+        <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           Subscriptions
         </h2>
         {subscriptions.length === 0 ? (
@@ -691,7 +691,7 @@ export function MonitorView() {
 
       {selected && (
         <section aria-label="Observations">
-          <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+          <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
             Observations — {shortAddress(selected.mint, 8, 8)}
           </h2>
           <p className="mt-2 text-xs leading-relaxed text-fg-faint">
@@ -785,7 +785,7 @@ export function MonitorView() {
       )}
 
       <section aria-label="Recent events">
-        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+        <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           Recent events
         </h2>
         {events.length === 0 ? (

@@ -8,7 +8,14 @@ import { AppShell } from "@/components/AppShell";
 // weight loaded — headings use 700/800). Geist Mono stays for ALL
 // data (mints, pool addresses, figures, timestamps, classification
 // tags), loaded from next/font/google — the real Geist Mono source,
-// not a system stack.
+// not a system stack. Geist Mono is loaded with explicit weights
+// 400–700 (typography audit, 6 Dec 2026): mono figures and tags
+// use font-semibold/font-bold at call sites, and without the
+// weights the browser would synthesize the bold instead of using
+// the font's true semibold/bold cuts.
+// Plus Jakarta Sans has no optical-size axis, so there is no opsz
+// tuning to apply — hierarchy comes from weight + size + leading
+// (globals.css type scale), as Apple §15 directs.
 const jakartaSans = Plus_Jakarta_Sans({
   variable: "--font-jakarta-sans",
   subsets: ["latin"],
@@ -18,6 +25,7 @@ const jakartaSans = Plus_Jakarta_Sans({
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
 });
 
 export const metadata: Metadata = {

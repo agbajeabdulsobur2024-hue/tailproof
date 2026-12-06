@@ -12,6 +12,15 @@ import {
 } from "react";
 import type { CheckReport } from "@/lib/types";
 import {
+  formatBoundaryLiquidity,
+  formatUtcShort,
+  shortAddress,
+} from "@/lib/format";
+import {
+  asUtcIso,
+  useUnderstandVerifyOptional,
+} from "@/components/UnderstandVerify";
+import {
   buildWalkthroughSteps,
   deriveWalkthroughData,
   DEMONSTRATION_LABEL,
@@ -45,8 +54,9 @@ import { cn } from "@/lib/utils";
  * Hard rules, implemented here (doc 06 + founder no-dim rule):
  * - NO dimming: the page stays at full brightness. Doc 06's 82%
  *   dim overlay is REJECTED and is not implemented.
- * - NO glow ring: the anchored section is marked with a solid amber
- *   outline (2px) + 1px amber hairline at 30% opacity only.
+ * - NO glow ring: the anchored section is marked with a solid
+ *   accent outline (2px) + 1px accent hairline at 30% opacity
+ *   only — in the light theme the accent is deep blue #1D4ED8.
  * - NO full-screen overlay: contextual in-context cards only.
  * - Progressive, dismissible, nonblocking: skip/close from any
  *   stage, no lock-in, no completion gate; the investigation behind
@@ -73,15 +83,60 @@ export const WALKTHROUGH_SEEN_KEY = "tailproof_walkthrough_seen";
 export const FEATURE_WALKTHROUGH_KEY_PREFIX = "tailproof_walkthrough_";
 
 /**
- * Focus treatment (doc 06 §5.4): solid amber outline + hairline,
- * no glow. Applied to the anchored `[data-walkthrough]` element
- * while its stage is shown. These class names must stay literal in
- * this file so Tailwind generates them.
+ * Focus treatment (doc 06 §5.4, light theme): solid accent outline
+ * (2px) + a 1px accent hairline at 30% opacity around the anchored
+ * element — no glow, no blur. The hairline is the accent token
+ * #1D4ED8 at 30% opacity; the amber `rgba(255,160,40,0.3)` shadow
+ * was a leftover from the superseded obsidian/amber direction and
+ * is removed here (blue-box defect, 6 Dec 2026). These class names
+ * must stay literal in this file so Tailwind generates them.
+ *
+ * Clearing (blue-box defect): classes added at runtime must clear
+ * on EVERY exit path, not just via the focus effect's cleanup.
+ * `clearWalkthroughFocus` is the single clearing primitive — it
+ * removes the classes from the tracked element AND sweeps every
+ * anchored element, so a node replaced between add and cleanup
+ * (React reconciliation on a mode switch / investigation refresh)
+ * can never strand a highlight. It is called explicitly from
+ * dismiss, from the final Next, from the investigation-change
+ * reset, from unmount, and from every effect cleanup below.
  */
 export const WALKTHROUGH_FOCUS_CLASSES =
-  "outline-2 outline-solid outline-accent outline-offset-2 shadow-[0_0_0_1px_rgba(255,160,40,0.3)]";
+  "outline-2 outline-solid outline-accent outline-offset-2 shadow-[0_0_0_1px_rgba(29,78,216,0.3)]";
 
 const FOCUS_CLASS_LIST = WALKTHROUGH_FOCUS_CLASSES.split(" ");
+
+/** The element currently carrying the focus treatment, if any. */
+let focusedWalkthroughEl: HTMLElement | null = null;
+
+/**
+ * Remove the focus treatment from every element that could carry
+ * it: the tracked element, plus a sweep over all tour anchors.
+ * Safe to call when nothing is focused; safe on the server (no-op
+ * without a document). This is the guarantee behind "no outline
+ * remains with no tour active": with no tour active, nothing holds
+ * these classes, because every exit path funnels through here.
+ */
+export function clearWalkthroughFocus(): void {
+  if (typeof document === "undefined") return;
+  if (focusedWalkthroughEl) {
+    focusedWalkthroughEl.classList.remove(...FOCUS_CLASS_LIST);
+    focusedWalkthroughEl = null;
+  }
+  for (const el of document.querySelectorAll(
+    "[data-walkthrough], [data-feature-walkthrough]",
+  )) {
+    el.classList.remove(...FOCUS_CLASS_LIST);
+  }
+}
+
+/** Apply the focus treatment to one element, clearing any previous
+ *  highlight first (step changes never leave two highlights). */
+function applyWalkthroughFocus(el: HTMLElement): void {
+  clearWalkthroughFocus();
+  el.classList.add(...FOCUS_CLASS_LIST);
+  focusedWalkthroughEl = el;
+}
 
 function readSeen(key: string): boolean {
   try {
@@ -115,6 +170,11 @@ interface WalkthroughContextValue {
   /** True once the live walkthrough has been seen (skip/close/
    *  complete) — persisted. */
   seen: boolean;
+  /** The live investigation's own walkthrough data, or null when
+   *  there is no completed investigation to teach from. The
+   *  verify-mode feature card reads this (never the JOB worked
+   *  example) for its concrete example. */
+  liveData: WalkthroughData | null;
   next: () => void;
   dismiss: () => void;
   goToStage: (index: number) => void;
@@ -178,10 +238,19 @@ export function WalkthroughProvider({
   const autoShownRef = useRef(false);
 
   const liveData = useMemo(() => deriveWalkthroughData(report), [report]);
-  const data: WalkthroughData = demonstration
+  // JOB is the labelled worked example ONLY. When there is no live
+  // investigation data the live walkthrough has nothing to teach
+  // from: `data` is null, `steps` is empty, and the card renders
+  // nothing — JOB figures are never presented as the current
+  // investigation's data (doc 06 §1.4). The auto-show below is
+  // already gated on liveData; `reopen` is guarded the same way.
+  const data: WalkthroughData | null = demonstration
     ? JOB_WORKED_EXAMPLE_DATA
-    : (liveData ?? JOB_WORKED_EXAMPLE_DATA);
-  const steps = useMemo(() => buildWalkthroughSteps(data), [data]);
+    : liveData;
+  const steps = useMemo(
+    () => (data ? buildWalkthroughSteps(data) : []),
+    [data],
+  );
 
   const dismiss = useCallback(() => {
     // Dismissing the demonstration does not consume the once-only
@@ -192,25 +261,26 @@ export function WalkthroughProvider({
       setSeen(true);
     }
     dismissedRef.current = true;
+    clearWalkthroughFocus();
     setStage(null);
     setDemonstration(false);
   }, [demonstration]);
 
   const next = useCallback(() => {
-    setStage((current) => {
-      if (current === null) return null;
-      if (current >= WALKTHROUGH_STAGES.length - 1) {
-        // Final stage: "Got it — let's go" ends the walkthrough.
-        if (!demonstration) {
-          markSeen(WALKTHROUGH_SEEN_KEY);
-          setSeen(true);
-        }
-        dismissedRef.current = true;
-        return null;
+    if (stage === null) return;
+    if (stage >= WALKTHROUGH_STAGES.length - 1) {
+      // Final stage: "Got it — let's go" ends the walkthrough.
+      if (!demonstration) {
+        markSeen(WALKTHROUGH_SEEN_KEY);
+        setSeen(true);
       }
-      return current + 1;
-    });
-  }, [demonstration]);
+      dismissedRef.current = true;
+      clearWalkthroughFocus();
+      setStage(null);
+      return;
+    }
+    setStage(stage + 1);
+  }, [stage, demonstration]);
 
   const goToStage = useCallback((index: number) => {
     if (index < 0 || index >= WALKTHROUGH_STAGES.length) return;
@@ -223,9 +293,35 @@ export function WalkthroughProvider({
   }, []);
 
   const reopen = useCallback(() => {
+    // Re-entry replays the LIVE tour on the current
+    // investigation's own data. With no live data there is nothing
+    // to replay — JOB is never substituted for it.
+    if (!liveData) return;
     setDemonstration(false);
     setStage(0);
-  }, []);
+  }, [liveData]);
+
+  // Investigation change: the tour belongs to the investigation it
+  // started on. If this provider survives a navigation (the route
+  // normally remounts it via key={id}, but the tour must not
+  // depend on the parent's key), the tour dismisses itself without
+  // counting as seen, the highlight clears, and the once-only
+  // auto-show re-evaluates for the new investigation — unless the
+  // tour was already seen, in which case `seen` still blocks it.
+  const prevInvestigationIdRef = useRef(investigationId);
+  useEffect(() => {
+    if (prevInvestigationIdRef.current === investigationId) return;
+    prevInvestigationIdRef.current = investigationId;
+    clearWalkthroughFocus();
+    dismissedRef.current = false;
+    autoShownRef.current = false;
+    setStage(null);
+    setDemonstration(false);
+  }, [investigationId]);
+
+  // Unmount (route change, provider teardown): the highlight
+  // clears even if no other exit path ran.
+  useEffect(() => () => clearWalkthroughFocus(), []);
 
   // Once-only auto-show: on the first completed investigation, when
   // the walkthrough has never been seen. Skipping/closing counts as
@@ -239,36 +335,40 @@ export function WalkthroughProvider({
     setStage(0);
   }, [ready, liveData, seen, investigationId, stage]);
 
-  // Anchor focus + scroll: the anchored section gets the solid amber
-  // outline + hairline while its stage is shown, and is scrolled
-  // into view (upper half on mobile, so the bottom sheet never
-  // covers it). No dimming, no overlay. Missing anchors (before the
-  // integration agent adds data-walkthrough attributes) are a
-  // no-op, not a crash.
+  // Anchor focus + scroll: the anchored section gets the solid
+  // accent outline + hairline while its stage is shown, and is
+  // scrolled into view (upper half on mobile, so the bottom sheet
+  // never covers it). No dimming, no overlay. Missing anchors
+  // (before the integration agent adds data-walkthrough attributes)
+  // are a no-op, not a crash. Clearing is belt-and-braces: the
+  // apply clears any previous highlight first, and the cleanup
+  // sweeps every anchor — so a step change, a dismiss, a skip, a
+  // tour end, an unmount, and a route change all clear it.
   useEffect(() => {
     if (stage === null) return;
     const anchorId = WALKTHROUGH_STAGES[stage].anchor;
     const el = document.querySelector(`[data-walkthrough="${anchorId}"]`);
     if (!(el instanceof HTMLElement)) return;
-    el.classList.add(...FOCUS_CLASS_LIST);
+    applyWalkthroughFocus(el);
     const isMobile = window.matchMedia("(max-width: 1023px)").matches;
     el.scrollIntoView({
       behavior: "auto",
       block: isMobile ? "start" : "nearest",
     });
     return () => {
-      el.classList.remove(...FOCUS_CLASS_LIST);
+      clearWalkthroughFocus();
     };
   }, [stage]);
 
   const value = useMemo<WalkthroughContextValue>(
     () => ({
       stage,
-      step: stage === null ? null : steps[stage],
+      step: stage === null ? null : (steps[stage] ?? null),
       steps,
       total: WALKTHROUGH_STAGES.length,
       demonstration,
       seen,
+      liveData,
       next,
       dismiss,
       goToStage,
@@ -281,6 +381,7 @@ export function WalkthroughProvider({
       steps,
       demonstration,
       seen,
+      liveData,
       next,
       dismiss,
       goToStage,
@@ -303,11 +404,21 @@ export function WalkthroughProvider({
 
 /**
  * The walkthrough card. The integration agent mounts this in the
- * workspace `walkthrough` slot: in-flow on desktop (near the
- * anchor, within the workspace), fixed bottom sheet on mobile.
+ * workspace `walkthrough` slot: fixed near the anchored element on
+ * desktop (below it where space allows, above it where there is
+ * room, otherwise docked at the viewport bottom so the anchored
+ * section's heading stays visible), fixed bottom sheet on mobile.
  * It never covers the anchored finding, a classification tag, the
  * verdict, or an explorer link — the anchor scrolls into view
  * above it, and the card itself is dismissible and nonblocking.
+ *
+ * D10 (6 Dec 2026): the card used to be in-flow on desktop, above
+ * §A, so the stage scroll (`block: "nearest"`) left it above the
+ * viewport at every stage. It is now fixed-positioned on desktop
+ * from the anchor's bounding rect at stage activation (and on
+ * viewport resize), so it never scrolls off-screen while a stage
+ * is active. The in-flow wrapper keeps its height as a placeholder
+ * so fixing the card never shifts the page layout or the anchor.
  */
 export function WalkthroughCard() {
   const {
@@ -322,7 +433,170 @@ export function WalkthroughCard() {
     onRequestModeChange,
   } = useWalkthrough();
 
-  if (stage === null || !step) return null;
+  // D10 desktop positioning (6 Dec 2026): while a stage is active
+  // the card is fixed on desktop, positioned from the anchored
+  // section's bounding rect — below the anchor where space allows,
+  // above it where there is room, otherwise docked at the viewport
+  // bottom (the anchor's heading stays visible above the card).
+  // `height` is the in-flow height the wrapper keeps as a
+  // placeholder, so fixing the card never shifts the page layout
+  // or moves the anchor the stage effect just scrolled into view.
+  // Mobile is untouched: the wrapper stays the fixed bottom sheet
+  // and this state stays null below the lg breakpoint.
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  // D11/D12 (6 Dec 2026): the height the current desktop position was
+  // computed from, and the stage it belongs to. The follow-up
+  // re-measure compares against this so it only writes when the
+  // fixed-width height differs materially — no update loop.
+  const lastMeasuredRef = useRef<{ stage: number; height: number } | null>(
+    null,
+  );
+  const [desktopPos, setDesktopPos] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    maxHeight?: number;
+    height: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let raf = 0;
+    let raf2 = 0;
+    let raf3 = 0;
+    let cancelled = false;
+    const compute = (remeasure: boolean) => {
+      if (cancelled) return;
+      if (stage === null || !step) {
+        lastMeasuredRef.current = null;
+        setDesktopPos(null);
+        return;
+      }
+      if (!window.matchMedia("(min-width: 1024px)").matches) {
+        lastMeasuredRef.current = null;
+        setDesktopPos(null);
+        return;
+      }
+      const cardEl = cardRef.current;
+      if (!cardEl) return;
+      const anchorId = WALKTHROUGH_STAGES[stage].anchor;
+      const anchor = document.querySelector(
+        `[data-walkthrough="${anchorId}"]`,
+      );
+      // Natural height of the card's content. offsetHeight is the
+      // rendered height, but it is capped once maxHeight applies;
+      // scrollHeight still reports the full content height, so the
+      // max of the two is the true height in both cases. The
+      // re-measure must see the content height, not the cap (D11).
+      const cardHeight = Math.max(cardEl.offsetHeight, cardEl.scrollHeight);
+      if (cardHeight === 0) return;
+      // D11 re-measure: only write when the fixed-width height
+      // differs materially from the height the current position was
+      // computed from. Within 2px means the first pass already
+      // measured at the rendered width (stages 2–4).
+      if (remeasure) {
+        const last = lastMeasuredRef.current;
+        if (
+          last &&
+          last.stage === stage &&
+          Math.abs(cardHeight - last.height) <= 2
+        ) {
+          return;
+        }
+      }
+      const vh = window.innerHeight;
+      const vw = window.innerWidth;
+      const GAP = 12;
+      // Sticky app header is ~63px tall; keep the card clear of it.
+      const HEADER = 72;
+      const EDGE = 16;
+      const rect =
+        anchor instanceof HTMLElement
+          ? anchor.getBoundingClientRect()
+          : null;
+      // D12: the anchored section's heading — the first h2/h3 inside
+      // the anchor (the section's own h2, or the "Findings" h3 for
+      // the interpret anchor). A bottom-docked card must start below
+      // it, never cover it.
+      const heading =
+        anchor instanceof HTMLElement ? anchor.querySelector("h2, h3") : null;
+      const headingBottom =
+        heading instanceof HTMLElement
+          ? heading.getBoundingClientRect().bottom
+          : null;
+      const width = rect
+        ? Math.min(rect.width, vw - EDGE * 2)
+        : Math.min(560, vw - EDGE * 2);
+      const left = rect
+        ? Math.min(Math.max(rect.left, EDGE), vw - width - EDGE)
+        : Math.max(EDGE, vw - width - EDGE);
+      let top: number;
+      if (rect) {
+        const below = vh - rect.bottom - GAP - EDGE;
+        const above = rect.top - HEADER - GAP - EDGE;
+        if (cardHeight <= below) top = rect.bottom + GAP;
+        else if (cardHeight <= above) top = rect.top - GAP - cardHeight;
+        else {
+          // Bottom-docked (D12): dock to the viewport bottom, but
+          // never above the anchored section's heading — the card's
+          // top stays below heading bottom + gap, and maxHeight
+          // below caps the card so it still fits to the viewport
+          // bottom, with internal scroll for the overflow.
+          top = vh - cardHeight - EDGE;
+          if (headingBottom !== null) {
+            top = Math.max(top, headingBottom + GAP);
+          }
+        }
+      } else {
+        // No anchor in the DOM: fixed corner below the header.
+        top = HEADER;
+      }
+      top = Math.max(HEADER, Math.min(top, vh - 120));
+      const maxHeight =
+        top + cardHeight > vh - EDGE ? vh - top - EDGE : undefined;
+      lastMeasuredRef.current = { stage, height: cardHeight };
+      // The in-flow wrapper keeps the height the card occupied
+      // before fixing (first pass) as its placeholder, so fixing the
+      // card never shifts the page layout; the re-measure corrects
+      // top/maxHeight only and leaves the placeholder alone.
+      setDesktopPos((prev) => ({
+        top,
+        left,
+        width,
+        maxHeight,
+        height: remeasure && prev !== null ? prev.height : cardHeight,
+      }));
+      // D11: one follow-up re-measure, after the fixed position has
+      // been applied and painted (double rAF), so the card is
+      // measured at the width it actually renders at. Bounded: the
+      // re-measure never schedules another.
+      if (!remeasure) {
+        raf2 = requestAnimationFrame(() => {
+          raf3 = requestAnimationFrame(() => compute(true));
+        });
+      }
+    };
+    // requestAnimationFrame: the provider's stage effect (which
+    // scrolls the anchor into view) runs after this component's
+    // effects, so measure after paint, once the scroll has landed.
+    raf = requestAnimationFrame(() => compute(false));
+    const onResize = () => compute(false);
+    window.addEventListener("resize", onResize);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      cancelAnimationFrame(raf2);
+      cancelAnimationFrame(raf3);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [stage, step, demonstration]);
+
+  // No tour stage showing: the tour card renders nothing — but
+  // the slot can host the contextual verify-mode feature card
+  // (which itself renders null unless its feature is active, so
+  // this is a no-op on most renders). The feature card lives in
+  // the same header slot as the tour card, directly beside the
+  // Verdict/Evidence toggle it explains.
+  if (stage === null || !step) return <VerifyModeFeatureCard />;
   const isLast = stage === total - 1;
 
   return (
@@ -330,10 +604,29 @@ export function WalkthroughCard() {
       role="dialog"
       aria-label={`Walkthrough, stage ${stage + 1} of ${total}: ${step.meta.label}`}
       className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50"
+      style={desktopPos ? { height: desktopPos.height } : undefined}
     >
       <div
-        className="border border-line-strong bg-[#08080a]/97 shadow-[0_-8px_32px_rgba(0,0,0,0.5)] backdrop-blur-sm lg:shadow-none"
-        style={{ borderRadius: "0.75rem" }}
+        ref={cardRef}
+        className={cn(
+          "border border-line-strong bg-surface shadow-lg lg:shadow-none",
+          desktopPos?.maxHeight !== undefined && "overflow-y-auto",
+        )}
+        style={{
+          borderRadius: "0.75rem",
+          ...(desktopPos
+            ? {
+                position: "fixed",
+                top: desktopPos.top,
+                left: desktopPos.left,
+                width: desktopPos.width,
+                zIndex: 40,
+                ...(desktopPos.maxHeight !== undefined
+                  ? { maxHeight: desktopPos.maxHeight }
+                  : null),
+              }
+            : null),
+        }}
       >
         {/* Drag handle — mobile bottom sheet only. */}
         <div aria-hidden className="flex justify-center pt-2 lg:hidden">
@@ -342,7 +635,8 @@ export function WalkthroughCard() {
 
         <div className="px-4 pt-3 pb-4 sm:px-5 sm:pb-5">
           {/* Dots + counter + close. Dots: active 22px, inactive
-              5px, amber only (doc 06 §5.4). */}
+              5px, accent only (doc 06 §5.4 — accent is deep blue
+              in the light theme). */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-1.5" aria-hidden>
               {steps.map((s, i) => (
@@ -512,28 +806,48 @@ export function WalkthroughCard() {
               one-glow-per-screen rule (globals.css
               --shadow-glow-primary) puts the single permitted glow
               on the home mint card's "Start investigation →" key —
-              solid amber, never a gradient. */}
-          <p className="mt-4 text-center font-mono text-xs text-fg-faint tabular-nums">
-            {stage + 1} of {total}
-          </p>
-          <button
-            type="button"
-            onClick={next}
-            className="mt-2 flex min-h-12 w-full touch-manipulation items-center justify-center gap-2 bg-accent px-4 py-2 text-sm font-extrabold text-accent-ink select-none"
+              solid accent blue, never a gradient.
+              D12: when the card scrolls internally (maxHeight set),
+              the footer is sticky at the card's bottom edge, on a
+              solid surface background with a hairline above it, so
+              Skip / progress / Next stay visible and reachable
+              without scrolling the card body to the bottom. When the
+              card fits, the footer is plain in-flow content,
+              exactly as before (mobile included: desktopPos is null
+              below lg, so nothing here changes the bottom sheet). */}
+          <div
+            className={cn(
+              desktopPos?.maxHeight !== undefined &&
+                "sticky bottom-0 -mx-4 border-t border-line bg-surface px-4 pt-3 pb-4 sm:-mx-5 sm:px-5 sm:pb-5",
+            )}
           >
-            {isLast ? "Got it — let's go" : "Next →"}
-          </button>
-          <button
-            type="button"
-            onClick={dismiss}
-            className="mt-1 min-h-11 w-full touch-manipulation px-2 py-2 text-center text-xs text-fg-muted select-none hover:text-fg"
-          >
-            Skip walkthrough
-          </button>
-          <p className="mt-1 text-center text-[11px] leading-relaxed text-fg-faint">
-            Skipping counts as seen — this walkthrough shows once. No
-            dimming, no glow ring: the page stays at full brightness.
-          </p>
+            <p
+              className={cn(
+                "text-center font-mono text-xs text-fg-faint tabular-nums",
+                desktopPos?.maxHeight === undefined && "mt-4",
+              )}
+            >
+              {stage + 1} of {total}
+            </p>
+            <button
+              type="button"
+              onClick={next}
+              className="mt-2 flex min-h-12 w-full touch-manipulation items-center justify-center gap-2 bg-accent px-4 py-2 text-sm font-extrabold text-accent-ink select-none"
+            >
+              {isLast ? "Got it — let's go" : "Next →"}
+            </button>
+            <button
+              type="button"
+              onClick={dismiss}
+              className="mt-1 min-h-11 w-full touch-manipulation px-2 py-2 text-center text-xs text-fg-muted select-none hover:text-fg"
+            >
+              Skip walkthrough
+            </button>
+            <p className="mt-1 text-center text-[11px] leading-relaxed text-fg-faint">
+              Skipping counts as seen — this walkthrough shows once. No
+              dimming, no glow ring: the page stays at full brightness.
+            </p>
+          </div>
         </div>
       </div>
     </div>
@@ -564,6 +878,117 @@ export function WalkthroughDemoLink({ className }: { className?: string }) {
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Verify-mode contextual walkthrough (doc 06 §4, IA §5.1)            */
+/*                                                                    */
+/* "First switching to Verify mode" is the named example trigger     */
+/* for a contextual advanced-feature walkthrough. The card is         */
+/* requested the first time the user switches to Evidence mode       */
+/* while no tour stage is showing — decoupled from the four-stage     */
+/* tour's seen flag (D1, 6 Dec 2026): the tour taught the spine;      */
+/* this card teaches Evidence mode itself (IA §5.1, doc 03 §4), so    */
+/* it fires once on the first Evidence switch even after the tour     */
+/* was seen or skipped. It is gated only by its own per-feature       */
+/* seen key (`tailproof_walkthrough_verify-mode`). One card at a       */
+/* time (the feature queue), once per feature, dismissible,           */
+/* nonblocking — the toggle keeps working while the card is           */
+/* visible. The example is computed from the LIVE investigation's     */
+/* data via `liveData` — the measured pool's address, creation        */
+/* time, and boundary-liquidity figure with its classification, or    */
+/* an honest "no measured pool" line. JOB figures are never used      */
+/* here: the card never reads the worked example.                     */
+/* ------------------------------------------------------------------ */
+
+function FeatureMono({ children }: { children: ReactNode }) {
+  return (
+    <span className="font-mono text-xs text-fg break-all">{children}</span>
+  );
+}
+
+function VerifyModeFeatureCard() {
+  const featureCtx = useContext(FeatureWalkthroughContext);
+  const modeCtx = useUnderstandVerifyOptional();
+  const { stage, liveData } = useWalkthrough();
+  const requestedRef = useRef(false);
+
+  const mode = modeCtx?.mode ?? null;
+  useEffect(() => {
+    if (!featureCtx || mode !== "verify") return;
+    if (stage !== null) return; // never stack on the four-stage tour
+    // Decoupled from the four-stage tour's seen flag (D1, 6 Dec
+    // 2026): the tour's seen/skipped state must not gate this
+    // card — it fires once on the first Evidence switch, even
+    // after the tour was seen or skipped. Only its own
+    // per-feature seen key gates it (also enforced by
+    // FeatureWalkthroughProvider.request).
+    if (readSeen(FEATURE_WALKTHROUGH_KEY_PREFIX + "verify-mode")) return;
+    if (requestedRef.current) return;
+    requestedRef.current = true;
+    featureCtx.request("verify-mode");
+  }, [featureCtx, mode, stage]);
+
+  if (!featureCtx) return null;
+  const measured = liveData?.measuredPool ?? null;
+  const liquidity =
+    measured && measured.liquidityUsd
+      ? formatBoundaryLiquidity(measured.liquidityUsd, measured.classification)
+      : null;
+
+  return (
+    <FeatureWalkthroughCard
+      feature="verify-mode"
+      title="Evidence mode"
+      whatIs={
+        <>
+          Evidence mode shows the records behind each finding — pool
+          addresses, creation times, the measurement rules — beside
+          the same findings Verdict shows.
+        </>
+      }
+      whatDoes={
+        <>
+          It lets you check a claim against its record instead of
+          taking the finding on trust. The findings do not change —
+          only the detail shown. More detail is not more certainty.
+        </>
+      }
+      example={
+        measured ? (
+          <>
+            On this investigation, the measured pool is{" "}
+            <FeatureMono>{shortAddress(measured.address, 8, 8)}</FeatureMono>
+            {measured.createdAt ? (
+              <>
+                {" "}
+                created{" "}
+                <FeatureMono>
+                  {formatUtcShort(asUtcIso(measured.createdAt))}
+                </FeatureMono>
+              </>
+            ) : null}
+            {liquidity ? (
+              <>
+                {" "}
+                — boundary liquidity{" "}
+                <FeatureMono>{liquidity}</FeatureMono>{" "}
+                {measured.classification ?? "Unknown"}.
+              </>
+            ) : (
+              "."
+            )}
+          </>
+        ) : (
+          <>
+            This investigation has no measured pool, so Evidence
+            shows the identified pools with no figures attached —
+            nothing is invented for them.
+          </>
+        )
+      }
+    />
+  );
+}
+
 /**
  * "How to investigate" — the re-entry link for the live four-stage
  * walkthrough (founder decision 4 Dec 2026 ~15:08 WAT). Renders
@@ -575,7 +1000,7 @@ export function WalkthroughDemoLink({ className }: { className?: string }) {
  * it does not touch the once-only flag or the auto-show guards, so
  * a replay can never cause an auto-restart on later visits.
  * Discreet by design: a small muted text link — not a button, not
- * amber, not prominent.
+ * the accent colour, not prominent.
  */
 export function WalkthroughReentryLink() {
   const { reopen, seen, stage } = useWalkthrough();
@@ -634,12 +1059,16 @@ export function FeatureWalkthroughProvider({
   }, []);
 
   const dismissActive = useCallback(() => {
+    clearWalkthroughFocus();
     setQueue((current) => {
       const [first, ...rest] = current;
       if (first) markSeen(FEATURE_WALKTHROUGH_KEY_PREFIX + first);
       return rest;
     });
   }, []);
+
+  // Unmount: the highlight clears even if no dismiss ran.
+  useEffect(() => () => clearWalkthroughFocus(), []);
 
   const value = useMemo(
     () => ({ request, dismissActive, active }),
@@ -702,18 +1131,20 @@ export function FeatureWalkthroughCard({
   const ctx = useContext(FeatureWalkthroughContext);
   const isActive = ctx?.active === feature;
 
-  // Focus the feature's element with the same solid-amber
-  // treatment while this card is visible.
+  // Focus the feature's element with the same solid-accent
+  // treatment while this card is visible. Cleared by the shared
+  // sweep on dismiss, on unmount, and when the next feature's
+  // card takes over — never left behind.
   useEffect(() => {
     if (!isActive) return;
     const el = document.querySelector(
       `[data-feature-walkthrough="${feature}"]`,
     );
     if (!(el instanceof HTMLElement)) return;
-    el.classList.add(...FOCUS_CLASS_LIST);
+    applyWalkthroughFocus(el);
     el.scrollIntoView({ behavior: "auto", block: "nearest" });
     return () => {
-      el.classList.remove(...FOCUS_CLASS_LIST);
+      clearWalkthroughFocus();
     };
   }, [isActive, feature]);
 
@@ -726,7 +1157,7 @@ export function FeatureWalkthroughCard({
       className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50"
     >
       <div
-        className="border border-line-strong bg-[#08080a]/97 backdrop-blur-sm"
+        className="border border-line-strong bg-surface"
         style={{ borderRadius: "0.75rem" }}
       >
         <div aria-hidden className="flex justify-center pt-2 lg:hidden">

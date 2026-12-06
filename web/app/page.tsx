@@ -41,7 +41,7 @@ async function ComparisonsSection() {
       aria-label="Recent comparisons"
       className="border-b border-line pb-8 md:pb-10"
     >
-      <p className="font-mono text-label uppercase tracking-[0.2em] text-accent">
+      <p className="font-mono text-label uppercase tracking-widest text-accent">
         Recent comparisons
       </p>
       {comparisons.length === 0 ? (
@@ -136,7 +136,7 @@ export default function Home() {
         </div>
 
         <div id="tour-mint" className="glass mt-[34px] p-6 sm:p-7">
-          <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+          <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
             Start — Paste a mint
           </h2>
           <div className="mt-3">
@@ -205,7 +205,7 @@ export default function Home() {
         aria-label="Three central experiences"
         className="border-b border-line pb-8 md:pb-10"
       >
-        <p className="font-mono text-label uppercase tracking-[0.2em] text-accent">
+        <p className="font-mono text-label uppercase tracking-widest text-accent">
           Three central experiences
         </p>
         <h2 className="mt-3 text-[22px] font-extrabold leading-[1.25] tracking-[-0.01em] text-fg sm:text-[28px]">
@@ -312,7 +312,7 @@ export default function Home() {
         aria-label="What this investigation can and cannot answer"
         className="border-b border-line pb-8 md:pb-10"
       >
-        <p className="font-mono text-label uppercase tracking-[0.2em] text-accent">
+        <p className="font-mono text-label uppercase tracking-widest text-accent">
           What this investigation can and cannot answer
         </p>
         <h2 className="mt-3 text-[22px] font-extrabold leading-[1.25] tracking-[-0.01em] text-fg sm:text-[28px]">
@@ -431,7 +431,7 @@ export default function Home() {
         aria-label="Monitoring"
         className="border-b border-line pb-8 md:pb-10"
       >
-        <p className="font-mono text-label uppercase tracking-[0.2em] text-accent">
+        <p className="font-mono text-label uppercase tracking-widest text-accent">
           Monitoring
         </p>
         <div className="glass mt-3 p-5">
@@ -473,7 +473,7 @@ export default function Home() {
         aria-label="System status"
         className="border-b border-line pb-8 md:pb-10"
       >
-        <p className="font-mono text-label uppercase tracking-[0.2em] text-accent">
+        <p className="font-mono text-label uppercase tracking-widest text-accent">
           System status
         </p>
         <SystemStatus />

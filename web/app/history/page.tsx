@@ -39,7 +39,8 @@ export default function HistoryPage() {
         <p className="mt-1 max-w-2xl text-sm leading-relaxed text-fg-muted">
           Every investigation, newest first. Open one to re-read its
           report — and, in this browser, to pick up its assistant
-          conversation where it left off.
+          conversation where it left off. A running investigation
+          continues in place when you open it.
         </p>
         <p className="mt-1 text-xs text-fg-faint">
           Historical findings — not current market conditions.
