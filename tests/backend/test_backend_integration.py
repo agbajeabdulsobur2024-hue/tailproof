@@ -641,9 +641,13 @@ def _stub_tx(owner):
     }
 
 
+_MISSING = object()
+
+
 class _StubRpc:
-    def __init__(self, tx):
+    def __init__(self, tx, *, mint_info=_MISSING):
         self._tx = tx
+        self._mint_info = mint_info
 
     def call(self, method, params):
         assert method == "getSignaturesForAddress"
@@ -651,6 +655,15 @@ class _StubRpc:
 
     def get_transaction(self, signature, **kw):
         return self._tx
+
+    def get_mint_info(self, mint):
+        # B7: the normal path collects the independent on-chain
+        # mint facts. A stub built without mint_info simulates
+        # an RPC client without the lookup (getattr finds it
+        # here, so _MISSING is returned as None info).
+        if self._mint_info is _MISSING:
+            return None
+        return self._mint_info
 
 
 def test_check_mint_carries_onchain_locators_into_report(tmp_path):
@@ -676,3 +689,72 @@ def test_check_mint_carries_onchain_locators_into_report(tmp_path):
     assert outcome.report.data["findings"]
     assert outcome.report_entries is not None
     assert len(outcome.report_entries) == 2
+
+
+def _b7_mint_info():
+    return {
+        "supply": 1_000_000_000,
+        "decimals": 6,
+        "is_initialized": True,
+        "mint_authority": None,
+        "freeze_authority": None,
+        "account_owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    }
+
+
+def test_check_mint_normal_path_carries_solana_mint(tmp_path):
+    """B7: the normal CoinGecko path collects the independent
+    on-chain mint facts (run-3 §3D) — the report carries
+    solana_mint when the RPC provides it. solana_pools stays
+    []: no Solana pool discovery runs in the normal path, and
+    the boundary vault balances are not current
+    getProgramAccounts discoveries, so they must not be shaped
+    into SolanaPool entries.
+    """
+    cg = _StubCoinGecko()
+    rpc = _StubRpc(_stub_tx(JOB_POOL), mint_info=_b7_mint_info())
+    store = EvidenceStore(tmp_path / "evidence")
+    outcome = check_mint(JOB_MINT, coingecko=cg, rpc=rpc, store=store)
+    assert outcome.status == "completed"
+    data = outcome.report.data
+    assert data["solana_mint"] is not None
+    assert data["solana_mint"]["supply"] == 1_000_000_000
+    assert data["solana_mint"]["decimals"] == 6
+    assert data["solana_mint"]["is_initialized"] is True
+    assert data["solana_pools"] == []
+
+
+def test_check_mint_normal_path_without_mint_lookup_keeps_none(tmp_path):
+    """B7: when the RPC client has no get_mint_info lookup the
+    normal-path report keeps solana_mint None — nothing is
+    invented. (The stub returns None info here, which the
+    collector records as an unestablished mint account.)
+    """
+    cg = _StubCoinGecko()
+    rpc = _StubRpc(_stub_tx(JOB_POOL))  # no mint_info supplied
+    store = EvidenceStore(tmp_path / "evidence")
+    outcome = check_mint(JOB_MINT, coingecko=cg, rpc=rpc, store=store)
+    assert outcome.status == "completed"
+    data = outcome.report.data
+    assert data["solana_mint"] == {
+        "error": "Solana mint account was not established"
+    }
+    assert data["solana_pools"] == []
+
+
+def test_check_mint_normal_path_without_get_mint_info_method(tmp_path):
+    """B7: an RPC object with no get_mint_info attribute at all
+    leaves solana_mint None — the collector's getattr guard,
+    same as the degraded path.
+    """
+    cg = _StubCoinGecko()
+
+    class _BareRpc(_StubRpc):
+        get_mint_info = None  # not callable: no lookup available
+
+    rpc = _BareRpc(_stub_tx(JOB_POOL))
+    store = EvidenceStore(tmp_path / "evidence")
+    outcome = check_mint(JOB_MINT, coingecko=cg, rpc=rpc, store=store)
+    assert outcome.status == "completed"
+    assert outcome.report.data["solana_mint"] is None
+    assert outcome.report.data["solana_pools"] == []
