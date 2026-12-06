@@ -1,6 +1,9 @@
 # Tailproof — Data Sources
 
-**Updated: 2 Dec 2026.** Every source used so far, with capability
+**Updated: 6 Dec 2026** (CoinGecko section re-audited against the
+account evidence and the live `/health` reading of 6 Dec 2026 ~15:00
+WAT; all other sections unchanged since 2 Dec 2026 unless noted).
+Every source used so far, with capability
 verdicts. Labels: **VERIFIED** (checked against primary evidence —
 a probe run in this workspace or the provider's own doc/page),
 **INFERRED** (follows from verified facts), **UNKNOWN** (cannot be
@@ -18,9 +21,40 @@ established from available evidence). Prices are as reported on
   the user describes the key as Analyst. Which tier unlocks the gated
   endpoints (`top_holders`, `top_traders`, `liquidity_events`) is
   UNKNOWN and must be confirmed in writing before paying.
+  **Reconciliation note (6 Dec 2026):** the mismatch is still open.
+  An earlier README revision (merge `cb4964c`, 5 Dec 2026) claimed it
+  was closed on the ground that the claimed complimentary Analyst key
+  is the same key already connected. That inference is withdrawn: the
+  key being the same key does not establish the plan name, and no
+  account evidence in the repo records "Analyst" as the plan name —
+  `/key`, the authoritative account evidence, reports `"Other"`.
+  "Analyst" remains the user's description of the key, not a verified
+  plan name. Gated-endpoint entitlement stays UNKNOWN.
 - **Usage to date (VERIFIED):** 0 used at probe time (2 Dec 2026
   evening); 360 used before the trade-count survey; **3,744 used at
   end of the survey** (3,384 calls for the survey), 496,256 remaining.
+  Trail since: 4,206 (Route C milestone, 3 Dec) → 4,948 (live
+  `/health`, 3 Dec ~11:19 WAT) → 6,579 (4 Dec ~21:55 WAT) →
+  **6,700 / 500,000 (1.34%) at the last observed read, live
+  `/health`, 6 Dec 2026 ~15:00 WAT, deployed SHA `8554a5b`**.
+  Successive `/health` reads drift by +1 per read with no
+  investigation between them (the read itself is counted), so small
+  deltas between reads are not investigations; the earlier
+  unattributed +3s are consistent with that behaviour.
+- **Budget control (VERIFIED in code on main `8554a5b`):** a circuit
+  breaker refuses new CoinGecko spend at 90% of the monthly quota
+  (450,000 calls) and refuses when usage cannot be established
+  (`backend/circuit_breaker.py`: `COINGECKO_MONTHLY_LIMIT = 500_000`,
+  `BUDGET_REFUSE_FRACTION = 0.90`). Headroom at the last observed
+  reading: 443,300 calls to the breaker — ~27,700 investigations at
+  the measured 16 calls per fresh investigation. The former global
+  freeze guard was removed by founder decision (merged 5 Dec 2026,
+  `d0475d3`); the breaker is the control, never a freeze.
+  Per-investigation cost is 16 calls (ABR and GROKTIMUS, 4 Dec 2026;
+  run 3, 6 Dec 2026, again 16 calls). `/health` never spends a
+  CoinGecko call by default (usage from the 60 s cache or the
+  persisted snapshot, labelled "snapshot" or "stale"); a live `/key`
+  read happens only with `TAILPROOF_HEALTH_LIVE_USAGE=1`.
 - **VERIFIED working:** `trades/range` with ISO `from`/`to` + cursor
   pagination (100 trades/page) — exact trade-level volume for Raydium
   and PumpSwap pools; pool/token current state; pool `info`

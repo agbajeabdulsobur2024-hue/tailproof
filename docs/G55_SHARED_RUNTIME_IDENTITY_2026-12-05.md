@@ -6,6 +6,18 @@
 - **Repo basis:** `origin/main` = `ee7a85e` (WS6 merge), worktree `~/workspace/tailproof-g55`, branch `feat/g55-unification`. `origin/main` was still `ee7a85e` at finish — no integration merge was needed.
 - **Status:** IMPLEMENTED + TESTED (self-tests). Not merged, not pushed, not deployed, no PR. **G55 stays PARTIAL** — see Acceptance: the code is implemented and self-tested, but independent verification by a different agent and the deferred Auth0 external configuration are still outstanding. Nothing here claims G55 PASS.
 
+**Status update — 6 Dec 2026 (HEAD `8554a5b`, master-closure workstream
+E):** G55 is MERGED to `main` (`8d8085a`, parents `75509dd` + `9be20c3`)
+and DEPLOYED — the "PARTIAL / not merged" wording above is superseded.
+O2 live re-run PASSED 6 Dec ~01:10 WAT (browser login, callback
+fail-closed, `/api/auth/me` anonymous). What is still outstanding: the
+monitor worker process is NOT deployed anywhere (live `/health`:
+`worker.status: "unknown"`, `tick_count: 0`); full web login is BLOCKED
+(F3 — no OIDC client secret on the deployed backend); the `/link`
+round-trip (O3) has never run. Current reference:
+`docs/MONITOR_WORKER_DEPLOYMENT.md`, `docs/TELEGRAM_DEPLOYMENT.md`,
+`docs/PRODUCTION_CONFIG.md`.
+
 ## Scope — the two G55 pieces, exactly as clarified
 
 ### Piece A — One shared monitoring worker (code; no Auth0 dependency)
