@@ -1,13 +1,14 @@
 # Tailproof — Assistant Asynchronous Turns
 
-**Status (6 Dec 2026, HEAD `8554a5b`):** no async/polling API exists. This
-document describes the current synchronous behaviour exactly, states what
-is missing, and flags every forward-looking section PENDING the A1
-async-turn contract
-(`~/workspace/tailproof-four-tracks/master-closure-2026-12-06/a1/ASYNC_API_CONTRACT.md`),
-which did not exist at the time of writing. **Do not invent the async
-API from this document** — the contract, when it lands, governs; this
-document must then be reconciled against it.
+**Status (6 Dec 2026, master-closure integration branch
+`fix/master-closure-integration`):** the async API now EXISTS, implemented
+by workstream A1 (D-INT-2) and merged here — unmerged to `main`,
+undeployed. This document is reconciled against the A1 contract
+(`~/workspace/tailproof-four-tracks/master-closure-2026-12-06/a1/ASYNC_API_CONTRACT.md`,
+which governs; this document summarises it). The PENDING flags from the
+E refresh are removed. §1 below still describes the behaviour of the
+DEPLOYED app (synchronous, `8554a5b`); §4 describes the merged-but-
+undeployed async API.
 
 ## 1. Current behaviour (verified against `backend/main.py` at `8554a5b`)
 
@@ -57,6 +58,11 @@ Consequence: any turn slower than the proxy ceiling fails at the proxy
 with a 500 even though the backend may still complete the turn. The user
 sees a failure; the work may have happened anyway. This is the largest
 backend item in the remaining-work register (architecture, not a patch).
+The async API in §4 removes the symptom for web turns: creation returns
+202 in milliseconds and completion arrives via polling, so no turn
+depends on a single HTTP request living longer than the ceiling. The
+sync path keeps the ceiling; the `proxyTimeout: 120_000` fix (frontend
+branch only) stays as its interim mitigation.
 
 ## 3. What an async design must provide (requirements, not a contract)
 
@@ -86,37 +92,115 @@ prescribe the contract's shape.
 7. **Proxy-proof:** no turn may depend on a single HTTP request living
    longer than the proxy ceiling.
 
-## 4. PENDING — the A1 async-turn contract (do not invent)
+## 4. The A1 async-turn contract (implemented, master closure)
 
-The following are **explicitly PENDING** the A1 contract file
-(`.../master-closure-2026-12-06/a1/ASYNC_API_CONTRACT.md`), which did not
-exist when this document was written:
+Governing reference:
+`~/workspace/tailproof-four-tracks/master-closure-2026-12-06/a1/ASYNC_API_CONTRACT.md`
+(plus `ADR.md` in the same directory for why WS1 tasks were reused and
+why no second queue/table was built). Summary — the contract file wins
+over this summary on any discrepancy:
 
-- The async endpoint(s): paths, methods, request/response shapes, status
-  codes (e.g. whether submission is 202, what the turn handle is called).
-- The poll/read path: endpoint, polling cadence, terminal states, and
-  what a poll returns while the turn is running.
-- Timeout and retry semantics: server-side turn timeout, client retry
-  rules, and what happens to a turn whose client disconnects.
-- Whether investigation-objective turns (durable WS1 tasks) and
-  follow-up turns share one async shape or two.
-- The migration path: whether `POST /api/assistant` stays synchronous,
-  gains an async mode, or is superseded — and what the frontend changes
-  to (the `proxyTimeout: 120_000` fix stays as the interim mitigation
-  either way).
+- **Create:** `POST /api/assistant` with `"async_turn": true` creates one
+  WS1 durable task (`subject.kind == "assistant_turn"`, objective = the
+  user's message) and returns **202 immediately** with the turn view
+  (`turn_id` = the WS1 task id, 32-char hex; `state: "queued"`;
+  `result: null`; `error: null`). The sync path is unchanged — without
+  `async_turn` the same endpoint returns 200 inline. Validation
+  (422/404) happens before any turn is created, identically on both
+  paths. Optional `"idempotency_key"` (body) or `Idempotency-Key`
+  (header, wins): re-creating with the same key returns 202 with the
+  original turn view, same `turn_id`, router never executed twice.
+  Scope is the turn owner (session for anonymous, tenant for
+  authenticated).
+- **Execution:** a background daemon worker thread claims the turn and
+  executes the existing router (`route_assistant_turn`, unchanged) under
+  the WS1 lease, driving planning → validating → executing → evaluating
+  → completed/failed. A heartbeat thread renews the 60 s lease while
+  the turn runs. The worker checkpoints `{"stage": "started"}` before
+  executing and `{"stage": "completed", "response": …}` immediately
+  after the router returns — so a re-claim with stage `started` fails
+  honestly (`interrupted`) without executing, and a re-claim with stage
+  `completed` completes from the stored response without executing.
+  Retries are bounded by WS1 (`max_attempts` 3, dead-letter → terminal
+  failure). **One active turn per session:** a second create while one
+  runs returns **409** `{"detail": {"error": "turn_already_active",
+  "message": ..., "active_turn_id": ...}}` — flow control, not a
+  failure; the frontend disables send (or holds the message) while a
+  turn is active, and polls `detail.active_turn_id` on 409.
+- **Poll:** `GET /api/assistant/turns/{turn_id}` → 200 with the turn
+  view; 404 when unknown or when the id names a task that is not an
+  assistant turn. `state` is `queued` / `running` / `needs_input` /
+  `completed` / `failed` / `cancelled` (projection of the WS1
+  `task_state`, also returned verbatim); `partial` tasks are served as
+  `completed`, the partial-ness inside the result. While running,
+  `result` is null; once completed, `result` is the full assistant
+  response dict, identical in shape to the sync 200 response
+  (`reply`, `tool_calls`, `evidence_refs`, `provider`, `fallback`,
+  `plan`, `tool_results`). Polling never executes tools; poll every
+  1–2 s until terminal; **no client-side timeout**. A failed turn
+  carries `error: {"kind": "turn_failed" | "interrupted", "message":
+  ...}` and is terminal — never retried server-side, never resumed.
+  When the turn started an investigation task, it completes with the
+  acknowledgement reply and `task_id` set; the investigation keeps
+  running as its own task, and progress comes from a follow-up turn.
+- **List / reload recovery:** `GET /api/assistant/turns?session_id=…`
+  (session id required, 422 when absent; `limit` default 20, clamp
+  1–100) lists the session's turns newest first. The frontend persists
+  `turn_id` alongside `session_id` and, on load, polls the stored turn
+  (completed → render `result`; failed → honest error + offer retry;
+  queued/running → resume polling; 404 → clear the id, offer re-send)
+  or falls back to listing the session's turns.
+- **Restart recovery:** `recover_tasks` at startup plus a startup sweep
+  — interrupted turns fail honestly, checkpoint-completed turns
+  complete from the stored response, never-started turns respawn (they
+  never executed). The same honest-fail repair runs on the poll/create
+  read path, so a stalled turn never blocks a session forever.
+- **What did NOT change:** the router, fallback, tool execution,
+  tool-call recording, transcript (D7), comparison slots, and
+  investigation-task routing are untouched. No new endpoints for tasks,
+  subscriptions, or investigations. No migration — turns live in the
+  existing WS1 task tables; sessions gain one `current_turn_id` key
+  inside the existing session JSON. No client cancel endpoint in this
+  milestone. One known limitation: if a worker dies after
+  `investigate_token` started an engine investigation but before the
+  turn completed, the investigation record exists while the turn fails
+  honestly — the plan's duplicate-investigation guard prevents a second
+  engine run on re-send.
 
-Until the contract lands, the synchronous behaviour in §1 is the API.
-Any implementation built from this document alone would be guessing.
+### Requirements check (§3 vs the contract)
+
+All seven §3 requirements are met by the contract above: (1) turn handle
+— 202 + `turn_id`; (2) poll/read path — `GET /api/assistant/turns/{id}`
++ list, 1–2 s cadence, terminal states, `result: null` while running;
+(3) transcript integrity — the turn's entries land exactly once, inside
+the worker, and polling cannot duplicate those writes; (4)
+provider-failure honesty — `fallback` / `fallback_reason` render exactly
+as for sync replies, and failed turns surface `turn_failed` /
+`interrupted` honestly; (5) budget compatibility — the Groq 8,000 TPM
+prompt budget and the two-round tool loop are unchanged (the router is
+untouched); (6) session semantics preserved — `session_id` continuity,
+comparison slots, mint-less follow-up resolution (D-A4), and the D-A6
+guard behave identically under async (same router); (7) proxy-proof —
+creation returns in milliseconds and completion arrives via polling, so
+no turn depends on one long-lived request. Two items remain
+unproven-by-construction and are stated honestly in the contract: no
+live turn over 120 s was run (the boundary claim rests on the
+construction + the heartbeat proven with a 2 s lease + 5 s turn), and
+there is no live-Postgres turn test yet (follow-up F-A1-2).
 
 ## 5. Related open items
 
-- **D-INT-2 (High, backend):** async/polling architecture. Implementable
-  now (design + build) once the A1 contract exists.
+- **D-INT-2 (High, backend):** async/polling architecture — IMPLEMENTED
+  on the master-closure integration branch (A1, §4 above); merge and
+  deploy still owed, plus a live 202 → poll → completed check once
+  deployed.
 - **D-INT-3 (Medium, backend):** deterministic fallback dumps the generic
-  report for out-of-scope questions ("What about BONK" → ABR dump).
-  Backend fix; should land before submission (user-visible).
+  report for out-of-scope questions ("What about BONK" → ABR dump) —
+  IMPLEMENTED on the integration branch (workstream A2/A3); merge and
+  deploy still owed, plus a live re-proof of the fix once deployed.
 - **D-INT-4 (Low, backend):** live Groq turn records `tool_calls: []`
-  while citing tool facts (recording gap).
+  while citing tool facts (recording gap) — IMPLEMENTED on the
+  integration branch (workstream A2/A3); merge and deploy still owed.
 - **D-INT-5 (Observation):** Groq 8k TPM rate limits hit
   (`rate_limit_hits` 3→4 during integration verification). Provider
   constraint; $0 rules out a higher tier. Design around it: live calls
