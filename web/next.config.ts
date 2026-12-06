@@ -49,6 +49,21 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async redirects() {
+    return [
+      // O8-note-1 (6 Dec 2026): /investigations has no list route —
+      // app/investigations/ holds only [id] (the per-investigation
+      // report), so the bare path 404'd on the deployed app even
+      // though the nav "Investigations" link already points at
+      // /history, which IS the investigations list. Redirect the
+      // bare path (and its trailing-slash form) to /history instead
+      // of building a second list page. Exact path only, so
+      // /investigations/[id] keeps resolving to the report; the
+      // trailing-slash form (/investigations/) is normalised to
+      // /investigations by Next.js first, so it lands here too.
+      { source: "/investigations", destination: "/history", permanent: true },
+    ];
+  },
   async rewrites() {
     return [
       // Backend health lives at /health; expose it same-origin so the
