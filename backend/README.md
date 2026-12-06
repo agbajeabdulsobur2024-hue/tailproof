@@ -39,6 +39,56 @@ calls.
 | `RAILWAY_GIT_COMMIT_SHA` | No — Railway-provided | Railway injects this automatically into GitHub-triggered builds and deployments (the commit that triggered the deploy). Nothing to configure; `/health` reads it as the primary deployed-commit source. Also available to the Docker build, where it is written to `backend/VERSION` (see `backend/Dockerfile`). |
 | `TAILPROOF_EVIDENCE_DIR` | No | `evidence/checks` under the repo root (write-once evidence store, same as the CLI). |
 | `LLM_PROVIDER` / `LLM_API_KEY` | No | Read by Track E's provider code (`src/tailproof/ai/`). Unset → the assistant degrades to a deterministic reply quoted from the stored report (`fallback: true`). |
+| `TAILPROOF_PUBLIC_API_ENABLED` | No | `1` enables the authenticated public API (`/api/tasks`, `/api/subscriptions`, `/api/events`, `/api/identity/telegram-link`); anything else (default) keeps the whole surface denied (403), even for a valid key or a logged-in session. A configured key alone never exposes anything. |
+| `TAILPROOF_API_KEYS` | No | External-integration bearer keys: `tenant_id:secret` pairs, comma-separated (e.g. `partner-a:<secret-a>,partner-b:<secret-b>`). Secrets must NOT contain `:` (the parser splits on the last `:`; a `:` in a secret fails config load loudly). The only colon-bearing tenant-id shape is an OIDC tenant id `oidc:{host}:{sub}`. Keys are held in memory only, never logged, never returned. Missing/empty → no API-key credential authenticates (401). |
+| `TAILPROOF_OIDC_ISSUER` / `TAILPROOF_OIDC_CLIENT_ID` / `TAILPROOF_OIDC_CLIENT_SECRET` / `TAILPROOF_OIDC_REDIRECT_URI` | No | Standard OIDC login (Auth0). All four are required: login is denied (503 at `/api/auth/login`) while any is unset — the client secret is what the token exchange needs, so it is part of "configured", not optional. |
+| `TAILPROOF_LINK_SECRET` | No | HMAC secret for Telegram link codes (`/api/identity/telegram-link` → `/link` in a private chat). Linking is disabled (503) while unset. |
+
+## Public API authentication (decision 6)
+
+The public surface (`/api/tasks`, `/api/subscriptions`, `/api/events`,
+`/api/identity/telegram-link`) is default-deny and tenant-isolated:
+every record is owned by exactly one tenant (`owner == tenant_id`),
+lists are always owner-scoped, a foreign id is reported as unknown
+(404 — existence never leaks across tenants), and creation is
+rate-limited per tenant (20 task creations/hour; 20 subscriptions
+max per tenant, enforced again by the monitor service). The same
+operations back the MCP server, so API and MCP share the model.
+
+Two credential types share the one `TAILPROOF_PUBLIC_API_ENABLED`
+gate — both are denied (403) while the surface is disabled:
+
+1. **API key (external integrations):** `Authorization: Bearer <secret>`
+   where the secret is the value configured for that tenant in
+   `TAILPROOF_API_KEYS`. Comparison is constant-time over a SHA-256
+   digest; the secret never appears in logs or responses. Service
+   API keys must never be put in frontend code — the browser uses
+   credential type 2.
+2. **OIDC web session (the browser user):** the session id is sent as
+   the `X-Session-Id` header (preferred — it stays out of URLs) or
+   the `session_id` query parameter (the `/api/auth/me` convention)
+   and resolved server-side. Only a session whose `tenant_id` was set
+   by the validated OIDC callback (ID-token signature, iss, aud,
+   exp, nonce, PKCE, state) authenticates, and only while OIDC is
+   fully configured — removing the OIDC configuration disables
+   session access too. An anonymous session (no `tenant_id`) or an
+   unknown session id is denied (401). A web user therefore reaches
+   exactly the tasks and subscriptions owned by their own Auth0
+   identity — the same tenant the assistant already uses for that
+   session's tasks.
+
+**Key provisioning / rotation / revocation (env-only, Railway):**
+generate each secret with `openssl rand -hex 32` (64 hex chars, no
+`:`); the founder sets `TAILPROOF_API_KEYS` on Railway and the
+service restarts with the new values. To rotate a key, replace its
+secret and restart — the old secret stops working at the restart.
+To revoke, remove the tenant's pair from the variable and restart.
+There is no in-app key store and no scope model: every configured
+key has full task/subscription access within its own tenant only.
+`/health` reports `public_api: {"enabled", "keys_configured",
+"oidc_configured"}` — counts and booleans only, never a secret.
+Auth decisions are audit-logged (tenant, method, non-secret key id,
+outcome) with no credential value.
 
 Railway provides `PORT` and `DATABASE_URL`; the app also reads
 Railway's automatic deployment variables (`RAILWAY_GIT_COMMIT_SHA`,

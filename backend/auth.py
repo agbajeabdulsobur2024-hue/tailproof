@@ -256,6 +256,40 @@ def require_principal(
     return principal
 
 
+def resolve_session_principal(store, session_id: str | None) -> Principal | None:
+    """Resolve an authenticated OIDC web session to a principal.
+
+    The session record is server-side state: ``tenant_id`` is set
+    on it only by the OIDC callback (``backend/main.py``) after
+    full ID-token validation — signature against the JWKS, iss,
+    aud, exp, nonce, plus the PKCE/state checks. A session
+    without a tenant is anonymous; an unknown session id is
+    anonymous too. Either way this returns None and the caller
+    denies — a session id presented on its own is never trusted,
+    and the session id itself never appears in the principal
+    (``key_id`` is the non-secret audit label ``session:<tenant>``,
+    never the session id or any token value).
+
+    The caller must additionally require OIDC to be fully
+    configured (see ``BackendConfig.oidc_configured``): a session
+    recorded while OIDC was configured must stop authenticating
+    once the OIDC configuration (including the client secret)
+    is removed.
+    """
+    if not session_id:
+        return None
+    session = store.get_session(session_id)
+    if session is None:
+        return None
+    tenant_id = session.get("tenant_id")
+    if not tenant_id:
+        return None
+    return Principal(
+        tenant_id=tenant_id,
+        key_id=f"session:{tenant_id}",
+    )
+
+
 def require_owner(principal: Principal, owner: str | None) -> None:
     """Enforce ownership on one record (decision 6).
 
