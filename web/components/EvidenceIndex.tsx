@@ -19,6 +19,7 @@ import { ExternalLink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { CopyButton } from "@/components/CopyButton";
 import { EvidenceExplorer } from "@/components/EvidenceExplorer";
+import type { WorkspaceMode } from "@/components/ReportView";
 import type { CheckReport, EvidenceEntry } from "@/lib/types";
 import {
   formatGeneratedAt,
@@ -46,6 +47,9 @@ export interface EvidenceRef {
   stored: boolean;
   reportSection: string;
   sectionAnchor: string;
+  /** Direct explorer link to the underlying record, where one
+   *  exists — one step from the index row to the record itself. */
+  explorer?: { label: string; href: string };
   detail: string;
   doesNotEstablish: string;
 }
@@ -92,6 +96,16 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
   const symbol = identity.symbol ? ` / ${identity.symbol}` : "";
   const checkedAt = formatGeneratedAt(report.generated_at_utc);
   const coingeckoNotStored = `CoinGecko response at check time (${checkedAt}) — not stored`;
+  // M-08: in degraded mode (CoinGecko unavailable) identity and
+  // pool discovery came from independent Solana RPC — the stored
+  // CoinGecko prose must not claim CoinGecko data on such a run.
+  const degraded = report.degraded_mode === true;
+  const discoveryStorage = degraded
+    ? "Independent Solana RPC observations (degraded mode — CoinGecko unavailable) — not stored"
+    : coingeckoNotStored;
+  const discoverySource = degraded
+    ? "Independent Solana RPC pool discovery"
+    : "CoinGecko's pool discovery";
 
   return [
     {
@@ -99,12 +113,21 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
       claim: `Mint presented as ${name}${symbol}`,
       classification: identity.confidence ?? "UNKNOWN",
       classificationVariant: "muted",
-      storage: coingeckoNotStored,
+      storage: discoveryStorage,
       stored: false,
       reportSection: "§1 Token identity",
       sectionAnchor: "overview",
+      explorer: {
+        label: "Mint on Solscan",
+        href: solscanAccountUrl(report.mint),
+      },
       detail:
-        "The mint was presented as this token in CoinGecko metadata. Identity confidence is capped at MEDIUM: no creation signature was available, so originality cannot be verified from the available evidence. A matching name/symbol is not identity proof — the mint address is the token's identity.",
+        // M-07: the cap sentence is conditional on the record's own
+        // confidence — the engine can return HIGH, so "capped at
+        // MEDIUM" must not be hard-coded when the badge says
+        // otherwise. M-08: the source is the degraded-mode source
+        // when the check ran degraded.
+        `The mint was presented as this token in ${degraded ? "independent Solana RPC observations" : "CoinGecko metadata"}.${identity.confidence === "MEDIUM" ? " Identity confidence is capped at MEDIUM: no creation signature was available, so originality cannot be verified from the available evidence." : identity.confidence ? ` Identity confidence is ${identity.confidence}.` : ""} A matching name/symbol is not identity proof — the mint address is the token's identity.`,
       doesNotEstablish:
         "Does not establish that this mint is the original token or a copycat, and says nothing about a deployer, creator, or authority — all three are UNKNOWN.",
     },
@@ -113,11 +136,11 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
       claim: `${pools.length} pools identified`,
       classification: "OBSERVED",
       classificationVariant: "info",
-      storage: coingeckoNotStored,
+      storage: discoveryStorage,
       stored: false,
       reportSection: "§2 Pool overview",
       sectionAnchor: "liquidity",
-      detail: `CoinGecko's pool discovery returned ${pools.length} pools for this mint (${pools.filter((p) => p.is_base_side).length} base-side, ${pools.filter((p) => !p.is_base_side).length} quote-side). Discovery is provider-bounded: an incomplete search is not proof no other pools exist.`,
+      detail: `${discoverySource} returned ${pools.length} pools for this mint (${pools.filter((p) => p.is_base_side).length} base-side, ${pools.filter((p) => !p.is_base_side).length} quote-side). Discovery is provider-bounded: an incomplete search is not proof no other pools exist.`,
       doesNotEstablish:
         `Does not establish that no other pools exist. Venue and creation time were retrieved for the ${pools.length} discovered pools; liquidity figures were not retrieved for the identified-only pools.`,
     },
@@ -130,12 +153,20 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
           : "No pool selected for measurement",
       classification: measuredPool || selectedCandidate ? "OBSERVED" : "UNKNOWN",
       classificationVariant: measuredPool || selectedCandidate ? "info" : "muted",
-      storage: coingeckoNotStored,
+      storage: discoveryStorage,
       stored: false,
       reportSection: "§3 Market activity",
       sectionAnchor: "liquidity",
+      explorer: (measuredPool ?? selectedCandidate)
+        ? {
+            label: "Pool on Solscan",
+            href: solscanAccountUrl(
+              (measuredPool ?? selectedCandidate)!.address,
+            ),
+          }
+        : undefined,
       detail: measuredPool
-        ? `A usable boundary-liquidity observation is joined to ${measuredPool.name ?? "an unnamed pool"} (${measuredPool.program ?? "unknown venue"}) by its exact address. Pool creation time is CoinGecko metadata; the liquidity classification applies only to the boundary measurement.`
+        ? `A usable boundary-liquidity observation is joined to ${measuredPool.name ?? "an unnamed pool"} (${measuredPool.program ?? "unknown venue"}) by its exact address. Pool creation time is ${degraded ? "Solana RPC" : "CoinGecko"} metadata; the liquidity classification applies only to the boundary measurement.`
         : selectedCandidate
           ? `CoinGecko selected ${selectedCandidate.name ?? "an unnamed pool"} (${selectedCandidate.program ?? "unknown venue"}) for a measurement attempt. ${selectedCandidateObservation?.error ? "The attempt returned an error." : selectedCandidateObservation?.classification === "UNAVAILABLE" ? "The observation is classified UNAVAILABLE." : "No usable classified boundary-liquidity figure was returned."} Selection is not proof of a successful measurement.`
           : "No pool was selected for a measurement attempt in this investigation.",
@@ -164,6 +195,12 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
       stored: Boolean(obs && report.evidence_entries.length > 0),
       reportSection: "§4 Liquidity observations",
       sectionAnchor: "liquidity",
+      explorer: obs?.boundary_tx_hash
+        ? {
+            label: "Boundary transaction on Solscan",
+            href: solscanTxUrl(obs.boundary_tx_hash),
+          }
+        : undefined,
       detail: obs
         ? `The boundary-liquidity observation is ${obs.classification ?? "unclassified"} and is joined to the selected pool by its exact address. ${report.evidence_entries.length ? "Stored boundary-trade and vault-walk files are listed below with sha256 hashes." : "No supporting evidence file was stored in this report."} The classification applies only to this measurement — not the pool, its creation time, or the token.`
         : "No usable, pool-matched boundary-liquidity observation exists in this report. A candidate selection or an observation for another pool cannot be used as a substitute.",
@@ -230,9 +267,14 @@ function StoredFileLine({ entry }: { entry: EvidenceEntry }) {
 
 export function EvidenceIndex({
   report,
+  mode,
   onSelectRef,
 }: {
   report: CheckReport;
+  /** Verdict shows the index; Evidence adds the full explorer
+   *  below it. The refs, claims, classifications, and verdict are
+   *  identical in both modes. */
+  mode: WorkspaceMode;
   onSelectRef: (ref: EvidenceRefId) => void;
 }) {
   const refs = buildEvidenceRefs(report);
@@ -287,6 +329,17 @@ export function EvidenceIndex({
               >
                 {ref.reportSection} ↓
               </button>
+              {ref.explorer ? (
+                <a
+                  href={ref.explorer.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-accent underline-offset-4 hover:underline"
+                >
+                  {ref.explorer.label}
+                  <ExternalLink className="size-3" aria-hidden />
+                </a>
+              ) : null}
             </p>
             {ref.stored && report.evidence_entries.length > 0 ? (
               <ul className="mt-2 border-t border-line pt-1">
@@ -359,9 +412,10 @@ export function EvidenceIndex({
             series.
           </li>
           <li>
-            Current price / FDV are not shown — they describe the pool
-            at check time, not history — and reserve is never shown as
-            liquidity (verified unreliable).
+            Current price / FDV appear in §D only as snapshots at the
+            check time — never as history, never as live quotes — and
+            reserve is never shown as liquidity (verified
+            unreliable).
           </li>
         </ul>
       </div>
@@ -378,11 +432,29 @@ export function EvidenceIndex({
         </p>
       </div>
 
-      <EvidenceExplorer
-        observations={report.liquidity_observations}
-        entries={report.evidence_entries}
-        mint={report.mint}
-      />
+      {mode === "verify" ? (
+        <div className="border-t border-line-strong pt-4">
+          <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+            Evidence explorer
+          </h3>
+          <p className="mb-4 text-xs leading-relaxed text-fg-muted">
+            Every on-chain reference and stored file behind this
+            investigation, each with a link you can check.
+          </p>
+          <EvidenceExplorer
+            observations={report.liquidity_observations}
+            entries={report.evidence_entries}
+            mint={report.mint}
+          />
+        </div>
+      ) : (
+        <p className="border-t border-line pt-4 text-sm leading-relaxed text-fg-muted">
+          The full evidence explorer — every on-chain reference and
+          stored file, each with its proof link — is one toggle away:
+          switch to Evidence above to inspect it. The findings and
+          the verdict above are the same in both views.
+        </p>
+      )}
     </div>
   );
 }

@@ -8,18 +8,20 @@
  * data. One measurement per axis, never dual-axis. A missing
  * observation is a gap, never a zero and never an interpolation.
  *
- * Segment colours (decided 4 Dec 2026): measured pool = amber
- * #FFA028 (the existing --color-accent); identified-only pool =
- * #8A99A6 (solid fill only). The #8A99A6 token is not in
- * globals.css (that file is owned outside this workstream), so it
- * is used here as an arbitrary Tailwind value with the decision
- * cited at the call site.
+ * Segment colours (decided 4 Dec 2026, rethemed LIGHT): measured pool =
+ * --color-seg-measured (aliases --color-accent, deep blue #1D4ED8);
+ * identified-only pool = --color-seg-identified (neutral grey).
+ * Both are semantic tokens in globals.css — no hardcoded hex
+ * anywhere in this file, so the light retheme carries the charts.
+ * Solid fills only, no opacity steps, no hatch, no pattern.
+ * Source/venue/protocol by text label, never colour.
  *
  * Colour note: the C2/C6 single bars use the info blue
- * (--color-info, the OBSERVED hue) as an observed-series treatment,
- * matching the prototype's `.bar-fill.blue`; blue is a series
- * treatment here, never a segment colour and never a classification
- * of the bar. The C4 measured segment and the C3 point are amber.
+ * (--color-info, the OBSERVED hue, the same deep blue as the accent)
+ * as an observed-series treatment, matching the prototype's
+ * `.bar-fill.blue`; blue is a series treatment here, never a segment
+ * colour and never a classification of the bar. The C4 measured
+ * segment and the C3 point are the accent blue.
  */
 
 import { Badge } from "@/components/ui/badge";
@@ -34,6 +36,7 @@ import {
   formatUtc,
   formatUtcShort,
   shortAddress,
+  solscanAccountUrl,
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -269,20 +272,20 @@ export function LiquidityPointChart({
                 y1="52"
                 x2="620"
                 y2="52"
-                stroke="rgba(255,255,255,.16)"
+                className="stroke-line-strong"
                 strokeWidth="1"
               />
-              <circle cx="40" cy="52" r="6" fill="#8A99A6" />
-              <circle cx="620" cy="52" r="6" fill="#FFA028" />
+              <circle cx="40" cy="52" r="6" className="fill-seg-identified" />
+              <circle cx="620" cy="52" r="6" className="fill-seg-measured" />
               <polygon
                 points="606,44 612,52 606,60 600,52"
-                fill="#FFA028"
+                className="fill-seg-measured"
               />
               <text
                 x="40"
                 y="72"
                 fontSize="11"
-                fill="rgba(243,246,250,.85)"
+                className="fill-fg"
                 fontFamily="ui-monospace, Menlo, Consolas, monospace"
               >
                 Pool created
@@ -291,7 +294,7 @@ export function LiquidityPointChart({
                 x="40"
                 y="86"
                 fontSize="11"
-                fill="rgba(243,246,250,.62)"
+                className="fill-fg-muted"
                 fontFamily="ui-monospace, Menlo, Consolas, monospace"
               >
                 {poolCreatedAt ? formatUtcShort(poolCreatedAt) : "Unknown"}
@@ -301,7 +304,7 @@ export function LiquidityPointChart({
                 y="72"
                 textAnchor="end"
                 fontSize="11"
-                fill="rgba(243,246,250,.85)"
+                className="fill-fg"
                 fontFamily="ui-monospace, Menlo, Consolas, monospace"
               >
                 T — creation+24h
@@ -311,7 +314,7 @@ export function LiquidityPointChart({
                 y="86"
                 textAnchor="end"
                 fontSize="11"
-                fill="rgba(243,246,250,.62)"
+                className="fill-fg-muted"
                 fontFamily="ui-monospace, Menlo, Consolas, monospace"
               >
                 {formatUtcShort(obs.horizon_iso)}
@@ -322,13 +325,27 @@ export function LiquidityPointChart({
                   y="30"
                   textAnchor="end"
                   fontSize="11"
-                  fill="#FFA028"
+                  className="fill-accent"
                   fontFamily="ui-monospace, Menlo, Consolas, monospace"
                 >
                   Boundary trade — seconds before T
                 </text>
               ) : null}
             </svg>
+            {/* The walk facts, beside the point: what the
+                measurement-process timeline establishes. Row counts
+                live in the record's limitation text (rendered in the
+                caption below); the typed counts are shown here. */}
+            <p className="mt-1 font-mono text-[11px] leading-relaxed text-fg-muted">
+              Walk over (boundary, T]:{" "}
+              {obs.walk_complete === null
+                ? "unknown"
+                : obs.walk_complete
+                  ? "complete"
+                  : "incomplete"}{" "}
+              · {obs.lp_event_count ?? "Unknown"} LP events ·{" "}
+              {obs.unknown_event_count ?? "Unknown"} unknown events
+            </p>
             <p className="mt-1 text-xs leading-relaxed text-fg-muted">
               How the one measurement was taken: the boundary trade sits
               seconds before T.
@@ -347,8 +364,8 @@ export function LiquidityPointChart({
 /* ------------------------------------------------------------------ */
 /* C4 — Pool comparison (Area B). v2.1 treatment (chart/visual        */
 /* revision, 4 Dec 2026): the 16-row wall is gone. The chart is now   */
-/* a 1-of-17 donut, the measured pool's bar in full, venue-           */
-/* distribution bars, a pool-discovery timeline, and the 16           */
+/* a measured-vs-identified bar, the measured pool's bar in full, */
+/* venue-distribution bars, a pool-discovery timeline, and the 16  */
 /* identified-only pools grouped by venue with truncated address +    */
 /* creation date each.                                                */
 /*                                                                     */
@@ -375,82 +392,87 @@ function groupByProgram(pools: DiscoveredPool[]) {
     .sort((a, b) => b.list.length - a.list.length);
 }
 
-/** 1-of-N donut: one amber segment, the rest grey. */
-function MeasuredDonut({
+/** Measured-vs-identified bar (founder, 6 Dec 2026): one
+ *  horizontal bar split into the measured segment and the
+ *  identified-only segment, drawn from the record's own counts.
+ *  The bar is the measurability chart — a count, never a liquidity
+ *  figure. No pool is ever drawn as a zero-length bar. */
+function MeasuredBar({
   measured,
   total,
 }: {
   measured: number;
   total: number;
 }) {
-  const r = 48;
-  const c = 2 * Math.PI * r;
-  const arc = total > 0 ? (c * measured) / total : 0;
+  const identified = Math.max(0, total - measured);
+  const measuredPct = total > 0 ? (measured / total) * 100 : 0;
+  const identifiedPct = total > 0 ? (identified / total) * 100 : 0;
   return (
-    <div className="flex items-center gap-4 border border-line bg-surface-2 px-3 py-4 sm:px-4">
-      <svg
-        width="120"
-        height="120"
-        viewBox="0 0 120 120"
+    <div className="border border-line bg-surface-2 px-3 py-4 sm:px-4">
+      <p className="flex flex-wrap items-baseline gap-x-2">
+        <span className="font-mono text-xl font-semibold text-fg tabular-nums">
+          {measured} of {total}
+        </span>
+        <Badge variant="info">OBSERVED</Badge>
+        <span className="text-sm text-fg-muted">pools measured</span>
+      </p>
+      <div
+        className="relative mt-3 h-3 w-full border border-line-strong bg-surface"
         role="img"
-        aria-label={`${measured} of ${total} pools measured`}
-        className="shrink-0"
+        aria-label={`${measured} of ${total} pools measured; ${identified} identified only`}
       >
-        <circle
-          cx="60"
-          cy="60"
-          r={r}
-          fill="none"
-          stroke="#8A99A6"
-          strokeWidth="14"
-          opacity="0.35"
+        <div
+          className="absolute inset-y-0 left-0 bg-seg-measured"
+          style={{ width: `${measuredPct}%` }}
         />
-        <circle
-          cx="60"
-          cy="60"
-          r={r}
-          fill="none"
-          stroke="#FFA028"
-          strokeWidth="14"
-          strokeDasharray={`${arc.toFixed(1)} ${(c - arc).toFixed(1)}`}
-          transform="rotate(-90 60 60)"
+        <div
+          className="absolute inset-y-0 right-0 bg-seg-identified"
+          style={{ width: `${identifiedPct}%` }}
         />
-        <text
-          x="60"
-          y="66"
-          textAnchor="middle"
-          fontSize="16"
-          fill="#F3F6FA"
-          fontFamily="ui-monospace, Menlo, Consolas, monospace"
-        >
-          {measured}/{total}
-        </text>
-      </svg>
-      <div>
-        <p className="font-mono text-xl font-semibold text-fg tabular-nums">
-          {measured} of {total}{" "}
-          <Badge variant="info">OBSERVED</Badge>
-        </p>
-        <p className="mt-1 text-sm leading-relaxed text-fg-muted">
-          <strong className="font-semibold text-fg">
-            {measured === 0 ? "No pools measured" : `${measured} ${measured === 1 ? "pool" : "pools"} measured`}
-          </strong>{" "}
-          — {total - measured} were identified but have no usable measurement.
-          The donut distinguishes measured pools from identified-only pools;
-          the count is OBSERVED, not a liquidity classification.
-        </p>
       </div>
+      <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
+        <span>
+          <span
+            aria-hidden
+            className="mr-1 inline-block size-2.5 bg-seg-measured"
+          />
+          {measured} measured
+        </span>
+        <span>
+          <span
+            aria-hidden
+            className="mr-1 inline-block size-2.5 bg-seg-identified"
+          />
+          {identified} identified only — no usable measurement
+        </span>
+      </p>
+      <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+        <strong className="font-semibold text-fg">
+          {measured === 0
+            ? "No pools measured"
+            : `${measured} ${measured === 1 ? "pool" : "pools"} measured`}
+        </strong>{" "}
+        — {identified} were identified but have no usable measurement.
+        The bar distinguishes measured pools from identified-only
+        pools; the count is OBSERVED, not a liquidity classification.
+      </p>
     </div>
   );
 }
 
 /** Venue-distribution bars: counts of identified pools per venue.
  *  Grey fills count identified pools; the amber tag marks the venue
- *  holding the measured pool. */
+ *  holding the measured pool — the one pool whose matching
+ *  observation carries a usable figure (the PoolComparisonChart
+ *  rule: a measurable candidate is not itself a successful
+ *  measurement). `measuredAddress` is null when no pool was
+ *  measured, and no venue is badged then. */
 function VenueDistributionBars({
   pools,
+  measuredAddress,
 }: {
   pools: DiscoveredPool[];
+  measuredAddress: string | null;
 }) {
   const groups = groupByProgram(pools);
   const max = Math.max(1, ...groups.map((g) => g.list.length));
@@ -465,9 +487,9 @@ function VenueDistributionBars({
       </p>
       <ul className="space-y-2">
         {groups.map((g) => {
-          const measuredHere = g.list.filter(
-            (p) => p.measurable_candidate,
-          ).length;
+          const holdsMeasured =
+            measuredAddress !== null &&
+            g.list.some((p) => p.address === measuredAddress);
           return (
             <li
               key={g.program}
@@ -478,12 +500,10 @@ function VenueDistributionBars({
                   {programLabel(g.program)}
                 </strong>{" "}
                 · {g.list.length} pool{g.list.length === 1 ? "" : "s"}
-                {measuredHere > 0 ? (
+                {holdsMeasured ? (
                   <>
                     {" "}
-                    <Badge variant="accent">
-                      {measuredHere} MEASURED
-                    </Badge>
+                    <Badge variant="accent">MEASURED</Badge>
                   </>
                 ) : null}
               </span>
@@ -493,7 +513,7 @@ function VenueDistributionBars({
                 aria-label={`${programLabel(g.program)}: ${g.list.length} pools`}
               >
                 <span
-                  className="absolute inset-y-0 left-0 bg-[#8A99A6]"
+                  className="absolute inset-y-0 left-0 bg-seg-identified"
                   style={{ width: `${(g.list.length / max) * 100}%` }}
                 />
               </span>
@@ -556,10 +576,23 @@ function longestEmptyRun(
 }
 
 /** Pool-discovery timeline: one dot per pool, placed on its
- *  creation date, stacked per day. Amber dot = the measured pool.
- *  The longest gap with no new pools is stated, computed from the
- *  data — never hardcoded. */
-function PoolDiscoveryTimeline({ pools }: { pools: DiscoveredPool[] }) {
+ *  creation date, stacked per day. Amber dot = the measured pool
+ *  only — the one pool whose matching observation carries a usable
+ *  figure. Every other dot is grey: a measurable candidate is not
+ *  itself a successful measurement, so candidate dots are never
+ *  coloured amber. `measuredAddress` is null when no pool was
+ *  measured; the caption then says so instead of naming a
+ *  measured pool. The longest gap with no new pools is stated,
+ *  computed from the data — never hardcoded. */
+function PoolDiscoveryTimeline({
+  pools,
+  measuredAddress,
+  measuredCreatedAt,
+}: {
+  pools: DiscoveredPool[];
+  measuredAddress: string | null;
+  measuredCreatedAt: string | null;
+}) {
   const dated = pools
     .map((p) => ({
       pool: p,
@@ -622,7 +655,7 @@ function PoolDiscoveryTimeline({ pools }: { pools: DiscoveredPool[] }) {
           y1="110"
           x2="620"
           y2="110"
-          stroke="rgba(255,255,255,.16)"
+          className="stroke-line-strong"
           strokeWidth="1"
         />
         {days.map((d) => {
@@ -635,7 +668,12 @@ function PoolDiscoveryTimeline({ pools }: { pools: DiscoveredPool[] }) {
                   cx={cx}
                   cy={104 - i * 12}
                   r="5"
-                  fill={p.measurable_candidate ? "#FFA028" : "#8A99A6"}
+                  className={
+                    measuredAddress !== null &&
+                    p.address === measuredAddress
+                      ? "fill-seg-measured"
+                      : "fill-seg-identified"
+                  }
                 />
               ))}
               <text
@@ -643,7 +681,7 @@ function PoolDiscoveryTimeline({ pools }: { pools: DiscoveredPool[] }) {
                 y={104 - d.pools.length * 12 - 4}
                 textAnchor="middle"
                 fontSize="11"
-                fill="rgba(243,246,250,.62)"
+                className="fill-fg-muted"
                 fontFamily="ui-monospace, Menlo, Consolas, monospace"
               >
                 {d.pools.length}
@@ -655,7 +693,7 @@ function PoolDiscoveryTimeline({ pools }: { pools: DiscoveredPool[] }) {
           x="40"
           y="128"
           fontSize="11"
-          fill="rgba(243,246,250,.62)"
+          className="fill-fg-muted"
           fontFamily="ui-monospace, Menlo, Consolas, monospace"
         >
           {fmtDay(min)}
@@ -665,7 +703,7 @@ function PoolDiscoveryTimeline({ pools }: { pools: DiscoveredPool[] }) {
           y="128"
           textAnchor="end"
           fontSize="11"
-          fill="rgba(243,246,250,.62)"
+          className="fill-fg-muted"
           fontFamily="ui-monospace, Menlo, Consolas, monospace"
         >
           {fmtDay(max)}
@@ -676,7 +714,7 @@ function PoolDiscoveryTimeline({ pools }: { pools: DiscoveredPool[] }) {
             y="128"
             textAnchor="middle"
             fontSize="11"
-            fill="rgba(243,246,250,.55)"
+            className="fill-fg-faint"
             fontFamily="ui-monospace, Menlo, Consolas, monospace"
           >
             No new pools {gap.start}–{gap.end} ({gap.days} days)
@@ -684,10 +722,12 @@ function PoolDiscoveryTimeline({ pools }: { pools: DiscoveredPool[] }) {
         ) : null}
       </svg>
       <p className="mt-1 text-xs leading-relaxed text-fg-muted">
-        Each dot is one pool, placed on its creation date. Amber dot:
-        the measured pool (created {fmtDay(min)}). New pools by day:{" "}
-        {counts} — {dated.length} in total, across {days.length} days
-        with new pools.
+        Each dot is one pool, placed on its creation date.{" "}
+        {measuredAddress !== null
+          ? `Amber dot: the measured pool${measuredCreatedAt && Number.isFinite(Date.parse(measuredCreatedAt)) ? ` (created ${fmtDay(Date.parse(measuredCreatedAt))})` : ""}. `
+          : "No pool was measured in this investigation — every dot is an identified-only pool. "}
+        New pools by day: {counts} — {dated.length} in total, across{" "}
+        {days.length} days with new pools.
         {undated > 0
           ? ` ${undated} pool${undated === 1 ? "" : "s"} have no retrieved creation date and are not on the timeline.`
           : ""}
@@ -747,7 +787,7 @@ export function PoolComparisonChart({
       </ChartTitle>
 
       <div className="space-y-6">
-        <MeasuredDonut measured={measuredCount} total={pools.length} />
+        <MeasuredBar measured={measuredCount} total={pools.length} />
 
         {measured ? (
           <div>
@@ -807,9 +847,22 @@ export function PoolComparisonChart({
           </div>
         ) : null}
 
-        <VenueDistributionBars pools={pools} />
+        <VenueDistributionBars
+          pools={pools}
+          measuredAddress={
+            hasUsableMeasurement ? (measured?.address ?? null) : null
+          }
+        />
 
-        <PoolDiscoveryTimeline pools={pools} />
+        <PoolDiscoveryTimeline
+          pools={pools}
+          measuredAddress={
+            hasUsableMeasurement ? (measured?.address ?? null) : null
+          }
+          measuredCreatedAt={
+            hasUsableMeasurement ? (measured?.pool_created_at ?? null) : null
+          }
+        />
 
         {/* The 16 identified-only pools, grouped by venue. Venue and
             creation time were retrieved for each; no liquidity figure
@@ -849,9 +902,19 @@ export function PoolComparisonChart({
                         key={p.address}
                         className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5 font-mono text-xs"
                       >
-                        <span className="text-fg-muted">
+                        {/* One step to the record: the pool address
+                            links to its explorer account. No
+                            deep-dive is offered for identified-only
+                            pools — nothing was measured for them. */}
+                        <a
+                          href={solscanAccountUrl(p.address)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-accent underline-offset-4 hover:underline"
+                          title={p.address}
+                        >
                           {shortAddress(p.address, 8, 5)}
-                        </span>
+                        </a>
                         <span
                           className="text-fg-faint"
                           title={
@@ -1098,7 +1161,7 @@ export function WalletFlowsDemo() {
           aria-hidden
           className="relative mt-3 h-48 border border-line-strong bg-surface"
         >
-          <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.04)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.04)_1px,transparent_1px)] bg-[size:28px_28px]" />
+          <div className="absolute inset-0 bg-[linear-gradient(var(--color-hair)_1px,transparent_1px),linear-gradient(90deg,var(--color-hair)_1px,transparent_1px)] bg-[size:28px_28px]" />
           <p className="absolute inset-0 flex items-center justify-center px-4 text-center text-xs leading-relaxed text-fg-faint">
             No graph — no transfer set has been verified for this
             investigation.

@@ -127,37 +127,43 @@ export function HistoryList({ items }: { items: InvestigationSummary[] }) {
               investigations are picked. */}
           <div
             aria-label="Compare investigations"
-            className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 border border-line bg-surface p-3"
+            className="mb-4 border border-line bg-surface p-4"
           >
-            <p className="text-sm text-fg-muted">
-              Compare — pick two completed investigations.
+            <p className="text-sm font-medium text-fg">
+              Compare two investigations
             </p>
-            <span className="font-mono text-xs text-fg-faint tabular-nums">
-              {selected.length} of 2 selected
-              {selectedItems.length > 0
-                ? ` — ${selectedItems.map((inv) => shortAddress(inv.mint, 6, 4)).join(", ")}`
-                : ""}
-            </span>
-            <span className="ml-auto flex items-center gap-2">
-              {selected.length > 0 && (
+            <p className="mt-0.5 text-sm leading-relaxed text-fg-muted">
+              Tick the box on two completed rows, then compare them
+              side by side.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+              <span className="text-xs text-fg-faint tabular-nums">
+                {selected.length} of 2 selected
+                {selectedItems.length > 0
+                  ? ` — ${selectedItems.map((inv) => shortAddress(inv.mint, 6, 4)).join(", ")}`
+                  : ""}
+              </span>
+              <span className="ml-auto flex items-center gap-2">
+                {selected.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setSelected([])}
+                  >
+                    Clear
+                  </Button>
+                )}
                 <Button
                   type="button"
-                  variant="ghost"
                   size="sm"
-                  onClick={() => setSelected([])}
+                  disabled={selected.length !== 2}
+                  onClick={compareSelected}
                 >
-                  Clear
+                  Compare selected
                 </Button>
-              )}
-              <Button
-                type="button"
-                size="sm"
-                disabled={selected.length !== 2}
-                onClick={compareSelected}
-              >
-                Compare selected
-              </Button>
-            </span>
+              </span>
+            </div>
           </div>
           <p className="mb-2 text-xs text-fg-faint">
             Showing {shown.length} of {filtered.length} investigation
@@ -210,7 +216,7 @@ export function HistoryList({ items }: { items: InvestigationSummary[] }) {
                       <span className="tabular-nums">{inv.duration_s}s</span>
                     )}
                     <span className="inline-flex items-center gap-1 text-fg-muted">
-                      Open
+                      {inv.status === "running" ? "Continue" : "Open"}
                       <ArrowRight className="size-3.5" aria-hidden />
                     </span>
                   </span>

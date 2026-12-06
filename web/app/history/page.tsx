@@ -36,10 +36,14 @@ export default function HistoryPage() {
         <h1 className="text-2xl font-semibold tracking-tight text-fg sm:text-3xl">
           History
         </h1>
-        <p className="mt-4 max-w-2xl text-base leading-relaxed text-fg-muted">
-          Every investigation Tailproof has run, newest first. Open
-          one to re-read its report — and, in this browser, to pick up
-          its assistant conversation where it left off.
+        <p className="mt-1 max-w-2xl text-sm leading-relaxed text-fg-muted">
+          Every investigation, newest first. Open one to re-read its
+          report — and, in this browser, to pick up its assistant
+          conversation where it left off. A running investigation
+          continues in place when you open it.
+        </p>
+        <p className="mt-1 text-xs text-fg-faint">
+          Historical findings — not current market conditions.
         </p>
       </section>
       <Suspense

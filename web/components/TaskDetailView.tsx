@@ -275,7 +275,7 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
         )}
         {task.success_criteria && task.success_criteria.length > 0 && (
           <div className="mt-3">
-            <p className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+            <p className="font-mono text-label uppercase tracking-widest text-fg-muted">
               Success criteria
             </p>
             <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm leading-relaxed text-fg-muted">
@@ -326,7 +326,7 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
       </section>
 
       <section aria-label="Progress">
-        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+        <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           Progress
         </h2>
         {!progress ? (
@@ -403,7 +403,7 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
       </section>
 
       <section aria-label="Result">
-        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+        <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           Result
         </h2>
         {!result ? (
@@ -464,7 +464,7 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
       </section>
 
       <section aria-label="Evidence and action history">
-        <h2 className="font-mono text-label uppercase tracking-[0.18em] text-fg-muted">
+        <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           Evidence &amp; action history
         </h2>
         {!evidence || !evidence.classification ? (

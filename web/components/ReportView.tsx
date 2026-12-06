@@ -3,11 +3,13 @@
  * the engine's structured JSON report. No logic is re-derived and no
  * figure is invented; missing fields render "Unknown", never zero.
  *
- * Investigation order: A Overview → B Liquidity and pools → C
- * Holders and distribution → D Trading activity → E Wallet
+ * Investigation order: A Overview → B Liquidity and pools → D
+ * Trading activity → C Holders and distribution → E Wallet
  * relationships → F Evidence and verification. The section rail
  * governs navigation without splitting one investigation into
- * disconnected pages.
+ * disconnected pages. (D sits before C: the order follows the
+ * investigation, not the alphabet; the letters are stable
+ * identifiers.)
  *
  * Source separation (founder, CoinGecko centrality, 4 Dec 2026):
  * market observations (pool discovery, identity metadata, trading
@@ -18,12 +20,22 @@
  * evidence and are labelled as such; the two sources are never
  * blurred into a single undifferentiated figure.
  *
- * Understand/Verify: `mode` gates the added detail only. Understand
+ * Verdict/Evidence: `mode` gates the added detail only. Verdict
  * shows every finding with its classification, coverage limit, and
- * evidence ref. Verify adds addresses, walk counts, transaction
- * detail, and methodology in place. Findings, classifications,
- * conclusions, unknowns, and the verdict are identical in both
- * modes; Verify never upgrades confidence.
+ * evidence ref. Evidence adds addresses, walk counts, transaction
+ * detail, methodology, and the evidence explorer in place.
+ * Findings, classifications, conclusions, unknowns, and the verdict
+ * are identical in both modes; Evidence never upgrades confidence.
+ * The mode values stay "understand" | "verify"; only the
+ * user-facing labels are "Verdict" and "Evidence" (founder,
+ * 6 Dec 2026).
+ *
+ * Sections are clearly labelled and separated: each carries a
+ * one-line plain-English description of what it shows, so a reader
+ * always knows what they are looking at. Words where words belong
+ * (verdict, findings, reasons, unknowns); graphs where graphs
+ * belong (pools, activity, coverage) — never a graph where words
+ * belong.
  */
 
 import { Fragment } from "react";
@@ -38,6 +50,7 @@ import { CopyButton } from "@/components/CopyButton";
 import {
   HolderDistributionChart,
   LiquidityPointChart,
+  MeasuredPeriodChart,
   PoolComparisonChart,
   PriceHistoryChart,
   WalletFlowsDemo,
@@ -54,6 +67,7 @@ import type {
   Investigation,
   LiquidityObservation,
   MarketSummary,
+  StructuredFinding,
 } from "@/lib/types";
 import { isPlainLanguageSummary } from "@/lib/types";
 import {
@@ -61,6 +75,7 @@ import {
   formatGeneratedAt,
   formatInt,
   formatPct,
+  formatUnixSeconds,
   formatUsd,
   formatUtc,
   formatUtcShort,
@@ -68,6 +83,7 @@ import {
   jupiterTokenUrl,
   shortAddress,
   solscanAccountUrl,
+  solscanBlockUrl,
   solscanTxUrl,
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -127,8 +143,11 @@ function FindingLevelTag({
 
 /**
  * Spine section shell: letter + title + state badge, hairline
- * beneath. Sections are separated by a stronger hairline and wider
- * rhythm than the rows inside them (depth by rhythm, not cards).
+ * beneath, the question the section answers as its lead line, plus
+ * a one-line plain-English description of what the section shows
+ * (founder, 6 Dec 2026 — a reader always knows what they are
+ * looking at). Sections are separated by a stronger hairline and
+ * wider rhythm than the rows inside them (depth by rhythm, not cards).
  * `legacyAnchor` keeps the AppShell function-code contract
  * (#des #mkt #pools #liq #evid) working against the new spine ids.
  */
@@ -136,6 +155,8 @@ function SpineSection({
   id,
   letter,
   title,
+  question,
+  description,
   state,
   legacyAnchor,
   walkthrough,
@@ -144,6 +165,10 @@ function SpineSection({
   id: string;
   letter: string;
   title: string;
+  /** The question this section answers — its lead line. */
+  question?: string;
+  /** One line, plain English: what this section shows. */
+  description?: string;
   state?: React.ReactNode;
   legacyAnchor?: string;
   walkthrough?: "identify" | "explore" | "interpret" | "verify";
@@ -168,6 +193,16 @@ function SpineSection({
           {state}
         </h2>
       </div>
+      {question ? (
+        <p className="pt-3 text-[15px] font-medium leading-snug text-fg">
+          {question}
+        </p>
+      ) : null}
+      {description ? (
+        <p className="pt-2 text-xs leading-relaxed text-fg-muted">
+          {description}
+        </p>
+      ) : null}
       <div className="space-y-6 pt-4">{children}</div>
     </section>
   );
@@ -260,9 +295,52 @@ function EvidenceAnchor({
   );
 }
 
+/** M-08: one evidence ref from an engine structured finding. A
+ *  bare pool address links to its Solscan account; anything else
+ *  (e.g. an "evidence … sha256 …" artifact ref) renders as plain
+ *  mono text — the ref is the engine's, never reworded. */
+function StructuredFindingRef({ text }: { text: string }) {
+  const isAddress = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(text);
+  if (!isAddress) {
+    return <span className="font-mono text-xs break-all">{text}</span>;
+  }
+  return (
+    <EvidenceAnchor href={solscanAccountUrl(text)}>
+      {shortAddress(text, 8, 8)}
+    </EvidenceAnchor>
+  );
+}
+
+/** M-08: the engine's own structured findings as Finding rows.
+ *  The label is the engine's classification; anything outside the
+ *  four known labels renders UNKNOWN rather than inventing a level.
+ *  The limitation rides on the body, since it qualifies the
+ *  finding. */
+function structuredFindingToRow(f: StructuredFinding): Finding {
+  const level: FindingLevel =
+    f.label === "VERIFIED" ||
+    f.label === "OBSERVED" ||
+    f.label === "INFERRED" ||
+    f.label === "UNKNOWN"
+      ? f.label
+      : "UNKNOWN";
+  return {
+    level,
+    title: f.subject ?? "Finding",
+    body: f.limitation ? `${f.text} Limitation: ${f.limitation}` : f.text,
+    evidence: (
+      <>
+        {f.evidence_refs.map((ref, i) => (
+          <StructuredFindingRef key={i} text={ref} />
+        ))}
+      </>
+    ),
+  };
+}
+
 /** One walk-checklist row: label + yes / no / unknown / count.
- *  Verify-only detail: the walk is methodology behind the EXACT
- *  classification, shown in Verify mode. */
+ *  Evidence-only detail: the walk is methodology behind the EXACT
+ *  classification, shown in Evidence mode. */
 function WalkCheck({
   label,
   value,
@@ -311,9 +389,9 @@ function WalkCheck({
 }
 
 /**
- * Liquidity observation. Understand shows the figure, its EXACT
+ * Liquidity observation. Verdict shows the figure, its EXACT
  * classification, the rules version, and the limitation line.
- * Verify adds the walk checklist, the boundary transaction, the
+ * Evidence adds the walk checklist, the boundary transaction, the
  * side gap, and the classification reasons — the supporting detail
  * behind the same finding, never a stronger claim.
  */
@@ -369,6 +447,98 @@ function LiquidityObservationView({
               figure.
             </p>
           </div>
+          {/* M-09: the BEI on-chain locators (BEI-2026-12-04-01).
+              The boundary slot, block time, and vault addresses
+              were carried in the report for the UI to show and
+              link — and never shown. Shown in both modes, only
+              the fields the record carries; a missing locator is
+              omitted, never zero-filled. */}
+          {(obs.boundary_slot != null ||
+            obs.boundary_block_time != null ||
+            obs.sol_vault ||
+            obs.token_vault) && (
+            <div>
+              <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
+                On-chain locator
+              </p>
+              <dl className="mt-1 space-y-1 text-xs leading-relaxed text-fg-muted">
+                {obs.boundary_slot != null && (
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <dt className="shrink-0 text-fg-faint">Boundary slot</dt>
+                    <dd>
+                      <a
+                        href={solscanBlockUrl(obs.boundary_slot)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-mono text-accent underline-offset-4 hover:underline"
+                      >
+                        {formatInt(obs.boundary_slot)}
+                      </a>
+                    </dd>
+                  </div>
+                )}
+                {obs.boundary_block_time != null && (
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <dt className="shrink-0 text-fg-faint">Block time</dt>
+                    <dd className="font-mono">
+                      {formatUnixSeconds(obs.boundary_block_time)}
+                    </dd>
+                  </div>
+                )}
+                {obs.sol_vault && (
+                  <div className="flex flex-wrap items-center gap-x-2">
+                    <dt className="shrink-0 text-fg-faint">SOL vault</dt>
+                    <dd className="flex flex-wrap items-center gap-1">
+                      <a
+                        href={solscanAccountUrl(obs.sol_vault)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-mono text-accent break-all underline-offset-4 hover:underline"
+                      >
+                        {shortAddress(obs.sol_vault, 8, 8)}
+                      </a>
+                      <CopyButton value={obs.sol_vault} />
+                    </dd>
+                  </div>
+                )}
+                {obs.token_vault && (
+                  <div className="flex flex-wrap items-center gap-x-2">
+                    <dt className="shrink-0 text-fg-faint">Token vault</dt>
+                    <dd className="flex flex-wrap items-center gap-1">
+                      <a
+                        href={solscanAccountUrl(obs.token_vault)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-mono text-accent break-all underline-offset-4 hover:underline"
+                      >
+                        {shortAddress(obs.token_vault, 8, 8)}
+                      </a>
+                      <CopyButton value={obs.token_vault} />
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </div>
+          )}
+          {/* §3 audit: the boundary transaction is the evidence
+              behind the EXACT finding, so its explorer link is
+              visible in BOTH modes — Verify adds the walk checklist
+              and classification reasons, never the sole support. */}
+          {obs.boundary_tx_hash && (
+            <p className="flex flex-wrap items-center gap-1 text-xs text-fg-muted">
+              Boundary transaction{" "}
+              <a
+                href={solscanTxUrl(obs.boundary_tx_hash)}
+                target="_blank"
+                rel="noreferrer"
+                className="font-mono text-accent break-all underline-offset-4 hover:underline"
+              >
+                {shortAddress(obs.boundary_tx_hash, 10, 10)}
+                <ExternalLink className="ml-1 inline size-3" aria-hidden />
+              </a>
+              <CopyButton value={obs.boundary_tx_hash} />
+            </p>
+          )}
           {mode === "verify" ? (
             <>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
@@ -390,21 +560,6 @@ function LiquidityObservationView({
                   </dd>
                 </div>
               </dl>
-              {obs.boundary_tx_hash && (
-                <p className="flex flex-wrap items-center gap-1 text-xs text-fg-muted">
-                  Boundary transaction{" "}
-                  <a
-                    href={solscanTxUrl(obs.boundary_tx_hash)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-mono text-accent break-all underline-offset-4 hover:underline"
-                  >
-                    {shortAddress(obs.boundary_tx_hash, 10, 10)}
-                    <ExternalLink className="ml-1 inline size-3" aria-hidden />
-                  </a>
-                  <CopyButton value={obs.boundary_tx_hash} />
-                </p>
-              )}
               <ul className="divide-y divide-line border-y border-line">
                 <WalkCheck label="Walk complete" value={obs.walk_complete} />
                 <WalkCheck
@@ -466,96 +621,6 @@ function LiquidityObservationView({
         </>
       )}
     </div>
-  );
-}
-
-/**
- * The one visualisation for a market window: retrieval coverage,
- * drawn from the engine's own market summary — trades retrieved
- * against the fetch cap, with the window's time range and the
- * PARTIAL disclosure. There is no time series in the engine output
- * (single window, one pool), so no timeline is drawn and none is
- * implied. CoinGecko-sourced: labelled as cached data from the
- * stored report, never as live.
- */
-function WindowCoverage({
-  m,
-  generatedAt,
-}: {
-  m: MarketSummary;
-  generatedAt: string;
-}) {
-  if (m.trade_count === null || m.pages_fetched === null) {
-    return (
-      <p className="text-sm text-fg-muted">
-        Retrieval coverage is unknown for this window — no trade or
-        page count was recorded for it.
-      </p>
-    );
-  }
-  const cap = m.pages_fetched * 100; // CoinGecko page size is 100 trades
-  const pct = cap > 0 ? Math.min(100, (m.trade_count / cap) * 100) : 0;
-  const capped = !m.volume_complete;
-  return (
-    <figure>
-      <div
-        className="relative h-3 w-full border border-line-strong bg-surface-2"
-        role="img"
-        aria-label={`${m.trade_count} trades retrieved of a ${cap}-trade fetch cap (${m.pages_fetched} pages of 100); volume is a lower bound, not the window total.`}
-      >
-        <div
-          className="absolute inset-y-0 left-0 bg-fg-faint"
-          style={{ width: `${pct}%` }}
-        />
-        {capped && (
-          <div
-            aria-hidden
-            className="absolute top-[-3px] right-0 bottom-[-3px] w-0.5 bg-warn"
-          />
-        )}
-      </div>
-      <figcaption className="mt-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs text-fg-muted">
-        <span>
-          <span className="font-medium text-fg tabular-nums">
-            {formatInt(m.trade_count)} trades retrieved
-          </span>{" "}
-          of a {formatInt(cap)}-trade fetch cap ({m.pages_fetched} pages
-          × 100)
-          {capped && (
-            <>
-              {" "}
-              <span className="text-warn">▮ cap</span>
-            </>
-          )}
-        </span>
-        <span title={`${formatUtc(m.from_iso)} → ${formatUtc(m.to_iso)}`}>
-          Window {formatUtcShort(m.from_iso)} → {formatUtcShort(m.to_iso)}
-        </span>
-      </figcaption>
-      <p className="mt-1 text-xs leading-relaxed text-fg-muted">
-        {capped ? (
-          <>
-            {formatInt(m.trade_count)} trades retrieved · page-capped ·
-            volume is a lower bound.
-          </>
-        ) : (
-          <>
-            {formatInt(m.trade_count)} trades retrieved · window fully
-            retrieved, no page cap reached. No per-trade timeline is
-            available from this check, so none is shown.
-          </>
-        )}
-      </p>
-      {capped && (
-        <p className="mt-0.5 text-xs font-medium text-fg">
-          {COVERAGE_CAPTION}
-        </p>
-      )}
-      <p className="mt-1 text-xs leading-relaxed text-fg-faint">
-        Source: CoinGecko trade page — cached data from the stored
-        report (checked {formatGeneratedAt(generatedAt)}), not live.
-      </p>
-    </figure>
   );
 }
 
@@ -683,7 +748,9 @@ export function ReportHeader({ investigation }: { investigation: Investigation }
       <strong className="font-semibold text-fg tabular-nums">
         {formatInt(pools.length)}
       </strong>{" "}
-      pools, {measurableCandidates.length} candidates for measurement
+      pools, {measurableCandidates.length}{" "}
+      {measurableCandidates.length === 1 ? "candidate" : "candidates"} for
+      measurement
     </>,
   ];
 
@@ -803,13 +870,13 @@ function MarketSummaryView({
             "Unknown"
           )}
         </Rowline>
-        <Rowline label="Price at check">
+        <Rowline label="Current price">
           <span className="inline-flex flex-wrap items-center justify-end gap-2">
             <span className="font-mono tabular-nums">{formatObservedPrice(m.current_price_usd)}</span>
             <Badge variant="info">OBSERVED</Badge>
           </span>
         </Rowline>
-        <Rowline label="FDV at check">
+        <Rowline label="Current FDV">
           <span className="inline-flex flex-wrap items-center justify-end gap-2">
             <span className="font-mono tabular-nums">
               {m.current_fdv_usd === null ? "Unknown" : formatUsd(m.current_fdv_usd)}
@@ -887,8 +954,8 @@ function MarketSummaryView({
 
 /**
  * Screen B — the investigation spine, rendered from the engine's
- * structured JSON report: A Overview, B Liquidity and pools, C
- * Holders and distribution, D Trading activity, E Wallet
+ * structured JSON report: A Overview, B Liquidity and pools, D
+ * Trading activity, C Holders and distribution, E Wallet
  * relationships, F Evidence and verification. Findings are
  * synthesised from the engine report by the existing logic — the
  * frontend never re-derives them and never invents a figure.
@@ -962,74 +1029,6 @@ export function ReportView({
      unchanged in substance): identity, pool set, then one row per
      liquidity observation. */
   const findings: Finding[] = [];
-  if (identity.confidence === "UNRESOLVED") {
-    findings.push({
-      level: "UNKNOWN",
-      title: "Token identity",
-      body: "The mint could not be resolved to a single token with attested pools. No downstream conclusion is possible.",
-      evidence: (
-        <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
-          Mint on Solscan
-        </EvidenceAnchor>
-      ),
-    });
-  } else {
-    findings.push({
-      level: "VERIFIED",
-      title: "Token identity (mint)",
-      body: `The mint address is the token's identity, with ${pools.filter((p) => p.is_base_side).length} base-side pool(s) returned by CoinGecko. Name/symbol matching is not identity proof; no creation signature was available, so confidence is at most MEDIUM.`,
-      evidence: (
-        <>
-          <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
-            Mint on Solscan
-          </EvidenceAnchor>
-          <a
-            href="#liquidity"
-            className="text-accent underline-offset-4 hover:underline"
-          >
-            Pool list ↓
-          </a>
-        </>
-      ),
-    });
-  }
-  /* Originality (merged from ModeFindingsList, FE-2026-12-04-01):
-     UNKNOWN, never collapsed into the identity finding above.
-     Deployer, creator and authority are not established; LaunchLab
-     lineage is UNKNOWN; no originality claim is made. */
-  findings.push({
-    level: "UNKNOWN",
-    title: "Whether this mint is the original token or a copycat",
-    body: "Whether this mint is the original token or a copycat is UNKNOWN. Deployer, creator and authority are not established by this investigation — all three are UNKNOWN — and LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because no creation signature was available, so originality cannot be verified from the available evidence.",
-    evidence: (
-      <>
-        <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
-          Mint on Solscan
-        </EvidenceAnchor>
-        <a
-          href="#evidence"
-          className="text-accent underline-offset-4 hover:underline"
-        >
-          Evidence E1 ↓
-        </a>
-      </>
-    ),
-  });
-  if (pools.length > 0) {
-    findings.push({
-      level: "OBSERVED",
-      title: "Pool set",
-      body: `${pools.length} pool(s) discovered; ${measurableCandidates.length} selected as measurable candidate(s). The search covers the sources Tailproof can reach; an incomplete search is not proof no other pools exist.`,
-      evidence: (
-        <a
-          href="#liquidity"
-          className="text-accent underline-offset-4 hover:underline"
-        >
-          Pool list ↓
-        </a>
-      ),
-    });
-  }
   for (const obs of report.liquidity_observations) {
     if (obs.error) {
       findings.push({
@@ -1146,6 +1145,79 @@ export function ReportView({
     });
   }
 
+  if (pools.length > 0) {
+    findings.push({
+      level: "OBSERVED",
+      title: "Pool set",
+      body: `${pools.length} pool(s) discovered; ${measurableCandidates.length} selected as measurable candidate(s). The search covers the sources Tailproof can reach; an incomplete search is not proof no other pools exist.`,
+      evidence: (
+        <a
+          href="#liquidity"
+          className="text-accent underline-offset-4 hover:underline"
+        >
+          Pool list ↓
+        </a>
+      ),
+    });
+  }
+  if (identity.confidence === "UNRESOLVED") {
+    findings.push({
+      level: "UNKNOWN",
+      title: "Token identity",
+      body: "The mint could not be resolved to a single token with attested pools. No downstream conclusion is possible.",
+      evidence: (
+        <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
+          Mint on Solscan
+        </EvidenceAnchor>
+      ),
+    });
+  } else {
+    findings.push({
+      level: "VERIFIED",
+      title: "Token identity (mint)",
+      // M-07: the cap sentence is conditional on the record's own
+      // confidence. The CoinGecko resolver path caps at MEDIUM in
+      // practice, but the engine can return HIGH — so the finding
+      // body must match the badge on the same page, never
+      // hard-code "at most MEDIUM".
+      body: `The mint address is the token's identity, with ${pools.filter((p) => p.is_base_side).length} base-side pool(s) returned by CoinGecko. Name/symbol matching is not identity proof${identity.confidence === "MEDIUM" ? "; no creation signature was available, so confidence is at most MEDIUM" : identity.confidence ? `; confidence is ${identity.confidence}` : ""}.`,
+      evidence: (
+        <>
+          <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
+            Mint on Solscan
+          </EvidenceAnchor>
+          <a
+            href="#liquidity"
+            className="text-accent underline-offset-4 hover:underline"
+          >
+            Pool list ↓
+          </a>
+        </>
+      ),
+    });
+  }
+  /* Originality (merged from ModeFindingsList, FE-2026-12-04-01):
+     UNKNOWN, never collapsed into the identity finding above.
+     Deployer, creator and authority are not established; LaunchLab
+     lineage is UNKNOWN; no originality claim is made. */
+  findings.push({
+    level: "UNKNOWN",
+    title: "Whether this mint is the original token or a copycat",
+    body: "Whether this mint is the original token or a copycat is UNKNOWN. Deployer, creator and authority are not established by this investigation — all three are UNKNOWN — and LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because no creation signature was available, so originality cannot be verified from the available evidence.",
+    evidence: (
+      <>
+        <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
+          Mint on Solscan
+        </EvidenceAnchor>
+        <a
+          href="#evidence"
+          className="text-accent underline-offset-4 hover:underline"
+        >
+          Evidence E1 ↓
+        </a>
+      </>
+    ),
+  });
   const boundaryTradeEntry = report.evidence_entries.find((e) =>
     (e.label ?? "").startsWith("boundary-trade"),
   );
@@ -1161,6 +1233,8 @@ export function ReportView({
         id="overview"
         letter="A"
         title="Overview"
+        question="What is this token?"
+        description="The short answer first: what this token is, what was found, and what is still unknown."
         legacyAnchor="des"
         walkthrough="identify"
       >
@@ -1209,11 +1283,13 @@ export function ReportView({
             </Rowline>
           </dl>
           <p className="mt-3 text-xs leading-relaxed text-fg-faint">
-            Identity source: CoinGecko metadata (cached, checked{" "}
-            {formatGeneratedAt(generatedAt)}). A matching name/symbol
-            is not proof of identity. The token&apos;s identity is its
-            mint address; nothing here declares the token original or
-            authentic.
+            Identity source:{" "}
+            {report.degraded_mode
+              ? "independent Solana RPC (degraded mode — CoinGecko was unavailable for this check)"
+              : `CoinGecko metadata (cached, checked ${formatGeneratedAt(generatedAt)})`}
+            . A matching name/symbol is not proof of identity. The
+            token&apos;s identity is its mint address; nothing here
+            declares the token original or authentic.
           </p>
           {identity.confidence === "MEDIUM" && (
             <p className="mt-3 text-sm leading-relaxed text-fg-muted">
@@ -1242,13 +1318,54 @@ export function ReportView({
           </h3>
           <p className="text-sm leading-relaxed text-fg-muted">
             Where {identity.symbol ?? "this token"} trades (pool
-            discovery, CoinGecko), how much liquidity was measured in
-            the selected pool&apos;s boundary-liquidity measurement (verified on-chain, Route C), when a usable result exists, and
-            what trading was measured in that pool&apos;s first 24
-            hours (CoinGecko trade page). Signal A: INCONCLUSIVE — no
+            discovery,{" "}
+            {report.degraded_mode
+              ? "independent Solana RPC — degraded mode, CoinGecko unavailable"
+              : "CoinGecko"}
+            ), how much liquidity was measured in the selected
+            pool&apos;s boundary-liquidity measurement (verified
+            on-chain, Route C), when a usable result exists, and what
+            trading was measured in that pool&apos;s first 24 hours
+            (CoinGecko trade page). Signal A: INCONCLUSIVE — no
             validated outcome.
           </p>
         </div>
+
+        {/* M-08: degraded-mode notice and the record's own
+            attribution. Both come from the report JSON — the
+            notice only renders when the check actually ran
+            degraded, and the attribution is quoted verbatim
+            instead of the hard-coded CoinGecko prose used before
+            (which would still claim CoinGecko data on a
+            Solana-only run). */}
+        {report.degraded_mode && (
+          <div className="border border-warn/50 p-4">
+            <p className="text-sm font-medium text-warn">
+              Degraded mode — CoinGecko was unavailable for this check
+            </p>
+            <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+              Pools were discovered via independent Solana RPC, not
+              CoinGecko. Market figures are limited or missing; the
+              on-chain evidence is unaffected.
+            </p>
+          </div>
+        )}
+
+        {report.attribution && (
+          <div>
+            <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+              Attribution
+            </h3>
+            <p className="text-sm leading-relaxed text-fg-muted">
+              Market data:{" "}
+              {report.attribution.market_data ?? "Not recorded"}
+            </p>
+            <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+              On-chain evidence:{" "}
+              {report.attribution.on_chain_evidence ?? "None recorded"}
+            </p>
+          </div>
+        )}
 
         {investigation.classification ? (
           <div>
@@ -1311,6 +1428,33 @@ export function ReportView({
           </p>
         </div>
 
+        {/* M-08: the engine's own structured findings
+            (report.findings[]), as recorded in the stored report.
+            The numbered findings above are the same record
+            rendered with inline evidence links; these are the
+            engine's own list — label, subject, text, limitation —
+            shown as the engine wrote them. Absent on older records
+            whose report JSON predates structured findings. */}
+        {report.findings && report.findings.length > 0 && (
+          <div>
+            <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+              Findings — as recorded by the engine{" "}
+              <span className="font-normal text-fg-faint">
+                — the stored report&apos;s own list
+              </span>
+            </h3>
+            <ol>
+              {report.findings.map((f, i) => (
+                <FindingRow
+                  key={`${f.subject ?? "finding"}-${i}`}
+                  index={i + 1}
+                  {...structuredFindingToRow(f)}
+                />
+              ))}
+            </ol>
+          </div>
+        )}
+
         <PriceHistoryChart ohlcvStatus={market?.ohlcv_status ?? null} />
 
         <div>
@@ -1349,6 +1493,38 @@ export function ReportView({
             ))}
           </ul>
         </div>
+
+        <div>
+          <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+            What to investigate next
+          </h3>
+          <p className="text-sm leading-relaxed text-fg-muted">
+            Open the measured pool in{" "}
+            <a
+              href="#liquidity"
+              className="text-accent underline-offset-4 hover:underline"
+            >
+              §B Liquidity and pools
+            </a>
+            , check the capped trade record in{" "}
+            <a
+              href="#trading"
+              className="text-accent underline-offset-4 hover:underline"
+            >
+              §D Trading activity
+            </a>
+            , and read the gathered record in{" "}
+            <a
+              href="#evidence"
+              className="text-accent underline-offset-4 hover:underline"
+            >
+              §F Evidence and verification
+            </a>
+            . Holders (§C) and wallet relationships (§E) cannot be
+            investigated further from this record — nothing was
+            retrieved for them.
+          </p>
+        </div>
       </SpineSection>
 
       {/* B — Liquidity and pools. */}
@@ -1356,6 +1532,8 @@ export function ReportView({
         id="liquidity"
         letter="B"
         title="Liquidity and pools"
+        question="Where is its liquidity?"
+        description="How much liquidity was measured in one pool, and which pools were only identified, not measured."
         legacyAnchor="pools"
         walkthrough="explore"
         state={
@@ -1373,14 +1551,17 @@ export function ReportView({
           summed across pools, and never presented as volume.
         </p>
         <p className="text-xs leading-relaxed text-fg-faint">
-          Sources, kept apart: pool discovery is CoinGecko (cached,
-          checked {formatGeneratedAt(generatedAt)}); the
-          boundary-liquidity measurement is independently verified
-          on-chain (E4). EXACT classifies only the boundary-liquidity
-          measurement — not the pool, not its creation time, not the
-          token. The {identifiedOnlyCount} identified-only pools are
-          named, not measured: their venue and creation time are shown
-          below; no liquidity figure was retrieved for them.
+          Sources, kept apart: pool discovery is{" "}
+          {report.degraded_mode
+            ? "independent Solana RPC (degraded mode — CoinGecko unavailable)"
+            : `CoinGecko (cached, checked ${formatGeneratedAt(generatedAt)})`}
+          ; the boundary-liquidity measurement is independently
+          verified on-chain (E4). EXACT classifies only the
+          boundary-liquidity measurement — not the pool, not its
+          creation time, not the token. The {identifiedOnlyCount}{" "}
+          identified-only pools are named, not measured: their venue
+          and creation time are shown below; no liquidity figure was
+          retrieved for them.
         </p>
 
         <LiquidityPointChart
@@ -1425,7 +1606,7 @@ export function ReportView({
 
         <div>
           <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
-            Unknown, stated in place
+            What remains unknown
           </h3>
           <p className="text-sm leading-relaxed text-fg-muted">
             {identifiedOnlyCount} pools were identified but not
@@ -1434,31 +1615,10 @@ export function ReportView({
             retrieved and are shown above. No migration relationship is
             asserted for{" "}
             {identity.symbol ?? "this token"} — none has been verified.
+            Current liquidity is also unknown: the measured figure is
+            a historical measurement at T, not liquidity now.
           </p>
         </div>
-      </SpineSection>
-
-      {/* C — Holders and distribution: explicit unpopulated text
-          state. No empty chart, no zeros, no "coming soon". */}
-      <SpineSection
-        id="holders"
-        letter="C"
-        title="Holders and distribution"
-        state={<Badge variant="muted">Not yet established</Badge>}
-      >
-        <p className="text-sm leading-relaxed text-fg-muted">
-          This question cannot be answered for this investigation. No
-          holder census was retrieved — no distribution, no top
-          holders, no seniority breakdown. The reason is stated
-          plainly: no holder retrieval runs in the current engine, and
-          no holder method exists in the data source.
-        </p>
-        <HolderDistributionChart />
-        <p className="text-xs leading-relaxed text-fg-faint">
-          This section is text, not a visualisation, until the engine
-          can populate it. No empty chart, no zero-holder figure, no
-          &lsquo;coming soon&rsquo;.
-        </p>
       </SpineSection>
 
       {/* D — Trading activity. */}
@@ -1466,6 +1626,8 @@ export function ReportView({
         id="trading"
         letter="D"
         title="Trading activity"
+        question="What trading was measured?"
+        description="What trading was measured in the pool's first 24 hours, and how complete that count is."
         legacyAnchor="mkt"
         state={
           market && !market.volume_complete ? (
@@ -1537,8 +1699,28 @@ export function ReportView({
                 Inspect the E5 market evidence →
               </button>
             </div>
-<MarketSummaryView m={market} pools={pools} mode={mode} />
-            <WindowCoverage m={market} generatedAt={generatedAt} />
+            <MeasuredPeriodChart
+              id="C2"
+              title="Volume history — first 24 hours"
+              question="How much trading was observed in the pool's first 24 hours — and how much of the picture is missing?"
+              valueLabel={
+                market.volume_usd !== null
+                  ? formatUsd(market.volume_usd)
+                  : "Unknown"
+              }
+              barLabel={
+                market.trade_count !== null
+                  ? `${formatInt(market.trade_count)} trades · first 24 hours · ${measuredPool ? "measured pool" : "selected pool candidate"}`
+                  : "First 24 hours · trade count unknown"
+              }
+              windowLabel={`${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}`}
+              partial={!market.volume_complete}
+              pagesFetched={market.pages_fetched}
+              tradeCount={market.trade_count}
+              generatedAt={generatedAt}
+              onSelect={() => onSelectEvidence("E5")}
+            />
+            <MarketSummaryView m={market} pools={pools} mode={mode} />
 
             <div>
               <h3 className="mb-2 text-sm font-semibold tracking-tight text-fg">
@@ -1587,16 +1769,37 @@ export function ReportView({
               ) : null}
             </div>
 
-            <p className="text-xs leading-relaxed text-fg-faint">
-              The figures above describe the pool&apos;s first 24
-              hours, not the trailing 24 hours and not current
-              activity. What is not shown, and why: no per-bucket
-              breakdown is drawn — the engine stores the aggregate
-              count for the window, not a bucket series; splitting it
-              would invent data. A buy/sell split exists in the raw
-              trade data but is not surfaced in this report, so it is
-              not shown either.
-            </p>
+            <div>
+              <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+                What remains unknown
+              </h3>
+              <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-fg-muted">
+                <li>
+                  Trading beyond the page cap — {COVERAGE_CAPTION}
+                </li>
+                <li>
+                  No individual trade is listed — the count is an
+                  aggregate from the capped trade page, not a list of
+                  records.
+                </li>
+                <li>
+                  No buy/sell split is surfaced in this report,
+                  although the raw trade data carries it.
+                </li>
+                <li>
+                  No price history for this pool — the figures above
+                  describe the pool&apos;s first 24 hours, not the
+                  trailing 24 hours and not current activity.
+                </li>
+                <li>
+                  The activity-over-time view (C6) is this same
+                  measured period — one aggregate, not a second
+                  series. No per-bucket breakdown is drawn: the engine
+                  stores the aggregate count for the window, not a
+                  bucket series; splitting it would invent data.
+                </li>
+              </ul>
+            </div>
           </>
         ) : (
           <p className="text-sm text-fg-muted">
@@ -1605,12 +1808,53 @@ export function ReportView({
         )}
       </SpineSection>
 
+      {/* C — Holders and distribution: explicit unpopulated text
+          state. No empty chart, no zeros, no "coming soon". */}
+      <SpineSection
+        id="holders"
+        letter="C"
+        title="Holders and distribution"
+        question="Who holds it?"
+        description="Who holds this token — not established by this investigation."
+        state={<Badge variant="muted">Not yet established</Badge>}
+      >
+        <p className="text-sm leading-relaxed text-fg-muted">
+          This question cannot be answered for this investigation. No
+          holder census was retrieved — no distribution, no top
+          holders, no seniority breakdown. The reason is stated
+          plainly: no holder retrieval runs in the current engine, and
+          no holder method exists in the data source.
+        </p>
+        <HolderDistributionChart />
+        <p className="text-xs leading-relaxed text-fg-faint">
+          This section is text, not a visualisation, until the engine
+          can populate it. No empty chart, no zero-holder figure, no
+          &lsquo;coming soon&rsquo;.
+        </p>
+        <div>
+          <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+            What remains unknown
+          </h3>
+          <p className="text-sm leading-relaxed text-fg-muted">
+            Everything in this section: who holds{" "}
+            {identity.symbol ?? "this token"}, in what amounts, and for
+            how long. No holder is labelled — an address is never
+            called an insider, team wallet, fund, or whale, and no
+            attribution is inferred. What would populate this section:
+            a holder snapshot at a stated time, with the exclusion set
+            specified.
+          </p>
+        </div>
+      </SpineSection>
+
       {/* E — Wallet relationships: explicit unpopulated state + the
           clearly-marked future-capability demonstration (C7). */}
       <SpineSection
         id="relationships"
         letter="E"
         title="Wallet relationships"
+        question="How do participants relate?"
+        description="Whether wallets are linked through this token — not established by this investigation."
         state={<Badge variant="muted">Not yet established</Badge>}
       >
         <p className="text-sm leading-relaxed text-fg-muted">
@@ -1624,6 +1868,20 @@ export function ReportView({
           establishes interaction, nothing more.
         </p>
         <WalletFlowsDemo />
+        <div>
+          <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+            What remains unknown
+          </h3>
+          <p className="text-sm leading-relaxed text-fg-muted">
+            Everything in this section: which wallets transacted with
+            each other, shared counterparties, and common tokens. No
+            relationship is established for this investigation, and
+            none is inferred from co-occurrence — interaction alone is
+            not a relationship. What would populate this section: a
+            transfer set with from/to, value, and timestamp, plus a
+            stated clustering rule.
+          </p>
+        </div>
       </SpineSection>
 
       {/* F — Evidence and verification: the persistent layer + index
@@ -1632,6 +1890,8 @@ export function ReportView({
         id="evidence"
         letter="F"
         title="Evidence and verification"
+        question="What record supports each conclusion?"
+        description="Every record behind the findings above, each with a link you can check."
         legacyAnchor="evid"
         walkthrough="verify"
         state={
@@ -1641,7 +1901,22 @@ export function ReportView({
           </span>
         }
       >
-        <EvidenceIndex report={report} onSelectRef={onSelectEvidence} />
+        <EvidenceIndex
+          report={report}
+          mode={mode}
+          onSelectRef={onSelectEvidence}
+        />
+        <div>
+          <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+            What remains unknown
+          </h3>
+          <p className="text-sm leading-relaxed text-fg-muted">
+            This index lists only the records this investigation
+            stored — it does not establish that no other record
+            exists, and pools that were only identified have no
+            evidence here, because nothing was retrieved for them.
+          </p>
+        </div>
       </SpineSection>
     </div>
   );

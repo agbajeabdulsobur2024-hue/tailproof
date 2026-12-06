@@ -8,9 +8,10 @@ import { Skeleton } from "@/components/ui/skeleton";
  * The search params are runtime data, so they stay behind a
  * Suspense boundary (same pattern as the investigation route).
  * The view itself fetches the comparison from the backend contract
- * (POST /api/comparisons) and renders loading / partial / error
- * states; a slot that is not a completed investigation is a
- * plain-language message, never an empty table.
+ * (a stored record is reused when one exists for the pair, else
+ * POST /api/comparisons creates one) and renders loading / partial
+ * / error states; a slot that is not a completed investigation is
+ * a plain-language message, never an empty table.
  */
 async function CompareRouteInner({
   searchParams,
@@ -31,16 +32,30 @@ export default function CompareRoute({
   searchParams: Promise<{ a?: string; b?: string }>;
 }) {
   return (
-    <Suspense
-      fallback={
-        <div className="space-y-3" aria-label="Loading comparison">
-          <Skeleton className="h-8 w-2/3" />
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-12 w-full" />
-        </div>
-      }
-    >
-      <CompareRouteInner searchParams={searchParams} />
-    </Suspense>
+    <div className="space-y-6">
+      <section aria-label="Compare investigations">
+        <h1 className="text-2xl font-semibold tracking-tight text-fg sm:text-3xl">
+          Compare
+        </h1>
+        <p className="mt-1 max-w-2xl text-sm leading-relaxed text-fg-muted">
+          Two completed investigations, side by side over the same
+          fields. A difference is only stated where both values were
+          measured the same way — otherwise the row says why they
+          can&apos;t be compared. No score, no winner: just the two
+          reports, next to each other.
+        </p>
+      </section>
+      <Suspense
+        fallback={
+          <div className="space-y-3" aria-label="Loading comparison">
+            <Skeleton className="h-8 w-2/3" />
+            <Skeleton className="h-24 w-full" />
+            <Skeleton className="h-12 w-full" />
+          </div>
+        }
+      >
+        <CompareRouteInner searchParams={searchParams} />
+      </Suspense>
+    </div>
   );
 }

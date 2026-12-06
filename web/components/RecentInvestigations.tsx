@@ -48,8 +48,8 @@ export function RecentInvestigations({
   return (
     <section id="recent" aria-label="Recent investigations" className="scroll-mt-20">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 className="font-mono text-xs uppercase tracking-[0.14em] text-fg">
-          Recent — Mon
+        <h2 className="text-sm font-semibold text-fg">
+          Recent investigations
         </h2>
         <span className="text-xs text-fg-faint">
           Historical findings — not current market conditions
@@ -87,8 +87,8 @@ export function RecentInvestigations({
                   {inv.duration_s !== null && inv.duration_s !== undefined && (
                     <span className="tabular-nums">{inv.duration_s}s</span>
                   )}
-                  <span className="inline-flex items-center gap-1 font-mono text-fg-muted">
-                    Open ›
+                  <span className="inline-flex items-center gap-1 text-fg-muted">
+                    {inv.status === "running" ? "Continue" : "Open"} ›
                   </span>
                 </span>
                 {inv.verdict_reason && (

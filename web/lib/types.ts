@@ -106,6 +106,13 @@ export interface LiquidityObservation {
   unknown_event_count: number | null;
   error: string | null;
   evidence_refs: string[];
+  /** BEI-2026-12-04-01 on-chain locators: the boundary slot,
+   *  block time (unix seconds), and vault addresses. Null when
+   *  the measurement failed or the RPC did not return them. */
+  boundary_slot?: number | null;
+  boundary_block_time?: number | null;
+  sol_vault?: string | null;
+  token_vault?: string | null;
 }
 
 export interface EvidenceEntry {
@@ -117,6 +124,16 @@ export interface EvidenceEntry {
   note?: string;
 }
 
+/** One structured finding from the engine (report.py §6:
+ *  `label, subject, text, evidence_refs, limitation`). */
+export interface StructuredFinding {
+  label: string;
+  subject: string | null;
+  text: string;
+  evidence_refs: string[];
+  limitation: string | null;
+}
+
 /** The engine's JSON report (src/tailproof/report.py::build_report). */
 export interface CheckReport {
   mint: string;
@@ -124,6 +141,25 @@ export interface CheckReport {
   verdict: string;
   verdict_reason: string;
   verdict_rule: string;
+  /** Engine's own structured findings (§6) — the authoritative
+   *  finding list, rendered in ReportView next to the locally
+   *  derived findings. Absent on records completed before the
+   *  structured findings were added to the report JSON. */
+  findings?: StructuredFinding[];
+  /** Source attribution from the record itself: market data is
+   *  CoinGecko ("Powered by CoinGecko …") when CoinGecko data was
+   *  present, on-chain evidence is the Solana RPC line when
+   *  on-chain evidence exists. Rendered verbatim; never assumed. */
+  attribution?: {
+    market_data?: string | null;
+    on_chain_evidence?: string | null;
+  };
+  /** True when the check ran degraded (CoinGecko unavailable —
+   *  pools discovered via independent Solana RPC). */
+  degraded_mode?: boolean;
+  coingecko_coverage?: string | null;
+  solana_mint?: string | null;
+  solana_pools?: unknown;
   sections: string[];
   identity: IdentitySection;
   market: MarketSummary[];
@@ -337,6 +373,67 @@ export interface AssistantToolCall {
   arguments?: Record<string, unknown>;
 }
 
+/** One step of the backend's plan for a turn
+ *  (src/tailproof/ai/planner.py `PlanStep.to_dict`). */
+export interface AssistantPlanStep {
+  tool: string;
+  arguments: Record<string, unknown>;
+  purpose: string;
+}
+
+/** One thing the plan cannot establish
+ *  (planner `PlanGap.to_dict`; same shape as an interpreter
+ *  unknown). */
+export interface AssistantPlanGap {
+  topic: string;
+  what: string;
+  why: string;
+  closes_gap: string;
+}
+
+/** The backend's plan for a turn
+ *  (planner `InvestigationPlan.to_dict`). */
+export interface AssistantPlan {
+  category: string;
+  categories: string[];
+  steps: AssistantPlanStep[];
+  gaps: AssistantPlanGap[];
+  answerable: boolean;
+  summary: string;
+}
+
+/** One compact tool result (backend/assistant.py
+ *  `_compact_tool_result`): the tool, whether it succeeded, and
+ *  the key scalars a reader needs to check the trace. The extra
+ *  fields vary by tool (e.g. `pools_discovered` /
+ *  `total_trades` / `total_volume_usd` on get_market_overview,
+ *  `observations` on get_liquidity_observations, `found` /
+ *  `matches` on get_evidence, `rows` / `warnings` on
+ *  compare_tokens); the panel renders them generically. */
+export interface AssistantToolResult {
+  tool: string;
+  ok: boolean;
+  error?: string | null;
+  [key: string]: unknown;
+}
+
+/** One interpreted claim (interpreter `Claim.to_dict`). */
+export interface AssistantInterpretationClaim {
+  text: string;
+  classification: string;
+  evidence_refs: string[];
+}
+
+/** The interpreter's reading of a turn's tool results
+ *  (interpreter `Interpretation.to_dict`): claims with
+ *  classifications, plus the unknowns the results leave open. */
+export interface AssistantInterpretation {
+  claims: AssistantInterpretationClaim[];
+  unknowns: AssistantPlanGap[];
+  text: string;
+  evidence_refs: string[];
+}
+
 export interface AssistantResponse {
   session_id: string;
   reply: string;
@@ -354,6 +451,15 @@ export interface AssistantResponse {
   task_state?: string | null;
   /** WS6: §13.2 progress, present on task-progress turns. */
   progress?: TaskProgress | null;
+  /** The plan the backend made for this turn, the compact results
+   *  of the tools it ran, and the interpreter's reading of those
+   *  results — the execution trace, rendered by AssistantPanel so
+   *  tool execution is visible, not just claimed. Absent on turns
+   *  from a backend without the trace, and on restored transcript
+   *  entries (which carry the plan only). */
+  plan?: AssistantPlan | null;
+  tool_results?: AssistantToolResult[] | null;
+  interpretation?: AssistantInterpretation | null;
 }
 
 /** One stored transcript entry (backend/main.py transcript endpoint,
@@ -371,6 +477,11 @@ export interface TranscriptEntry {
   fallback?: boolean;
   fallback_reason?: "not_configured" | "provider_failed" | null;
   superseded?: boolean;
+  /** The plan the backend made for this turn (stored with the
+   *  assistant entry; tool results and interpretation are not
+   *  stored in the transcript, so restored turns show the plan
+   *  only). */
+  plan?: AssistantPlan | null;
 }
 
 export interface TranscriptResponse {

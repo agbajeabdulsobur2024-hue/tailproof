@@ -26,6 +26,21 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    // D-INT-1 (6 Dec 2026): the /api/* rewrite proxy destroys the
+    // upstream socket after 30 s by default (Next.js
+    // proxy-request.js: `proxyTimeout || 30000`; httpxy
+    // `setTimeout(proxyTimeout, destroy)`), so any backend turn
+    // slower than ~30 s 500s through the UI even when the backend
+    // answers — reproduced in production `next start`, not just
+    // `next dev` (35 s upstream → 500 in 30.02 s, "socket hang
+    // up"). 120 s covers the slowest successful assistant turns
+    // observed live (23.6 s / 28.6 s) with headroom. Turns slower
+    // than 120 s still fail at the proxy — that residual is D-INT-2
+    // (slow turns server-side) and needs async/polling, a backend
+    // change, not a longer timeout.
+    proxyTimeout: 120_000,
+  },
   turbopack: {
     rules: {
       "*.css": {
@@ -44,6 +59,29 @@ const nextConfig: NextConfig = {
       {
         source: "/api/llm/health",
         destination: `${API_INTERNAL_URL}/api/llm/health`,
+      },
+      // Auth (6 Dec 2026): OIDC sign-in plumbing. Same-origin
+      // rewrites as the rest — the browser never calls the backend
+      // directly. Sign-in is NOT configured on the deployed backend
+      // today (GET /api/auth/login returns 503 "OIDC login is not
+      // configured on this deployment"), so the /signin page checks
+      // availability first (web/lib/auth.ts) and never links a
+      // visitor straight at a raw 503.
+      {
+        source: "/api/auth/login",
+        destination: `${API_INTERNAL_URL}/api/auth/login`,
+      },
+      {
+        source: "/api/auth/callback",
+        destination: `${API_INTERNAL_URL}/api/auth/callback`,
+      },
+      {
+        source: "/api/auth/me",
+        destination: `${API_INTERNAL_URL}/api/auth/me`,
+      },
+      {
+        source: "/api/auth/logout",
+        destination: `${API_INTERNAL_URL}/api/auth/logout`,
       },
       {
         source: "/api/investigate",
