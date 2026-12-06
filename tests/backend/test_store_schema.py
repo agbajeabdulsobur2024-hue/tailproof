@@ -51,6 +51,9 @@ EXPECTED_TABLES = {
     # WS7 health reporting (6 Dec 2026): one heartbeat row per
     # worker, keyed by worker id (IDs 61/63).
     "tailproof_worker_heartbeats",
+    # Master closure D1 (6 Dec 2026): claimed Telegram update
+    # ids — the durable duplicate-delivery guard.
+    "tailproof_telegram_updates",
 }
 
 EXPECTED_COLUMNS = ("id", "data", "created_at", "updated_at")
@@ -61,17 +64,34 @@ def _statements(schema: str) -> list[str]:
 
 
 def test_schema_statements_are_complete_create_tables():
-    """Every _SCHEMA statement is one complete CREATE TABLE.
+    """Every _SCHEMA statement is one complete CREATE TABLE,
+    plus the two D-WS5V-2 migration statements.
 
     Catches a truncated table (bare opening line, missing body/close):
     on the broken schema the comparisons + transcripts text collapses
     into a single statement with two CREATEs, unbalanced parens, and a
-    missing table, so this fails three independent ways.
+    missing table, so this fails three independent ways. The
+    migration statements are the exception: a pre-dedupe DELETE and
+    the dedup UNIQUE INDEX, both matched exactly below.
     """
     statements = _statements(_SCHEMA)
-    assert len(statements) == len(EXPECTED_TABLES)
+    assert len(statements) == len(EXPECTED_TABLES) + 2
+    migration = [
+        s for s in statements if "CREATE TABLE" not in s
+    ]
+    assert len(migration) == 2
+    assert migration[0].startswith(
+        "DELETE FROM tailproof_monitor_events a"
+    )
+    assert "dedup_key" in migration[0]
+    assert migration[1].startswith(
+        "CREATE UNIQUE INDEX IF NOT EXISTS"
+        " tailproof_monitor_events_dedup_key_uidx"
+    )
     seen: set[str] = set()
     for stmt in statements:
+        if "CREATE TABLE" not in stmt:
+            continue
         assert stmt.count("CREATE TABLE") == 1, stmt[:80]
         match = re.match(r"CREATE TABLE IF NOT EXISTS (tailproof_\w+) \(", stmt)
         assert match is not None, stmt[:80]
@@ -123,4 +143,15 @@ def test_ensure_schema_runs_on_real_postgres():
                 "WHERE schemaname = 'public' AND tablename LIKE 'tailproof_%'"
             )
             found = {row[0] for row in cur.fetchall()}
+            # D-WS5V-2: the dedup UNIQUE index is part of the
+            # schema now — verify() must have created it.
+            cur.execute(
+                "SELECT indexname FROM pg_indexes "
+                "WHERE schemaname = 'public' AND tablename = "
+                "'tailproof_monitor_events'"
+            )
+            indexes = {row[0] for row in cur.fetchall()}
     assert EXPECTED_TABLES <= found
+    assert (
+        "tailproof_monitor_events_dedup_key_uidx" in indexes
+    )

@@ -8,6 +8,27 @@ below marked **planned** is design, not built. The other tracks own
 `src/` and `tests/`; this document is the shared design they build
 against.
 
+**Status refresh — 6 Dec 2026 (HEAD `8554a5b`, master-closure workstream
+E).** This document is a 3 Dec design record; the body is preserved as
+written. What has changed since: the vault-identification fix is BUILT
+and verified (multi-hop fix landed); identity resolution is BUILT
+(CoinGecko-only, MEDIUM cap); the product surface is BUILT — Stage 1
+engine, FastAPI backend (**32 routes**, not the 5 endpoints this doc's
+era counted), web app deployed, Telegram worker deployed, public API +
+MCP implemented but disabled by default, monitor worker implemented but
+NOT deployed anywhere. Groq is the live LLM provider
+(`openai/gpt-oss-120b`); Gemini is STOPPED by founder decision (4 Dec
+2026) — the "Gemini primary / Groq fallback" framing in this doc's era
+is superseded. Deployed SHA `8554a5b` confirmed live via `/health`
+6 Dec ~15:00 WAT (CoinGecko 6,700 / 500,000). The CoinGecko plan name
+is UNRECONCILED (`/key` reports `"Other"`; the user describes the key
+as Analyst; gated-endpoint entitlement UNKNOWN). Current architecture
+reference: `docs/AGENT_ARCHITECTURE.md` (agent + lifecycle),
+`docs/API.md` (32 routes), `docs/PRODUCTION_CONFIG.md` (services,
+variables, security boundaries), `docs/PRODUCT_CAPABILITY_BASELINE.md`
+§0 (6 Dec re-audit). Population discovery and the Signal A experiment
+run remain open, unchanged.
+
 ## Product pipeline principle (D-29, founder, 3 Dec 2026)
 
 CoinGecko is the **foundational data layer** of Tailproof's

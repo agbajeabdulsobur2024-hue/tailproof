@@ -301,6 +301,76 @@ def test_complete_with_tools_stops_after_tool_call_budget():
     assert reply.tool_calls  # last reply still wants tools; loop ended anyway
 
 
+def test_complete_with_tools_flags_budget_truncation_dv1():
+    """D-V-1: a turn cut off by the tool budget says so on the reply.
+
+    Same always-tools provider as the budget test above: the loop
+    stops with the model still wanting tools, so the returned
+    reply must carry budget_truncated=True and keep the
+    unexecuted calls on tool_calls.
+    """
+    from tailproof.ai import AssistantReply, ToolCall
+
+    class _AlwaysTools:
+        name = "always-tools"
+
+        def __init__(self):
+            self.calls = 0
+
+        def complete(self, messages, tools=None):
+            self.calls += 1
+            return AssistantReply(
+                text="more tools",
+                tool_calls=[ToolCall("t", {})],
+                provider=self.name,
+            )
+
+    provider = _AlwaysTools()
+    reply = complete_with_tools(
+        provider,
+        [{"role": "user", "content": "hi"}],
+        tools=[],
+        execute_tool=lambda call: {},
+        max_tool_calls=2,
+    )
+    assert reply.budget_truncated is True
+    assert reply.tool_calls  # unexecuted calls stay visible
+
+
+def test_complete_with_tools_no_truncation_flag_on_clean_finish():
+    """D-V-1: a turn that finishes inside the budget is not flagged."""
+    from tailproof.ai import AssistantReply, ToolCall
+
+    class _OneToolThenDone:
+        name = "one-tool"
+
+        def __init__(self):
+            self.calls = 0
+
+        def complete(self, messages, tools=None):
+            self.calls += 1
+            if self.calls == 1:
+                return AssistantReply(
+                    text="",
+                    tool_calls=[ToolCall("t", {})],
+                    provider=self.name,
+                )
+            return AssistantReply(
+                text="done", tool_calls=[], provider=self.name
+            )
+
+    provider = _OneToolThenDone()
+    reply = complete_with_tools(
+        provider,
+        [{"role": "user", "content": "hi"}],
+        tools=[],
+        execute_tool=lambda call: {},
+        max_tool_calls=2,
+    )
+    assert reply.budget_truncated is False
+    assert reply.text == "done"
+
+
 def test_complete_with_tools_allows_more_than_two_tool_calls():
     # G1 (autonomous-agent spec): the old fixed two-round cap cut
     # off a follow-up needing three tools. A budget of 6 lets a

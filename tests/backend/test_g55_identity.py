@@ -413,22 +413,80 @@ def test_login_denied_when_oidc_not_configured(tmp_path, monkeypatch):
     assert resp.status_code == 503
 
 
+def test_login_probe_without_session_id_creates_no_session(
+    tmp_path, monkeypatch,
+):
+    """M-10 residual (B5): the bare availability probe — GET
+    /api/auth/login with no stored session id — answers
+    availability and creates NO persistent session, whether
+    OIDC is configured or not.
+    """
+    fake = FakeOidcClient()
+    client = _make_client(
+        tmp_path, monkeypatch, oidc_client=fake,
+    )
+    before = set(client.store._sessions)
+    resp = client.get("/api/auth/login", follow_redirects=False)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["data"]["available"] is True
+    assert resp.json()["data"]["session_id"] is None
+    assert set(client.store._sessions) == before
+    assert fake.calls == []  # no authorization URL was built
+    # The probe still answers 503 when OIDC is not configured.
+    client2 = _make_client(tmp_path, monkeypatch)
+    before2 = set(client2.store._sessions)
+    resp2 = client2.get("/api/auth/login", follow_redirects=False)
+    assert resp2.status_code == 503
+    assert set(client2.store._sessions) == before2
+
+
+def test_logout_without_session_id_creates_no_session(
+    tmp_path, monkeypatch,
+):
+    """M-10 residual (B5), logout half: logging out with no
+    stored session is a no-op that mints no session.
+    """
+    client = _make_client(tmp_path, monkeypatch)
+    before = set(client.store._sessions)
+    resp = client.post("/api/auth/logout", json={})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["data"]["authenticated"] is False
+    assert set(client.store._sessions) == before
+    resp = client.post(
+        "/api/auth/logout", json={"session_id": "no-such-session"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["data"]["session_id"] == "no-such-session"
+    assert set(client.store._sessions) == before
+
+
 def test_login_callback_sets_the_session_tenant(tmp_path, monkeypatch):
     fake = FakeOidcClient()
     client = _make_client(
         tmp_path, monkeypatch, oidc_client=fake,
     )
     # A client without OIDC config still uses the injected client.
-    resp = client.get("/api/auth/login", follow_redirects=False)
+    # M-10 residual (B5): a login start supplies the stored
+    # session id — a bare GET is the availability probe now and
+    # creates no session.
+    from backend.store import new_session
+
+    session = new_session()
+    client.store.save_session(session)
+    resp = client.get(
+        "/api/auth/login",
+        params={"session_id": session["session_id"]},
+        follow_redirects=False,
+    )
     assert resp.status_code == 302, resp.text
     assert resp.headers["location"].startswith(
         "https://tailproof-test.eu.auth0.com/authorize?"
     )
-    # The login stored state/nonce/verifier on a fresh session;
-    # the state embeds that session's id.
+    # The login stored state/nonce/verifier on the supplied
+    # session; the state embeds that session's id.
     state = fake.calls[0][1]
-    session_id = state.split(".", 1)[0]
-    stored = client.store.get_session(session_id)
+    assert state.split(".", 1)[0] == session["session_id"]
+    stored = client.store.get_session(session["session_id"])
     assert stored is not None
     assert stored["oidc_state"] == state
     assert stored["oidc_nonce"]

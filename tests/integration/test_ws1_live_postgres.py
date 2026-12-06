@@ -155,7 +155,7 @@ def test_ws1_task_surface_on_real_postgres(live_db_url):
     store = PostgresStore(url)
     store.verify()
 
-    # 1. Schema: all 15 tables exist, WS1 tables have the standard columns.
+    # 1. Schema: all 16 tables exist, WS1 tables have the standard columns.
     with psycopg.connect(url) as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -184,8 +184,10 @@ def test_ws1_task_surface_on_real_postgres(live_db_url):
         "tailproof_identity_links",
         # WS7 health reporting table (6 Dec 2026).
         "tailproof_worker_heartbeats",
+        # D telegram update-claim table (6 Dec 2026, master closure D1).
+        "tailproof_telegram_updates",
     }
-    assert expected <= tables, f"schema: all 15 tables exist, found={sorted(tables)}"
+    assert expected <= tables, f"schema: all 16 tables exist, found={sorted(tables)}"
     assert all(
         {"id", "data", "created_at", "updated_at"} <= cols.get(t, set())
         for t in ("tailproof_tasks", "tailproof_task_queue",
@@ -235,10 +237,15 @@ def test_ws1_task_surface_on_real_postgres(live_db_url):
         "claim: oldest due task claimed, queued->planning"
     assert store.claim_next_task("worker-b", 60, now=clock()) is None, \
         "claim: nothing else due while claimed"
+    # Lease heartbeat: one clock read for both the call and the
+    # expectation — two separate clock() reads straddle a second
+    # boundary and fail by exactly 1 s (pre-existing test flake,
+    # fixed at integration; the behaviour is unchanged).
+    now30 = _add(clock(), 30)
     renewed = store.heartbeat_delivery(
-        task2["task_id"], "worker-a", 60, now=_add(clock(), 30))
+        task2["task_id"], "worker-a", 60, now=now30)
     assert renewed is not None \
-        and renewed["lease_expires_at"] == _add(_add(clock(), 30), 60), \
+        and renewed["lease_expires_at"] == _add(now30, 60), \
         "lease: owner heartbeat extends lease"
     assert store.heartbeat_delivery(
         task2["task_id"], "worker-b", 60, now=_add(clock(), 30)) is None, \
@@ -440,9 +447,10 @@ def test_ws1_migration_rollback_on_real_postgres(live_db_url):
     """WS1 migration rollback, on a REAL PostgreSQL server.
 
     The 8 checks from the 4 Dec 2026 scratch verification: the
-    migration applies (15 tables); dropping the 3 WS1 tables leaves
-    the 4 pre-existing tables, the 2 WS3 tables, the 4 WS5 tables
-    and the G55-B identity table and their data byte-identical;
+    migration applies (16 tables); dropping the 3 WS1 tables leaves
+    the 4 pre-existing tables, the 2 WS3 tables, the 4 WS5 tables,
+    the G55-B identity table, the WS7 health table and the D
+    telegram-updates table and their data byte-identical;
     re-running verify() recreates the
     WS1 tables empty (migration is idempotent / re-runnable). Safe
     recovery procedure: ``DROP TABLE IF EXISTS
@@ -481,7 +489,9 @@ def test_ws1_migration_rollback_on_real_postgres(live_db_url):
         "tailproof_identity_links",
         # WS7 health reporting table (6 Dec 2026).
         "tailproof_worker_heartbeats",
-    }, f"migrate: all 15 tables created, found={sorted(before)}"
+        # D telegram update-claim table (6 Dec 2026, master closure D1).
+        "tailproof_telegram_updates",
+    }, f"migrate: all 16 tables created, found={sorted(before)}"
 
     # Pre-existing data (what production already holds) + WS1 data.
     # Isolated seed import (see tests/_seed_job_isolated.py).
@@ -527,7 +537,10 @@ def test_ws1_migration_rollback_on_real_postgres(live_db_url):
         # WS7 health reporting table (6 Dec 2026): untouched by a
         # WS1 rollback.
         "tailproof_worker_heartbeats",
-    }, f"rollback: WS1 tables gone, 4 pre-existing + 2 WS3 + 4 WS5 + 1 G55-B + 1 WS7 tables remain, remaining={sorted(after)}"
+        # D telegram update-claim table (6 Dec 2026): untouched by a
+        # WS1 rollback.
+        "tailproof_telegram_updates",
+    }, f"rollback: WS1 tables gone, 4 pre-existing + 2 WS3 + 4 WS5 + 1 G55-B + 1 WS7 + 1 D-telegram tables remain, remaining={sorted(after)}"
     assert all(post_counts[t] == pre_counts[t] for t in after), \
         f"rollback: pre-existing row counts unchanged, before={pre_counts} after={post_counts}"
     got = store.get_investigation(job["investigation_id"])

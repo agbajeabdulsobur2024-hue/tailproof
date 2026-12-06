@@ -229,6 +229,75 @@ def test_assistant_mocked_provider_tool_call_and_followup_context(
     assert session["current_investigation_id"] == investigation_id
 
 
+def test_assistant_budget_truncation_is_disclosed_dv1(client, monkeypatch):
+    """D-V-1 (G1): when the tool budget cuts a turn off, the reply
+    says so — in the text and in the structured field.
+
+    The provider keeps asking for the same retrieval tool past
+    the QA budget (6 calls); the loop stops with the model still
+    wanting tools. The reply must carry the disclosure note and
+    ``budget_truncated: true``; the six executed calls stay in
+    the trace.
+    """
+    record = _completed_investigation(client)
+    investigation_id = record["investigation_id"]
+
+    class _AlwaysTools:
+        name = "always-tools"
+
+        def __init__(self):
+            self.calls = 0
+
+        def complete(self, messages, tools=None):
+            self.calls += 1
+            return AssistantReply(
+                text="more tools",
+                tool_calls=[
+                    ToolCall(
+                        name="get_liquidity_observations",
+                        arguments={"investigation_id": investigation_id},
+                    )
+                ],
+                provider=self.name,
+            )
+
+    provider = _AlwaysTools()
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: provider
+    )
+    # Isolate the G1 tool-call budget: with real (large) tool
+    # results the per-turn prompt budget would trip first and
+    # the turn would degrade to the deterministic fallback
+    # instead of reaching the tool-call budget. The prompt budget
+    # is a separate bound with its own disclosure (the fallback
+    # note); this test is about the tool-call cut-off only.
+    monkeypatch.setattr(
+        "tailproof.ai.tools.MAX_PROMPT_TOKENS_PER_TURN", 10**9
+    )
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": investigation_id,
+            "message": "What is happening with its liquidity?",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is False
+    assert body["budget_truncated"] is True
+    assert "tool-call budget" in body["reply"]
+    assert "may be incomplete" in body["reply"]
+    assert len(body["tool_calls"]) == 6
+    assert all(
+        call["name"] == "get_liquidity_observations"
+        for call in body["tool_calls"]
+    )
+    # The disclosure rides on the saved session history and the
+    # transcript too, not only the response.
+    session = client.store.get_session(body["session_id"])
+    assert "tool-call budget" in session["messages"][-1]["content"]
+
+
 def test_assistant_no_provider_deterministic_fallback(client, monkeypatch):
     """No LLM configured: fallback=true, reply quotes the stored report."""
     monkeypatch.setattr(

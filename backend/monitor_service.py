@@ -733,17 +733,37 @@ class MonitorService:
         self, subscription_id: str, event_type: str,
     ) -> str | None:
         """Most recent notification time for (subscription, event
-        type), for the cooldown check (decision 7)."""
-        latest: str | None = None
-        for event in self.store.list_monitor_events(
-            subscription_id, limit=100,
-        ):
-            if event.get("event_type") != event_type:
-                continue
-            notified_at = event.get("notified_at")
-            if notified_at and (latest is None or notified_at > latest):
-                latest = notified_at
-        return latest
+        type), for the cooldown check (decision 7).
+
+        D-WS5V-1: answered by a targeted store query
+        (``get_last_notified_at``) — database-side filtered on
+        Postgres, whole-set scan on MemoryStore — never by
+        paging through the newest 100 events. A notification
+        older than the 100 newest events of other types used to
+        be missed by the cooldown and re-notified.
+
+        Reconciliation (master closure integration): workstream D
+        fixed the same defect by widening the scan to 10,000
+        events; the store-query form above (workstream B) is
+        kept instead — it answers the same question with no scan
+        bound at all on Postgres, so D's 10,000-event scan is
+        not stacked on top of it. See INTEGRATION.md.
+        """
+        return self.store.get_last_notified_at(
+            subscription_id, event_type,
+        )
+
+    # NOTE (master closure integration): workstream D's
+    # ``_save_event_deduped`` wrapper (catch a UniqueViolation
+    # escaping save_monitor_event, re-read the winner) is NOT
+    # kept. Workstream B's store handles the race itself:
+    # ``PostgresStore.save_monitor_event`` catches the conflict
+    # behind a SAVEPOINT and returns the winner row, and
+    # ``MemoryStore.save_monitor_event`` dedups under its lock,
+    # so no UniqueViolation ever escapes the save — the wrapper
+    # would be dead code duplicating the store's contract.
+    # ``_handle_event`` below detects the lost race by the
+    # returned row's event_id instead. See INTEGRATION.md.
 
     def _handle_event(
         self, subscription: dict, observation: dict, event: dict,
@@ -772,6 +792,15 @@ class MonitorService:
                 # second alert.
                 event["status"] = "cooldown_suppressed"
                 saved = self.store.save_monitor_event(event)
+                if saved.get("event_id") != event["event_id"]:
+                    # D-WS5V-2: the save lost a dedup race — the
+                    # same change is already stored under another
+                    # id. Report the duplicate, do not record a
+                    # second suppressed event.
+                    return {
+                        "outcome": "duplicate",
+                        "event_id": saved["event_id"],
+                    }
                 logger.info(json.dumps({
                     "event": "monitor_event_cooldown_suppressed",
                     "event_id": saved["event_id"],
@@ -783,6 +812,16 @@ class MonitorService:
                     "event_id": saved["event_id"],
                 }
         saved = self.store.save_monitor_event(event)
+        if saved.get("event_id") != event["event_id"]:
+            # D-WS5V-2: the pre-save lookup passed, but a
+            # concurrent handler saved the same dedup_key first
+            # and the store returned the winner. This handler
+            # creates NO follow-up task and sends NO
+            # notification for the duplicate.
+            return {
+                "outcome": "duplicate",
+                "event_id": saved["event_id"],
+            }
         subscription["last_event_id"] = saved["event_id"]
         self.store.save_monitor_subscription(subscription)
         task = self.tasks.create_task(

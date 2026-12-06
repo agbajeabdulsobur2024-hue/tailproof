@@ -6,6 +6,17 @@
 - **Repo basis:** `origin/main` = `596040c` (WS3 merge; worktree `~/workspace/tailproof-ws5-agent`, branch `feat/ws5-monitoring`). `origin/main` was still `596040c` at finish — no integration merge was needed.
 - **Status:** IMPLEMENTED + TESTED. Not merged, not pushed, not deployed, no PR (merge/deployment need the founder's separate go-ahead).
 
+**Status update — 6 Dec 2026 (HEAD `8554a5b`, master-closure workstream
+E):** WS5 is MERGED to `main` and its code is DEPLOYED with the API
+service — but the observation loop has never run in production: the
+shared monitor worker (`python -m backend.monitor_worker`, G55-A) is
+NOT deployed anywhere (live `/health` 6 Dec ~15:00 WAT:
+`worker.status: "unknown"`, `tick_count: 0`, `last_tick_at: null`), so
+no observation has ever fired live. Deploying it needs a Railway worker
+service + a founder deployment decision; no code change is needed.
+Open: D-WS5V-1 (cooldown scan newest 100), D-WS5V-2 (no DB UNIQUE on
+`dedup_key`). Current reference: `docs/MONITOR_WORKER_DEPLOYMENT.md`.
+
 ## Scope — agent spec §16 WS5, acceptance IDs 34–45
 
 1. **Durable monitoring subscriptions** (spec §10.2): owner, chain/mint/optional pool scope, objective, enabled/paused/cancelled/expired state, cadence + timezone policy, source/provider requirements, baseline snapshot reference + status, deterministic conditions/threshold config, last attempted/successful observation, next scheduled observation, last event/notification IDs, cooldown/dedup settings, task/evidence refs.

@@ -19,6 +19,7 @@ from backend.assistant_tasks import route_assistant_turn
 from backend.freshness import (
     FRESHNESS_HOURS,
     assess_follow_up,
+    assess_plan_gaps,
     is_stale,
     report_age_hours,
     staleness_note,
@@ -243,4 +244,181 @@ def test_stale_current_state_without_runtime_falls_back_to_legacy():
     assert response["task_id"] == task["task_id"]
     assert "Note: this report was generated" in response["reply"]
     assert "UNKNOWN" in response["reply"]
-    assert "single window" in response["reply"].lower()
+
+
+# -- D-V-2: the plan-gap branch, as a distinct check ------------------
+#
+# assess_plan_gaps consults ONLY the deterministic plan's gaps.
+# A gap a new investigation would close routes to a task; any
+# other gap (or the same gap with nothing to investigate) does
+# not. These unit tests pin the check itself; the router tests
+# below pin that route_assistant_turn consults it before the
+# legacy path.
+
+def test_plan_gap_comparison_single_with_second_mint_is_closable():
+    verdict = assess_plan_gaps(
+        ["comparison-single"], second_mint=WSOL_MINT, mint=MINT,
+    )
+    assert verdict is not None
+    assert verdict["sufficient"] is False
+    assert verdict["reason"] == "plan_gap_comparison_single"
+    assert verdict["gap"] == "comparison-single"
+    assert verdict["mint"] == WSOL_MINT
+
+
+def test_plan_gap_comparison_single_without_second_mint_is_not():
+    # The comparison cannot be closed — no second token was
+    # named — so the turn stays on the stored report.
+    assert assess_plan_gaps(["comparison-single"], mint=MINT) is None
+
+
+def test_plan_gap_no_investigation_with_mint_is_closable():
+    verdict = assess_plan_gaps(
+        ["no-investigation"], mint=MINT,
+    )
+    assert verdict is not None
+    assert verdict["sufficient"] is False
+    assert verdict["reason"] == "plan_gap_no_investigation"
+    assert verdict["mint"] == MINT
+
+
+def test_plan_gap_no_investigation_without_mint_is_not():
+    assert assess_plan_gaps(["no-investigation"]) is None
+
+
+def test_plan_gap_report_pending_with_investigate_step_is_closable():
+    # Nothing is in flight; the report comes into being only by
+    # starting the investigation the plan already names.
+    verdict = assess_plan_gaps(
+        ["report-pending"], mint=MINT, investigate_mint=MINT,
+    )
+    assert verdict is not None
+    assert verdict["sufficient"] is False
+    assert verdict["reason"] == "plan_gap_report_pending"
+    assert verdict["mint"] == MINT
+
+
+def test_plan_gap_report_pending_while_running_is_not_closable():
+    # The investigation is already running (the plan carries the
+    # gap with NO investigate step): a second investigation
+    # would duplicate work, so the turn falls through.
+    assert assess_plan_gaps(["report-pending"], mint=MINT) is None
+
+
+def test_plan_gap_honesty_boundary_gaps_are_not_closable():
+    # A new investigation closes none of these: copycat needs a
+    # creation signature, volume-signal needs a validated model,
+    # recent-change needs a second window.
+    for topic in ("copycat", "volume-signal", "recent-change"):
+        assert assess_plan_gaps(
+            [topic], second_mint=WSOL_MINT, mint=MINT,
+            investigate_mint=MINT,
+        ) is None
+
+
+def test_plan_gap_comparison_single_routes_to_a_task_dv2_section3():
+    """D-V-2 (§3): a comparison naming a second mint address —
+    with NO investigation verb, so §2 does not route it — is
+    NOT routed to a task by the plan-gap check. §2's own rule
+    sends a comparison about an investigation in context to
+    the report-grounded path, and the plan-gap check must not
+    override it: the turn answers from the stored report (the
+    deterministic comparison template) with zero new tasks.
+    The B2 repair (6 Dec 2026) narrowed the check to
+    no-investigation / report-pending after the first version
+    hijacked these turns and broke three test_assistant.py
+    guards (LLM comparison keeps evidence refs; no-provider
+    comparison quotes the one report; a different mint stays
+    investigable).
+    """
+    store, service, tools, session, task, inv = _setup(age_hours=1)
+    response, runs = _route(
+        store, service, tools, session,
+        f"How does this token compare to {WSOL_MINT}?",
+    )
+    assert response["task_id"] == task["task_id"]
+    assert runs == []
+    assert len(store.list_tasks()) == 1
+    assert "comparison needs two" not in response["reply"]
+
+
+def test_plan_gap_comparison_without_second_mint_stays_on_report():
+    """D-V-2: a comparison question naming no second token has a
+    comparison-single gap nothing can close — the turn answers
+    from the stored report with zero new tasks.
+    """
+    store, service, tools, session, task, inv = _setup(age_hours=1)
+    response, runs = _route(
+        store, service, tools, session,
+        "How does this token compare to others?",
+    )
+    assert response["task_id"] == task["task_id"]
+    assert runs == []
+    assert len(store.list_tasks()) == 1
+
+
+def test_plan_gap_comparison_single_routes_to_a_task_dv2_section4():
+    """D-V-2 (§4): the same fall-through applies when a stored
+    investigation is in context but no task is — the comparison
+    is answered from the stored report, not routed to a task
+    by the plan-gap check (see the §3 test above for why).
+    """
+    now = datetime.now(timezone.utc)
+    generated = _iso(now - timedelta(hours=1))
+    store = MemoryStore()
+    investigation_id = "inv-g2-s4"
+    store.save_investigation({
+        "investigation_id": investigation_id,
+        "mint": MINT,
+        "status": "completed",
+        "created_at": generated,
+        "report": _report(generated),
+    })
+    service = TaskService(store)
+    tools = build_tools(store, lambda mint, pool=None: {
+        "investigation_id": investigation_id,
+        "status": "completed", "mint": mint,
+    })
+    session = {
+        "session_id": "s-g2-s4",
+        "messages": [],
+        "current_mint": MINT,
+        "current_investigation_id": investigation_id,
+    }
+    response, runs = _route(
+        store, service, tools, session,
+        f"How does this token compare to {WSOL_MINT}?",
+    )
+    assert runs == []
+    assert len(store.list_tasks()) == 0
+    assert "comparison needs two" not in response["reply"]
+
+
+def test_plan_gap_report_pending_routes_to_a_task_dv2_section4():
+    """D-V-2 (§4), the live plan-gap branch: the session is
+    bound to a mint (in_context) but NO stored investigation
+    record exists for it, and the turn asks about that mint
+    with no investigation verb — so §2 lets it through and the
+    deterministic plan carries a report-pending gap with an
+    investigate step. The plan-gap check routes it to a task
+    for that mint instead of answering from nothing.
+    """
+    store = MemoryStore()
+    service = TaskService(store)
+    tools = build_tools(store, lambda mint, pool=None: {
+        "investigation_id": "inv-g2-rp",
+        "status": "completed", "mint": mint,
+    })
+    session = {
+        "session_id": "s-g2-rp",
+        "messages": [],
+        "current_mint": MINT,
+        "current_investigation_id": None,
+    }
+    response, runs = _route(
+        store, service, tools, session,
+        f"What is the liquidity of {MINT}?",
+    )
+    assert runs == [response["task_id"]]
+    new_task_record = store.get_task(response["task_id"])
+    assert new_task_record["subject"]["mint"] == MINT

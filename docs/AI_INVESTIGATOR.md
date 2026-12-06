@@ -8,9 +8,13 @@ the engine and **never invents findings**: every figure in a reply
 comes from a tool result or the investigation record, and every
 claim is labelled VERIFIED / OBSERVED / INFERRED / UNKNOWN.
 
-Owner: AI investigator + persistence coordinator. Branch:
-`feat/ai-investigator`. Status: implemented, tested, verified live
-against Groq; merge needs founder approval.
+Owner: AI investigator + persistence coordinator. Status (6 Dec 2026,
+HEAD `8554a5b`): **implemented, merged to `main`, verified live against
+Groq** (4 Dec 2026 live turns; 6 Dec 2026 acceptance run 3 + Groq
+re-proof). The `feat/ai-investigator` branch work is on `main`; the
+"merge needs founder approval" line in earlier revisions is superseded.
+This file is refreshed 6 Dec 2026 (master-closure workstream E); the
+4 Dec live findings below are preserved as the verification record.
 
 ## Architecture
 
@@ -48,12 +52,15 @@ question → classify → plan → (LLM tool-calling loop | deterministic fallba
   (now carries the provider's `id`), `AssistantReply`,
   `LLMProvider`. **`src/tailproof/ai/providers.py`** — Groq /
   Gemini / OpenRouter HTTP providers, provider chain, 429 retry.
-- **`backend/tools.py`** — the registered tools: `investigate_token`,
+- **`backend/tools.py`** — the registered tools (8 on `main`
+  `8554a5b`): `investigate_token`, `await_investigation`,
   `get_market_overview`, `get_liquidity_observations`,
-  `get_evidence` (Tier 1's `compare_tokens` is picked up
-  automatically when it lands on this branch — the planner is
-  registry-driven; the comparison routing hint still needs the
-  merge follow-up noted in the register).
+  `compare_tokens`, `get_evidence`, `get_risk_findings`,
+  `analyse_volume_liquidity_relationship`. Tier 1's `compare_tokens`
+  has landed and the planner picks it up (registry-driven); the
+  comparison routing hint now instructs the model to call
+  `compare_tokens` with the session's slot A/B investigation ids
+  (`backend/assistant.py`, `_ROUTING_HINTS["comparison"]`).
 
 ## LLM provider status
 
@@ -70,9 +77,15 @@ question → classify → plan → (LLM tool-calling loop | deterministic fallba
   enforced in code: `get_provider_chain()` excludes Gemini
   absolutely, even with `LLM_PROVIDER=gemini` or `GEMINI_API_KEY`
   alone. `GeminiProvider` remains for explicit construction/tests.
-- **Deployment note:** Railway currently sets `GEMINI_API_KEY`
-  only, so the deployed app reports no live LLM until
-  `GROQ_API_KEY` is set where the app runs — a founder action.
+- **Deployment note (6 Dec 2026):** Groq IS the deployed provider —
+  live `/health` reports `llm_provider: groq`, and the Groq re-proof
+  (6 Dec ~10:44 WAT) confirmed a real Groq turn on the deployed app
+  (provider `groq`, fallback `false`, 4.13 s, 1 real retrieval tool
+  call, zero new CoinGecko calls). The earlier note that Railway sets
+  `GEMINI_API_KEY` only is obsolete. The remaining provider gap is
+  verification, not wiring: `LLMPlanner` has never been observed
+  producing a valid plan live, and the plan itself is unobservable
+  through the public API (`public_api_enabled: false` → 403).
 - **CoinGecko freeze removed** (founder decision 1, revised 4 Dec
   2026, FD-2026-12-04-05): CoinGecko must never be deliberately
   blocked, frozen or disabled. Budget enforcement is the circuit
@@ -159,8 +172,9 @@ a live VERIFIED claim.
 
 ## Tests
 
-Suite: **909 passed, 3 skipped, 1 warning** (pre-existing
-Starlette/httpx deprecation). New: 46 planner/interpreter/
+Suite: **1,659 passed, 15 skipped, 0 failures** (standard run, HEAD
+`8554a5b`, 6 Dec 2026; live-Postgres 1,673 / 1 / 0). The 4 Dec figure
+(909 passed) below is superseded. New: 46 planner/interpreter/
 uncertainty/investigator tests + 3 tool-loop tests (2 id tests
 + 1 no-tool-call test) + 3 429-retry
 tests + 1 compact-trace regression test. Mocked-provider tests
@@ -170,12 +184,44 @@ behind `TAILPROOF_LIVE_POSTGRES=1` + `DATABASE_URL` and were not
 run here; the MemoryStore path is covered end-to-end. No live LLM
 call is made anywhere in the test suite.
 
-## Merge dependencies
+## Live re-proof (6 Dec 2026)
 
-- Base: D7 per-investigation transcript (`fix/d7-transcript-restore`,
-  f2afc2e + 5d6d041) — already the base of this branch.
-- Tier 1 `compare_tokens`: planner picks it up automatically at
-  merge; the `_ROUTING_HINTS["comparison"]` text (says comparison
-  is not built) needs updating at merge.
-- Merge + deploy need founder approval. `GROQ_API_KEY` must be set
-  on Railway by the founder for the deployed app to have a live LLM.
+- **Acceptance run 3** (deployed SHA `9653283`, 6 Dec ~09:31 WAT):
+  the autonomous loop ran end to end; 17 real retrieval tool calls
+  across follow-ups with zero new CoinGecko calls; transcript 10→14
+  with context preserved; D-A4 verified fixed live (three mint-less
+  follow-ups resolved to the finished task, including the exact run-2
+  failing phrasing). Groq failed on all four follow-up turns and the
+  deterministic fallback answered honestly from the stored report each
+  time, with explicit disclosure, no fabrication.
+- **Groq re-proof** (6 Dec ~10:44 WAT, `GROQ_FIX_VERIFICATION.md` §9):
+  targeted mint-less follow-up in the run-3 session, same K1 question
+  run 3 answered by fallback — provider `groq`, fallback `false`,
+  HTTP 200, 4.13 s, 1 real retrieval tool call
+  (`get_liquidity_observations`), genuine LLM-generated explanation
+  quoting $3,802,282.516205977, classification EXACT; zero new
+  CoinGecko calls (usage 6,676 before and after); `/api/llm/health`:
+  Groq ok, errors 0, rate-limit hits 0, too-large hits 0.
+- **Open residuals:** D-INT-3 (deterministic fallback dumps the generic
+  report for out-of-scope questions — stored transcript shows "What
+  about BONK" answered with the ABR dump); D-INT-4 (a live Groq turn
+  records `tool_calls: []` while citing tool facts); D-A6 live re-proof
+  owed (targeted probe on the stored run-3 session, zero CoinGecko
+  calls); replan/continuation for a closable gap never demonstrated;
+  `LLMPlanner` never observed producing a valid plan live. Groq 413s
+  are fixed by prompt budgeting (merged `22c1b44`, `too_large_hits: 0`
+  since); Groq 429 rate-limiting persists (`rate_limit_hits` 3→4 during
+  integration verification, 8,000 TPM ceiling) — a provider constraint
+  at $0, not a defect. Assistant turns remain slow/variable (2 s–180 s+);
+  turns over 120 s still 500 at the proxy — D-INT-2 (async/polling
+  architecture) is open; see `docs/ASSISTANT_ASYNC_TURNS.md`.
+
+## Merge dependencies — resolved
+
+- Tier 1 `compare_tokens` has landed; the `_ROUTING_HINTS["comparison"]`
+  text now instructs the model to call it with the slot A/B ids.
+- D7 per-investigation transcript is on `main` (transcript is a
+  retrievable server resource, `GET /api/investigations/{id}/transcript`).
+- The AI-layer Stage 2 + autonomous-agent gaps G1–G6 are merged
+  (`316ed92`, 6 Dec 2026). No merge is outstanding for this file's scope.
+  `GROQ_API_KEY` is set on the Railway `tailproof` service (live provider).

@@ -67,12 +67,25 @@ Endpoints (the frontend builds against exactly this surface):
 - ``GET /api/investigations`` → recent investigations, newest
   first (summary fields; ``?limit=`` default 20, max 100).
 - ``POST /api/assistant`` ``{"session_id"?, "message", "mint"?,
-  "investigation_id"?, "retry"?}`` → ``{"session_id", "reply", "tool_calls",
+  "investigation_id"?, "comparison"?, "retry"?}`` → ``{"session_id", "reply", "tool_calls",
   "evidence_refs", "provider", "fallback"}``. Session context
   (current mint/investigation) persists in the store, so a
   follow-up never requires repeating the mint. ``retry: true``
   re-asks the previous question: the old assistant entry is
   superseded instead of duplicating the user entry (D7).
+  With ``"async_turn": true`` the turn is created as a WS1
+  task and the request returns 202 immediately with the turn
+  stub (D-INT-2); the answer is polled at
+  ``GET /api/assistant/turns/{turn_id}`` (``GET
+  /api/assistant/turns?session_id=…`` lists a session's
+  turns for reload recovery).
+  ``comparison`` (M-01) is a per-turn pair
+  ``{"investigation_a_id", "investigation_b_id"}`` naming the two
+  stored reports a comparison question is about; both ids are
+  validated server-side (unknown → 404, not completed → 400)
+  and the pair applies to that turn only — it is never written
+  to the session, and no client-supplied session-slot mutation
+  exists.
 - ``POST /api/comparisons`` ``{"investigation_a_id",
   "investigation_b_id"}`` → the stored comparison record
   (Phase E Tier 1), wrapped in the shared response-contract
@@ -112,18 +125,28 @@ import uuid
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from backend import __version__
 from backend.agent_classification import classify_report
 from backend.agent_memory import AgentMemory
 from backend.agent_service import build_runtime
-from backend.assistant_tasks import route_assistant_turn
+from backend.assistant_tasks import _session_owner, route_assistant_turn
+from backend.assistant_turns import (
+    TURN_SUBJECT_KIND,
+    create_assistant_turn,
+    reconcile_assistant_turns_at_startup,
+    reconcile_turn,
+    start_turn_run,
+    turn_view,
+)
+from backend.tasks import is_terminal as _is_task_terminal
 from backend.auth import (
     ApiKeyAuthenticator,
     AuthError,
-    require_principal,
+    bearer_token,
+    resolve_session_principal,
 )
 from backend.circuit_breaker import check_coingecko_budget
 from backend.investigation_starter import make_investigation_starter
@@ -248,15 +271,49 @@ class InvestigateRequest(BaseModel):
     pool: str | None = None
 
 
+class AssistantComparisonRequest(BaseModel):
+    """Per-turn comparison context for POST /api/assistant (M-01).
+
+    Both slot ids are explicit and required together. The pair is
+    validated server-side (both investigations must exist and be
+    completed, exactly like POST /api/comparisons) and applies to
+    THIS turn only: it is never written to the session. There is
+    deliberately no field that sets session comparison slots —
+    a client must not be able to rebind a session's stored slots.
+    """
+
+    investigation_a_id: str
+    investigation_b_id: str
+
+
 class AssistantRequest(BaseModel):
     session_id: str | None = None
     message: str
     mint: str | None = None
     investigation_id: str | None = None
+    # Per-turn comparison context (M-01): both stored reports the
+    # question is about. Validated in the endpoint; see
+    # AssistantComparisonRequest. Absent means "no comparison
+    # context supplied with this turn" (session slots, set only by
+    # a server-side compare_tokens execution, still apply).
+    comparison: AssistantComparisonRequest | None = None
     # True when the frontend re-asks the previous question: the
     # backend supersedes the old assistant entry instead of
     # appending a duplicate user entry (D7 §5).
     retry: bool = False
+    # D-INT-2 (async turns): when true the turn is created as a
+    # WS1 task and this request returns 202 immediately with the
+    # turn stub; the answer is polled at
+    # GET /api/assistant/turns/{turn_id}. When false (default)
+    # the turn runs inline and returns 200 with the reply, as
+    # before — the Telegram worker and existing callers keep
+    # that path.
+    async_turn: bool = False
+    # Idempotency key for async turns (a header
+    # ``Idempotency-Key`` wins over this field): creating twice
+    # with the same key returns the original turn, never a
+    # duplicate execution.
+    idempotency_key: str | None = None
 
 
 class CompareRequest(BaseModel):
@@ -310,6 +367,46 @@ def _store_503(exc: Exception) -> HTTPException:
             "Please try again shortly."
         ),
     )
+
+
+def _evidence_coverage_summary(classification: dict) -> dict | None:
+    """Project the stored WS3 classification to a list-size shape.
+
+    Master-closure C3. Returns None when the record carries no
+    stored classification (running / failed / legacy record) —
+    the list never recomputes a classification and never reports
+    zero coverage for a record that was never classified. When
+    present, the shape is additive and backward-compatible: the
+    five coverage areas (``token_identity``, ``pool_discovery``,
+    ``market_context``, ``liquidity_measurement``,
+    ``on_chain_evidence`` — see
+    ``backend.agent_classification._coverage_matrix``) with their
+    stored status, plus claim counts by evidence classification
+    (VERIFIED / OBSERVED / INFERRED / UNKNOWN) counted from the
+    stored claims. Pure projection of already-fetched record
+    data: no extra store read, no recomputation.
+    """
+    if not isinstance(classification, dict) or not classification:
+        return None
+    coverage = classification.get("coverage")
+    claims = classification.get("claims")
+    if not isinstance(coverage, list) and not isinstance(claims, list):
+        return None
+    areas = [
+        {"area": entry.get("area"), "status": entry.get("status")}
+        for entry in (coverage or [])
+        if isinstance(entry, dict)
+    ]
+    counts: dict[str, int] = {}
+    for claim in claims or []:
+        if not isinstance(claim, dict):
+            continue
+        label = claim.get("classification") or "UNKNOWN"
+        counts[label] = counts.get(label, 0) + 1
+    return {
+        "areas": areas,
+        "claims_by_classification": counts,
+    }
 
 
 def _reconcile_running_investigations(store) -> int:
@@ -481,6 +578,7 @@ def create_app(
     public_services=None,
     deployment_info: dict | None = None,
     oidc_client=None,
+    assistant_route_fn=None,
 ) -> FastAPI:
     """Build the app. ``store`` / ``engine_runner`` are injectable for tests.
 
@@ -511,7 +609,9 @@ def create_app(
     the WS1 task service, the WS2 runtime (deterministic planner
     unless a provider is configured), the WS5 monitor service over
     the budget-gated engine collector, and the WS6 authorized
-    public operations over them.
+    public operations over them. ``assistant_route_fn`` is
+    injectable for tests (D-INT-2: the async turn worker's
+    router); the default is ``route_assistant_turn``.
     """
     config = config or load_backend_config()
     # Startup logging for the LLM provider (Phase B fix 5: the
@@ -706,6 +806,32 @@ def create_app(
     app.state.start_investigation = start_investigation
     app.state.task_service = task_service
     app.state.agent_runtime = agent_runtime
+    # D-INT-2: the router the async turn worker executes.
+    # Injectable for tests (a slow/failing fake proves the
+    # request path unblocks); the default is the real router.
+    app.state.assistant_route_fn = (
+        assistant_route_fn or route_assistant_turn
+    )
+    # D-INT-2 startup sweep (after recover_tasks, after the
+    # tools exist): interrupted turns fail honestly, completed
+    # turns finish from their checkpoint, never-started turns
+    # respawn. Best-effort — a sweep failure is logged and
+    # startup continues.
+    try:
+        reconcile_assistant_turns_at_startup(
+            store, task_service, tools,
+            route_fn=app.state.assistant_route_fn,
+            runtime=agent_runtime,
+            run_task=lambda task_id: start_task_run(
+                task_service, agent_runtime, task_id,
+                worker_prefix="assistant",
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 - startup must not fail
+        logger.warning(json.dumps({
+            "event": "assistant_turn_startup_sweep_failed",
+            "error": str(exc) or exc.__class__.__name__,
+        }))
     app.state.monitor_service = monitor_service
     app.state.public_services = public_services
     app.state.authenticator = authenticator
@@ -769,6 +895,12 @@ def create_app(
         public_api = {
             "enabled": config.public_api_enabled,
             "keys_configured": len(config.api_keys),
+            # Non-secret boolean only: whether OIDC login (and
+            # therefore session-based web access to the public
+            # surface) is fully configured, client secret
+            # included. Lets the founder verify login readiness
+            # from /health without the Railway dashboard.
+            "oidc_configured": config.oidc_configured,
         }
         try:
             monitoring = monitor_service.monitor_stats()
@@ -861,6 +993,23 @@ def create_app(
                 # fetching every record (None until the run
                 # completes and the classification is attached).
                 "completion_status": completion.get("status"),
+                # Master-closure C3: the stored WS3 evidence
+                # coverage, projected small (per-area status +
+                # claim counts by classification) so a list view
+                # can show what each report establishes without
+                # fetching every record. None when no stored
+                # classification exists (running / failed /
+                # legacy unclassified record) — never computed
+                # on the fly here, and never zero-filled: a
+                # missing classification is missing, not empty
+                # coverage. No "objective" field: no objective is
+                # stored on an investigation record (the objective
+                # lives on the agent task that started it, when
+                # one did; direct investigations have none), so a
+                # list field for it would be invented data.
+                "evidence_coverage": _evidence_coverage_summary(
+                    classification
+                ),
             })
         return summaries
 
@@ -889,7 +1038,7 @@ def create_app(
         return get_llm_health(force_refresh=bool(refresh))
 
     @app.post("/api/assistant")
-    def assistant(body: AssistantRequest):
+    def assistant(body: AssistantRequest, request: Request):
         if not isinstance(body.message, str) or not body.message.strip():
             raise HTTPException(
                 status_code=422, detail="message is empty; a message is required"
@@ -901,6 +1050,70 @@ def create_app(
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc))
         investigation_id = body.investigation_id
+        comparison_context: tuple[str, str] | None = None
+        comparison_records: tuple[dict, dict] | None = None
+        if body.comparison is not None:
+            # M-01 per-turn comparison context: both ids explicit,
+            # both validated server-side with the same rules as
+            # POST /api/comparisons (unknown → 404, running /
+            # failed / no report → 400). The pair is passed to the
+            # turn handler for this turn only — it is never
+            # written to the session (no client-controlled session
+            # mutation exists anywhere in this path).
+            from backend.comparison import ComparisonError as _CmpErr
+
+            comp = body.comparison
+            if comp.investigation_a_id == comp.investigation_b_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "A comparison needs two different "
+                        "investigations: slot A and slot B are the "
+                        "same investigation."
+                    ),
+                )
+            try:
+                record_a = load_completed_investigation(
+                    store, comp.investigation_a_id, "A"
+                )
+                record_b = load_completed_investigation(
+                    store, comp.investigation_b_id, "B"
+                )
+            except _CmpErr as exc:
+                raise HTTPException(
+                    status_code=exc.status_code, detail=str(exc)
+                )
+            except Exception as exc:  # noqa: BLE001 - store → 503
+                raise _store_503(exc)
+            comparison_context = (
+                comp.investigation_a_id,
+                comp.investigation_b_id,
+            )
+            comparison_records = (record_a, record_b)
+            if (
+                investigation_id is not None
+                and investigation_id not in comparison_context
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "investigation_id must be one of the two "
+                        "comparison investigations (slot A or slot "
+                        "B); it names a third investigation."
+                    ),
+                )
+            if mint is not None and mint not in (
+                record_a.get("mint"),
+                record_b.get("mint"),
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "mint must be the mint of one of the two "
+                        "comparison investigations (slot A or slot "
+                        "B); it names a third token."
+                    ),
+                )
         try:
             if investigation_id is not None:
                 if store.get_investigation(investigation_id) is None:
@@ -921,6 +1134,22 @@ def create_app(
             # store): start a fresh session rather than failing the
             # turn. The response carries the new session id.
             session = new_session()
+        if body.async_turn:
+            # D-INT-2: create the durable turn task and return
+            # 202 immediately; the turn executes in a background
+            # worker thread and the client polls
+            # GET /api/assistant/turns/{turn_id}. Nothing on
+            # this path runs the router inline, so a slow turn
+            # never blocks the request (and never meets the
+            # proxy timeout).
+            try:
+                return _assistant_async(
+                    body, request, session, mint, investigation_id,
+                )
+            except HTTPException:
+                raise
+            except Exception as exc:  # noqa: BLE001 - store failure → 503
+                raise _store_503(exc)
         try:
             # WS6: the assistant investigates through task
             # creation (backend/assistant_tasks.py) — the WS2
@@ -932,6 +1161,7 @@ def create_app(
             return route_assistant_turn(
                 store, tools, session, body.message.strip(),
                 mint, investigation_id, retry=body.retry,
+                comparison_context=comparison_context,
                 task_service=task_service,
                 runtime=agent_runtime,
                 run_task=lambda task_id: start_task_run(
@@ -942,29 +1172,207 @@ def create_app(
         except Exception as exc:  # noqa: BLE001 - store failure → 503
             raise _store_503(exc)
 
+    def _assistant_async(body, request, session, mint, investigation_id):
+        """Create an async turn task and return its 202 stub.
+
+        Idempotency first (same owner + key returns the
+        original turn, never a duplicate execution), then the
+        one-active-turn-per-session guard (409 with the active
+        turn id), then creation + background worker start.
+        """
+        owner = _session_owner(session)
+        key = (
+            request.headers.get("Idempotency-Key")
+            or body.idempotency_key
+        )
+        if key:
+            existing = store.get_task_by_idempotency_key(owner, key)
+            if existing is not None and (
+                (existing.get("subject") or {}).get("kind")
+                == TURN_SUBJECT_KIND
+            ):
+                return JSONResponse(
+                    turn_view(existing), status_code=202,
+                )
+        active_id = session.get("current_turn_id")
+        if active_id:
+            active = store.get_task(active_id)
+            if active is not None and (
+                (active.get("subject") or {}).get("kind")
+                == TURN_SUBJECT_KIND
+            ):
+                active = reconcile_turn(store, task_service, active)
+                if not _is_task_terminal(active.get("state")):
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "error": "turn_already_active",
+                            "message": (
+                                "This session already has an "
+                                "assistant turn running. Poll it "
+                                "to completion, then send the next "
+                                "message."
+                            ),
+                            "active_turn_id": active.get("task_id"),
+                        },
+                    )
+        task = create_assistant_turn(
+            task_service, store, session, body.message.strip(),
+            mint=mint, investigation_id=investigation_id,
+            retry=body.retry, owner=owner, idempotency_key=key,
+        )
+        start_turn_run(
+            task_service, store, tools, task["task_id"],
+            route_fn=app.state.assistant_route_fn,
+            runtime=agent_runtime,
+            run_task=lambda task_id: start_task_run(
+                task_service, agent_runtime, task_id,
+                worker_prefix="assistant",
+            ),
+        )
+        return JSONResponse(turn_view(task), status_code=202)
+
+    @app.get("/api/assistant/turns/{turn_id}")
+    def get_assistant_turn(turn_id: str):
+        """Poll one async turn. Pure read of the persisted
+        task: polling never re-executes tools. A turn whose
+        worker died mid-turn is reconciled here to ``failed``
+        (honest interruption, no re-execution)."""
+        try:
+            task = store.get_task(turn_id)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        if task is None or (
+            (task.get("subject") or {}).get("kind")
+            != TURN_SUBJECT_KIND
+        ):
+            raise HTTPException(
+                status_code=404, detail=f"unknown turn: {turn_id}",
+            )
+        task = reconcile_turn(store, task_service, task)
+        return turn_view(task)
+
+    @app.get("/api/assistant/turns")
+    def list_assistant_turns(session_id: str | None = None,
+                             limit: int = 20):
+        """List a session's async turns, newest first (reload
+        recovery when the client kept the session id but lost
+        the turn id). ``session_id`` is required; ``limit``
+        clamps to 1–100."""
+        if not session_id:
+            raise HTTPException(
+                status_code=422,
+                detail="session_id is required",
+            )
+        limit = max(1, min(100, int(limit)))
+        try:
+            tasks = store.list_tasks(limit=100)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        turns = [
+            turn_view(reconcile_turn(store, task_service, task))
+            for task in tasks
+            if (task.get("subject") or {}).get("kind")
+            == TURN_SUBJECT_KIND
+            and (task.get("subject") or {}).get("session_id")
+            == session_id
+        ]
+        return {"session_id": session_id, "turns": turns[:limit]}
+
     # -- public API (WS6, decision 6) --------------------------------------
     # Authenticated, tenant-isolated task / monitoring / evidence
     # operations (backend/public_api.py — the same operations the
     # MCP server exposes). Default deny: the surface must be
-    # explicitly enabled AND the caller must present a valid bearer
-    # token. A disabled surface or a missing/invalid credential
-    # denies every route here; nothing on this surface is ever
-    # globally listable. See backend/auth.py and the WS6 report
-    # for the unresolved authentication-provider choice, which
-    # goes back to the founder before any public exposure.
+    # explicitly enabled AND the caller must authenticate. Two
+    # credential types share the one gate and the one ownership
+    # model (master closure, public-API enablement):
+    #   1. API-key bearer token — external integrations. The key
+    #      maps to a tenant in TAILPROOF_API_KEYS; the secret is
+    #      never in frontend code.
+    #   2. Authenticated OIDC web session — the browser user. The
+    #      session id is sent as the X-Session-Id header (preferred)
+    #      or the session_id query parameter (the /api/auth/me
+    #      convention) and resolved server-side; only a session
+    #      carrying a tenant_id set by the validated OIDC callback
+    #      authenticates, and only while OIDC is fully configured
+    #      (client secret included). An API key takes precedence
+    #      when both are presented.
+    # A disabled surface or a missing/invalid credential denies
+    # every route here; nothing on this surface is ever globally
+    # listable. See backend/auth.py.
 
     def _public_principal(request: Request):
-        """Authenticate one public-surface request, or 401/403."""
-        try:
-            return require_principal(
-                authenticator,
-                request.headers.get("Authorization"),
-                public_api_enabled=config.public_api_enabled,
-            )
-        except AuthError as exc:
+        """Authenticate one public-surface request, or 401/403.
+
+        The decision-6 gate comes first and covers both
+        credential types: a disabled surface denies even a valid
+        key or a logged-in session, so no credential alone can
+        ever expose anything. Audit: success and denial are both
+        logged with tenant + method + non-secret key id only —
+        no token or session value is ever logged.
+        """
+        if not config.public_api_enabled:
+            logger.info(json.dumps({
+                "event": "public_auth_denied",
+                "reason": "public_api_disabled",
+                "status": 403,
+            }))
             raise HTTPException(
-                status_code=exc.status, detail=str(exc)
+                status_code=403,
+                detail="The public API is not enabled on this deployment.",
             )
+        _auth_header = request.headers.get("Authorization")
+        principal = authenticator.authenticate(bearer_token(_auth_header))
+        method = "api_key"
+        if principal is None:
+            principal = _session_principal(request)
+            method = "oidc_session"
+        if principal is None:
+            logger.info(json.dumps({
+                "event": "public_auth_denied",
+                "reason": "no_valid_credential",
+                "status": 401,
+            }))
+            raise HTTPException(
+                status_code=401,
+                detail=(
+                    "Authentication is required: present a valid "
+                    "Authorization: Bearer token or an authenticated "
+                    "web session."
+                ),
+            )
+        logger.info(json.dumps({
+            "event": "public_auth",
+            "method": method,
+            "tenant_id": principal.tenant_id,
+            "key_id": principal.key_id,
+        }))
+        return principal
+
+    def _session_principal(request: Request):
+        """Resolve an OIDC web session to a principal, or None.
+
+        The session id arrives as the X-Session-Id header
+        (preferred — it stays out of URLs) or the session_id
+        query parameter. Resolution is server-side only
+        (backend/auth.py: only a session whose tenant_id was set
+        by the validated OIDC callback authenticates), and only
+        while OIDC is fully configured — removing the OIDC
+        configuration disables session access too. A store
+        failure is a 503, never a silent anonymous fallback.
+        """
+        if not config.oidc_configured:
+            return None
+        session_id = (
+            request.headers.get("X-Session-Id")
+            or request.query_params.get("session_id")
+        )
+        if not session_id:
+            return None
+        try:
+            return resolve_session_principal(store, session_id)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
 
     def _public_error(exc: PublicError) -> HTTPException:
         return HTTPException(status_code=exc.status, detail=str(exc))
@@ -1402,11 +1810,25 @@ def create_app(
                 status_code=503,
                 detail="OIDC login is not configured on this deployment",
             )
+        if not session_id:
+            # M-10 residual (master closure B5): a bare request
+            # with no stored session id is the /signin
+            # availability probe — it must NOT create a persistent
+            # session. Answer availability only (200 + available)
+            # and create nothing; the OIDC state/nonce/PKCE
+            # binding below needs a session to live on, so a real
+            # login start must supply one (the /signin button
+            # passes the stored session id). A probe that needs
+            # the redirect can pass a stored id and gets the 302.
+            return envelope({
+                "available": True,
+                "session_id": None,
+            }, {"coverage": (
+                "Login availability only; no session was created. "
+                "Pass session_id to start a login."
+            )})
         try:
-            if session_id:
-                session = store.get_session(session_id)
-            else:
-                session = None
+            session = store.get_session(session_id)
         except Exception as exc:  # noqa: BLE001 - store failure → 503
             raise _store_503(exc)
         if session is None:
@@ -1521,7 +1943,15 @@ def create_app(
         except Exception as exc:  # noqa: BLE001 - store failure → 503
             raise _store_503(exc)
         if session is None:
-            session = new_session()
+            # M-10 residual (same principle as the login probe):
+            # logging out with no stored session must not mint a
+            # persistent session for the sake of recording an
+            # anonymous logout. There is nothing to clear.
+            return envelope({
+                "authenticated": False,
+                "tenant_id": None,
+                "session_id": body.session_id,
+            }, {"coverage": "No session was logged in."})
         session.pop("tenant_id", None)
         for key in (
             "oidc_state", "oidc_nonce", "oidc_code_verifier",

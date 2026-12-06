@@ -58,13 +58,22 @@ from backend.agent_objective import (
 )
 from backend.agent_service import submit_objective
 from backend.assistant import (
+    _CATEGORY_TOOLS,
     _append_transcript_best_effort,
+    _distinct_valid_mints,
+    _investigation_already_covers_token,
     _truncate_history,
+    classify_question,
     handle_assistant,
 )
-from backend.freshness import assess_follow_up, staleness_note
+from backend.freshness import (
+    assess_follow_up,
+    assess_plan_gaps,
+    staleness_note,
+)
 from backend.progress import build_progress
 from backend.tasks import is_terminal
+from tailproof.ai.planner import PlanContext, build_plan
 
 # D-A4-R1 (6 Dec 2026): "Investigate this token fresh" — "fresh"
 # trailing the request, with no noun after it — is an explicit
@@ -131,6 +140,160 @@ def _create_follow_up_task(
         "report what it finds. Ask me for progress any time."
     )
     return _task_turn(store, session, message, task, reply)
+
+
+def _create_plan_gap_task(
+    store, session, task_service, run_task, message, mint, gap, reason,
+):
+    """Create a fresh investigation task for a closable plan gap.
+
+    D-V-2: the deterministic plan carries a gap a new
+    investigation would close (comparison-single with a second
+    mint, no-investigation, or report-pending with an
+    investigate step) — so the turn starts a task for that mint
+    instead of being answered from the stored report as an
+    unknown. Mirrors _create_follow_up_task, with a gap-specific
+    reply instead of the stale-report one.
+    """
+    task = submit_objective(
+        task_service,
+        message,
+        _session_owner(session),
+        source="assistant",
+        subject={"kind": "token_investigation", "mint": mint},
+    )
+    session["current_task_id"] = task["task_id"]
+    session["current_mint"] = mint
+    if run_task is not None:
+        run_task(task["task_id"])
+    if gap == "comparison-single":
+        reply = (
+            "A comparison needs two completed investigations, and "
+            "only one is in context. I've started an investigation "
+            f"task for {mint} (task {task['task_id']}) — once it "
+            "completes, ask to compare them and I'll answer from "
+            "both reports."
+        )
+    elif gap == "no-investigation":
+        reply = (
+            "There's no investigation in context for this token "
+            "yet, so there's no stored report to answer from. "
+            f"I've started an investigation task for {mint} (task "
+            f"{task['task_id']}) and I'll report what it finds. "
+            "Ask me for progress any time."
+        )
+    else:  # report-pending with an investigate step
+        reply = (
+            "There's no report in context yet for this token. "
+            f"I've started an investigation task for {mint} (task "
+            f"{task['task_id']}) and I'll report what it finds. "
+            "Ask me for progress any time."
+        )
+    return _task_turn(store, session, message, task, reply)
+
+
+def _plan_gap_assessment(
+    store, tools, session, message, mint, record,
+):
+    """Consult the deterministic plan's gaps (D-V-2).
+
+    Builds the same plan handle_assistant would build for this
+    turn — same classifier, same context (the stored record in
+    context, the session's comparison slots, the
+    already-covers-token guard) — and returns the plan-gap
+    verdict from assess_plan_gaps, or None when no gap is
+    closable by a new investigation. ``execute_investigations``
+    is True here on purpose: the question is whether a new
+    investigation (a task) could close the gap, not whether the
+    deterministic path could start one. The plan is consulted
+    only; nothing is executed and no state is mutated.
+    """
+    current = (
+        (record or {}).get("investigation_id")
+        or session.get("current_investigation_id")
+    )
+    current_record = record
+    if current_record is None and current:
+        try:
+            current_record = store.get_investigation(current)
+        except Exception:  # noqa: BLE001 - treat as no record
+            current_record = None
+    primary, tied = classify_question(
+        message,
+        has_investigation=bool(current),
+    )
+    comparison = session.get("comparison")
+    comparison_slots = None
+    if isinstance(comparison, dict):
+        comparison_slots = (
+            comparison.get("slot_a"),
+            comparison.get("slot_b"),
+        )
+    current_mint = session.get("current_mint") or (
+        (current_record or {}).get("mint")
+    )
+    named_mints = tuple(sorted(_distinct_valid_mints(message)))
+    plan = build_plan(
+        PlanContext(
+            message=message,
+            primary=primary,
+            tied=tied,
+            has_investigation=bool(current),
+            investigation_id=current,
+            investigation_status=(
+                current_record.get("status")
+                if current_record else None
+            ),
+            current_mint=current_mint,
+            named_mints=named_mints,
+            comparison_slots=comparison_slots,
+            allow_investigate=not _investigation_already_covers_token(
+                current_record, mint, message
+            ),
+            execute_investigations=True,
+            category_tools=_CATEGORY_TOOLS,
+            available_tools=frozenset(tools),
+        )
+    )
+    gap_topics = [gap.topic for gap in plan.gaps]
+    # D-V-2 scope (master closure B2 repair, 6 Dec 2026): the
+    # "comparison-single" gap is deliberately NOT consulted
+    # here. The verification records that case as passing via
+    # the pre-existing §2 new-mint routing — and §2's own rule
+    # (route_assistant_turn §2) says a comparison naming a
+    # second token about an investigation already in context
+    # is a follow-up, not an objective: it falls through to the
+    # report-grounded path, where the LLM path offers
+    # investigate_token for the second token and the
+    # deterministic path answers from the single report
+    # (guarded by test_assistant.py: the LLM comparison keeps
+    # its evidence refs, the no-provider comparison quotes the
+    # one report, and a different mint stays investigable).
+    # Every comparison-single case that reaches §3/§4 has
+    # already passed §2, so it is exactly a fall-through case;
+    # routing it to a task here would hijack those answers.
+    # The distinct check therefore covers no-investigation and
+    # report-pending — the gaps the verification names as
+    # otherwise answered from the stored report as an unknown.
+    gap_topics = [t for t in gap_topics if t != "comparison-single"]
+    investigate_mint = next(
+        (
+            step.arguments.get("mint")
+            for step in plan.steps
+            if step.tool == "investigate_token"
+            and step.arguments.get("mint")
+        ),
+        None,
+    )
+    other_mints = [
+        m for m in named_mints if m != current_mint
+    ]
+    return assess_plan_gaps(
+        gap_topics,
+        second_mint=other_mints[0] if other_mints else None,
+        mint=mint or current_mint,
+        investigate_mint=investigate_mint,
+    )
 
 
 def _session_owner(session: dict) -> str:
@@ -303,6 +466,7 @@ def _render_result_summary(task: dict) -> str:
 def route_assistant_turn(
     store, tools, session, message, mint, investigation_id, *,
     retry: bool = False,
+    comparison_context: tuple[str, str] | None = None,
     task_service=None,
     runtime=None,
     run_task=None,
@@ -314,6 +478,16 @@ def route_assistant_turn(
     background runtime run. When no task services are supplied
     the task path is unavailable and every turn takes the legacy
     path — the endpoint never fails for want of a runtime.
+
+    ``comparison_context`` (M-01) is a server-validated pair of
+    completed investigation ids supplied with this turn only
+    (see ``POST /api/assistant``). A turn carrying one is a
+    stored-report comparison question, never a new investigation
+    objective and never a task-status check: it bypasses the
+    task routing below (§1–§3) and the G2 fresh-task creation
+    entirely and goes straight to ``handle_assistant`` with the
+    pair, which grounds the answer in both reports. The pair is
+    not persisted to the session by this router.
     """
     # The session's current investigation (bound by the caller
     # from body.investigation_id / body.mint before this call in
@@ -349,6 +523,30 @@ def route_assistant_turn(
         or session.get("current_investigation_id") is not None
         or session.get("current_mint") is not None
     )
+
+    # -- 0. an explicit per-turn comparison context: stored reports --
+    # M-01: the question is about two completed investigations the
+    # caller named with this turn. It is not a new objective, not
+    # a task-status check, and not a fresh-task candidate (G2 does
+    # not apply — a comparison is by definition about stored
+    # reports, and staleness is disclosed by the comparison
+    # itself). Route straight to the report-grounded path with
+    # the pair; no task is created, resumed, or reported.
+    if comparison_context is not None:
+        record_a = None
+        try:
+            record_a = store.get_investigation(comparison_context[0])
+        except Exception:  # noqa: BLE001 - treat as no record
+            record_a = None
+        response = handle_assistant(
+            store, tools, session, message, mint, investigation_id,
+            retry=retry,
+            comparison_context=comparison_context,
+            staleness_note=staleness_note(record_a),
+        )
+        response["task_id"] = None
+        response["task_state"] = None
+        return response
 
     # -- 1. an active task: progress, needs-input, or a new token --
     if current_task is not None and not is_terminal(
@@ -594,6 +792,27 @@ def route_assistant_turn(
                 _render_terminal_reply(current_task),
             )
         if investigation_id:
+            # D-V-2: consult the deterministic plan's gaps BEFORE
+            # answering from the stored report. A gap a new
+            # investigation would close (comparison-single with a
+            # second mint, no-investigation, report-pending with
+            # an investigate step) starts a task for that mint
+            # instead of an answer-from-the-report unknown. The
+            # staleness check below still applies when no plan
+            # gap fires.
+            plan_gap = _plan_gap_assessment(
+                store, tools, session, message, mint, record,
+            )
+            if (
+                plan_gap is not None
+                and task_service is not None
+                and runtime is not None
+            ):
+                return _create_plan_gap_task(
+                    store, session, task_service, run_task, message,
+                    plan_gap["mint"], plan_gap["gap"],
+                    plan_gap["reason"],
+                )
             # G2: before answering from the stored report, decide
             # whether it can answer this follow-up. A stale report
             # plus a current-state question starts a fresh
@@ -640,6 +859,20 @@ def route_assistant_turn(
     # disclosed. With no stored investigation the assessment is
     # a no-op and the legacy path is unchanged.
     record = _stored_investigation(store, session, investigation_id)
+    # D-V-2: the plan-gap branch, as a distinct check, before the
+    # staleness decision and the legacy path (see §3 above).
+    plan_gap = _plan_gap_assessment(
+        store, tools, session, message, mint, record,
+    )
+    if (
+        plan_gap is not None
+        and task_service is not None
+        and runtime is not None
+    ):
+        return _create_plan_gap_task(
+            store, session, task_service, run_task, message,
+            plan_gap["mint"], plan_gap["gap"], plan_gap["reason"],
+        )
     assessment = assess_follow_up(message, record)
     if (
         not assessment["sufficient"]

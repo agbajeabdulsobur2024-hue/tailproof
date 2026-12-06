@@ -54,6 +54,19 @@ class _FakeCursor:
             self._result = None
             self.rowcount = 0
             return
+        # D-WS5V-2: savepoint statements are no-ops in the fake.
+        if sql.startswith(
+            ("SAVEPOINT ", "ROLLBACK TO SAVEPOINT ", "RELEASE SAVEPOINT ")
+        ):
+            self._result = None
+            self.rowcount = 0
+            return
+        # Integration: the schema advisory lock is a no-op in the
+        # fake (no real locking semantics to simulate).
+        if sql.startswith("SELECT pg_advisory_xact_lock"):
+            self._result = [(True,)]
+            self.rowcount = 1
+            return
         # -- generic upsert (save_task / monitor rows) ------------------
         if sql.startswith("INSERT INTO tailproof_"):
             table = sql.split()[2]

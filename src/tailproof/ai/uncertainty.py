@@ -204,6 +204,43 @@ GAP_CATALOG: dict[str, dict[str, str]] = {
             "so none is claimed."
         ),
     },
+    # D-INT-3 (master closure, 6 Dec 2026): the deterministic
+    # fallback used to answer any unclassifiable question by
+    # dumping the generic report. A question that is not about
+    # the investigation at all, or that names a token with no
+    # investigation, cannot be answered from the stored report —
+    # the gap says so instead of quoting unrelated sections.
+    "out-of-scope": {
+        "what": "An answer to a question outside this investigation.",
+        "why": (
+            "The assistant answers questions about the token "
+            "already investigated in this conversation, from its "
+            "stored report. A question about something else is "
+            "not covered by that report, so no section of it "
+            "answers the question."
+        ),
+        "closes_gap": (
+            "Ask a question about the investigated token — its "
+            "identity, pools, market activity, liquidity, or "
+            "evidence — or send another token's mint to start a "
+            "new investigation."
+        ),
+    },
+    "new-token": {
+        "what": "Findings about the newly named token.",
+        "why": (
+            "The question names a token symbol with no mint "
+            "address and no investigation in this conversation. "
+            "A symbol cannot be resolved to a mint by guessing, "
+            "and the stored report is about a different token, "
+            "so answering from it would be misattribution."
+        ),
+        "closes_gap": (
+            "Send the named token's Solana mint address, then "
+            "ask about it — a new investigation will be started "
+            "for that mint."
+        ),
+    },
 }
 
 

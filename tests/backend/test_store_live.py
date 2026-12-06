@@ -105,6 +105,50 @@ def test_live_postgres_round_trips_and_restart_survival(live_db_url):
     assert listed[0]["investigation_id"] == job["investigation_id"]
 
 
+def test_live_postgres_concurrent_schema_init_does_not_deadlock(
+    live_db_url,
+):
+    """Concurrent fresh-store schema initialisation is safe.
+
+    Integration regression (6 Dec 2026): _ensure_schema runs on
+    EVERY fresh store instance, so 8 threads each with their own
+    store ran the _SCHEMA DDL concurrently. With the D-WS5V-2
+    migration in _SCHEMA (unconditional pre-dedupe DELETE +
+    CREATE UNIQUE INDEX), 5/8 concurrent verify() calls failed —
+    DeadlockDetected on ShareLock and UniqueViolation from two
+    sessions both creating the index. The advisory lock in
+    _ensure_schema serialises initialisation; all 8 must succeed.
+    """
+    import threading
+
+    errors: list[str] = []
+
+    def _verify() -> None:
+        try:
+            PostgresStore(live_db_url).verify()
+        except Exception as exc:  # noqa: BLE001 - collected, asserted below
+            errors.append(f"{type(exc).__name__}: {exc}")
+
+    threads = [threading.Thread(target=_verify) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=60)
+    assert not errors, f"concurrent verify() failed: {errors}"
+    # And the schema is the one schema: the dedup UNIQUE index exists.
+    import psycopg
+
+    with psycopg.connect(live_db_url) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT indexname FROM pg_indexes "
+                "WHERE tablename = 'tailproof_monitor_events' "
+                "AND indexname = "
+                "'tailproof_monitor_events_dedup_key_uidx'"
+            )
+            assert cur.fetchone() is not None
+
+
 def test_live_postgres_failure_modes(live_db_url):
     bad = PostgresStore("postgresql://tailproof:tailproof-local@127.0.0.1:5999/nope")
     assert bad.ping() is False

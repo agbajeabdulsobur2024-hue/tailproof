@@ -215,7 +215,7 @@ def test_public_surface_needs_a_valid_bearer_key(client):
 def test_health_reports_the_public_api_gate(client):
     health = client.get("/health").json()
     assert health["public_api"] == {
-        "enabled": True, "keys_configured": 2,
+        "enabled": True, "keys_configured": 2, "oidc_configured": False,
     }
     assert "monitoring" in health
 

@@ -601,6 +601,22 @@ def check_mint(
             progress=progress,
         )
 
+    # B7 (master closure): the normal CoinGecko path never
+    # collected the independent on-chain mint facts, so every
+    # normal-path report carried solana_mint=None even when the
+    # RPC could have established them (run-3 §3D). Collect them
+    # once here — one RPC get_mint_info read, zero CoinGecko
+    # cost — and pass them to every normal-path build_report
+    # below. When the RPC has no get_mint_info this returns
+    # None (unchanged behaviour); on failure it returns
+    # {"error": ...}, the same semantics as the degraded path.
+    # solana_pools stays [] here by design: no Solana pool
+    # discovery runs in the normal path, and the boundary vault
+    # balances Route C records are post-boundary-tx balances,
+    # not current getProgramAccounts discoveries — shaping them
+    # into SolanaPool entries would mislabel them.
+    solana_mint = _collect_solana_mint_evidence(rpc, mint)
+
     # -- pool selection ---------------------------------------------------
     if pool is not None:
         selected = next(
@@ -649,6 +665,7 @@ def check_mint(
             resolution=resolution, market_summaries=[],
             observations=[], evidence_entries=evidence_entries, errors=errors,
             identity_evidence_refs=identity_evidence_refs,
+            solana_mint=solana_mint,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -669,6 +686,7 @@ def check_mint(
             resolution=resolution, market_summaries=[],
             observations=[], evidence_entries=evidence_entries, errors=errors,
             identity_evidence_refs=identity_evidence_refs,
+            solana_mint=solana_mint,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -861,6 +879,7 @@ def check_mint(
         evidence_entries=evidence_entries,
         errors=errors,
         identity_evidence_refs=identity_evidence_refs,
+        solana_mint=solana_mint,
     )
     entries = store_report(store, mint, report)
     return CheckOutcome(

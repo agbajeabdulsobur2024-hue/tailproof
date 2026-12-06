@@ -7,14 +7,21 @@ know — in plain language, with the evidence next to every claim.
 **Live app:** https://accomplished-optimism-production-d09a7522.up.railway.app
 
 **Repo:** public, `agbajeabdulsobur2024-hue/tailproof`, branch `main`
-(262 commits, 2–6 Dec 2026; HEAD `cb4964c` at the time of writing).
+(289 commits, 2–6 Dec 2026; HEAD `8554a5b` at the time of writing).
 
 **Track:** AI Agents — CoinGecko × Superteam Long Tail hackathon.
 
 **Status (6 Dec 2026):** Stage 1 investigation engine shipped and live-verified;
-workstreams WS1–WS6 all merged to `main` (see "What was built"), and the WS7
-gaps (46, 52, 65) and frontend audit fixes are merged too. G55 is
-explicitly PARTIAL (see "In progress — not yet shipped").
+workstreams WS1–WS6 all merged to `main` (see "What was built"), the WS7
+gaps (46, 52, 65) and frontend audit fixes are merged too, G55 (shared
+monitoring worker + unified identity) is **merged** (`8d8085a`) and
+deployed, the AI-layer Stage 2 + autonomous-agent gaps are merged
+(`316ed92`), and the D-A4 mint-less-follow-up fix (`9653283`), the D-A6
+"What about X" guard (`a59559d`), the Groq 413 prompt-budget fix
+(`22c1b44`) and the live-test-subset-isolation cleanup merge (`8554a5b`)
+are all on `main`. The proper frontend rework lives on branch
+`feat/proper-frontend` (`979eafa`) — unmerged, undeployed, unpushed —
+so the deployed app still serves the OLD frontend.
 No safety score, no trading, no signal. Signal A is UNVALIDATED; the
 experiment verdict is INCONCLUSIVE — see `docs/RESEARCH_STATUS.md`.
 
@@ -58,22 +65,29 @@ token identity, pool discovery and market intelligence.
   pool (`/onchain/networks/solana/pools/{network}/{pool}`),
   trades range (`/onchain/networks/solana/pools/{pool}/trades/range`),
   hourly OHLCV (`/onchain/networks/solana/pools/{pool}/ohlcv/hour`).
-- **Plan:** Analyst (founder-confirmed 4 Dec 2026) — limits 500
-  requests/min, 500,000 calls/month (verified 2 Dec 2026). `/key`
-  reports plan `"Other"`, which is the endpoint's reporting label, not
-  a different plan: the claimed complimentary Analyst key is the same
-  key already connected, so the plan-name mismatch open since 2 Dec 2026
-  is closed. (The "UNRECONCILED" wording still in
-  `docs/DATA_SOURCES.md` and `docs/PRODUCT_CAPABILITY_BASELINE.md`
-  predates that confirmation and is stale — a separate doc-correction
-  item, not changed here.)
+- **Plan:** the CoinGecko `/key` endpoint reports plan **`"Other"`** —
+  limits 500 requests/min, 500,000 calls/month (verified 2 Dec 2026,
+  and the limits are corroborated by the live usage figures since).
+  The plan **name is UNRECONCILED and remains open**: the user
+  describes the key as Analyst, but no account evidence in the repo
+  records "Analyst" as the plan name, and `/key` — the authoritative
+  account evidence — reports `"Other"`. An earlier README revision
+  (merge `cb4964c`) claimed the mismatch was closed on the basis that
+  the claimed complimentary Analyst key is the same key already
+  connected; that inference is **withdrawn** — sameness of the key
+  does not establish the plan name, and which tier unlocks the gated
+  endpoints (`top_holders`, `top_traders`, `liquidity_events`) is
+  **UNKNOWN** and must be confirmed in writing before paying. See
+  `docs/DATA_SOURCES.md` (6 Dec 2026 refresh).
 - **Measured cost:** 16 calls per fresh investigation (ABR and GROKTIMUS,
   4 Dec 2026 — the earlier 15-call assumption was falsified by
-  measurement). The key reported 6,579 used / 493,421 remaining at the
-  last authorised read on 4 Dec 2026 (~21:55 WAT); the bounded
-  verification that day spent 35 calls against a 33-call budget (2 over,
-  owned). Derived current use 6,595 (6,579 + the final 16-call GROKTIMUS
-  run) was never observed — no closing `/key` read was taken.
+  measurement). The key reported **6,700 used / 500,000** at the last
+  observed read (live `/health`, 6 Dec 2026 ~15:00 WAT, deployed SHA
+  `8554a5b`). Note: successive `/health` reads drift by +1 per read
+  even with no investigation between them — the read itself is
+  counted — so small deltas between reads are not investigations.
+  The 4 Dec figures (6,579 used at ~21:55 WAT; derived 6,595 never
+  observed) are superseded by the 6,700 reading above.
   Unattributed usage since the 5,172 reading totals 1,383 calls (542 at
   the R4 decision + 841 more to the 6,555 reading on 4 Dec 2026); per
   founder decision R4 (FD-2026-12-04-04) they are treated as consumed
@@ -124,21 +138,49 @@ findings. The deterministic engine owns every factual claim; the AI presents
 and interrogates.
 
 - Provider: **Groq**, model `openai/gpt-oss-120b` (free tier, 8,000 TPM).
-  Five registered server-side tools; a two-round tool loop; a deterministic
-  fallback when no provider is configured, clearly labelled as such.
+  **Eight** registered server-side tools (`investigate_token`,
+  `await_investigation`, `get_market_overview`,
+  `get_liquidity_observations`, `compare_tokens`, `get_evidence`,
+  `get_risk_findings`, `analyse_volume_liquidity_relationship`); a
+  two-round tool loop; a deterministic fallback when no provider is
+  configured or the provider fails, clearly labelled as such. The
+  autonomous loop runs investigations as durable WS1 tasks through the
+  WS2 runtime (deterministic planner, or `LLMPlanner` when Groq is
+  configured — live `/health` reports `llm_provider: groq`, but no live
+  run has ever observed `LLMPlanner` producing a valid plan).
 - **Gemini is stopped** by founder decision (4 Dec 2026) after five
   consecutive deployed failures — no Gemini calls are made while the stop
   stands, even when a Gemini key is set.
 - Live turns verified on the deployed app (4 Dec 2026): Groq tool calls with
-  evidence references, follow-up context retained across turns.
+  evidence references, follow-up context retained across turns. Re-proven
+  6 Dec 2026: acceptance run 3 (17 real retrieval tool calls across
+  follow-ups, zero new CoinGecko calls) and the Groq re-proof (provider
+  `groq`, fallback `false`, 4.13 s, quoting the exact boundary-liquidity
+  figure). Groq 413s are fixed by prompt budgeting (merged `22c1b44`);
+  `too_large_hits: 0` since. Groq 429 rate-limiting persists
+  (`rate_limit_hits` 3→4 during integration verification) — a provider
+  constraint at $0, not a defect. Full detail: `docs/AI_INVESTIGATOR.md`
+  and `docs/AGENT_ARCHITECTURE.md`.
 
 ## Telegram
 
-Telegram bot **@tailproof_bot** (`/start` verified live 4 Dec 2026). Investigate
+Telegram bot **@tailproof_bot** (id 9206581769, polling only, no webhook).
+`/start` and `/help` answered live (5 Dec 2026 ~23:53 WAT); investigate
 from chat with the same shared engine; completed results are published with
 attribution. Per-user, per-group and per-channel rate limits sit on top of the
-global budget gate. The worker is a separate service (`python -m
-backend.telegram.worker`).
+global budget gate. The worker is a separate Railway service (`python -m
+backend.telegram.worker`) — the only worker service on the founder's
+Railway — and makes no CoinGecko or LLM calls itself (thin client over
+the FastAPI backend). Handler simulation: 40/40 tests pass. **Not yet
+done live:** `/investigate` has never run (needs a bounded founder
+authorisation, ~16 CoinGecko calls, one mint); the `/link` round-trip
+has never run (code must be issued for the real tenant, then the founder
+sends `/link <code>` in a private chat); D1 is OPEN — one `/start`
+produced TWO replies with contradictory comparison wording (live, 5 Dec);
+D6 is OPEN — `/link` and `/unlink` are not in the BotFather command menu
+(menu is start, help, investigate, compare, evidence). `TAILPROOF_LINK_SECRET`
+is set on both the Worker and API services (6 Dec ~02:11 WAT). Full detail:
+`docs/TELEGRAM_DEPLOYMENT.md`.
 
 ## Evidence and classifications
 
@@ -155,29 +197,60 @@ backend.telegram.worker`).
 
 ## Verification status
 
-- **Backend suite (6 Dec 2026, merged `main` `cb4964c`):** standard run (live files excluded) 1,515 passed,
-  13 skipped, 1 warning, 0 failures; live-Postgres run (scratch
-  database, local PostgreSQL 16) 1,527 passed, 1 skipped, 1 warning,
+- **Backend suite (6 Dec 2026, merged `main` `8554a5b`):** standard run (live files excluded) 1,659 passed,
+  15 skipped, 0 failures; live-Postgres run (scratch
+  database, local PostgreSQL 16) 1,673 passed, 1 skipped,
   0 failures. Zero live CoinGecko calls in either run — the two
   live files `tests/integration/test_route_c_live.py` and
   `test_route_c_accuracy_live.py` are always excluded from routine runs.
   The known pre-existing flaky websocket-proxy test is intermittent and
   passes on re-run. Frontend: `tsc` / `eslint` / `next build` clean on the
-  merged branch (verified in the frontend audit, 5 Dec 2026, including the
-  360px fix re-verification); no frontend test suite.
-- **Live verification (4 Dec 2026):** OHLCV steps 0 and 5 pass; ABR and
-  GROKTIMUS investigations completed end to end on the deployed app; breaker
-  verified live; Groq-through-app verified live; restart persistence verified
-  (all records survive an API restart).
+  proper-frontend branch (verified in the integration closure, 6 Dec 2026,
+  14/14 pages, all 14 routes 200 via dev server); no frontend test suite.
+  The deployed app serves `main` `8554a5b` with the OLD frontend — the
+  proper frontend (`feat/proper-frontend`, `979eafa`) is unmerged,
+  undeployed and unpushed.
+- **Live verification (6 Dec 2026, acceptance run 3, deployed SHA
+  `9653283`):** a fresh end-to-end investigation ran on the deployed
+  app — ABR, boundary liquidity **$3,802,282.52 EXACT**, completed in
+  7.5 s on 16 live CoinGecko calls, on the correct mint
+  `R9Gr9oUoJYPSoudnAgWDQX1HY3Cbv3LQujToNE6pump`; full 9-section
+  report, 2 VERIFIED / 1 OBSERVED / 1 UNKNOWN / 0 INFERRED. The
+  deployed app has since moved to `8554a5b` (tests-only delta from
+  `22c1b44`, so the investigation surface is unchanged). The Groq
+  follow-up path was re-proven live the same day (provider `groq`,
+  fallback `false`, 1 real retrieval tool call, 4.13 s, zero new
+  CoinGecko calls, quoting the exact figure
+  $3,802,282.516205977). Earlier live runs (4 Dec 2026): ABR and
+  GROKTIMUS investigations completed end to end on the deployed app;
+  breaker verified live; Groq-through-app verified live; restart
+  persistence verified (all records survive an API restart).
 - **Not yet verified:** live persistence failure-injection (code-verified
-  only). The CoinGecko identity-artifact gap is CLOSED: WS3 (merged
+  only); a real investigation through the proper frontend build
+  (never run — needs a fresh founder authorisation, ~16 CoinGecko
+  calls, once the frontend is merged and deployed); the D-A6 live
+  re-proof ("What about BONK" guard — zero CoinGecko calls, dispatch
+  only); a replan/continuation for a closable gap (never demonstrated);
+  LLMPlanner producing a valid plan live (wired to Groq in production,
+  never observed). The CoinGecko identity-artifact gap is CLOSED: WS3 (merged
   5 Dec 2026, `596040c`) stores the CoinGecko token→pools response as an
   evidence artifact, so the identity finding now carries evidence refs.
+  Known open items: D-INT-2 (slow/variable assistant turns, 2 s–180 s+;
+  needs async/polling), D-INT-3 (deterministic fallback dumps the generic
+  report for out-of-scope questions), D-INT-4 (live Groq turn records
+  `tool_calls: []` while citing tool facts), M-01 ("Explain the
+  differences" answers from slot A only — needs a founder product
+  decision), M-10 residual (backend creates a session on a bare
+  availability probe). The monitor worker is **NOT deployed** anywhere
+  (live `/health` 6 Dec ~15:00 WAT: `worker.status: "unknown"`,
+  `tick_count: 0`); the Telegram worker IS deployed as a separate
+  Railway service, but live `/investigate` has never run and the
+  `/link` round-trip has never run (see "Telegram" below).
 
 ## What was built from 1 Dec onwards
 
-The repository was created 2 Dec 2026 (first commit `32eb61e`); 262 commits
-to 6 Dec 2026 (HEAD `cb4964c`). Research predating 1 Dec 2026 lives frozen in `research/`
+The repository was created 2 Dec 2026 (first commit `32eb61e`); 289 commits
+to 6 Dec 2026 (HEAD `8554a5b`). Research predating 1 Dec 2026 lives frozen in `research/`
 (imported with provenance in `research/PROVENANCE.md`) — it is not December
 product work.
 
@@ -222,40 +295,91 @@ product work.
   through durable tasks, WS3 classification surfaced on web/Telegram/
   public API, authenticated tenant-isolated public API + MCP with the
   surface disabled by default, Telegram /monitor, /watch, /alerts;
-  G56–G60 passing, G55 explicitly PARTIAL — the shared monitoring
-  worker and unified web/Telegram identity are outstanding follow-ups;
-  suite green, 1,427 passed, 1,439 with the live-Postgres flag);
+  G56–G60 passing; suite green, 1,427 passed, 1,439 with the
+  live-Postgres flag). G55 (shared monitoring worker + unified
+  web/Telegram identity) merged 6 Dec 2026 (`8d8085a`, parents
+  `75509dd` + `9be20c3`) and deployed — see "6 Dec 2026" below; the
+  "G55 explicitly PARTIAL" wording in earlier revisions of this file
+  is superseded.
   WS7 gaps 46 (degraded-mode investigations on Solana evidence when
   CoinGecko is blocked), 52 (per-request CoinGecko accounting) and 65
   (deployment version on `/health`) merged, all PASS (merges `b64236d`,
   `48470ac`, `494fe03`); frontend audit fixes merged (360px
   mobile-overflow fix, task-detail crash fix; merge `4b56f73`).
   Suite on merged `main`: 1,515 passed standard, 1,527 with the
-  live-Postgres flag.
+  live-Postgres flag (at `cb4964c`; 1,659 / 1,673 at `8554a5b` — see
+  "Verification status").
+
+- **6 Dec 2026:** G55 merged (`8d8085a`) and deployed — one shared
+  monitoring worker (`python -m backend.monitor_worker`, G55-A) and
+  unified web/Telegram identity over Auth0 (G55-B); OIDC trailing-slash
+  issuer fix (F4) merged; O2 live re-run PASSED (browser login,
+  callback fail-closed, `/api/auth/me` anonymous). Full web login is
+  still BLOCKED (F3 — no OIDC client secret on the deployed backend;
+  founder-held). AI-layer Stage 2 + autonomous-agent gaps G1–G6 merged
+  (`316ed92`); WS7 worker/scheduler health reporting merged
+  (`165908a`); D-A4 mint-less-follow-up fix merged (`9653283`);
+  A–M acceptance defects D-A1/D-A3 merged (`55254be`); D-A6 "What about
+  X" guard merged (`a59559d`); Groq 413 prompt-budget fix merged
+  (`22c1b44`); live-test-subset-isolation cleanup merge (`8554a5b`).
+  Acceptance run 3 (6 Dec ~09:31 WAT) proved the autonomous loop end
+  to end on the deployed app (see "Live verification" above); the Groq
+  follow-up path was re-proven live the same day. Frontend integration
+  closure (6 Dec ~13:31 WAT): the proper frontend
+  (`feat/proper-frontend`, `979eafa`) correctly consumes the proof
+  backend for every exercisable capability — 13 of 14 mismatches fixed
+  and independently verified, proxy-timeout defect D-INT-1 fixed and
+  proven in production mode — but the branch is NOT merged, NOT
+  deployed, NOT pushed, and acceptance is NOT YET granted (live-browser
+  check, M-01 product decision, F3, gated tasks/subscriptions lifecycle,
+  D-INT-2/3/4, M-13 docs, and a real investigation through the frontend
+  build are all still outstanding).
 
 ## In progress — not yet shipped
 
 The following work is not in the deployed app and is not described
 as shipped anywhere above.
 
-- **G55 — shared monitoring worker + unified identity (PARTIAL):**
-  implemented and independently verified on branch
-  `feat/g55-unification` (now `9be20c3`, after the F4 OIDC trailing-slash
-  fix merged into the branch), NOT merged to `main`. The shared
-  monitoring worker (G55-A) and unified web/Telegram identity (G55-B)
-  are outstanding follow-ups; the live Auth0 check is still owed — the
-  founder created the Auth0 tenant (`tailproof.eu.auth0.com`, EU),
-  application `Tailproof` and API `Tailproof API` on 5 Dec 2026 and
-  completed the connector OAuth the same day (the tenant user exists and
-  is verified); the live check then found defect F4 (Auth0's discovery
-  issuer carries a trailing slash), now fixed and merged into the G55
-  branch, and the O2 re-run (browser login, callback, `/api/auth/me`)
-  is still owed.
+- **G55 — shared monitoring worker + unified identity: MERGED and
+  DEPLOYED (`8d8085a`, 6 Dec 2026).** The shared monitoring worker
+  (G55-A, `python -m backend.monitor_worker`) and unified web/Telegram
+  identity (G55-B, Auth0 tenant `tailproof.eu.auth0.com`, EU) are on
+  `main` and deployed. The O2 live re-run PASSED 6 Dec ~01:10 WAT
+  (browser login, callback fail-closed, `/api/auth/me` anonymous).
+  What is still outstanding: the monitor worker process itself is
+  **NOT deployed anywhere** (live `/health` 6 Dec ~15:00 WAT:
+  `worker.status: "unknown"`, `tick_count: 0`) — the code is deployed
+  with the API, but no worker service runs the loop; full web login is
+  BLOCKED (F3 — no OIDC client secret on the deployed backend); the
+  `/link` round-trip has never run (O3).
 - **WS7 evaluation and production verification:** gaps 46, 52 and 65 are
   merged and PASS (see "What was built"). The public API
   and MCP stay closed until the authentication mechanism, tenant
   boundaries and authorisation tests are implemented and verified
-  (founder decision 6, 4 Dec 2026).
+  (founder decision 6, 4 Dec 2026). The public surface is disabled by
+  default (`public_api_enabled: false`, `keys_configured: 0` on the
+  deployed app) — tasks/subscriptions lifecycle cannot be proven live
+  until enabling it is decided (founder/deployment decision).
+- **Proper frontend (`feat/proper-frontend`, `979eafa`):** implemented
+  and independently verified in code/dev-server, NOT merged, NOT
+  deployed, NOT pushed. The deployed app serves the OLD frontend.
+  Merge + deploy need separate founder approval; a real investigation
+  through the frontend build has never run (needs a fresh founder
+  authorisation, ~16 CoinGecko calls).
+- **Open backend items (implementable now, no founder decision):**
+  D-INT-3 (fallback generic dump for out-of-scope questions), D-INT-4
+  (`tool_calls: []` recording gap), D-V-1/D-V-2, D-WS5V-1/D-WS5V-2,
+  M-10 residual (session created on a bare probe), the step-B
+  mistargeted call, and populating `solana_mint` / `solana_pools` in
+  the report record. **Open, needs a founder decision:** M-01
+  ("Explain the differences" — backend seam or stop claiming two-report
+  answers), D-INT-2 (async/polling architecture for slow assistant
+  turns — design + build), public-API enablement, monitor-worker
+  deployment, F3 client secret. **Open, needs a founder action:**
+  Telegram D1 (double-reply on `/start`) and D6 (`/link`, `/unlink`
+  missing from the BotFather menu), live `/investigate` (~16 calls),
+  the `/link` round-trip, deliberate step-M provider-failure induction,
+  the demo video (after acceptance).
 
 ## Quick start
 
@@ -322,7 +446,10 @@ still outstanding; it needs a fresh authorised `/health` hit.
 
 Demo video (≤3 minutes, YouTube / Loom / X, viewable by anyone with the
 link) — not yet recorded; the link will be added once the video is
-recorded. Submission closes 15 Dec 2026, 23:59 UTC. Screenshots (2–4) are
+recorded. Working deadline 15 Dec 2026 — **the official date has not
+been re-verified** (a "15 Dec vs 18 Dec" discrepancy is flagged in the
+remaining-work register; treat 15 Dec as the working deadline, not a
+confirmed close). Screenshots (2–4) are
 deferred until the product is finished, per founder decision.
 
 ## Layout
