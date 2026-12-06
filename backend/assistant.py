@@ -163,7 +163,9 @@ _SYSTEM_PROMPT = (
     "is safe, and do not present a non-EXACT measurement as exact. "
     "No signal is validated: never present volume, liquidity, or "
     "trading activity as proof of anything unusual, coordinated, or "
-    "risky on its own. When a question asks about pools — which "
+    "risky on its own. A task id is not an investigation id: "
+    "retrieval tools need an investigation id, never a task id. "
+    "When a question asks about pools — which "
     "were measured, which were only identified, or the full pool "
     "list — enumerate EVERY pool in the investigation record by "
     "address, with its measured/identified status and reason. "
@@ -1007,7 +1009,20 @@ def _pool_list_appendix(record: dict) -> str:
 
 
 
-def _make_tool_executor(tools, session, tool_calls_executed, results=None):
+_RETRIEVAL_ID_ARGS = {
+    "get_market_overview": ("investigation_id",),
+    "get_liquidity_observations": ("investigation_id",),
+    "get_evidence": ("investigation_id",),
+    "get_risk_findings": ("investigation_id",),
+    "analyse_volume_liquidity_relationship": ("investigation_id",),
+    "await_investigation": ("investigation_id",),
+    "compare_tokens": ("investigation_a_id", "investigation_b_id"),
+}
+
+
+def _make_tool_executor(
+    store, tools, session, tool_calls_executed, results=None
+):
     """Build the execute_tool callable shared by both paths.
 
     Unknown tools and tool exceptions become ``{"error": ...}``
@@ -1019,12 +1034,40 @@ def _make_tool_executor(tools, session, tool_calls_executed, results=None):
     investigation (the D7 rule: a None -> new-id rebind mid-turn
     is NOT a history clear — there was no prior context to
     pollute).
+
+    Step-B mistargeted retrieval (master closure B6): before
+    executing any retrieval tool, the ``investigation_id``
+    argument(s) are validated against the store. A call addressed
+    to a task id (or an unknown id) is refused here — the tool
+    function is never invoked and the call is NOT recorded in
+    ``tool_calls_executed``. The refusal error is still recorded
+    in ``results`` (when given) and returned, so the LLM loop
+    feeds the correction back and the deterministic path records
+    the gap instead of silently skipping the plan step.
     """
 
     def execute_tool(call) -> dict:
         tool = tools.get(call.name)
         if tool is None:
             return {"error": f"unknown tool: {call.name}"}
+        id_args = _RETRIEVAL_ID_ARGS.get(call.name)
+        if id_args and store is not None:
+            from backend.tools import validate_investigation_id
+
+            for arg in id_args:
+                _record, error = validate_investigation_id(
+                    store, (call.arguments or {}).get(arg)
+                )
+                if error is not None:
+                    if results is not None:
+                        results.append(
+                            {
+                                "tool": call.name,
+                                "arguments": call.arguments,
+                                "result": error,
+                            }
+                        )
+                    return error
         try:
             result = tool(call.arguments)
         except Exception as exc:
@@ -1235,7 +1278,8 @@ def _investigate_deterministically(
             },
         )
     execute_tool = _make_tool_executor(
-        tools, session, tool_calls_executed, results=tool_results
+        store, tools, session, tool_calls_executed,
+        results=tool_results,
     )
     for step in plan.steps:
         execute_tool(
@@ -1775,7 +1819,8 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
         ]
 
         execute_tool = _make_tool_executor(
-            tools, session, tool_calls_executed, results=tool_results
+            store, tools, session, tool_calls_executed,
+            results=tool_results,
         )
 
         from tailproof.ai.tools import complete_with_tools

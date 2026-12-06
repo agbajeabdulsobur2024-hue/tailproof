@@ -256,6 +256,26 @@ def _plan_gap_assessment(
         )
     )
     gap_topics = [gap.topic for gap in plan.gaps]
+    # D-V-2 scope (master closure B2 repair, 6 Dec 2026): the
+    # "comparison-single" gap is deliberately NOT consulted
+    # here. The verification records that case as passing via
+    # the pre-existing §2 new-mint routing — and §2's own rule
+    # (route_assistant_turn §2) says a comparison naming a
+    # second token about an investigation already in context
+    # is a follow-up, not an objective: it falls through to the
+    # report-grounded path, where the LLM path offers
+    # investigate_token for the second token and the
+    # deterministic path answers from the single report
+    # (guarded by test_assistant.py: the LLM comparison keeps
+    # its evidence refs, the no-provider comparison quotes the
+    # one report, and a different mint stays investigable).
+    # Every comparison-single case that reaches §3/§4 has
+    # already passed §2, so it is exactly a fall-through case;
+    # routing it to a task here would hijack those answers.
+    # The distinct check therefore covers no-investigation and
+    # report-pending — the gaps the verification names as
+    # otherwise answered from the stored report as an unknown.
+    gap_topics = [t for t in gap_topics if t != "comparison-single"]
     investigate_mint = next(
         (
             step.arguments.get("mint")
