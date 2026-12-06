@@ -460,6 +460,9 @@ class Store(Protocol):
     def get_monitor_event_by_dedup_key(
         self, dedup_key: str,
     ) -> dict | None: ...
+    def get_last_notified_at(
+        self, subscription_id: str, event_type: str,
+    ) -> str | None: ...
     def list_monitor_events(
         self, subscription_id: str | None, limit: int = 20,
     ) -> list[dict]: ...
@@ -1156,6 +1159,22 @@ class MemoryStore:
         record = dict(record)
         record["updated_at"] = _now_iso()
         with self._lock:
+            # D-WS5V-2: dedup is enforced at the save, under the
+            # store lock — not only by the caller's lookup. A
+            # second row with the same dedup_key but a different
+            # event_id is the same underlying change detected
+            # twice (E39); the save returns the FIRST row
+            # unchanged instead of creating a duplicate. Re-saving
+            # the SAME event_id (status updates) always applies.
+            dedup_key = record.get("dedup_key")
+            if dedup_key:
+                for existing in self._monitor_events.values():
+                    if (
+                        existing.get("dedup_key") == dedup_key
+                        and existing.get("event_id")
+                        != record["event_id"]
+                    ):
+                        return dict(existing)
             self._monitor_events[record["event_id"]] = record
             return dict(record)
 
@@ -1172,6 +1191,27 @@ class MemoryStore:
                 if record.get("dedup_key") == dedup_key:
                     return dict(record)
             return None
+
+    def get_last_notified_at(
+        self, subscription_id: str, event_type: str,
+    ) -> str | None:
+        """D-WS5V-1: most recent notification time for
+        (subscription, event type), answered from the whole event
+        set — never from a newest-N page. The in-memory scan is
+        over the subscription's own rows only; the Postgres
+        implementation filters server-side (see below).
+        """
+        with self._lock:
+            latest: str | None = None
+            for record in self._monitor_events.values():
+                if record.get("subscription_id") != subscription_id:
+                    continue
+                if record.get("event_type") != event_type:
+                    continue
+                notified_at = record.get("notified_at")
+                if notified_at and (latest is None or notified_at > latest):
+                    latest = notified_at
+            return latest
 
     def list_monitor_events(
         self, subscription_id: str | None, limit: int = 20,
@@ -1330,9 +1370,32 @@ class MemoryStore:
 # more: subscriptions, observations, events and notifications.
 # The comment lives here, not inside the SQL:
 # the schema test splits _SCHEMA on ";" and expects every
-# statement to be one CREATE TABLE. Existing tables are
+# statement to be one CREATE TABLE, plus the two D-WS5V-2
+# migration statements below. Existing tables are
 # untouched: WS5 extends the schema, it does not migrate or
 # rewrite records.
+#
+# D-WS5V-2 migration (6 Dec 2026, master closure B4): the
+# dedup race (lookup-then-save in backend/monitor_service.py)
+# is closed at the database by a UNIQUE index on the monitor
+# event dedup_key. This repo has no migration runner — schema
+# initialisation IS the migration mechanism — so the migration
+# runs here, inside _ensure_schema, on every fresh store:
+#   1. de-duplicate any rows a pre-fix deployment already
+#      wrote (same dedup_key twice): keep the earliest
+#      (created_at, id), delete the rest. Rows with no
+#      dedup_key are untouched (the index below is partial).
+#   2. CREATE UNIQUE INDEX IF NOT EXISTS on the
+#      (data->>'dedup_key') expression, partial to non-NULL
+#      keys. IF NOT EXISTS makes the migration idempotent and
+#      safe to re-run on every startup; a database that already
+#      has the index (or no duplicates) changes nothing.
+# Rollback: DROP INDEX IF EXISTS
+# tailproof_monitor_events_dedup_key_uidx (see
+# scripts/migrations/001_monitor_events_dedup_key_down.sql) —
+# dropping the index restores lookup-then-save behaviour (the
+# race returns) but deletes no rows; re-running the forward
+# migration re-creates it.
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS tailproof_investigations (
@@ -1427,7 +1490,27 @@ CREATE TABLE IF NOT EXISTS tailproof_worker_heartbeats (
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL
 );
+DELETE FROM tailproof_monitor_events a USING tailproof_monitor_events b
+WHERE a.data->>'dedup_key' IS NOT NULL
+AND a.data->>'dedup_key' = b.data->>'dedup_key'
+AND (a.created_at, a.id) > (b.created_at, b.id);
+CREATE UNIQUE INDEX IF NOT EXISTS tailproof_monitor_events_dedup_key_uidx
+ON tailproof_monitor_events ((data->>'dedup_key'))
+WHERE data->>'dedup_key' IS NOT NULL;
 """
+
+
+def _is_unique_violation(exc: Exception) -> bool:
+    """True when ``exc`` is a Postgres unique-violation (SQLSTATE
+    23505). psycopg raises ``errors.UniqueViolation`` with
+    ``pgcode == "23505"``; the class-name check keeps the test
+    doubles (which raise a stand-in with the same name/pgcode)
+    working without importing psycopg here.
+    """
+    return (
+        getattr(exc, "pgcode", None) == "23505"
+        or exc.__class__.__name__ == "UniqueViolation"
+    )
 
 
 class PostgresStore:
@@ -2568,9 +2651,60 @@ class PostgresStore:
         return [self._decode(row[0]) for row in rows]
 
     def save_monitor_event(self, record: dict) -> dict:
-        return self._upsert(
-            "tailproof_monitor_events", record["event_id"], record
-        )
+        """Dedup-aware event save (D-WS5V-2).
+
+        Same upsert-on-id as :meth:`_upsert`, but a row whose
+        dedup_key already belongs to a DIFFERENT event_id is
+        refused by the database UNIQUE index (see _SCHEMA) and
+        the FIRST row is returned unchanged instead — the
+        second save loses the race, it does not create a
+        duplicate and does not overwrite the winner. Re-saving
+        the SAME event_id (status updates) always applies. The
+        insert runs behind a SAVEPOINT so the unique violation
+        does not poison the connection: on violation the save
+        rolls back to the savepoint, reads the existing row by
+        dedup_key and returns it. Any other error propagates.
+        """
+        record = dict(record)
+        record["updated_at"] = _now_iso()
+        record.setdefault("created_at", record["updated_at"])
+        payload = json.dumps(record)
+        dedup_key = record.get("dedup_key")
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute("SAVEPOINT monitor_event_save")
+                try:
+                    cur.execute(
+                        "INSERT INTO tailproof_monitor_events"
+                        " (id, data, created_at, updated_at)"
+                        " VALUES (%s, %s::jsonb, %s, %s)"
+                        " ON CONFLICT (id) DO UPDATE SET"
+                        " data = EXCLUDED.data,"
+                        " updated_at = EXCLUDED.updated_at",
+                        (record["event_id"], payload,
+                         record["created_at"], record["updated_at"]),
+                    )
+                except Exception as exc:
+                    if not _is_unique_violation(exc):
+                        raise
+                    cur.execute("ROLLBACK TO SAVEPOINT monitor_event_save")
+                    cur.execute(
+                        "SELECT data FROM tailproof_monitor_events"
+                        " WHERE data->>'dedup_key' = %s LIMIT 1",
+                        (dedup_key,),
+                    )
+                    row = cur.fetchone()
+                    conn.commit()
+                    if row is not None:
+                        return self._decode(row[0])
+                    raise
+                cur.execute("RELEASE SAVEPOINT monitor_event_save")
+            conn.commit()
+        finally:
+            conn.close()
+        return record
 
     def get_monitor_event(self, event_id: str) -> dict | None:
         conn = self._connect()
@@ -2603,6 +2737,34 @@ class PostgresStore:
         finally:
             conn.close()
         return self._decode(row[0]) if row else None
+
+    def get_last_notified_at(
+        self, subscription_id: str, event_type: str,
+    ) -> str | None:
+        """D-WS5V-1: most recent notification time for
+        (subscription, event type), filtered server-side — the
+        cooldown check never pages through newest-N events.
+        ``notified_at`` is an ISO UTC string, so ordering by it
+        orders by time. None when no notification of this type
+        was ever sent for the subscription.
+        """
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data->>'notified_at'"
+                    " FROM tailproof_monitor_events"
+                    " WHERE data->>'subscription_id' = %s"
+                    " AND data->>'event_type' = %s"
+                    " AND data->>'notified_at' IS NOT NULL"
+                    " ORDER BY data->>'notified_at' DESC LIMIT 1",
+                    (subscription_id, event_type),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return row[0] if row else None
 
     def list_monitor_events(
         self, subscription_id: str | None, limit: int = 20,

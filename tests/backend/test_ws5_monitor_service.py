@@ -815,3 +815,154 @@ def test_telegram_notifier_uses_the_existing_send_alert_seam():
     failing = TelegramNotifier(_FailingBot())
     results = failing.deliver(sub, event, alert)
     assert results[0]["delivered"] is False
+
+# -- D-WS5V-1: cooldown scan beyond the newest 100 events --------------
+#
+# The old _last_notified_at listed the newest 100 events and
+# filtered in Python: a notification older than the 100 newest
+# events of other types was missed and the type re-notified
+# inside its cooldown. The check now asks the store for the
+# last notification of (subscription, type) directly.
+
+
+def _seed_decoy_events(store, subscription_id, *, count=105):
+    """Newer events of OTHER types, pushing an older notified
+    event outside the newest-100 page."""
+    import uuid
+
+    for i in range(count):
+        store.save_monitor_event({
+            "event_id": uuid.uuid4().hex,
+            "subscription_id": subscription_id,
+            "owner": OWNER,
+            "mint": MINT,
+            "event_type": "new_pool",
+            "scope": f"pool-{i}",
+            "dedup_key": f"sub-1:new_pool:pool-{i}:v1:x",
+            "detected_at": "2026-12-05T01:01:00Z",
+            "status": "detected",
+        })
+
+
+def test_cooldown_scan_finds_notification_beyond_newest_100_dws5v1():
+    service, sub, _, events = _event_flow()
+    assert len(events) == 1
+    assert events[0]["notified_at"] == "2026-12-05T01:00:00Z"
+    _seed_decoy_events(service.store, sub["subscription_id"])
+    # 106 events now; the notified liquidity event is outside
+    # the newest 100. The targeted query must still find it.
+    assert len(
+        service.store.list_monitor_events(
+            sub["subscription_id"], limit=10000,
+        )
+    ) == 106
+    assert service._last_notified_at(
+        sub["subscription_id"], "liquidity_change",
+    ) == "2026-12-05T01:00:00Z"
+    assert service._last_notified_at(
+        sub["subscription_id"], "new_pool",
+    ) is None
+
+
+def test_cooldown_still_suppresses_beyond_newest_100_dws5v1():
+    service, sub, _, events = _event_flow()
+    _seed_decoy_events(service.store, sub["subscription_id"])
+    # A further move (different delta, so a new event) inside
+    # the one-hour cooldown of the 01:00 notification — with
+    # 105 newer events of other types in between.
+    service.collector = FakeCollector([
+        _collected(_report(liquidity="100"),
+                   observed_at="2026-12-05T01:30:00Z"),
+    ])
+    service._now_fn = lambda: "2026-12-05T01:30:00Z"
+    service.tasks._now_fn = lambda: "2026-12-05T01:30:00Z"
+    _make_due(service, sub["subscription_id"], "2026-12-05T01:30:00Z")
+    service.run_due()
+    outcome = service.run_next_observation("worker-1")
+    assert outcome["events_detected"] == 1
+    all_events = service.list_events(sub["subscription_id"])
+    second = next(
+        e for e in all_events if e["event_id"] != events[0]["event_id"]
+        and e["event_type"] == "liquidity_change"
+    )
+    assert second["status"] == "cooldown_suppressed"
+    assert second["follow_up_task_id"] is None
+    assert len(service.list_notifications(sub["subscription_id"])) == 1
+
+
+# -- D-WS5V-2: dedup race ----------------------------------------------
+#
+# Two concurrent deliveries of the same change (same dedup_key,
+# different event_ids) must store ONE event, run ONE follow-up
+# task and send ONE notification. The store enforces it (UNIQUE
+# index on Postgres, lock + dedup-aware save in memory); the
+# service reports the loser as a duplicate.
+
+
+def test_concurrent_duplicate_deliveries_create_one_task_dws5v2():
+    import threading
+
+    from backend.monitoring import detect_events
+
+    store = MemoryStore()
+    clock = Clock()
+    tasks = TaskService(store, now_fn=clock)
+    collector = FakeCollector([
+        _collected(_full_report()),
+    ])
+    service = MonitorService(
+        store, tasks, collector=collector, runtime=None,
+        notifier=FakeNotifier(), now_fn=clock,
+    )
+    sub = service.create_subscription(OWNER, MINT, conditions=CONDITIONS)
+    baseline = service.store.get_monitor_observation(
+        sub["baseline_observation_id"]
+    )
+    current = _observation(
+        _report(liquidity="200"),
+        subscription_id=sub["subscription_id"],
+        observed_at="2026-12-05T01:00:00Z",
+    )
+    found, _ = detect_events(
+        sub, baseline, current, detected_at="2026-12-05T01:00:00Z",
+    )
+    assert len(found) == 1
+    event = found[0]
+    barrier = threading.Barrier(2)
+    outcomes: list[dict] = []
+
+    def _deliver(suffix):
+        import copy
+
+        mine = copy.deepcopy(event)
+        mine["event_id"] = f"{event['event_id']}-{suffix}"
+        barrier.wait(timeout=10)
+        outcomes.append(
+            service._handle_event(sub, current, mine, "worker-1")
+        )
+
+    threads = [
+        threading.Thread(target=_deliver, args=(suffix,))
+        for suffix in ("a", "b")
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+    assert not any(thread.is_alive() for thread in threads)
+    assert sorted(o["outcome"] for o in outcomes) == [
+        "awaiting_investigation", "duplicate",
+    ]
+    stored = [
+        e for e in service.list_events(sub["subscription_id"])
+        if e["dedup_key"] == event["dedup_key"]
+    ]
+    assert len(stored) == 1
+    follow_ups = [
+        t for t in store.list_tasks(limit=100)
+        if (t.get("subject") or {}).get("kind")
+        == "monitor_event_investigation"
+    ]
+    assert len(follow_ups) == 1
+    assert follow_ups[0]["task_id"] == stored[0]["follow_up_task_id"]
+    assert len(service.list_notifications(sub["subscription_id"])) == 0
