@@ -187,7 +187,8 @@ class TaskService:
             limit=limit, state=state, owner=owner,
         )
 
-    def resume_task(self, task_id: str, worker_id: str) -> dict:
+    def resume_task(self, task_id: str, worker_id: str, *,
+                    subject: dict | None = None) -> dict:
         """Resume a needs-input task from its checkpoint (WS6
         §13.1 continue/resume).
 
@@ -199,11 +200,16 @@ class TaskService:
         ``waiting_for_schedule`` / ``waiting_for_event`` resume
         when their schedule/event fires (WS1/WS5 semantics), and
         queued tasks are already due. The caller still has to
-        claim and run it — this only re-queues. Supplying the
-        missing input itself is not a WS1 operation: a
-        needs-input task that resumes without new information
-        parks again with the same reason, and the caller is told
-        so by the task's result.
+        claim and run it — this only re-queues.
+
+        ``subject`` (D-A1): the missing input, supplied with
+        the resume — e.g. the mint the task parked for. It is
+        applied to the task's stored subject in the same
+        transition, so the runtime's next run re-interprets the
+        objective from it and the missing mint resolves instead
+        of parking again. A needs-input task that resumes
+        without new information parks again with the same
+        reason, and the caller is told so by the task's result.
         """
         task = self.get_task(task_id)
         if task["state"] != "needs_user_input":
@@ -211,7 +217,12 @@ class TaskService:
                 f"cannot resume a {task['state']} task; only "
                 "needs_user_input tasks resume via continue"
             )
-        moved = self.transition(task_id, "planning")
+        if subject is not None:
+            moved = self.transition(
+                task_id, "planning", subject=dict(subject),
+            )
+        else:
+            moved = self.transition(task_id, "planning")
         # The parked run finished its delivery ("done"), and
         # enqueue_task is idempotent — it never touches an
         # existing row — so a plain re-enqueue would leave the

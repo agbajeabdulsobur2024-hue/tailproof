@@ -39,6 +39,12 @@ const nextConfig: NextConfig = {
       // Backend health lives at /health; expose it same-origin so the
       // UI can show live CoinGecko usage without a direct backend call.
       { source: "/api/health", destination: `${API_INTERNAL_URL}/health` },
+      // LLM provider health (D-A3): GET /api/llm/health was the one
+      // /api/* route without a rewrite, so the web app 404'd on it.
+      {
+        source: "/api/llm/health",
+        destination: `${API_INTERNAL_URL}/api/llm/health`,
+      },
       {
         source: "/api/investigate",
         destination: `${API_INTERNAL_URL}/api/investigate`,

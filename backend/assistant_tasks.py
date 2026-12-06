@@ -363,7 +363,43 @@ def route_assistant_turn(
             and state == "needs_user_input"
             and current_task_mint is None
         ):
-            pass  # the missing mint arrived: fresh task below
+            # D-A1: the missing mint arrived. When the turn
+            # supplies the mint for this parked investigation —
+            # the mint matches the token the session is already
+            # about, or the turn is not asking for a new
+            # investigation — resume the ORIGINAL task with the
+            # mint attached. The runtime re-interprets from the
+            # updated subject on its next run, so the mint
+            # resolves and the investigation proceeds; no fresh
+            # task is created and the parked task does not stay
+            # parked. When the turn asks to investigate a
+            # different token it is a new objective: fall through
+            # to section 2, which creates a fresh task.
+            if task_service is not None and (
+                effective_mint == current_investigation_mint
+                or not (has_investigation_verb or fresh_run)
+            ):
+                resumed = task_service.resume_task(
+                    current_task["task_id"],
+                    f"assistant-{current_task['task_id'][:8]}",
+                    subject={
+                        "kind": "token_investigation",
+                        "mint": effective_mint,
+                    },
+                )
+                session["current_mint"] = effective_mint
+                if run_task is not None:
+                    run_task(current_task["task_id"])
+                reply = (
+                    f"Got it — the mint is {effective_mint}. I've "
+                    f"resumed the investigation task "
+                    f"(task {current_task['task_id']}) with it and "
+                    "it will run now. Ask me for progress any time."
+                )
+                return _task_turn(
+                    store, session, message, resumed, reply,
+                )
+            # New objective naming a mint: fresh task below.
         elif state == "needs_user_input":
             result = current_task.get("result") or {}
             reason = result.get("termination_reason") or (
@@ -440,11 +476,21 @@ def route_assistant_turn(
         # answer it, so the task service alone suffices.
         wants_new_task = task_service is not None
     if wants_new_task:
+        # D-A1: the mint the web UI supplies as a separate field
+        # (or extracted from the message) is the task's subject.
+        # Without it the runtime cannot resolve the subject and
+        # parks the task at needs_user_input even though the user
+        # supplied the mint. The G2 subject parameter exists for
+        # exactly this case.
         task = submit_objective(
             task_service,
             message,
             _session_owner(session),
             source="assistant",
+            subject=(
+                {"kind": "token_investigation", "mint": effective_mint}
+                if effective_mint else None
+            ),
         )
         session["current_task_id"] = task["task_id"]
         if effective_mint:
