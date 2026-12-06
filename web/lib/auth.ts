@@ -1,12 +1,15 @@
 /**
  * Auth plumbing for the Tailproof web app (6 Dec 2026).
  *
- * Sign-in is OIDC (Auth0) on the backend, but it is NOT configured
- * on the deployed backend today: GET /api/auth/login returns 503
- * "OIDC login is not configured on this deployment" (verified live
- * 6 Dec ~11:30 WAT). So nothing here links a visitor straight at
- * the login endpoint — checkLoginAvailable() is the gate, and the
- * /signin page shows the honest state instead of a broken button.
+ * Sign-in is OIDC (Auth0) on the backend. A bare probe of
+ * GET /api/auth/login (no session id) answers 200 with
+ * {"data": {"available": true, "session_id": null}} and creates
+ * no session (B5, 6 Dec 2026); a probe with a stored session id
+ * answers 302 to the identity provider; an unconfigured
+ * deployment answers 503. So nothing here links a visitor
+ * straight at the login endpoint — checkLoginAvailable() is the
+ * gate, and the /signin page shows the honest state instead of
+ * a broken button.
  *
  * Every call is same-origin (`/api/auth/*`), rewritten server-side
  * by Next.js to the FastAPI backend (see next.config.ts). The
@@ -67,23 +70,26 @@ export async function fetchAuthMe(sessionId?: string | null): Promise<AuthMe> {
 
 /**
  * Is sign-in actually set up on this deployment? Fetches
- * /api/auth/login with redirect: "manual" — a configured OIDC
- * login answers with a redirect to the identity provider; an
- * unconfigured one answers 503. Never throws.
+ * /api/auth/login with redirect: "manual". A probe with a stored
+ * session id answers with a redirect to the identity provider;
+ * a bare probe answers 200 with {"data": {"available": ...}}
+ * and creates no session (B5); an unconfigured deployment
+ * answers 503. Never throws.
  *
  * `checked` is false when the answer could not be established at
- * all (network failure, or an unexpected status such as the 500 a
- * sandbox rewrite produces) — the caller shows "couldn't check
- * right now" instead of claiming sign-in is or isn't set up.
+ * all (network failure, unparseable 200 body, or an unexpected
+ * status such as the 500 a sandbox rewrite produces) — the caller
+ * shows "couldn't check right now" instead of claiming sign-in
+ * is or isn't set up.
  *
  * M-10 (6 Dec 2026): pass the stored session id when one exists.
  * The backend creates a new session record when none is supplied
  * (backend/main.py: the login handler loads or creates one), so a
  * bare probe minted an orphan server session on every /signin
  * visit. Passing the id reuses the stored session instead. When
- * no session id exists yet there is nothing to reuse, and the
- * backend still creates one — that case needs a backend change,
- * not a frontend one.
+ * no session id exists yet there is nothing to reuse — since B5
+ * the backend answers the bare probe with 200 + available and
+ * creates nothing, so no orphan session is minted.
  */
 export async function checkLoginAvailable(
   sessionId?: string | null,
@@ -109,6 +115,26 @@ export async function checkLoginAvailable(
     // configured on this deployment" — a definite unavailable.
     if (res.status === 503) {
       return { available: false, checked: true };
+    }
+    // 200 is the backend's availability-only answer for a bare
+    // probe (no session id): {"data": {"available": true,
+    // "session_id": null}, ...} — B5, 6 Dec 2026. A probe with a
+    // stored session id gets the 302 above instead.
+    if (res.status === 200) {
+      try {
+        const body: unknown = await res.json();
+        const data =
+          body !== null &&
+          typeof body === "object" &&
+          "data" in body &&
+          (body as { data: unknown }).data !== null &&
+          typeof (body as { data: unknown }).data === "object"
+            ? (body as { data: Record<string, unknown> }).data
+            : null;
+        return { available: data?.available === true, checked: true };
+      } catch {
+        return { available: false, checked: false };
+      }
     }
     return { available: false, checked: false };
   } catch {
