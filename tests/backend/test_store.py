@@ -53,6 +53,11 @@ class _FakeCursor:
             ("SAVEPOINT ", "ROLLBACK TO SAVEPOINT ", "RELEASE SAVEPOINT ")
         ):
             return
+        # Integration: the schema advisory lock is a no-op in the
+        # fake (no real locking semantics to simulate).
+        if sql.startswith("SELECT pg_advisory_xact_lock"):
+            self._result = [(True,)]
+            return
         if sql.startswith("INSERT INTO tailproof_monitor_events"):
             record_id, payload = params[0], params[1]
             record = json.loads(payload)

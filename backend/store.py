@@ -1544,6 +1544,12 @@ CREATE TABLE IF NOT EXISTS tailproof_telegram_updates (
 """
 
 
+# Advisory-lock key serialising schema initialisation across
+# connections (see _ensure_schema). Any 63-bit integer works;
+# this one is arbitrary and fixed so every store agrees on it.
+_SCHEMA_ADVISORY_LOCK_KEY = 727271
+
+
 def _is_unique_violation(exc: Exception) -> bool:
     """True when ``exc`` is a Postgres unique-violation (SQLSTATE
     23505). psycopg raises ``errors.UniqueViolation`` with
@@ -1639,6 +1645,28 @@ class PostgresStore:
             if self._schema_ready:
                 return
             with conn.cursor() as cur:
+                # Serialize schema initialisation across
+                # connections (integration fix, 6 Dec 2026).
+                # _ensure_schema runs on EVERY fresh store
+                # instance, so 8 worker threads each with their
+                # own store — or two services starting at once
+                # after a deploy — used to run this DDL
+                # concurrently. With the D-WS5V-2 migration in
+                # _SCHEMA (unconditional pre-dedupe DELETE +
+                # CREATE UNIQUE INDEX), that deadlocked
+                # (DeadlockDetected on ShareLock) and collided
+                # (UniqueViolation: two sessions both seeing the
+                # index missing and both creating it) — reproduced
+                # 5/8 concurrent verify() calls failing on the
+                # integration branch. The transaction-scoped
+                # advisory lock makes one initialiser run at a
+                # time; the commit below releases it. The lock is
+                # taken on this connection, in the same transaction
+                # as the DDL.
+                cur.execute(
+                    "SELECT pg_advisory_xact_lock(%s)",
+                    (_SCHEMA_ADVISORY_LOCK_KEY,),
+                )
                 cur.execute(_SCHEMA)
             conn.commit()
             # D-WS5V-2 (workstream B, kept at integration): the
