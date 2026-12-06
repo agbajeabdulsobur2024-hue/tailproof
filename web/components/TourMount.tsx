@@ -286,6 +286,22 @@ export function TourMount() {
   const [placement, setPlacement] = useState<Placement | null>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const activeTourRef = useRef<TourName | null>(null);
+  // §7.1 fix (6 Dec 2026) — mirrors Walkthrough.tsx (commit
+  // 0c1f885): the tour must NOT automatically scroll the page on
+  // first load. The anchor effect below scrolls the stage anchor
+  // into view ONLY when this flag is set, and the flag is set ONLY
+  // by a deliberate user action that opens or advances the tour
+  // (Next / Back, or a forced replay via "Take the tour"). The
+  // once-only auto-show (the 700ms route timer below) never sets
+  // it, so the first stage opens with the page unmoved (scrollY
+  // stays 0) and the tooltip bottom-docks when its anchor is
+  // off-screen (see the positioning effect). The flag is consumed
+  // by the anchor effect, so a later automatic stage change
+  // (e.g. the missing-anchor skip) never inherits a stale
+  // "scroll" instruction — except that a skip does NOT consume
+  // it, so a deliberate advance that lands on a missing-anchor
+  // step still scrolls once it reaches the next displayable step.
+  const scrollOnStepChangeRef = useRef(false);
 
   const steps = activeTour ? TOUR_STEPS[activeTour] : EMPTY_STEPS;
   const step = steps[stepIndex] ?? null;
@@ -296,6 +312,9 @@ export function TourMount() {
       markTourSeen(tour, value);
       clearSpotlightFocus();
       activeTourRef.current = null;
+      // §7.1: never let a "scroll" instruction survive the tour
+      // ending — a later auto-show must start with it clear.
+      scrollOnStepChangeRef.current = false;
       setActiveTour(null);
       setStepIndex(0);
       setPlacement(null);
@@ -314,6 +333,12 @@ export function TourMount() {
       }
       const first = firstDisplayableStep(TOUR_STEPS[tour], 0);
       if (first === -1) return false;
+      // §7.1: `force` is set only by the explicit replay request
+      // ("Take the tour") — a deliberate user action, so the
+      // first stage scrolls into view. The once-only auto-show
+      // passes no opts, so it explicitly clears the flag and the
+      // page stays unmoved on first load.
+      scrollOnStepChangeRef.current = Boolean(opts?.force);
       activeTourRef.current = tour;
       setStepIndex(first);
       setActiveTour(tour);
@@ -372,9 +397,11 @@ export function TourMount() {
   }, [activeTour, finishTour]);
 
   // Anchor resolution for the current step: highlight the
-  // element and scroll it into view; a step whose anchor is
-  // missing is skipped (advance, or finish if it was the last
-  // displayable step). Layout effect so no paint happens with a
+  // element and scroll it into view ONLY when the step change
+  // was deliberately initiated by the user (§7.1 fix — the
+  // once-only auto-show never scrolls, so first load stays at
+  // scrollY 0); a step whose anchor is missing is skipped
+  // (advance, or finish if it was the last displayable step). Layout effect so no paint happens with a
   // stale highlight. This effect only touches the DOM — it sets
   // no state in its body (react-hooks/set-state-in-effect); the
   // skip is deferred to a timer callback, and tooltip
@@ -402,12 +429,26 @@ export function TourMount() {
     }
     if (el) {
       applySpotlightFocus(el);
-      // Spec §7.1: smooth, centred scroll BEFORE the tooltip
-      // positioning effect (declared below) computes coordinates
-      // from the anchor's rect — that effect also recomputes on
-      // scroll, so the popover tracks the anchor while the smooth
-      // scroll is in flight.
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      // §7.1 fix (6 Dec 2026) — DEVIATION from spec §7.1, founder
+      // decision governs (mirrors Walkthrough.tsx, commit
+      // 0c1f885): the scroll runs ONLY when the stage change was
+      // deliberately initiated by the user (Next / Back / replay
+      // set scrollOnStepChangeRef). The once-only auto-show on
+      // first load does NOT scroll — the page stays at scrollY 0
+      // and the tooltip bottom-docks (positioning effect handles
+      // an off-screen anchor). The focus outline is still applied
+      // on every stage, including the unscrolled first load; it
+      // is simply off-screen until the user scrolls or advances.
+      // The flag is consumed here, so a later automatic stage
+      // change never inherits a stale "scroll" instruction. The
+      // missing-anchor skip above does NOT consume it, so a
+      // deliberate advance that lands on a missing-anchor step
+      // still scrolls once it reaches the next displayable step.
+      const shouldScroll = scrollOnStepChangeRef.current;
+      scrollOnStepChangeRef.current = false;
+      if (shouldScroll) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
     }
     return () => {
       clearSpotlightFocus();
@@ -434,6 +475,19 @@ export function TourMount() {
       const left = Math.max(16, Math.min(rect.left, vw - width - 16));
       const height = tip.offsetHeight;
       const gap = 12;
+      if (rect.top > vh) {
+        // §7.1 fix (6 Dec 2026): the anchor is entirely below the
+        // viewport — the first-load case now that the tour no
+        // longer auto-scrolls. The "above" branch below would
+        // compute a top from the anchor's document position and
+        // could place the tooltip off-screen (below the viewport
+        // entirely). Bottom-dock the tooltip fully visible
+        // instead; once the user scrolls or advances (Next), the
+        // scroll listener re-measures and the tooltip tracks the
+        // anchor as before.
+        setPlacement({ key: positionKey, kind: "sheet" });
+        return;
+      }
       if (rect.bottom + gap + height <= vh - 8) {
         setPlacement({
           key: positionKey,
@@ -473,6 +527,8 @@ export function TourMount() {
     if (next === -1) {
       finishTour(activeTour, "seen");
     } else {
+      // Deliberate advance: bring the next stage into view (§7.1).
+      scrollOnStepChangeRef.current = true;
       setStepIndex(next);
     }
   };
@@ -480,6 +536,8 @@ export function TourMount() {
   const goBack = () => {
     for (let i = stepIndex - 1; i >= 0; i -= 1) {
       if (steps[i].anchors.length === 0 || resolveAnchor(steps[i])) {
+        // Deliberate step back: bring the stage into view (§7.1).
+        scrollOnStepChangeRef.current = true;
         setStepIndex(i);
         return;
       }
