@@ -41,26 +41,48 @@ function readAssistantSessionId(): string | null {
   }
 }
 
+function newBrowserSessionId(): string | null {
+  // Fresh browser, no stored session: mint the id the return
+  // trip (?auth=linked) will confirm the login through. The
+  // backend adopts it only when it is a well-formed UUID.
+  // crypto.randomUUID is a secure-context API (HTTPS +
+  // localhost); without it the button still starts a login via
+  // start=1, but the return cannot be confirmed here.
+  if (typeof window === "undefined") return null;
+  try {
+    return window.crypto?.randomUUID?.() ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function SignInContent({ authParam }: { authParam: string | null }) {
   const [state, setState] = useState<CheckState>("checking");
-  // The login URL, built on mount: the session id to pass is the
-  // stored auth session id if one exists, else the current
-  // investigation's assistant session id, else none. The id used
-  // is stored as the auth session id BEFORE any navigation, so the
-  // return trip can confirm it.
-  const [loginHref, setLoginHref] = useState("/api/auth/login");
+  // The login URL, built on mount. start=1 marks a real login
+  // start (the backend 302s to the provider); without it a bare
+  // request is the availability probe and answers 200 JSON. The
+  // session id passed is the stored auth session id if one
+  // exists, else the current investigation's assistant session
+  // id, else one minted here for this browser — so the button
+  // always starts a login, even on a fresh browser with no
+  // stored session. The id used is stored as the auth session id
+  // BEFORE any navigation, so the return trip can confirm it.
+  const [loginHref, setLoginHref] = useState("/api/auth/login?start=1");
 
   useEffect(() => {
     // Reads localStorage once on mount (an external system) to
     // build the login URL — the sanctioned effect use; the
     // set-state-in-effect rule is disabled for this one call
     // because there is no render-time source for this value.
-    const sessionId = getAuthSessionId() ?? readAssistantSessionId();
+    const sessionId =
+      getAuthSessionId() ??
+      readAssistantSessionId() ??
+      newBrowserSessionId();
     if (sessionId) {
       setAuthSessionId(sessionId);
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setLoginHref(
-        `/api/auth/login?session_id=${encodeURIComponent(sessionId)}`,
+        `/api/auth/login?session_id=${encodeURIComponent(sessionId)}&start=1`,
       );
     }
   }, []);

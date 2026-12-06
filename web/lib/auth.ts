@@ -2,14 +2,18 @@
  * Auth plumbing for the Tailproof web app (6 Dec 2026).
  *
  * Sign-in is OIDC (Auth0) on the backend. A bare probe of
- * GET /api/auth/login (no session id) answers 200 with
- * {"data": {"available": true, "session_id": null}} and creates
- * no session (B5, 6 Dec 2026); a probe with a stored session id
- * answers 302 to the identity provider; an unconfigured
- * deployment answers 503. So nothing here links a visitor
- * straight at the login endpoint — checkLoginAvailable() is the
- * gate, and the /signin page shows the honest state instead of
- * a broken button.
+ * GET /api/auth/login (no session id, no start flag) answers 200
+ * with {"data": {"available": true, "session_id": null}} and
+ * creates no session (B5, 6 Dec 2026); a probe with a stored
+ * session id answers 302 to the identity provider; a real login
+ * start passes start=1 and answers 302, creating a session when
+ * none was supplied (6 Dec 2026 — the /signin button always
+ * passes start=1, so it starts a login even with no stored
+ * session id); an unconfigured deployment answers 503. So
+ * nothing here links a visitor straight at the login endpoint
+ * without start=1 — checkLoginAvailable() is the gate, and the
+ * /signin page shows the honest state instead of a broken
+ * button.
  *
  * Every call is same-origin (`/api/auth/*`), rewritten server-side
  * by Next.js to the FastAPI backend (see next.config.ts). The
@@ -74,7 +78,10 @@ export async function fetchAuthMe(sessionId?: string | null): Promise<AuthMe> {
  * session id answers with a redirect to the identity provider;
  * a bare probe answers 200 with {"data": {"available": ...}}
  * and creates no session (B5); an unconfigured deployment
- * answers 503. Never throws.
+ * answers 503. Never throws. The probe never passes start=1 —
+ * that flag marks a real login start (the /signin button always
+ * passes it) — so this call can never start a login or mint a
+ * session by itself.
  *
  * `checked` is false when the answer could not be established at
  * all (network failure, unparseable 200 body, or an unexpected

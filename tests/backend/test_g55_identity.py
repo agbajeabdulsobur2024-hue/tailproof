@@ -22,6 +22,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 import time
+import uuid
 from types import SimpleNamespace
 
 import pytest
@@ -438,6 +439,118 @@ def test_login_probe_without_session_id_creates_no_session(
     resp2 = client2.get("/api/auth/login", follow_redirects=False)
     assert resp2.status_code == 503
     assert set(client2.store._sessions) == before2
+
+
+def test_login_start_without_session_id_redirects(tmp_path, monkeypatch):
+    """The /signin button with no stored session id: GET
+    /api/auth/login?start=1 starts a real login — 302 to the
+    provider, a session created and bound with state/nonce/PKCE —
+    instead of the bare probe's 200 JSON. Unconfigured OIDC still
+    fails closed with 503 and creates nothing.
+    """
+    fake = FakeOidcClient()
+    client = _make_client(
+        tmp_path, monkeypatch, oidc_client=fake,
+    )
+    before = set(client.store._sessions)
+    resp = client.get(
+        "/api/auth/login", params={"start": "1"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302, resp.text
+    assert resp.headers["location"].startswith(
+        "https://tailproof-test.eu.auth0.com/authorize?"
+    )
+    after = set(client.store._sessions)
+    assert len(after - before) == 1
+    session_id = next(iter(after - before))
+    state = fake.calls[0][1]
+    assert state.split(".", 1)[0] == session_id
+    stored = client.store.get_session(session_id)
+    assert stored is not None
+    assert stored["oidc_state"] == state
+    assert stored["oidc_nonce"]
+    assert stored["oidc_code_verifier"] == "verifier-1"
+    # Fail-closed: an unconfigured deployment still 503s on a
+    # start, and creates nothing.
+    client2 = _make_client(tmp_path, monkeypatch)
+    before2 = set(client2.store._sessions)
+    resp2 = client2.get(
+        "/api/auth/login", params={"start": "1"},
+        follow_redirects=False,
+    )
+    assert resp2.status_code == 503
+    assert set(client2.store._sessions) == before2
+
+
+def test_login_start_adopts_client_minted_session_id(
+    tmp_path, monkeypatch,
+):
+    """Fresh browser, no stored session: the /signin button mints
+    a UUID client-side and passes it with start=1. The backend
+    adopts it as the new session's id, so the ?auth=linked return
+    trip can confirm the login through the id the browser stored.
+    Full round trip: the callback binds the tenant and /me
+    confirms it under that id.
+    """
+    fake = FakeOidcClient()
+    client = _make_client(
+        tmp_path, monkeypatch, oidc_client=fake,
+    )
+    minted = str(uuid.uuid4())
+    resp = client.get(
+        "/api/auth/login",
+        params={"session_id": minted, "start": "1"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302, resp.text
+    adopted = minted
+    assert adopted in client.store._sessions
+    state = fake.calls[0][1]
+    assert state.split(".", 1)[0] == adopted
+    # The callback with the stored state binds the tenant.
+    resp = client.get(
+        "/api/auth/callback",
+        params={"code": "auth-code", "state": state},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+    assert resp.headers["location"] == (
+        "http://localhost:3000?auth=linked"
+    )
+    session = client.store.get_session(adopted)
+    assert session["tenant_id"] == (
+        "oidc:tailproof-test.eu.auth0.com:auth0|user-123"
+    )
+    me = client.get(
+        "/api/auth/me", params={"session_id": minted}
+    ).json()["data"]
+    assert me["authenticated"] is True
+    assert me["tenant_id"] == session["tenant_id"]
+
+
+def test_login_start_with_malformed_session_id_mints_server_id(
+    tmp_path, monkeypatch,
+):
+    """A junk session_id on a login start can never choose the
+    session key: the backend falls back to a server-minted id
+    and still redirects.
+    """
+    fake = FakeOidcClient()
+    client = _make_client(
+        tmp_path, monkeypatch, oidc_client=fake,
+    )
+    resp = client.get(
+        "/api/auth/login",
+        params={"session_id": "not-a-uuid", "start": "1"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302, resp.text
+    assert "not-a-uuid" not in client.store._sessions
+    state = fake.calls[0][1]
+    session_id = state.split(".", 1)[0]
+    assert session_id != "not-a-uuid"
+    assert client.store.get_session(session_id) is not None
 
 
 def test_logout_without_session_id_creates_no_session(
