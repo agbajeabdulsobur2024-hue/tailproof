@@ -752,7 +752,15 @@ function InvestigationPageInner({
           >
             <div
               id="investigation-report"
-              className="min-w-0 scroll-mt-24"
+              // O8 fix, companion spacing (6 Dec 2026): on phones
+              // the "Ask assistant" trigger docks below the header
+              // (top-16, y 64–104), so the first content — the demo
+              // link, top y 85 — ran under it. pt-8 moves the report
+              // down 32px on phones only, leaving the demo link
+              // ~13px clear of the trigger; the Verdict heading and
+              // statement stay above the 844px fold. Desktop and
+              // tablet geometry unchanged.
+              className="min-w-0 scroll-mt-24 max-sm:pt-8"
             >
               {inv.status === "completed" && (
                 <InvestigationWorkspace
@@ -841,14 +849,23 @@ function InvestigationPageInner({
             </div>
           </div>
 
-          {/* Assistant trigger (< 1280px, spec §6.2): docked
-              bottom-right button opening the assistant in a Radix
-              Dialog — slide-over (max-w-md) on tablet, 85vh sheet
-              on mobile. The Dialog mounts its own AssistantPanel
-              instance; the transcript is shared through the
-              persisted store, so either instance restores it. The
-              in-flow instance keeps externalAsk only at xl, so a
-              question is never sent twice. */}
+          {/* Assistant trigger (< 1280px, spec §6.2): docked button
+              opening the assistant in a Radix Dialog — slide-over
+              (max-w-md) on tablet, 85vh sheet on mobile. The Dialog
+              mounts its own AssistantPanel instance; the transcript
+              is shared through the persisted store, so either
+              instance restores it. The in-flow instance keeps
+              externalAsk only at xl, so a question is never sent
+              twice. O8 fix (6 Dec 2026): on phones (< 640px) the
+              trigger docks below the sticky 64px header (top-16)
+              instead of bottom-right — bottom-right covered the
+              right side of the Verdict card's Reason prose at
+              390px, while the heading and statement sit below the
+              header zone, clear of it. Companion spacing: the
+              max-sm:pt-8 on #investigation-report keeps the demo
+              link (first content, y 85) clear of this docked
+              trigger (y 64–104). Tablet (sm–xl) keeps the
+              bottom-right dock; desktop (xl+) keeps the rail. */}
           <Dialog.Root open={assistantOpen} onOpenChange={setAssistantOpen}>
             {!assistantOpen && (
               <Dialog.Trigger asChild>
@@ -856,7 +873,7 @@ function InvestigationPageInner({
                   variant="primary"
                   size="lg"
                   disabled={askDisabledReason !== null}
-                  className="fixed right-4 bottom-4 z-40 xl:hidden"
+                  className="fixed right-4 bottom-4 z-40 xl:hidden max-sm:top-16 max-sm:bottom-auto"
                 >
                   <MessageSquareText className="h-4 w-4" aria-hidden />
                   Ask assistant
