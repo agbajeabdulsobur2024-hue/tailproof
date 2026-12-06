@@ -90,8 +90,8 @@ export function EvidenceExplorer({
             No on-chain transaction evidence was produced for this
             investigation.
           </p>
-        ) : (
-          <ul className="divide-y divide-line border-y border-line">
+        ) : null}
+        <ul className="divide-y divide-line border-y border-line">
             {boundaryTxs.map((o) => (
               <li key={o.pool} className="py-3">
                 <p className="text-xs text-fg-faint">
@@ -156,7 +156,6 @@ export function EvidenceExplorer({
               </p>
             </li>
           </ul>
-        )}
       </section>
 
       <section aria-label="Stored evidence files">

@@ -19,6 +19,7 @@ import { ExternalLink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { CopyButton } from "@/components/CopyButton";
 import { EvidenceExplorer } from "@/components/EvidenceExplorer";
+import type { WorkspaceMode } from "@/components/ReportView";
 import type { CheckReport, EvidenceEntry } from "@/lib/types";
 import {
   formatGeneratedAt,
@@ -230,9 +231,14 @@ function StoredFileLine({ entry }: { entry: EvidenceEntry }) {
 
 export function EvidenceIndex({
   report,
+  mode,
   onSelectRef,
 }: {
   report: CheckReport;
+  /** Verdict shows the index; Evidence adds the full explorer
+   *  below it. The refs, claims, classifications, and verdict are
+   *  identical in both modes. */
+  mode: WorkspaceMode;
   onSelectRef: (ref: EvidenceRefId) => void;
 }) {
   const refs = buildEvidenceRefs(report);
@@ -378,11 +384,29 @@ export function EvidenceIndex({
         </p>
       </div>
 
-      <EvidenceExplorer
-        observations={report.liquidity_observations}
-        entries={report.evidence_entries}
-        mint={report.mint}
-      />
+      {mode === "verify" ? (
+        <div className="border-t border-line-strong pt-4">
+          <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+            Evidence explorer
+          </h3>
+          <p className="mb-4 text-xs leading-relaxed text-fg-muted">
+            Every on-chain reference and stored file behind this
+            investigation, each with a link you can check.
+          </p>
+          <EvidenceExplorer
+            observations={report.liquidity_observations}
+            entries={report.evidence_entries}
+            mint={report.mint}
+          />
+        </div>
+      ) : (
+        <p className="border-t border-line pt-4 text-sm leading-relaxed text-fg-muted">
+          The full evidence explorer — every on-chain reference and
+          stored file, each with its proof link — is one toggle away:
+          switch to Evidence above to inspect it. The findings and
+          the verdict above are the same in both views.
+        </p>
+      )}
     </div>
   );
 }

@@ -18,12 +18,22 @@
  * evidence and are labelled as such; the two sources are never
  * blurred into a single undifferentiated figure.
  *
- * Understand/Verify: `mode` gates the added detail only. Understand
+ * Verdict/Evidence: `mode` gates the added detail only. Verdict
  * shows every finding with its classification, coverage limit, and
- * evidence ref. Verify adds addresses, walk counts, transaction
- * detail, and methodology in place. Findings, classifications,
- * conclusions, unknowns, and the verdict are identical in both
- * modes; Verify never upgrades confidence.
+ * evidence ref. Evidence adds addresses, walk counts, transaction
+ * detail, methodology, and the evidence explorer in place.
+ * Findings, classifications, conclusions, unknowns, and the verdict
+ * are identical in both modes; Evidence never upgrades confidence.
+ * The mode values stay "understand" | "verify"; only the
+ * user-facing labels are "Verdict" and "Evidence" (founder,
+ * 6 Dec 2026).
+ *
+ * Sections are clearly labelled and separated: each carries a
+ * one-line plain-English description of what it shows, so a reader
+ * always knows what they are looking at. Words where words belong
+ * (verdict, findings, reasons, unknowns); graphs where graphs
+ * belong (pools, activity, coverage) — never a graph where words
+ * belong.
  */
 
 import { Fragment } from "react";
@@ -127,8 +137,11 @@ function FindingLevelTag({
 
 /**
  * Spine section shell: letter + title + state badge, hairline
- * beneath. Sections are separated by a stronger hairline and wider
- * rhythm than the rows inside them (depth by rhythm, not cards).
+ * beneath, plus a one-line plain-English description of what the
+ * section shows (founder, 6 Dec 2026 — a reader always knows what
+ * they are looking at). Sections are separated by a stronger
+ * hairline and wider rhythm than the rows inside them (depth by
+ * rhythm, not cards).
  * `legacyAnchor` keeps the AppShell function-code contract
  * (#des #mkt #pools #liq #evid) working against the new spine ids.
  */
@@ -136,6 +149,7 @@ function SpineSection({
   id,
   letter,
   title,
+  description,
   state,
   legacyAnchor,
   walkthrough,
@@ -144,6 +158,8 @@ function SpineSection({
   id: string;
   letter: string;
   title: string;
+  /** One line, plain English: what this section shows. */
+  description?: string;
   state?: React.ReactNode;
   legacyAnchor?: string;
   walkthrough?: "identify" | "explore" | "interpret" | "verify";
@@ -168,6 +184,11 @@ function SpineSection({
           {state}
         </h2>
       </div>
+      {description ? (
+        <p className="pt-2 text-xs leading-relaxed text-fg-muted">
+          {description}
+        </p>
+      ) : null}
       <div className="space-y-6 pt-4">{children}</div>
     </section>
   );
@@ -261,8 +282,8 @@ function EvidenceAnchor({
 }
 
 /** One walk-checklist row: label + yes / no / unknown / count.
- *  Verify-only detail: the walk is methodology behind the EXACT
- *  classification, shown in Verify mode. */
+ *  Evidence-only detail: the walk is methodology behind the EXACT
+ *  classification, shown in Evidence mode. */
 function WalkCheck({
   label,
   value,
@@ -311,9 +332,9 @@ function WalkCheck({
 }
 
 /**
- * Liquidity observation. Understand shows the figure, its EXACT
+ * Liquidity observation. Verdict shows the figure, its EXACT
  * classification, the rules version, and the limitation line.
- * Verify adds the walk checklist, the boundary transaction, the
+ * Evidence adds the walk checklist, the boundary transaction, the
  * side gap, and the classification reasons — the supporting detail
  * behind the same finding, never a stronger claim.
  */
@@ -1161,6 +1182,7 @@ export function ReportView({
         id="overview"
         letter="A"
         title="Overview"
+        description="The short answer first: what this token is, what was found, and what is still unknown."
         legacyAnchor="des"
         walkthrough="identify"
       >
@@ -1356,6 +1378,7 @@ export function ReportView({
         id="liquidity"
         letter="B"
         title="Liquidity and pools"
+        description="How much liquidity was measured in one pool, and which pools were only identified, not measured."
         legacyAnchor="pools"
         walkthrough="explore"
         state={
@@ -1444,6 +1467,7 @@ export function ReportView({
         id="holders"
         letter="C"
         title="Holders and distribution"
+        description="Who holds this token — not established by this investigation."
         state={<Badge variant="muted">Not yet established</Badge>}
       >
         <p className="text-sm leading-relaxed text-fg-muted">
@@ -1466,6 +1490,7 @@ export function ReportView({
         id="trading"
         letter="D"
         title="Trading activity"
+        description="What trading was measured in the pool's first 24 hours, and how complete that count is."
         legacyAnchor="mkt"
         state={
           market && !market.volume_complete ? (
@@ -1611,6 +1636,7 @@ export function ReportView({
         id="relationships"
         letter="E"
         title="Wallet relationships"
+        description="Whether wallets are linked through this token — not established by this investigation."
         state={<Badge variant="muted">Not yet established</Badge>}
       >
         <p className="text-sm leading-relaxed text-fg-muted">
@@ -1632,6 +1658,7 @@ export function ReportView({
         id="evidence"
         letter="F"
         title="Evidence and verification"
+        description="Every record behind the findings above, each with a link you can check."
         legacyAnchor="evid"
         walkthrough="verify"
         state={
@@ -1641,7 +1668,11 @@ export function ReportView({
           </span>
         }
       >
-        <EvidenceIndex report={report} onSelectRef={onSelectEvidence} />
+        <EvidenceIndex
+          report={report}
+          mode={mode}
+          onSelectRef={onSelectEvidence}
+        />
       </SpineSection>
     </div>
   );

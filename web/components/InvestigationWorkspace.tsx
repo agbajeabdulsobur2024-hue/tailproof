@@ -18,8 +18,10 @@
  * mount-point contract in the delivery report):
  * - `mode` / `onModeChange` live on InvestigationPage; this
  *   workspace receives the current `mode` and renders the spine
- *   accordingly (Verify adds detail in place; nothing moves).
- * - `modeToggle` is the sibling Understand/Verify toggle component,
+ *   accordingly (Evidence adds detail in place; nothing moves).
+ *   The mode values stay "understand" | "verify"; the user-facing
+ *   labels are "Verdict" | "Evidence" (founder, 6 Dec 2026).
+ * - `modeToggle` is the sibling Verdict/Evidence toggle component,
  *   rendered in the header zone when supplied. Until it is wired,
  *   the header states the current mode in plain text.
  * - `walkthrough` is the sibling walkthrough node, rendered in the
@@ -61,7 +63,7 @@ export function InvestigationWorkspace({
   investigation: Investigation;
   mode: WorkspaceMode;
   onModeChange: (mode: WorkspaceMode) => void;
-  /** Sibling Understand/Verify toggle, rendered in the header zone
+  /** Sibling Verdict/Evidence toggle, rendered in the header zone
    *  when supplied — either as a node, or as a render function
    *  receiving `{ mode, onModeChange }`. Falls back to a plain-text
    *  mode label. */
@@ -172,7 +174,7 @@ export function InvestigationWorkspace({
           </p>
         ) : null}
 
-        {/* Understand/Verify mount point. The sibling toggle renders
+        {/* Verdict/Evidence mount point. The sibling toggle renders
             here when the integration agent supplies it (node, or
             render function receiving the live mode + setter); until
             then the header states the mode in plain text. The toggle
@@ -182,9 +184,9 @@ export function InvestigationWorkspace({
           : (modeToggle ?? (
               <p className="text-xs leading-relaxed text-fg-muted">
                 <span className="font-mono font-semibold text-fg">
-                  {mode === "verify" ? "Verify" : "Understand"} mode
+                  {mode === "verify" ? "Evidence" : "Verdict"} mode
                 </span>{" "}
-                — Verify adds detail. It never changes a finding, a
+                — Evidence adds detail. It never changes a finding, a
                 classification, or the verdict.
               </p>
             ))}

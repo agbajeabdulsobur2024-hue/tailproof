@@ -7,21 +7,28 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 /**
- * Understand / Verify dual mode (doc 06 §2, DESIGN_INVENTORY §4).
+ * Verdict / Evidence dual mode (founder, 6 Dec 2026 ~11:03 WAT):
+ * the plain verdict first, the evidence one toggle away.
  *
- * Signature Tailproof interaction, protected by the founder
- * (4 Dec 2026). Understand is the default on every investigation,
- * every visit; Verify is one toggle away. Both modes render the
- * SAME findings, conclusions, classifications, coverage limitations,
- * unknowns, and the exact engine verdict — Verify only adds the
- * technical detail behind those same findings, inline, in place.
- * Verify never upgrades confidence and never introduces a finding
- * Understand omits. Mode is per-investigation, per-session state;
- * switching never scrolls, never closes a panel, never changes
- * the current area.
+ * Verdict is the default on every investigation, every visit;
+ * Evidence is one toggle away. Both modes render the SAME
+ * findings, conclusions, classifications, coverage limitations,
+ * unknowns, and the exact engine verdict — Evidence only adds
+ * the technical detail behind those same findings, inline, in
+ * place (addresses, walk detail, transactions, methodology, the
+ * evidence explorer, proof links). Evidence never upgrades
+ * confidence and never introduces a finding Verdict omits. Mode
+ * is per-investigation, per-session state; switching never
+ * scrolls, never closes a panel, never changes the current area.
+ *
+ * The mode VALUES stay "understand" | "verify" (the
+ * WorkspaceMode type is unchanged — the walkthrough code depends
+ * on those values). Only the user-facing labels are "Verdict" and
+ * "Evidence".
  *
  * This file owns ONLY the mode state and the toggle. It does NOT
  * render the report itself (ReportView does that) and it does NOT
@@ -29,7 +36,7 @@ import { cn } from "@/lib/utils";
  * into the workspace header. (FE-2026-12-04-01, 4 Dec 2026: the
  * mode-aware findings list that used to sit above the spine was
  * removed — Section A in ReportView is the single findings list;
- * the toggle still controls Verify detail in place.)
+ * the toggle still controls Evidence detail in place.)
  *
  * VERIFIED tag colour: DECIDED by the founder (4 Dec 2026 ~13:19 WAT,
  * register FE-2026-12-04-01): reuse the existing semantic
@@ -81,12 +88,12 @@ export function UnderstandVerifyProvider({
 }: {
   investigationId: string;
   /** Test / deep-link hook only — the live default is always
-   *  Understand. The integration agent does not pass this. */
+   *  Verdict. The integration agent does not pass this. */
   initialMode?: UnderstandVerifyMode;
   children: ReactNode;
 }) {
   const [mode, setModeState] = useState<UnderstandVerifyMode>(initialMode);
-  // A new investigation always starts in Understand (doc 06 §2.5).
+  // A new investigation always starts in Verdict (doc 06 §2.5).
   // Render-phase reset (the documented "adjusting state when a prop
   // changes" pattern): no effect, no cascading render.
   const [prevId, setPrevId] = useState(investigationId);
@@ -125,15 +132,17 @@ export function useUnderstandVerify(): UnderstandVerifyContextValue {
  * names labelled, current mode marked. Desktop: inline segmented
  * control in the persistent investigation header. Mobile:
  * full-width segmented control, min 48px height, both labels
- * visible. Switching expands/collapses Verify detail in place —
- * the toggle itself never navigates or scrolls.
+ * visible. Switching expands/collapses Evidence detail in place —
+ * the toggle itself never navigates or scrolls. Labels are
+ * "Verdict" | "Evidence" (founder, 6 Dec 2026); the mode values
+ * stay "understand" | "verify".
  */
 export function ModeToggle({ className }: { className?: string }) {
   const { mode, setMode } = useUnderstandVerify();
   return (
     <div
       role="group"
-      aria-label="Understand or Verify"
+      aria-label="Verdict or Evidence"
       className={cn(
         "grid w-full grid-cols-2 border border-line-strong sm:inline-grid sm:w-auto",
         className,
@@ -141,8 +150,8 @@ export function ModeToggle({ className }: { className?: string }) {
     >
       {(
         [
-          { id: "understand", label: "Understand" },
-          { id: "verify", label: "Verify" },
+          { id: "understand", label: "Verdict" },
+          { id: "verify", label: "Evidence" },
         ] as const
       ).map((option) => {
         const active = mode === option.id;
@@ -168,13 +177,30 @@ export function ModeToggle({ className }: { className?: string }) {
 }
 
 /** The invariant line that sits beside the toggle (prototype
- *  workspace header, verbatim in substance). */
+ *  workspace header, verbatim in substance). In Evidence mode it
+ *  also links out to evidence search, so a person standing in
+ *  Evidence mode can search every stored investigation's evidence
+ *  in one click. */
 export function ModeNote({ className }: { className?: string }) {
+  const { mode } = useUnderstandVerify();
   return (
-    <p className={cn("text-xs leading-relaxed text-fg-muted", className)}>
-      Verify adds detail. It never changes a finding, a classification,
-      or the verdict.
-    </p>
+    <div className={className}>
+      <p className="text-xs leading-relaxed text-fg-muted">
+        Evidence adds detail. It never changes a finding, a classification,
+        or the verdict.
+      </p>
+      {mode === "verify" ? (
+        <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+          Search every stored investigation&apos;s evidence.{" "}
+          <Link
+            href="/evidence"
+            className="text-accent underline-offset-4 hover:underline"
+          >
+            Search all evidence →
+          </Link>
+        </p>
+      ) : null}
+    </div>
   );
 }
 

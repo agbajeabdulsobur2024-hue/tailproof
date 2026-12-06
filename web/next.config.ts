@@ -45,6 +45,29 @@ const nextConfig: NextConfig = {
         source: "/api/llm/health",
         destination: `${API_INTERNAL_URL}/api/llm/health`,
       },
+      // Auth (6 Dec 2026): OIDC sign-in plumbing. Same-origin
+      // rewrites as the rest — the browser never calls the backend
+      // directly. Sign-in is NOT configured on the deployed backend
+      // today (GET /api/auth/login returns 503 "OIDC login is not
+      // configured on this deployment"), so the /signin page checks
+      // availability first (web/lib/auth.ts) and never links a
+      // visitor straight at a raw 503.
+      {
+        source: "/api/auth/login",
+        destination: `${API_INTERNAL_URL}/api/auth/login`,
+      },
+      {
+        source: "/api/auth/callback",
+        destination: `${API_INTERNAL_URL}/api/auth/callback`,
+      },
+      {
+        source: "/api/auth/me",
+        destination: `${API_INTERNAL_URL}/api/auth/me`,
+      },
+      {
+        source: "/api/auth/logout",
+        destination: `${API_INTERNAL_URL}/api/auth/logout`,
+      },
       {
         source: "/api/investigate",
         destination: `${API_INTERNAL_URL}/api/investigate`,

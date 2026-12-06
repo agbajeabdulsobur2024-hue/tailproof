@@ -1,0 +1,519 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { usePathname } from "next/navigation";
+import {
+  markTourSeen,
+  replayTour,
+  REPLAY_TOUR_EVENT,
+  setToursOptedOut,
+  tourSeen,
+  toursOptedOut,
+} from "@/lib/persistence";
+import { cn } from "@/lib/utils";
+
+/**
+ * Mount point for the guided tours: the home spotlight tour and
+ * the compare feature tour (founder, 6 Dec 2026).
+ *
+ * Two-layer seen-state (lib/persistence.ts): one flag per tour
+ * (`tailproof.tour.<name>`) + a global opt-out
+ * (`tailproof.tours.optOut`) that suppresses every tour. The
+ * investigation walkthrough keeps its own existing key
+ * (`tailproof_walkthrough_seen`) and is untouched by this file.
+ *
+ * Spotlight rules (same as the investigation walkthrough):
+ * - NO dimming: the page stays at full brightness — no overlay.
+ * - NO glow ring: the anchored element gets a solid accent
+ *   outline only.
+ * - Progressive, dismissible, nonblocking: Next / Back / Skip
+ *   from any step; skipping counts as seen.
+ * - Missing anchor: the step is skipped, never a crash. If no
+ *   step has an anchor when a tour is requested, the tour does
+ *   not start and is not marked seen, so it retries on the next
+ *   visit. The home-page `#tour-*` ids all exist in
+ *   web/app/page.tsx (see the note on HOME_TOUR_STEPS).
+ * - Mobile-safe at 360px: the tooltip sits below the highlighted
+ *   element (above it, or docked to the bottom, when there is no
+ *   room below) and never overflows the viewport.
+ *
+ * Rendered inside a Suspense boundary by the shell (usePathname).
+ */
+
+type TourName = "home" | "compare";
+
+/** One spotlight step. `anchors` is a list of candidate selectors,
+ *  first match wins; an empty list means an anchorless step — the
+ *  tooltip is shown centred, with no element highlighted. */
+interface SpotlightStep {
+  id: string;
+  title: string;
+  body: string;
+  anchors: string[];
+}
+
+/**
+ * Home spotlight tour (tour "home"). Anchors are the ids on the
+ * home page: #tour-mint, #tour-verdict, #tour-evidence,
+ * #tour-assistant, #tour-history. All five exist in
+ * web/app/page.tsx (verified 6 Dec 2026): #tour-mint (line 130),
+ * #tour-assistant (line 168, rendered from the "how it works"
+ * steps), #tour-verdict (line 280), #tour-evidence (line 303),
+ * #tour-history (line 386). An earlier BLOCKER note claiming
+ * none of them existed was stale and has been removed — the tour
+ * starts on first visit as designed.
+ */
+const HOME_TOUR_STEPS: SpotlightStep[] = [
+  {
+    id: "mint",
+    title: "Start with a token address",
+    body: "Paste a Solana token address — called a mint — and Tailproof investigates that one token. Everything after this is about that token only.",
+    anchors: ["#tour-mint"],
+  },
+  {
+    id: "verdict",
+    title: "Read the verdict first",
+    body: "Every investigation ends with a short verdict in plain words: what was found, what was only identified, and what is not known. Tailproof never says a token is safe or risky — that call is yours.",
+    anchors: ["#tour-verdict"],
+  },
+  {
+    id: "evidence",
+    title: "Every claim shows its evidence",
+    body: "Each finding links to the record behind it — the pool, the transactions, the time it was checked. Open a record and check it yourself.",
+    anchors: ["#tour-evidence"],
+  },
+  {
+    id: "assistant",
+    title: "Ask the assistant",
+    body: "On any investigation, the assistant answers questions in plain words, using that investigation's own evidence. It says when it does not know.",
+    anchors: ["#tour-assistant"],
+  },
+  {
+    id: "history",
+    title: "Come back to past investigations",
+    body: "Everything you investigate is saved here. Reopen one, compare two side by side, or pick up where you left off.",
+    anchors: ["#tour-history"],
+  },
+];
+
+/**
+ * Compare feature tour (tour "compare"). Triggered on first visit
+ * to /compare. No ids were added to CompareView.tsx (that file
+ * belongs to another agent), so the steps anchor to selectors
+ * that already exist there: the slot-picker form (the only form
+ * on /compare) and the difference summary / compared-fields
+ * sections. There is no assistant UI on /compare — the assistant
+ * lives on investigation pages — so the third step is anchorless:
+ * a centred card explaining where to ask.
+ */
+const COMPARE_TOUR_STEPS: SpotlightStep[] = [
+  {
+    id: "slots",
+    title: "Pick two investigations",
+    body: "A comparison needs two finished investigations. Paste their ids here — or pick two from history.",
+    anchors: [
+      'form:has(input[placeholder="Investigation id"])',
+      "form",
+    ],
+  },
+  {
+    id: "differences",
+    title: "Read what is different",
+    body: "The comparison lines the two tokens up side by side, so you can see where they differ — and where the evidence is too thin to compare. A blank is unknown, never zero.",
+    anchors: [
+      'section[aria-label="Difference summary"]',
+      'section[aria-label="Compared fields"]',
+    ],
+  },
+  {
+    id: "assistant",
+    title: "Ask the assistant to explain it",
+    body: "Open either investigation and ask the assistant to explain the difference in plain words. It answers from that investigation's own evidence — and says when it does not know.",
+    anchors: [],
+  },
+];
+
+const TOUR_STEPS: Record<TourName, SpotlightStep[]> = {
+  home: HOME_TOUR_STEPS,
+  compare: COMPARE_TOUR_STEPS,
+};
+
+const EMPTY_STEPS: SpotlightStep[] = [];
+
+function tourForPath(pathname: string | null): TourName | null {
+  if (pathname === "/") return "home";
+  if (pathname === "/compare") return "compare";
+  return null;
+}
+
+/** First element matching any of the step's candidate selectors. */
+function resolveAnchor(step: SpotlightStep): HTMLElement | null {
+  for (const selector of step.anchors) {
+    try {
+      const el = document.querySelector(selector);
+      if (el instanceof HTMLElement) return el;
+    } catch {
+      // Invalid selector — try the next candidate.
+    }
+  }
+  return null;
+}
+
+/** First displayable step at or after `from` (anchorless steps
+ *  always display; anchored steps need a matching element). */
+function firstDisplayableStep(
+  steps: SpotlightStep[],
+  from: number,
+): number {
+  for (let i = from; i < steps.length; i += 1) {
+    if (steps[i].anchors.length === 0 || resolveAnchor(steps[i])) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Focus treatment: solid accent outline only — no glow, no
+ * dimming. These class names must stay literal in this file so
+ * Tailwind generates them. Semantic tokens only, so the light
+ * retheme applies without a change here.
+ */
+const SPOTLIGHT_FOCUS_CLASSES = [
+  "outline-2",
+  "outline-solid",
+  "outline-accent",
+  "outline-offset-2",
+];
+
+type Placement =
+  | { key: string; kind: "below" | "above"; top: number; left: number; width: number }
+  | { key: string; kind: "sheet" };
+
+export function TourMount() {
+  const pathname = usePathname();
+  const [activeTour, setActiveTour] = useState<TourName | null>(null);
+  const [stepIndex, setStepIndex] = useState(0);
+  const [placement, setPlacement] = useState<Placement | null>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
+  const activeTourRef = useRef<TourName | null>(null);
+
+  const steps = activeTour ? TOUR_STEPS[activeTour] : EMPTY_STEPS;
+  const step = steps[stepIndex] ?? null;
+  const positionKey = activeTour ? `${activeTour}:${stepIndex}` : "";
+
+  const finishTour = useCallback(
+    (tour: TourName, value: "seen" | "skipped") => {
+      markTourSeen(tour, value);
+      activeTourRef.current = null;
+      setActiveTour(null);
+      setStepIndex(0);
+      setPlacement(null);
+    },
+    [],
+  );
+
+  /** Start a tour at its first displayable step. Returns false
+   *  when nothing can be shown (no step has an anchor) — the
+   *  tour is not marked seen, so it retries on the next visit. */
+  const startTour = useCallback(
+    (tour: TourName, opts?: { force?: boolean }) => {
+      if (activeTourRef.current === tour) return false;
+      if (!opts?.force && (tourSeen(tour) || toursOptedOut())) {
+        return false;
+      }
+      const first = firstDisplayableStep(TOUR_STEPS[tour], 0);
+      if (first === -1) return false;
+      activeTourRef.current = tour;
+      setStepIndex(first);
+      setActiveTour(tour);
+      return true;
+    },
+    [],
+  );
+
+  // Route watching: leaving a tour's route ends it without
+  // marking it seen; arriving on a tour's route auto-starts it
+  // on first visit (not seen, not opted out).
+  useEffect(() => {
+    const tour = tourForPath(pathname);
+    if (activeTourRef.current && activeTourRef.current !== tour) {
+      activeTourRef.current = null;
+      setActiveTour(null);
+      setStepIndex(0);
+      setPlacement(null);
+    }
+    if (!tour) return;
+    if (tourSeen(tour) || toursOptedOut()) return;
+    // Let the page settle (and, on /compare, the comparison
+    // load) before resolving anchors.
+    const timer = window.setTimeout(() => startTour(tour), 700);
+    return () => window.clearTimeout(timer);
+  }, [pathname, startTour]);
+
+  // Replay: an explicit "Take the tour" request starts the named
+  // tour even when it was already seen or tours were opted out.
+  // Only on the tour's own route — a replay for another route is
+  // ignored (TourMount does not navigate).
+  useEffect(() => {
+    const onReplay = (event: Event) => {
+      const detail = (event as CustomEvent<{ tour?: unknown }>).detail;
+      const tour = detail?.tour;
+      if (tour !== "home" && tour !== "compare") return;
+      if (tourForPath(pathname) !== tour) return;
+      startTour(tour, { force: true });
+    };
+    window.addEventListener(REPLAY_TOUR_EVENT, onReplay);
+    return () => window.removeEventListener(REPLAY_TOUR_EVENT, onReplay);
+  }, [pathname, startTour]);
+
+  // Escape dismisses (counts as seen, like Skip).
+  useEffect(() => {
+    if (!activeTour) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") finishTour(activeTour, "skipped");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [activeTour, finishTour]);
+
+  // Anchor resolution for the current step: highlight the
+  // element and scroll it into view; a step whose anchor is
+  // missing is skipped (advance, or finish if it was the last
+  // displayable step). Layout effect so no paint happens with a
+  // stale highlight. This effect only touches the DOM — it sets
+  // no state in its body (react-hooks/set-state-in-effect); the
+  // skip is deferred to a timer callback, and tooltip
+  // positioning lives in the effect below, which resolves the
+  // anchor itself.
+  useLayoutEffect(() => {
+    if (!activeTour || !step) return;
+    const el = resolveAnchor(step);
+    if (!el && step.anchors.length > 0) {
+      // Missing anchor: skip this step. The state change is
+      // deferred to a callback — setState must not run
+      // synchronously in the effect body. The tooltip stays
+      // hidden until the next step resolves (its placement key
+      // does not match), so the skip paints nothing.
+      const timer = window.setTimeout(() => {
+        const next = firstDisplayableStep(steps, stepIndex + 1);
+        if (next === -1) {
+          // The tour ran as far as the page allows.
+          finishTour(activeTour, "seen");
+        } else {
+          setStepIndex(next);
+        }
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    if (el) {
+      el.classList.add(...SPOTLIGHT_FOCUS_CLASSES);
+      el.scrollIntoView({ behavior: "auto", block: "center" });
+    }
+    return () => {
+      if (el) el.classList.remove(...SPOTLIGHT_FOCUS_CLASSES);
+    };
+  }, [activeTour, step, stepIndex, steps, finishTour]);
+
+  // Tooltip positioning for anchored steps: below the element
+  // when there is room, above it when there is not, docked to
+  // the bottom as a sheet when neither fits. Recomputed on
+  // scroll/resize. Anchorless steps are centred by CSS and need
+  // no measurement. Runs after the effect above, so the scroll
+  // has already happened when the element is measured.
+  useLayoutEffect(() => {
+    if (!activeTour || !step || step.anchors.length === 0) return;
+    const anchorEl = resolveAnchor(step);
+    if (!anchorEl) return;
+    const reposition = () => {
+      const tip = tipRef.current;
+      if (!tip || !anchorEl.isConnected) return;
+      const rect = anchorEl.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const width = Math.min(360, vw - 16);
+      const left = Math.max(8, Math.min(rect.left, vw - width - 8));
+      const height = tip.offsetHeight;
+      const gap = 12;
+      if (rect.bottom + gap + height <= vh - 8) {
+        setPlacement({
+          key: positionKey,
+          kind: "below",
+          top: rect.bottom + gap,
+          left,
+          width,
+        });
+      } else if (rect.top - gap - height >= 8) {
+        setPlacement({
+          key: positionKey,
+          kind: "above",
+          top: rect.top - gap - height,
+          left,
+          width,
+        });
+      } else {
+        setPlacement({ key: positionKey, kind: "sheet" });
+      }
+    };
+    reposition();
+    tipRef.current?.focus();
+    window.addEventListener("scroll", reposition, { passive: true });
+    window.addEventListener("resize", reposition);
+    return () => {
+      window.removeEventListener("scroll", reposition);
+      window.removeEventListener("resize", reposition);
+    };
+  }, [activeTour, step, positionKey]);
+
+  if (!activeTour || !step) return null;
+
+  const isLastDefinedStep = stepIndex === steps.length - 1;
+
+  const goNext = () => {
+    const next = firstDisplayableStep(steps, stepIndex + 1);
+    if (next === -1) {
+      finishTour(activeTour, "seen");
+    } else {
+      setStepIndex(next);
+    }
+  };
+
+  const goBack = () => {
+    for (let i = stepIndex - 1; i >= 0; i -= 1) {
+      if (steps[i].anchors.length === 0 || resolveAnchor(steps[i])) {
+        setStepIndex(i);
+        return;
+      }
+    }
+  };
+
+  const skip = () => finishTour(activeTour, "skipped");
+
+  const optOut = () => {
+    setToursOptedOut(true);
+    finishTour(activeTour, "skipped");
+  };
+
+  const anchored = step.anchors.length > 0;
+  const placed = placement?.key === positionKey;
+  const centredWidth =
+    typeof window === "undefined"
+      ? 360
+      : Math.min(360, window.innerWidth - 32);
+
+  return (
+    <div
+      ref={tipRef}
+      role="dialog"
+      aria-label={`Tour, step ${stepIndex + 1} of ${steps.length}: ${step.title}`}
+      tabIndex={-1}
+      className={cn(
+        "z-50 max-h-[70vh] overflow-y-auto border border-line-strong bg-surface shadow-lg outline-none",
+        placement?.kind === "sheet"
+          ? "fixed inset-x-0 bottom-0 rounded-t-xl"
+          : "fixed rounded-xl",
+        !anchored && "left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2",
+      )}
+      style={
+        anchored
+          ? placement?.kind === "below" || placement?.kind === "above"
+            ? {
+                top: placement.top,
+                left: placement.left,
+                width: placement.width,
+                visibility: placed ? "visible" : "hidden",
+              }
+            : placement?.kind === "sheet"
+              ? { visibility: placed ? "visible" : "hidden" }
+              : { visibility: "hidden" }
+          : { width: centredWidth }
+      }
+    >
+      <div className="px-4 pt-3 pb-4 sm:px-5 sm:pb-5">
+        <div className="flex items-center justify-between gap-3">
+          <p className="font-mono text-xs text-fg-faint tabular-nums">
+            Step {stepIndex + 1} of {steps.length}
+          </p>
+          <button
+            type="button"
+            onClick={skip}
+            aria-label="Close tour"
+            className="flex size-8 touch-manipulation items-center justify-center border border-line-strong text-base text-fg-muted select-none hover:text-fg"
+            style={{ borderRadius: "999px" }}
+          >
+            ×
+          </button>
+        </div>
+
+        <h3 className="mt-3 text-[17px] leading-snug font-extrabold tracking-tight text-fg">
+          {step.title}
+        </h3>
+        <p className="mt-2 text-[13px] leading-relaxed text-fg-muted">
+          {step.body}
+        </p>
+
+        <div className="mt-4 flex gap-2">
+          {stepIndex > 0 && (
+            <button
+              type="button"
+              onClick={goBack}
+              className="min-h-11 touch-manipulation border border-line-strong px-3 py-2 text-sm font-medium text-fg hover:border-accent hover:text-accent"
+            >
+              ← Back
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={goNext}
+            className="min-h-11 flex-1 touch-manipulation bg-accent px-4 py-2 text-sm font-extrabold text-accent-ink select-none"
+          >
+            {isLastDefinedStep ? "Got it" : "Next →"}
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={skip}
+          className="mt-1 min-h-11 w-full touch-manipulation px-2 py-2 text-center text-xs text-fg-muted select-none hover:text-fg"
+        >
+          Skip tour
+        </button>
+        <button
+          type="button"
+          onClick={optOut}
+          className="min-h-11 w-full touch-manipulation px-2 py-2 text-center text-[11px] text-fg-faint select-none hover:text-fg-muted"
+        >
+          Don&apos;t show tours again
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * "Take the tour" button. Rendered on the home page (tour "home")
+ * or the compare page (tour "compare"); dispatches the replay
+ * event for the named tour, which TourMount listens for. `tour`
+ * is "home" (spotlight tour) or a feature name ("compare",
+ * "assistant"). Unknown tour names are ignored by TourMount.
+ */
+export function TourLauncher({
+  tour,
+  label,
+  className,
+}: {
+  tour: string;
+  label?: string;
+  className?: string;
+}) {
+  return (
+    <button type="button" className={className} onClick={() => replayTour(tour)}>
+      {label ?? "Take the tour"}
+    </button>
+  );
+}

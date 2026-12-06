@@ -480,14 +480,14 @@ export function WalkthroughCard() {
           )}
 
           {/* Stage 4 try-it (doc 06 §3.1): operate the mode switch
-              on the user's own data — switch to Verify, look at one
+              on the user's own data — switch to Evidence, look at one
               concrete record, switch back, confirm the finding did
               not change. Rendered only when the integration agent
               wired the mode setter. */}
           {step.meta.id === "verify" && onRequestModeChange && (
             <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-3">
               <p className="w-full text-xs leading-relaxed text-fg-muted">
-                Try it: switch to Verify, look at the measured
+                Try it: switch to Evidence, look at the measured
                 pool&apos;s address and creation time, then switch back
                 — the finding does not change.
               </p>
@@ -496,14 +496,14 @@ export function WalkthroughCard() {
                 onClick={() => onRequestModeChange("verify")}
                 className="min-h-11 touch-manipulation border border-line-strong px-3 py-2 text-sm font-medium text-fg hover:border-accent hover:text-accent"
               >
-                Switch to Verify
+                Switch to Evidence
               </button>
               <button
                 type="button"
                 onClick={() => onRequestModeChange("understand")}
                 className="min-h-11 touch-manipulation border border-line-strong px-3 py-2 text-sm font-medium text-fg hover:border-accent hover:text-accent"
               >
-                Back to Understand
+                Back to Verdict
               </button>
             </div>
           )}

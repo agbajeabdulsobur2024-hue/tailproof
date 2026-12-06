@@ -4,26 +4,24 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 /**
- * Terminal buttons: square, no shadows, amber focus ring. The
- * primary action is the amber "Start investigation →" key
- * (home-desktop.html: amber is the action colour; the key itself
- * carries the rounded 18px + primary glow via className). Press
- * feedback is a 0.98 scale on :active (emil-design-eng) — instant,
- * no enter/exit animation.
+ * Light-theme buttons: 8px radius, blue focus ring. The primary
+ * action is solid deep blue with white text (hover: darker blue).
+ * Press feedback is a 0.98 scale on :active — instant, no enter/exit
+ * animation.
  */
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 min-h-11 px-4 py-2 touch-manipulation active:scale-[0.98]",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 min-h-11 px-4 py-2 touch-manipulation active:scale-[0.98]",
   {
     variants: {
       variant: {
-        default:
-          "bg-accent font-mono font-bold uppercase tracking-[0.08em] text-accent-ink hover:bg-accent-bright",
+        default: "bg-accent font-semibold text-accent-ink hover:bg-accent-bright",
         secondary:
-          "bg-surface-3 text-fg hover:bg-line-strong border border-line",
+          "bg-surface-2 text-fg hover:bg-surface-3 border border-line",
         outline:
-          "border border-line-strong bg-transparent text-fg hover:bg-surface-2",
+          "border border-line-strong bg-surface text-fg hover:bg-surface-2",
         ghost: "text-fg-muted hover:text-fg hover:bg-surface-2",
-        destructive: "bg-danger/15 text-danger border border-danger/30 hover:bg-danger/25",
+        destructive:
+          "bg-[#fef2f2] text-[#dc2626] border border-[#fecaca] hover:bg-[#fee2e2]",
         link: "text-accent underline-offset-4 hover:underline min-h-0 px-0 py-0",
       },
       size: {

@@ -499,7 +499,7 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
           there. The labels also tell you where a figure came from:
           the EXACT label sits on the on-chain measurement, the
           PARTIAL label sits on the CoinGecko market observation.
-          Verify is where the detail behind these claims lives — the
+          Evidence is where the detail behind these claims lives — the
           pool address, the measurement record, the methodology note.
         </>
       ),
@@ -538,7 +538,7 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
           It lets you verify a claim instead of taking
           Tailproof&apos;s word for it. The evidence stays attached to
           the finding it supports, and the links take you to the
-          public record, not to another Tailproof page. Verify also
+          public record, not to another Tailproof page. Evidence also
           shows the source and the time for every finding: CoinGecko
           market observations carry their check time and are cached,
           not live; on-chain evidence carries its transaction and its
@@ -572,8 +572,8 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
       ),
       next: (
         <>
-          You are on your own now. Switch between Understand and
-          Verify whenever you want more or less detail — the findings
+          You are on your own now. Switch between Verdict and
+          Evidence whenever you want more or less detail — the findings
           do not change. Start your next investigation from the mint
           input.
         </>

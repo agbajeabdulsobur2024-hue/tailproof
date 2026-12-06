@@ -12,7 +12,9 @@ import { FEATURE_WALKTHROUGH_KEY_PREFIX, WALKTHROUGH_SEEN_KEY } from "@/componen
  *
  * - There is no account on the web today — anonymous sessions,
  *   one per investigation, stored only in this browser. Sign-in
- *   (Auth0 login) arrives with G55-B; no login button is faked.
+ *   (Auth0 login) has a real entry point at /signin; that page
+ *   says whether the deployment has sign-in set up. No login
+ *   button is faked anywhere.
  * - There is no backend preferences store — web notification
  *   preferences are stated as unavailable, not invented.
  * - The public API / MCP are disabled by default (decision 6);
@@ -93,8 +95,15 @@ export function SettingsView() {
         <p className="mt-3 text-sm leading-relaxed text-fg-muted">
           This browser uses anonymous sessions — one per investigation,
           stored only in this browser. There is no account, no
-          password, and nothing to recover. Sign-in (Auth0 login)
-          arrives with the unified identity work; until then, your
+          password, and nothing to recover.{" "}
+          <Link
+            href="/signin"
+            className="text-accent underline-offset-4 hover:underline"
+          >
+            Sign in
+          </Link>{" "}
+          is available only when the deployment has it set up — the
+          sign-in page says whether it is. Until then, your
           investigations are reachable from History, and your
           assistant conversations are restored per investigation.
         </p>

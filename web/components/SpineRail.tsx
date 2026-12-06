@@ -62,7 +62,7 @@ export const SPINE_SECTIONS: SpineSectionMeta[] = [
     id: "evidence",
     letter: "F",
     title: "Evidence and verification",
-    note: "Index",
+    note: "Index + explorer",
     state: "populated",
   },
 ];

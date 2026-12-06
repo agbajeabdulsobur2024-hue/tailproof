@@ -233,6 +233,7 @@ export function AssistantPanel({
   contextLabel,
   externalAsk,
   askDisabledReason,
+  standalone,
 }: {
   mint: string;
   investigationId: string;
@@ -251,6 +252,10 @@ export function AssistantPanel({
   /** When set, asking is disabled and this plain-language reason is
    *  shown instead (failed investigation, or still running). */
   askDisabledReason?: string | null;
+  /** Standalone page use (/assistant): the page header above takes
+   *  vertical room, so the panel fills the remaining viewport
+   *  instead of the investigation page's right-hand zone height. */
+  standalone?: boolean;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
     // Lazy initializer: restore the persisted transcript once.
@@ -590,7 +595,14 @@ export function AssistantPanel({
     !sending && lastMessage?.role === "assistant" && ready && askDisabledReason == null;
 
   return (
-    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col lg:h-[calc(100dvh-5rem)]">
+    <div
+      className={cn(
+        "flex min-h-0 w-full min-w-0 flex-1 flex-col",
+        standalone
+          ? "lg:h-[calc(100dvh-13rem)] lg:min-h-[420px]"
+          : "lg:h-[calc(100dvh-5rem)]",
+      )}
+    >
       <div className="border-b border-line pb-3">
         <div className="flex items-start justify-between gap-2">
           <h2 className="font-mono text-xs font-semibold uppercase tracking-widest">
