@@ -51,6 +51,7 @@ from __future__ import annotations
 import re
 
 from backend.agent_objective import (
+    extract_ambiguous_symbol,
     extract_mint,
     interpret_objective,
 )
@@ -64,9 +65,15 @@ from backend.freshness import assess_follow_up, staleness_note
 from backend.progress import build_progress
 from backend.tasks import is_terminal
 
+# D-A4-R1 (6 Dec 2026): "Investigate this token fresh" — "fresh"
+# trailing the request, with no noun after it — is an explicit
+# fresh-run request too (the A-M run's own objective uses this
+# wording). Without it the turn falls through to the old task's
+# report instead of demanding the mint for the fresh run.
 _FRESH_RUN_RE = re.compile(
     r"\b(again|re-?investigat\w*|re-?run|re-?check|"
-    r"new investigation|fresh (investigation|check|look))\b",
+    r"new investigation|fresh (investigation|check|look))\b"
+    r"|\bfresh\s*[?.!]*$",
     re.IGNORECASE,
 )
 _INVESTIGATE_VERB_RE = re.compile(
@@ -527,14 +534,27 @@ def route_assistant_turn(
         current_task.get("state")
     ):
         if interpreted.needs_input_reason:
-            # "Investigate BONK" with a finished task in context:
-            # the mint is still missing — say so, don't guess.
-            return _task_turn(
-                store, session, message, current_task,
-                f"{interpreted.needs_input_reason} (Task "
-                f"{current_task['task_id']} is finished; send the "
-                "mint address to start a fresh investigation.)",
-            )
+            # D-A4: a mint-less follow-up about the finished task
+            # (progress, findings, report) is answered from the
+            # task's stored result below — the session already
+            # knows the token (session current_mint / task
+            # objective mint), so demanding the mint again is
+            # wrong. Only a turn asking to investigate a NEW
+            # token (a named symbol) or explicitly requesting a
+            # fresh run is a needs-input case here.
+            symbol = extract_ambiguous_symbol(message or "")
+            if symbol is not None or fresh_run:
+                # "Investigate BONK" with a finished task in
+                # context: the mint is still missing — say so,
+                # don't guess.
+                return _task_turn(
+                    store, session, message, current_task,
+                    f"{interpreted.needs_input_reason} (Task "
+                    f"{current_task['task_id']} is finished; send the "
+                    "mint address to start a fresh investigation.)",
+                )
+            # Else: fall through to the report-grounded path
+            # below — the follow-up is about the finished task.
         state = current_task.get("state")
         if state in ("failed", "cancelled"):
             return _task_turn(
