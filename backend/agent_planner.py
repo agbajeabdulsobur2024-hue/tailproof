@@ -117,10 +117,15 @@ def _completed_key(tool_name: str, arguments: dict) -> str:
 class WorkingState:
     """What the runtime knows mid-task (checkpointed, resumable).
 
-    ``completed`` keys completed (tool, arguments) pairs so a
-    resumed run never re-executes them. ``observations`` are the
-    persisted envelopes. ``investigation_status`` is the last
-    known engine state for the task's investigation.
+    ``completed`` keys SUCCESSFULLY completed (tool, arguments)
+    pairs so a resumed run never re-executes them. A failed
+    attempt is deliberately NOT recorded here (A5, master closure,
+    6 Dec 2026): the runtime only marks succeeded actions
+    completed, so a failed follow-up stays re-plannable and a
+    closable gap is not abandoned after one failed attempt.
+    ``observations`` are the persisted envelopes.
+    ``investigation_status`` is the last known engine state for
+    the task's investigation.
     """
 
     def __init__(self, objective, data: dict | None = None) -> None:
