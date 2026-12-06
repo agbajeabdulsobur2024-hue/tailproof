@@ -138,6 +138,89 @@ function applyWalkthroughFocus(el: HTMLElement): void {
   focusedWalkthroughEl = el;
 }
 
+/* ------------------------------------------------------------------ */
+/* Spec §7.3 — responsive tour-target mapping                          */
+/*                                                                    */
+/* A step that targets the desktop SpineRail or the desktop           */
+/* Assistant rail on viewports < 1280px is retargeted to the mobile   */
+/* horizontal jump strip (the visible `nav[aria-label="Investigation */
+/* sections"]`) or the mobile Assistant trigger button                */
+/* (`[aria-label="Ask the assistant"]`) instead. The desktop rail    */
+/* carries `hidden lg:block` and the mobile strip `lg:hidden`, so     */
+/* the visible one is picked by layout, never by assuming which       */
+/* breakpoint class is active — the tour never points at a hidden     */
+/* element. Named anchors "spine" / "assistant-rail" resolve the      */
+/* same way for any future step that names the rail directly.         */
+/* ------------------------------------------------------------------ */
+
+/** The currently visible investigation-sections nav (desktop rail
+ *  or mobile jump strip, whichever the viewport shows). */
+function visibleSectionsNav(): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  for (const n of document.querySelectorAll(
+    'nav[aria-label="Investigation sections"]',
+  )) {
+    if (n instanceof HTMLElement && n.getClientRects().length > 0) {
+      return n;
+    }
+  }
+  return null;
+}
+
+/** The mobile Assistant trigger button, when it is on screen. */
+function visibleAssistantTrigger(): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  const trigger = document.querySelector('[aria-label="Ask the assistant"]');
+  if (trigger instanceof HTMLElement && trigger.getClientRects().length > 0) {
+    return trigger;
+  }
+  return null;
+}
+
+/**
+ * §7.3: retarget a resolved element that is (or sits inside) the
+ * desktop-only SpineRail / desktop Assistant rail to its mobile
+ * equivalent on viewports < 1280px. At >= 1280px, and for targets
+ * that are neither rail, the element is returned unchanged.
+ */
+function resolveResponsiveTourTarget(
+  el: HTMLElement | null,
+): HTMLElement | null {
+  if (!el || typeof window === "undefined") return el;
+  if (window.matchMedia("(min-width: 1280px)").matches) return el;
+  // Desktop SpineRail: the `hidden lg:block` nav. Its mobile
+  // equivalent is the visible sections nav (the jump strip).
+  const rail = el.closest('nav[aria-label="Investigation sections"]');
+  if (rail instanceof HTMLElement && rail.classList.contains("hidden")) {
+    return visibleSectionsNav() ?? el;
+  }
+  // Desktop Assistant rail (marked [data-assistant-rail] by the
+  // workspace): its mobile equivalent is the ASK trigger button.
+  if (el.closest("[data-assistant-rail]")) {
+    return visibleAssistantTrigger() ?? el;
+  }
+  return el;
+}
+
+/** Resolve a walkthrough anchor id to the element the tour should
+ *  point at, applying the §7.3 responsive mapping. */
+function resolveWalkthroughTarget(anchorId: string): HTMLElement | null {
+  if (typeof document === "undefined") return null;
+  if (anchorId === "spine") return visibleSectionsNav();
+  if (anchorId === "assistant-rail") {
+    if (typeof window !== "undefined" &&
+        window.matchMedia("(max-width: 1279px)").matches) {
+      return visibleAssistantTrigger();
+    }
+    const rail = document.querySelector("[data-assistant-rail]");
+    return rail instanceof HTMLElement ? rail : null;
+  }
+  const el = document.querySelector(`[data-walkthrough="${anchorId}"]`);
+  return resolveResponsiveTourTarget(
+    el instanceof HTMLElement ? el : null,
+  );
+}
+
 function readSeen(key: string): boolean {
   try {
     return window.localStorage.getItem(key) === "1";
@@ -336,25 +419,25 @@ export function WalkthroughProvider({
   }, [ready, liveData, seen, investigationId, stage]);
 
   // Anchor focus + scroll: the anchored section gets the solid
-  // accent outline + hairline while its stage is shown, and is
-  // scrolled into view (upper half on mobile, so the bottom sheet
-  // never covers it). No dimming, no overlay. Missing anchors
-  // (before the integration agent adds data-walkthrough attributes)
-  // are a no-op, not a crash. Clearing is belt-and-braces: the
-  // apply clears any previous highlight first, and the cleanup
-  // sweeps every anchor — so a step change, a dismiss, a skip, a
-  // tour end, an unmount, and a route change all clear it.
+  // accent outline + hairline while its stage is shown. Spec §7.1:
+  // the anchor is scrolled into view (smooth, centred) BEFORE the
+  // focus is applied and before the card computes its popover
+  // coordinates from the anchor's rect (the card measures in rAF
+  // after paint, and re-measures on scroll while the smooth scroll
+  // is in flight). The §7.3 responsive mapping in
+  // resolveWalkthroughTarget retargets rail steps on < 1280px
+  // viewports. No dimming, no overlay. Missing anchors are a
+  // no-op, not a crash. Clearing is belt-and-braces: the apply
+  // clears any previous highlight first, and the cleanup sweeps
+  // every anchor — so a step change, a dismiss, a skip, a tour
+  // end, an unmount, and a route change all clear it.
   useEffect(() => {
     if (stage === null) return;
     const anchorId = WALKTHROUGH_STAGES[stage].anchor;
-    const el = document.querySelector(`[data-walkthrough="${anchorId}"]`);
+    const el = resolveWalkthroughTarget(anchorId);
     if (!(el instanceof HTMLElement)) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
     applyWalkthroughFocus(el);
-    const isMobile = window.matchMedia("(max-width: 1023px)").matches;
-    el.scrollIntoView({
-      behavior: "auto",
-      block: isMobile ? "start" : "nearest",
-    });
     return () => {
       clearWalkthroughFocus();
     };
@@ -479,9 +562,9 @@ export function WalkthroughCard() {
       const cardEl = cardRef.current;
       if (!cardEl) return;
       const anchorId = WALKTHROUGH_STAGES[stage].anchor;
-      const anchor = document.querySelector(
-        `[data-walkthrough="${anchorId}"]`,
-      );
+      // §7.3: the same responsive mapping as the provider effect —
+      // a rail step retargets to the mobile jump strip / trigger.
+      const anchor = resolveWalkthroughTarget(anchorId);
       // Natural height of the card's content. offsetHeight is the
       // rendered height, but it is capped once maxHeight applies;
       // scrollHeight still reports the full content height, so the
@@ -581,12 +664,28 @@ export function WalkthroughCard() {
     raf = requestAnimationFrame(() => compute(false));
     const onResize = () => compute(false);
     window.addEventListener("resize", onResize);
+    // §7.1: the provider scrolls smooth, so the anchor is still
+    // moving when the first measure lands — re-measure on scroll
+    // (rAF-throttled) so the popover tracks the anchor until the
+    // smooth scroll settles, instead of freezing mid-scroll
+    // coordinates. Removed with the effect cleanup.
+    let scrollRaf = 0;
+    const onScroll = () => {
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = 0;
+        compute(false);
+      });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
       cancelAnimationFrame(raf2);
       cancelAnimationFrame(raf3);
+      cancelAnimationFrame(scrollRaf);
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll);
     };
   }, [stage, step, demonstration]);
 
@@ -609,11 +708,14 @@ export function WalkthroughCard() {
       <div
         ref={cardRef}
         className={cn(
-          "border border-line-strong bg-surface shadow-lg lg:shadow-none",
+          // Spec §7.2, exact: no backdrop blur, no drop-shadow glow.
+          // The desktop fixed width below (inline style) overrides
+          // the width class on desktop; on mobile the sheet wrapper
+          // is full-width and mx-auto centres the 360px card.
+          "w-[min(360px,calc(100vw-2rem))] rounded-[var(--radius-card)] border border-border-strong bg-ground p-4 text-ink mx-auto",
           desktopPos?.maxHeight !== undefined && "overflow-y-auto",
         )}
         style={{
-          borderRadius: "0.75rem",
           ...(desktopPos
             ? {
                 position: "fixed",
@@ -630,10 +732,10 @@ export function WalkthroughCard() {
       >
         {/* Drag handle — mobile bottom sheet only. */}
         <div aria-hidden className="flex justify-center pt-2 lg:hidden">
-          <span className="h-1 w-10 rounded-full bg-line-strong" />
+          <span className="h-1 w-10 rounded-full bg-border-strong" />
         </div>
 
-        <div className="px-4 pt-3 pb-4 sm:px-5 sm:pb-5">
+        <div className="pt-2">
           {/* Dots + counter + close. Dots: active 22px, inactive
               5px, accent only (doc 06 §5.4 — accent is deep blue
               in the light theme). */}
@@ -642,20 +744,19 @@ export function WalkthroughCard() {
               {steps.map((s, i) => (
                 <span
                   key={s.meta.id}
-                  className={i === stage ? "h-1 bg-accent" : "h-1 bg-line-strong"}
+                  className={i === stage ? "h-1 bg-accent" : "h-1 bg-border-strong"}
                   style={{ width: i === stage ? 22 : 5 }}
                 />
               ))}
             </div>
-            <p className="font-mono text-xs text-fg-faint tabular-nums">
+            <p className="tabular-data font-mono text-xs text-faint">
               {stage + 1} of {total}
             </p>
             <button
               type="button"
               onClick={dismiss}
               aria-label="Close walkthrough"
-              className="flex size-8 touch-manipulation items-center justify-center border border-line-strong text-base text-fg-muted select-none hover:text-fg"
-              style={{ borderRadius: "999px" }}
+              className="flex size-8 touch-manipulation items-center justify-center rounded-full border border-border-strong text-base text-muted select-none hover:text-ink"
             >
               ×
             </button>
@@ -665,8 +766,7 @@ export function WalkthroughCard() {
           <div className="mt-3 flex items-start gap-3">
             <span
               aria-hidden
-              className="flex size-10 shrink-0 items-center justify-center border border-accent/30 bg-accent/10 text-lg font-extrabold text-accent"
-              style={{ borderRadius: "0.75rem" }}
+              className="flex size-10 shrink-0 items-center justify-center rounded-[var(--radius-card)] border border-accent/30 bg-accent/10 text-lg font-extrabold text-accent"
             >
               {stage + 1}
             </span>
@@ -674,40 +774,40 @@ export function WalkthroughCard() {
               <span className="inline-block border border-accent/40 bg-accent/15 px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.15em] text-accent uppercase">
                 {step.meta.badge}
               </span>
-              <h3 className="mt-1.5 text-[17px] leading-snug font-extrabold tracking-tight text-fg">
+              <h3 className="mt-1.5 text-[17px] leading-snug font-extrabold tracking-tight text-ink">
                 {step.meta.label}
               </h3>
             </div>
           </div>
 
           {/* Four-part copy (§1.2): what / why / concrete / next. */}
-          <div className="mt-3 max-h-[38vh] space-y-2 overflow-y-auto text-[13px] leading-relaxed text-fg-muted lg:max-h-none lg:overflow-visible">
+          <div className="mt-3 max-h-[38vh] space-y-2 overflow-y-auto text-[13px] leading-relaxed text-muted lg:max-h-none lg:overflow-visible">
             <p>
-              <strong className="font-semibold text-fg">
+              <strong className="font-semibold text-ink">
                 What is this?{" "}
               </strong>
               {step.whatIs}
             </p>
             <p>
-              <strong className="font-semibold text-fg">
+              <strong className="font-semibold text-ink">
                 What does it do for me?{" "}
               </strong>
               {step.whatDoes}
             </p>
             <p>
-              <strong className="font-semibold text-fg">
+              <strong className="font-semibold text-ink">
                 One concrete thing it tells me:{" "}
               </strong>
               {step.concrete}
             </p>
             <p>
-              <strong className="font-semibold text-fg">
+              <strong className="font-semibold text-ink">
                 What to look at next:{" "}
               </strong>
               {step.next}
             </p>
             {demonstration ? (
-              <p className="text-xs text-fg-faint">{DEMONSTRATION_LABEL}</p>
+              <p className="text-xs text-faint">{DEMONSTRATION_LABEL}</p>
             ) : null}
           </div>
 
@@ -718,11 +818,11 @@ export function WalkthroughCard() {
               demonstration mode; the live flow never previews a
               later stage (doc 06 §1.7). */}
           {demonstration && (
-            <div className="mt-4 border-t border-line pt-3">
-              <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
+            <div className="mt-4 border-t border-border pt-3">
+              <p className="font-mono text-label tracking-widest text-faint uppercase">
                 The four stages
               </p>
-              <p className="mt-1 text-xs text-fg-faint">
+              <p className="mt-1 text-xs text-faint">
                 {WORKED_EXAMPLE_LABEL}
               </p>
               <ol className="mt-2 space-y-1">
@@ -738,7 +838,7 @@ export function WalkthroughCard() {
                           "flex w-full touch-manipulation items-start gap-2.5 border px-2.5 py-2 text-left",
                           current
                             ? "border-accent/60 bg-accent/5"
-                            : "border-line hover:border-line-strong",
+                            : "border-border hover:border-border-strong",
                         )}
                       >
                         <span
@@ -746,8 +846,8 @@ export function WalkthroughCard() {
                           className={cn(
                             "mt-0.5 flex size-5 shrink-0 items-center justify-center font-mono text-[11px] font-bold",
                             current
-                              ? "bg-accent text-accent-ink"
-                              : "bg-surface-2 text-fg-muted",
+                              ? "bg-accent text-white"
+                              : "bg-surface text-muted",
                           )}
                         >
                           {i + 1}
@@ -756,12 +856,12 @@ export function WalkthroughCard() {
                           <span
                             className={cn(
                               "block text-[13px] font-semibold",
-                              current ? "text-fg" : "text-fg-muted",
+                              current ? "text-ink" : "text-muted",
                             )}
                           >
                             {s.meta.label}
                           </span>
-                          <span className="mt-0.5 block text-xs leading-relaxed text-fg-faint">
+                          <span className="mt-0.5 block text-xs leading-relaxed text-faint">
                             {s.demoFact}
                           </span>
                         </span>
@@ -779,8 +879,8 @@ export function WalkthroughCard() {
               not change. Rendered only when the integration agent
               wired the mode setter. */}
           {step.meta.id === "verify" && onRequestModeChange && (
-            <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-3">
-              <p className="w-full text-xs leading-relaxed text-fg-muted">
+            <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-3">
+              <p className="w-full text-xs leading-relaxed text-muted">
                 Try it: switch to Evidence, look at the measured
                 pool&apos;s address and creation time, then switch back
                 — the finding does not change.
@@ -788,14 +888,14 @@ export function WalkthroughCard() {
               <button
                 type="button"
                 onClick={() => onRequestModeChange("verify")}
-                className="min-h-11 touch-manipulation border border-line-strong px-3 py-2 text-sm font-medium text-fg hover:border-accent hover:text-accent"
+                className="min-h-11 touch-manipulation border border-border-strong px-3 py-2 text-sm font-medium text-ink hover:border-accent hover:text-accent"
               >
                 Switch to Evidence
               </button>
               <button
                 type="button"
                 onClick={() => onRequestModeChange("understand")}
-                className="min-h-11 touch-manipulation border border-line-strong px-3 py-2 text-sm font-medium text-fg hover:border-accent hover:text-accent"
+                className="min-h-11 touch-manipulation border border-border-strong px-3 py-2 text-sm font-medium text-ink hover:border-accent hover:text-accent"
               >
                 Back to Verdict
               </button>
@@ -803,13 +903,11 @@ export function WalkthroughCard() {
           )}
 
           {/* Counter + primary action + skip. No glow here: the
-              one-glow-per-screen rule (globals.css
-              --shadow-glow-primary) puts the single permitted glow
-              on the home mint card's "Start investigation →" key —
-              solid accent blue, never a gradient.
+              spec forbids box-shadow glows anywhere — the primary
+              action is solid accent blue, never a gradient.
               D12: when the card scrolls internally (maxHeight set),
               the footer is sticky at the card's bottom edge, on a
-              solid surface background with a hairline above it, so
+              solid ground background with a hairline above it, so
               Skip / progress / Next stay visible and reachable
               without scrolling the card body to the bottom. When the
               card fits, the footer is plain in-flow content,
@@ -818,12 +916,12 @@ export function WalkthroughCard() {
           <div
             className={cn(
               desktopPos?.maxHeight !== undefined &&
-                "sticky bottom-0 -mx-4 border-t border-line bg-surface px-4 pt-3 pb-4 sm:-mx-5 sm:px-5 sm:pb-5",
+                "sticky bottom-0 -mx-4 border-t border-border bg-ground px-4 pt-3",
             )}
           >
             <p
               className={cn(
-                "text-center font-mono text-xs text-fg-faint tabular-nums",
+                "tabular-data text-center font-mono text-xs text-faint",
                 desktopPos?.maxHeight === undefined && "mt-4",
               )}
             >
@@ -832,18 +930,18 @@ export function WalkthroughCard() {
             <button
               type="button"
               onClick={next}
-              className="mt-2 flex min-h-12 w-full touch-manipulation items-center justify-center gap-2 bg-accent px-4 py-2 text-sm font-extrabold text-accent-ink select-none"
+              className="mt-2 flex min-h-12 w-full touch-manipulation items-center justify-center gap-2 rounded-[var(--radius-control)] bg-accent px-4 py-2 text-sm font-extrabold text-white select-none"
             >
               {isLast ? "Got it — let's go" : "Next →"}
             </button>
             <button
               type="button"
               onClick={dismiss}
-              className="mt-1 min-h-11 w-full touch-manipulation px-2 py-2 text-center text-xs text-fg-muted select-none hover:text-fg"
+              className="mt-1 min-h-11 w-full touch-manipulation px-2 py-2 text-center text-xs text-muted select-none hover:text-ink"
             >
               Skip walkthrough
             </button>
-            <p className="mt-1 text-center text-[11px] leading-relaxed text-fg-faint">
+            <p className="mt-1 text-center text-[11px] leading-relaxed text-faint">
               Skipping counts as seen — this walkthrough shows once. No
               dimming, no glow ring: the page stays at full brightness.
             </p>
@@ -901,7 +999,7 @@ export function WalkthroughDemoLink({ className }: { className?: string }) {
 
 function FeatureMono({ children }: { children: ReactNode }) {
   return (
-    <span className="font-mono text-xs text-fg break-all">{children}</span>
+    <span className="font-mono text-xs text-ink break-all">{children}</span>
   );
 }
 
@@ -1010,7 +1108,7 @@ export function WalkthroughReentryLink() {
       type="button"
       onClick={reopen}
       aria-label="Replay the How to investigate walkthrough"
-      className="min-h-11 touch-manipulation text-xs text-fg-muted underline-offset-4 hover:text-fg hover:underline"
+      className="min-h-11 touch-manipulation text-xs text-muted underline-offset-4 hover:text-ink hover:underline"
     >
       How to investigate
     </button>
@@ -1134,15 +1232,20 @@ export function FeatureWalkthroughCard({
   // Focus the feature's element with the same solid-accent
   // treatment while this card is visible. Cleared by the shared
   // sweep on dismiss, on unmount, and when the next feature's
-  // card takes over — never left behind.
+  // card takes over — never left behind. Spec §7.1: smooth,
+  // centred scroll BEFORE the focus is applied; §7.3: the
+  // responsive mapping retargets rail elements on < 1280px.
   useEffect(() => {
     if (!isActive) return;
-    const el = document.querySelector(
+    const raw = document.querySelector(
       `[data-feature-walkthrough="${feature}"]`,
     );
+    const el = resolveResponsiveTourTarget(
+      raw instanceof HTMLElement ? raw : null,
+    );
     if (!(el instanceof HTMLElement)) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
     applyWalkthroughFocus(el);
-    el.scrollIntoView({ behavior: "auto", block: "nearest" });
     return () => {
       clearWalkthroughFocus();
     };
@@ -1157,42 +1260,41 @@ export function FeatureWalkthroughCard({
       className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50"
     >
       <div
-        className="border border-line-strong bg-surface"
-        style={{ borderRadius: "0.75rem" }}
+        // Spec §7.2, exact — same popover as the four-stage card.
+        className="w-[min(360px,calc(100vw-2rem))] rounded-[var(--radius-card)] border border-border-strong bg-ground p-4 text-ink mx-auto"
       >
         <div aria-hidden className="flex justify-center pt-2 lg:hidden">
-          <span className="h-1 w-10 rounded-full bg-line-strong" />
+          <span className="h-1 w-10 rounded-full bg-border-strong" />
         </div>
-        <div className="px-4 pt-3 pb-4 sm:px-5 sm:pb-5">
+        <div className="pt-2">
           <div className="flex items-start justify-between gap-3">
-            <h3 className="text-[15px] leading-snug font-bold tracking-tight text-fg">
+            <h3 className="text-[15px] leading-snug font-bold tracking-tight text-ink">
               {title}
             </h3>
             <button
               type="button"
               onClick={ctx.dismissActive}
               aria-label={`Dismiss the ${title} explanation`}
-              className="flex size-8 shrink-0 touch-manipulation items-center justify-center border border-line-strong text-base text-fg-muted select-none hover:text-fg"
-              style={{ borderRadius: "999px" }}
+              className="flex size-8 shrink-0 touch-manipulation items-center justify-center rounded-full border border-border-strong text-base text-muted select-none hover:text-ink"
             >
               ×
             </button>
           </div>
-          <div className="mt-2 space-y-2 text-[13px] leading-relaxed text-fg-muted">
+          <div className="mt-2 space-y-2 text-[13px] leading-relaxed text-muted">
             <p>
-              <strong className="font-semibold text-fg">
+              <strong className="font-semibold text-ink">
                 What is this?{" "}
               </strong>
               {whatIs}
             </p>
             <p>
-              <strong className="font-semibold text-fg">
+              <strong className="font-semibold text-ink">
                 What does it do for you?{" "}
               </strong>
               {whatDoes}
             </p>
             <p>
-              <strong className="font-semibold text-fg">
+              <strong className="font-semibold text-ink">
                 One concrete example:{" "}
               </strong>
               {example}
@@ -1201,7 +1303,7 @@ export function FeatureWalkthroughCard({
           <button
             type="button"
             onClick={ctx.dismissActive}
-            className="mt-4 min-h-11 w-full touch-manipulation border border-line-strong px-3 py-2 text-sm font-medium text-fg hover:border-accent hover:text-accent"
+            className="mt-4 min-h-11 w-full touch-manipulation rounded-[var(--radius-control)] border border-border-strong px-3 py-2 text-sm font-medium text-ink hover:border-accent hover:text-accent"
           >
             Got it
           </button>

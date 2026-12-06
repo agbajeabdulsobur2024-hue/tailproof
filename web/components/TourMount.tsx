@@ -157,12 +157,45 @@ function resolveAnchor(step: SpotlightStep): HTMLElement | null {
   for (const selector of step.anchors) {
     try {
       const el = document.querySelector(selector);
-      if (el instanceof HTMLElement) return el;
+      if (el instanceof HTMLElement) return resolveResponsiveTourTarget(el);
     } catch {
       // Invalid selector — try the next candidate.
     }
   }
   return null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Spec §7.3 — responsive tour-target mapping (same rule as           */
+/* Walkthrough.tsx): a step targeting the desktop SpineRail or the    */
+/* desktop Assistant rail on viewports < 1280px retargets to the     */
+/* mobile horizontal jump strip (the visible sections nav) or the     */
+/* mobile Assistant trigger button instead. The desktop rail          */
+/* carries `hidden lg:block` and the mobile strip `lg:hidden`, so     */
+/* the visible one is picked by layout — the tour never points at a   */
+/* hidden element.                                                    */
+/* ------------------------------------------------------------------ */
+function resolveResponsiveTourTarget(el: HTMLElement): HTMLElement {
+  if (typeof window === "undefined") return el;
+  if (window.matchMedia("(min-width: 1280px)").matches) return el;
+  const rail = el.closest('nav[aria-label="Investigation sections"]');
+  if (rail instanceof HTMLElement && rail.classList.contains("hidden")) {
+    for (const n of document.querySelectorAll(
+      'nav[aria-label="Investigation sections"]',
+    )) {
+      if (n instanceof HTMLElement && n.getClientRects().length > 0) {
+        return n;
+      }
+    }
+    return el;
+  }
+  if (el.closest("[data-assistant-rail]")) {
+    const trigger = document.querySelector('[aria-label="Ask the assistant"]');
+    if (trigger instanceof HTMLElement && trigger.getClientRects().length > 0) {
+      return trigger;
+    }
+  }
+  return el;
 }
 
 /** First displayable step at or after `from` (anchorless steps
@@ -369,7 +402,12 @@ export function TourMount() {
     }
     if (el) {
       applySpotlightFocus(el);
-      el.scrollIntoView({ behavior: "auto", block: "center" });
+      // Spec §7.1: smooth, centred scroll BEFORE the tooltip
+      // positioning effect (declared below) computes coordinates
+      // from the anchor's rect — that effect also recomputes on
+      // scroll, so the popover tracks the anchor while the smooth
+      // scroll is in flight.
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
     }
     return () => {
       clearSpotlightFocus();
@@ -392,8 +430,8 @@ export function TourMount() {
       const rect = anchorEl.getBoundingClientRect();
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const width = Math.min(360, vw - 16);
-      const left = Math.max(8, Math.min(rect.left, vw - width - 8));
+      const width = Math.min(360, vw - 32);
+      const left = Math.max(16, Math.min(rect.left, vw - width - 16));
       const height = tip.offsetHeight;
       const gap = 12;
       if (rect.bottom + gap + height <= vh - 8) {
@@ -469,10 +507,14 @@ export function TourMount() {
       aria-label={`Tour, step ${stepIndex + 1} of ${steps.length}: ${step.title}`}
       tabIndex={-1}
       className={cn(
-        "z-50 max-h-[70vh] overflow-y-auto border border-line-strong bg-surface shadow-lg outline-none",
+        // Spec §7.2, exact: no backdrop blur, no drop-shadow glow.
+        // The inline width (below/above) and the centred width
+        // match this class (min(360px, 100vw - 2rem)); mx-auto
+        // centres the sheet kind, which spans inset-x-0.
+        "z-50 max-h-[70vh] overflow-y-auto w-[min(360px,calc(100vw-2rem))] rounded-[var(--radius-card)] border border-border-strong bg-ground p-4 text-ink mx-auto outline-none",
         placement?.kind === "sheet"
-          ? "fixed inset-x-0 bottom-0 rounded-t-xl"
-          : "fixed rounded-xl",
+          ? "fixed inset-x-0 bottom-0"
+          : "fixed",
         !anchored && "left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2",
       )}
       style={
@@ -490,26 +532,25 @@ export function TourMount() {
           : { width: centredWidth }
       }
     >
-      <div className="px-4 pt-3 pb-4 sm:px-5 sm:pb-5">
+      <div>
         <div className="flex items-center justify-between gap-3">
-          <p className="font-mono text-xs text-fg-faint tabular-nums">
+          <p className="tabular-data font-mono text-xs text-faint">
             Step {stepIndex + 1} of {steps.length}
           </p>
           <button
             type="button"
             onClick={skip}
             aria-label="Close tour"
-            className="flex size-8 touch-manipulation items-center justify-center border border-line-strong text-base text-fg-muted select-none hover:text-fg"
-            style={{ borderRadius: "999px" }}
+            className="flex size-8 touch-manipulation items-center justify-center rounded-full border border-border-strong text-base text-muted select-none hover:text-ink"
           >
             ×
           </button>
         </div>
 
-        <h3 className="mt-3 text-[17px] leading-snug font-extrabold tracking-tight text-fg">
+        <h3 className="mt-3 text-[17px] leading-snug font-extrabold tracking-tight text-ink">
           {step.title}
         </h3>
-        <p className="mt-2 text-[13px] leading-relaxed text-fg-muted">
+        <p className="mt-2 text-[13px] leading-relaxed text-muted">
           {step.body}
         </p>
 
@@ -518,7 +559,7 @@ export function TourMount() {
             <button
               type="button"
               onClick={goBack}
-              className="min-h-11 touch-manipulation border border-line-strong px-3 py-2 text-sm font-medium text-fg hover:border-accent hover:text-accent"
+              className="min-h-11 touch-manipulation rounded-[var(--radius-control)] border border-border-strong px-3 py-2 text-sm font-medium text-ink hover:border-accent hover:text-accent"
             >
               ← Back
             </button>
@@ -526,7 +567,7 @@ export function TourMount() {
           <button
             type="button"
             onClick={goNext}
-            className="min-h-11 flex-1 touch-manipulation bg-accent px-4 py-2 text-sm font-extrabold text-accent-ink select-none"
+            className="min-h-11 flex-1 touch-manipulation rounded-[var(--radius-control)] bg-accent px-4 py-2 text-sm font-extrabold text-white select-none"
           >
             {isLastDefinedStep ? "Got it" : "Next →"}
           </button>
@@ -534,14 +575,14 @@ export function TourMount() {
         <button
           type="button"
           onClick={skip}
-          className="mt-1 min-h-11 w-full touch-manipulation px-2 py-2 text-center text-xs text-fg-muted select-none hover:text-fg"
+          className="mt-1 min-h-11 w-full touch-manipulation px-2 py-2 text-center text-xs text-muted select-none hover:text-ink"
         >
           Skip tour
         </button>
         <button
           type="button"
           onClick={optOut}
-          className="min-h-11 w-full touch-manipulation px-2 py-2 text-center text-[11px] text-fg-faint select-none hover:text-fg-muted"
+          className="min-h-11 w-full touch-manipulation px-2 py-2 text-center text-[11px] text-faint select-none hover:text-muted"
         >
           Don&apos;t show tours again
         </button>

@@ -6,7 +6,12 @@ import { MintForm } from "@/components/MintForm";
 import { RecentInvestigations } from "@/components/RecentInvestigations";
 import { SystemStatus } from "@/components/SystemStatus";
 import { TourLauncher } from "@/components/TourMount";
-import { Badge } from "@/components/ui/badge";
+import {
+  Button,
+  ClassificationPill,
+  EyebrowLabel,
+  SurfaceCard,
+} from "@/components/ui/telemetry";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetchRecentServer, listComparisonsServer } from "@/lib/api";
 import { formatUtcShort, shortAddress } from "@/lib/format";
@@ -39,13 +44,11 @@ async function ComparisonsSection() {
   return (
     <section
       aria-label="Recent comparisons"
-      className="border-b border-line pb-8 md:pb-10"
+      className="border-b border-border pb-8 md:pb-10"
     >
-      <p className="font-mono text-label uppercase tracking-widest text-accent">
-        Recent comparisons
-      </p>
+      <EyebrowLabel>Recent comparisons</EyebrowLabel>
       {comparisons.length === 0 ? (
-        <p className="mt-3 text-sm leading-relaxed text-fg-muted">
+        <p className="mt-3 text-sm leading-relaxed text-muted">
           No comparisons stored yet —{" "}
           <Link
             href="/compare"
@@ -56,16 +59,16 @@ async function ComparisonsSection() {
           from History.
         </p>
       ) : (
-        <ul className="mt-3 divide-y divide-line border-y border-line">
+        <ul className="mt-3 divide-y divide-border border-y border-border">
           {comparisons.map((c) => (
             <li key={c.comparison_id} className="py-3">
               <Link
                 href={`/compare?a=${c.slot_a_investigation_id}&b=${c.slot_b_investigation_id}`}
-                className="text-sm font-medium text-fg underline-offset-4 hover:text-accent hover:underline"
+                className="text-sm font-medium text-ink underline-offset-4 hover:text-accent hover:underline"
               >
                 {comparisonSlotLabel(c, "a")} vs {comparisonSlotLabel(c, "b")}
               </Link>
-              <span className="ml-3 text-xs text-fg-faint">
+              <span className="tabular-data ml-3 text-xs text-faint">
                 {c.status}
                 {c.created_at ? ` · ${formatUtcShort(c.created_at)}` : ""}
               </span>
@@ -87,10 +90,18 @@ async function ComparisonsSection() {
  * only with their classification and window from the backend record
  * (or, in the labelled worked example, from the seeded JOB record).
  * Copy is simple, concise English: short sentences, no story.
+ *
+ * Spec §6.3 (Overview): centered single-column hero (max-w-3xl),
+ * direct token address input, quick-launch seeded prototype cards
+ * (SurfaceCard with hover border transition), methodology
+ * guarantees. Route mapping: "Investigate (/investigate)" is this
+ * page's #investigate section — there is no /investigate route —
+ * so the spec's Investigate styling is applied to that section
+ * below.
  */
 export default function Home() {
   return (
-    <div className="space-y-8 md:space-y-10">
+    <div className="mx-auto max-w-3xl space-y-8 md:space-y-10">
       {/* M-02: the OIDC callback lands here with ?auth=linked /
           ?auth=error — the notice reads it on this page, so a
           failed login says so instead of landing silently. */}
@@ -100,31 +111,28 @@ export default function Home() {
       <section
         id="investigate"
         aria-label="Investigate a token"
-        className="scroll-mt-20 border-b border-line pb-8 md:pb-10"
+        className="scroll-mt-20 border-b border-border pb-8 md:pb-10"
       >
         <p>
-          <span className="inline-flex items-center gap-2 rounded-full border border-[#bfdbfe] bg-[#eff6ff] px-3.5 py-1.5 text-[11.5px] font-semibold tracking-[0.04em] text-accent">
-            <span
-              aria-hidden
-              className="h-[7px] w-[7px] rounded-full bg-accent"
-            />
-            Evidence-led · every claim cites its record
-          </span>
+          <ClassificationPill
+            tone="accent"
+            label="Evidence-led · every claim cites its record"
+          />
         </p>
-        <h1 className="mt-[22px] text-[36px] font-extrabold leading-[1.02] tracking-[-0.035em] text-fg sm:text-[50px]">
+        <h1 className="mt-[22px] text-[28px] font-bold leading-[1.2] tracking-[-0.025em] text-ink">
           Check a token
           <br />
           <span className="text-accent">before you trust it.</span>
         </h1>
-        <p className="mt-4 max-w-[34em] text-[18px] leading-[1.65] text-fg-muted sm:text-xl">
+        <p className="mt-4 max-w-[34em] text-sm leading-[1.6] text-muted">
           Paste a Solana token mint. Tailproof shows what it found,
           what it only identified, and what it does not know. Every
           claim comes with its evidence.
         </p>
 
-        <div className="mt-[18px] rounded-xl border border-[#fde68a] bg-[#fffbeb] px-4 py-3.5">
-          <p className="text-sm leading-relaxed text-fg-muted">
-            <b className="text-fg">
+        <div className="mt-4 flex items-center gap-2.5 rounded-[var(--radius-control)] border border-chip-partial-border bg-chip-partial-bg px-3.5 py-2 text-xs text-chip-partial-text">
+          <p className="leading-relaxed">
+            <b>
               Prototype replay, not a live investigation.
             </b>{" "}
             This screen replays the seeded JOB record from 2026-12-03
@@ -135,20 +143,27 @@ export default function Home() {
           </p>
         </div>
 
-        <div id="tour-mint" className="glass mt-[34px] p-6 sm:p-7">
-          <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
-            Start — Paste a mint
-          </h2>
+        <SurfaceCard id="tour-mint" className="mt-[34px]">
+          <EyebrowLabel>Start — Paste a mint</EyebrowLabel>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <EyebrowLabel>Chain</EyebrowLabel>
+            <Button variant="surface" size="sm" aria-pressed="true">
+              Solana
+            </Button>
+            <span className="text-xs text-faint">
+              Solana is the only chain investigated.
+            </span>
+          </div>
           <div className="mt-3">
             <MintForm />
           </div>
-          <p className="mt-3.5 text-sm leading-relaxed text-fg-muted">
+          <p className="mt-3.5 text-sm leading-relaxed text-muted">
             No account. No wallet connection. No trade execution.
             Tailproof investigates. It never trades. An invalid mint is
             rejected at the input, in plain language. No investigation
             runs on it.
           </p>
-        </div>
+        </SurfaceCard>
 
         <div className="mt-[34px] grid gap-2 sm:grid-cols-2">
           {[
@@ -177,38 +192,36 @@ export default function Home() {
               body: "Answers that cite their evidence. They say when the evidence is not stored.",
             },
           ].map((step) => (
-            <div
+            <SurfaceCard
               key={step.n}
               id={step.id}
-              className="glass flex items-start gap-2.5 p-3"
+              className="flex items-start gap-2.5 transition-colors hover:border-border-strong"
             >
               <span
                 aria-hidden
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[10px] bg-[#eff6ff] text-sm font-extrabold text-accent"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[10px] bg-accent-tint text-sm font-extrabold text-accent"
               >
                 {step.n}
               </span>
               <div>
-                <p className="text-xs font-bold leading-[1.35] text-fg">
+                <p className="text-xs font-bold leading-[1.35] text-ink">
                   {step.title}
                 </p>
-                <p className="mt-0.5 text-[11px] leading-[1.4] text-fg-muted">
+                <p className="mt-0.5 text-[11px] leading-[1.4] text-muted">
                   {step.body}
                 </p>
               </div>
-            </div>
+            </SurfaceCard>
           ))}
         </div>
       </section>
 
       <section
         aria-label="Three central experiences"
-        className="border-b border-line pb-8 md:pb-10"
+        className="border-b border-border pb-8 md:pb-10"
       >
-        <p className="font-mono text-label uppercase tracking-widest text-accent">
-          Three central experiences
-        </p>
-        <h2 className="mt-3 text-[22px] font-extrabold leading-[1.25] tracking-[-0.01em] text-fg sm:text-[28px]">
+        <EyebrowLabel>Three central experiences</EyebrowLabel>
+        <h2 className="mt-3 text-lg font-semibold leading-[1.35] tracking-[-0.015em] text-ink">
           Understand the token. Investigate the participants. Verify the
           findings.
         </h2>
@@ -227,28 +240,31 @@ export default function Home() {
               body: "Every finding carries its evidence reference and classification. Open the record — the pool address, the measurement rule, the stored evidence file — and check it yourself.",
             },
           ].map((card) => (
-            <article key={card.title} className="glass p-[22px]">
-              <h3 className="text-[17px] font-bold text-fg">
+            <SurfaceCard
+              key={card.title}
+              className="transition-colors hover:border-border-strong"
+            >
+              <h3 className="text-[17px] font-bold text-ink">
                 {card.title}
               </h3>
-              <p className="mt-2 text-[15px] leading-relaxed text-fg-muted">
+              <p className="mt-2 text-[15px] leading-relaxed text-muted">
                 {card.body}
               </p>
-            </article>
+            </SurfaceCard>
           ))}
         </div>
-        <p className="mt-6 text-[15px] leading-relaxed text-fg-muted">
+        <p className="mt-6 text-[15px] leading-relaxed text-muted">
           One concrete thing it tells me, from the worked example (JOB,
           investigated 2026-12-03). One pool was measured. Sixteen were
           only identified. The measured pool recorded{" "}
-          <b className="font-semibold text-fg">
+          <b className="tabular-data font-semibold text-ink">
             999 trades worth $53,796.66
           </b>{" "}
           in its first 24 hours — a lower bound, not a complete total.{" "}
-          <Badge variant="warn">Partial</Badge>{" "}
+          <ClassificationPill label="Partial" tone="partial" />{" "}
           &ldquo;Coverage beyond the cap is unknown, not zero.&rdquo;
         </p>
-        <p className="mt-3 text-sm text-fg-muted">
+        <p className="mt-3 text-sm text-muted">
           Worked example — JOB, investigated 2026-12-03.{" "}
           <Link
             href={`/investigations/${JOB_INVESTIGATION_ID}`}
@@ -262,32 +278,32 @@ export default function Home() {
 
       <section
         aria-label="Worked example"
-        className="border-b border-line pb-8 md:pb-10"
+        className="border-b border-border pb-8 md:pb-10"
       >
-        <h2 className="text-xl font-semibold tracking-tight text-fg">
+        <h2 className="text-lg font-semibold leading-[1.35] tracking-[-0.015em] text-ink">
           One concrete thing it tells me, from the worked example
         </h2>
-        <p className="mt-1 font-mono text-xs text-fg-faint">
+        <p className="mt-1 font-mono text-xs text-faint">
           Worked example — JOB, investigated 2026-12-03.
         </p>
-        <div className="glass mt-4 p-4">
-          <p className="text-sm leading-relaxed text-fg-muted">
+        <SurfaceCard className="mt-4 transition-colors hover:border-border-strong">
+          <p className="text-sm leading-relaxed text-muted">
             One pool was measured and sixteen were only identified. The
             measured pool recorded{" "}
-            <strong className="font-mono font-semibold text-fg">
+            <strong className="tabular-data font-semibold text-ink">
               999 trades worth $53,796.66
             </strong>{" "}
             in its first 24 hours — a lower bound, not a complete total.{" "}
-            <Badge variant="warn">Partial</Badge>
+            <ClassificationPill label="Partial" tone="partial" />
           </p>
-          <p className="mt-2 font-mono text-xs leading-relaxed text-fg-muted">
+          <p className="mt-2 font-mono text-xs leading-relaxed text-muted">
             Source: CoinGecko trade page at check time (not stored) —
             cached from the 2026-12-03 investigation, not live. Coverage
             beyond the cap is unknown, not zero.
           </p>
-          <p id="tour-verdict" className="mt-3 text-sm leading-relaxed text-fg-muted">
+          <p id="tour-verdict" className="mt-3 text-sm leading-relaxed text-muted">
             Verdict:{" "}
-            <span className="text-fg">
+            <span className="text-ink">
               &ldquo;Checks run as described below; no risk conclusion is
               drawn.&rdquo;
             </span>
@@ -300,31 +316,29 @@ export default function Home() {
               See the worked example →
             </Link>
           </p>
-          <p className="mt-2 text-xs leading-relaxed text-fg-faint">
+          <p className="mt-2 text-xs leading-relaxed text-faint">
             It is offered as an example, never substituted for your own
             investigation.
           </p>
-        </div>
+        </SurfaceCard>
       </section>
 
       <section
         id="tour-evidence"
         aria-label="What this investigation can and cannot answer"
-        className="border-b border-line pb-8 md:pb-10"
+        className="border-b border-border pb-8 md:pb-10"
       >
-        <p className="font-mono text-label uppercase tracking-widest text-accent">
-          What this investigation can and cannot answer
-        </p>
-        <h2 className="mt-3 text-[22px] font-extrabold leading-[1.25] tracking-[-0.01em] text-fg sm:text-[28px]">
+        <EyebrowLabel>What this investigation can and cannot answer</EyebrowLabel>
+        <h2 className="mt-3 text-lg font-semibold leading-[1.35] tracking-[-0.015em] text-ink">
           Honest coverage, stated up front.
         </h2>
         <div className="overflow-x-auto">
-        <table className="mt-4 w-full border-y border-line text-sm">
+        <table className="mt-4 w-full border-y border-border text-sm">
           <caption className="sr-only">
             Capability and source for each thing an investigation covers
           </caption>
           <thead>
-            <tr className="border-b border-line text-left font-mono text-label uppercase text-fg-faint">
+            <tr className="border-b border-border text-left font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-faint">
               <th scope="col" className="py-2 pr-3 font-medium">
                 Capability
               </th>
@@ -336,47 +350,50 @@ export default function Home() {
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody className="divide-y divide-border">
             {[
               {
                 capability: "Pool identification",
-                status: "◆ Supported",
+                status: { label: "Supported", tone: "exact" as const },
                 source: "CoinGecko — provider-bounded",
               },
               {
                 capability: "Boundary liquidity (one pool)",
-                status: "◔ Partial",
+                status: { label: "Partial", tone: "partial" as const },
                 source: "On-chain measurement (Route C)",
               },
               {
                 capability: "First-24h trading volume",
-                status: "◔ Partial",
+                status: { label: "Partial", tone: "partial" as const },
                 source: "CoinGecko trade page — page-capped",
               },
               {
                 capability: "Price history",
-                status: "○ Unavailable",
+                status: { label: "Unavailable", tone: "neutral" as const },
                 source: "No verified price source",
               },
               {
                 capability: "Holder distribution",
-                status: "○ Unavailable",
+                status: { label: "Unavailable", tone: "neutral" as const },
                 source: "No holder retrieval",
               },
               {
                 capability: "Wallet relationships",
-                status: "○ Future only",
+                status: { label: "Future only", tone: "neutral" as const },
                 source: "No transfer set verified",
               },
             ].map((row) => (
               <tr key={row.capability}>
-                <td className="py-2.5 pr-3 font-medium text-fg">
+                <td className="py-2.5 pr-3 font-medium text-ink">
                   {row.capability}
                 </td>
-                <td className="py-2.5 pr-3 font-mono text-xs whitespace-nowrap text-fg-muted">
-                  {row.status}
+                <td className="py-2.5 pr-3 whitespace-nowrap">
+                  <ClassificationPill
+                    label={row.status.label}
+                    tone={row.status.tone}
+                  />
                 </td>
-                <td className="py-2.5 text-xs text-fg-faint">
+                <td className="py-2.5 text-xs text-faint">
                   {row.source}
                 </td>
               </tr>
@@ -384,7 +401,7 @@ export default function Home() {
           </tbody>
         </table>
         </div>
-        <p className="mt-3 text-sm leading-relaxed text-fg-muted">
+        <p className="mt-3 text-sm leading-relaxed text-muted">
           Not shown anywhere, by design: exchange flows, Smart Money
           labels, PnL, risk scores, a safety conclusion. Current price,
           FDV and reserve are not shown either. Reserve is verified
@@ -395,7 +412,7 @@ export default function Home() {
       <section
         id="tour-history"
         aria-label="Recent investigations"
-        className="border-b border-line pb-8 md:pb-10"
+        className="border-b border-border pb-8 md:pb-10"
       >
         <Suspense
           fallback={
@@ -416,7 +433,7 @@ export default function Home() {
       <Suspense
         fallback={
           <div
-            className="space-y-2 border-b border-line pb-8 md:pb-10"
+            className="space-y-2 border-b border-border pb-8 md:pb-10"
             aria-label="Loading recent comparisons"
           >
             <Skeleton className="h-6 w-48" />
@@ -429,13 +446,11 @@ export default function Home() {
 
       <section
         aria-label="Monitoring"
-        className="border-b border-line pb-8 md:pb-10"
+        className="border-b border-border pb-8 md:pb-10"
       >
-        <p className="font-mono text-label uppercase tracking-widest text-accent">
-          Monitoring
-        </p>
-        <div className="glass mt-3 p-5">
-          <p className="text-sm leading-relaxed text-fg-muted">
+        <EyebrowLabel>Monitoring</EyebrowLabel>
+        <SurfaceCard className="mt-3">
+          <p className="text-sm leading-relaxed text-muted">
             Watch a token for changes: boundary liquidity, price,
             first-24h volume, trade count, new pools. Web monitoring
             needs sign-in, which arrives with the Auth0 login. It works
@@ -466,54 +481,54 @@ export default function Home() {
               Open web monitoring →
             </Link>
           </p>
-        </div>
+        </SurfaceCard>
       </section>
 
       <section
         aria-label="System status"
-        className="border-b border-line pb-8 md:pb-10"
+        className="border-b border-border pb-8 md:pb-10"
       >
-        <p className="font-mono text-label uppercase tracking-widest text-accent">
-          System status
-        </p>
-        <SystemStatus />
+        <EyebrowLabel>System status</EyebrowLabel>
+        <div className="mt-3">
+          <SystemStatus />
+        </div>
       </section>
 
       <section id="about" aria-label="About Tailproof" className="scroll-mt-20">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
-          <p className="text-base font-semibold tracking-tight text-fg">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
+          <p className="text-base font-semibold tracking-tight text-ink">
             New here? Take the tour.
           </p>
           <TourLauncher
             tour="home"
             label="Take the tour"
-            className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-surface-2"
+            className="inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] border border-border-strong bg-surface px-4 py-2 text-sm font-medium text-ink hover:bg-surface-hover"
           />
         </div>
-        <details className="group mt-5 border-t border-line pt-5">
+        <details className="group mt-5 border-t border-border pt-5">
           <summary className="cursor-pointer list-none text-base font-semibold tracking-tight marker:hidden">
             <span className="inline-flex items-center gap-2">
               How to read a Tailproof report
               <span
                 aria-hidden
-                className="text-fg-faint transition-transform group-open:rotate-90"
+                className="text-faint transition-transform group-open:rotate-90"
               >
                 ›
               </span>
             </span>
           </summary>
-          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-fg-muted">
+          <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
             <li>
-              <strong className="text-fg">INSUFFICIENT EVIDENCE</strong> is
+              <strong className="text-ink">INSUFFICIENT EVIDENCE</strong> is
               the verdict when identity is unresolved or low, required
               evidence is missing, a retrieval failed, or any liquidity
               measurement is not EXACT. It is about the evidence. It is
               not a risk rating.
             </li>
             <li>
-              <strong className="text-fg">CURRENT</strong> figures are pool
+              <strong className="text-ink">CURRENT</strong> figures are pool
               state at check time, never history.{" "}
-              <strong className="text-fg">PARTIAL</strong> volume is a lower
+              <strong className="text-ink">PARTIAL</strong> volume is a lower
               bound, never the window total. Missing data is shown as
               unknown, never zero.
             </li>

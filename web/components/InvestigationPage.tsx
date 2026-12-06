@@ -1,16 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { ArrowLeft, Loader2, MessageSquareText, X } from "lucide-react";
 import Link from "next/link";
 import { AssistantPanel } from "@/components/AssistantPanel";
 import { DetailPanel, type WorkspaceSelection } from "@/components/DetailPanel";
 import { InvestigationWorkspace } from "@/components/InvestigationWorkspace";
-import { ShareInvestigation } from "@/components/ShareInvestigation";
 import {
-  ModeNote,
-  ModeToggle,
   UnderstandVerifyProvider,
   useUnderstandVerify,
 } from "@/components/UnderstandVerify";
@@ -23,6 +21,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Button as TelemetryButton,
+  ClassificationPill,
+} from "@/components/ui/telemetry";
 import type { EvidenceRefId } from "@/components/EvidenceIndex";
 import type { WorkspaceMode } from "@/components/ReportView";
 import { fetchInvestigation, isStoreUnavailableError, startInvestigation } from "@/lib/api";
@@ -66,25 +68,124 @@ const RUNNING_NOTE =
 const EXAMPLE_QUESTION =
   "Why is the boundary liquidity EXACT but the volume only PARTIAL?";
 
+/** Desktop breakpoint for the 3-column workspace (spec §6.2):
+ *  >= 1280px the assistant is a docked rail; below it the
+ *  assistant opens from the docked trigger in a Dialog. */
+function useIsXl() {
+  const [isXl, setIsXl] = useState(
+    () =>
+      typeof window === "undefined" ||
+      window.matchMedia("(min-width: 1280px)").matches,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1280px)");
+    const onChange = () => setIsXl(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return isXl;
+}
+
+/** Prompt suggestion chips above the assistant input bar
+ *  (spec §6.1.5) — the panel's own follow-up questions, as chips. */
+const PROMPT_CHIPS = [
+  "What remains unverified?",
+  "What should we investigate next?",
+  "Explain this in plain English.",
+];
+
+/**
+ * Citation jump targets (spec §6.1.5): field references an
+ * assistant reply may cite, mapped to the spine section that holds
+ * the matching evidence. Evidence cards carry no DOM ids of their
+ * own, so the jump lands on the section (the EvidenceIndex
+ * sectionAnchor values are these same ids).
+ */
+const CITATION_TARGETS: { ref: string; targetId: string }[] = [
+  { ref: "pools_discovered", targetId: "liquidity" },
+  { ref: "PumpSwap", targetId: "liquidity" },
+  { ref: "boundary_liquidity", targetId: "liquidity" },
+  { ref: "first-24h volume", targetId: "trading" },
+  { ref: "E4 evidence", targetId: "evidence" },
+  { ref: "E5 evidence", targetId: "evidence" },
+];
+
+/**
+ * Assistant-rail extras (spec §6.1.5): prompt suggestion chips and
+ * interactive citation jump pills, rendered above the assistant
+ * panel in the rail — on desktop above the docked panel, in the
+ * Dialog above the panel below xl.
+ *
+ * NOTE (cross-file): parsing field references *inside* assistant
+ * replies into pills needs AssistantPanel's message rendering,
+ * which this file does not own. These pills are the rail-level
+ * equivalent: the same known references, with the spec's exact
+ * click behaviour (switch to Evidence, smooth-scroll to the
+ * matching section, highlight its border for 1500ms).
+ */
+function AssistantRailExtras({
+  disabled,
+  onAsk,
+  onCite,
+}: {
+  disabled: boolean;
+  onAsk: (question: string) => void;
+  onCite: (targetId: string) => void;
+}) {
+  return (
+    <div className="space-y-2 border-b border-border pb-3">
+      <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+        {PROMPT_CHIPS.map((q) => (
+          <button
+            key={q}
+            type="button"
+            onClick={() => onAsk(q)}
+            disabled={disabled}
+            className="shrink-0 rounded-[var(--radius-chip)] border border-border bg-ground px-3 py-1 text-xs whitespace-nowrap text-muted hover:border-accent hover:text-accent disabled:opacity-50 cursor-pointer"
+          >
+            {q}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-xs text-faint">Jump to evidence:</span>
+        {CITATION_TARGETS.map((c) => (
+          <button
+            key={c.ref}
+            type="button"
+            onClick={() => onCite(c.targetId)}
+            aria-label={`Jump to evidence for ${c.ref}`}
+            className="cursor-pointer rounded-[var(--radius-chip)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            <ClassificationPill tone="exact" label={c.ref} />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Screen B — the investigation workspace — with Screen C (assistant)
  * as the ASK function (terminal.html §6).
  *
- * No floating button: a floating chatbot is banned. The assistant
- * is reached through the ASK docked strip at the foot of the page
- * (md+, where the strip is docked) and through the "Ask about this
- * investigation" entry below lg. The panel is docked beside the
- * workspace at lg+ — never a sheet, never a bubble. The detail
- * panel (pool deep-dive / evidence detail / stored record) shares
- * the right-hand zone with the assistant at lg+: opening a
- * deep-dive swaps the zone to the panel, closing it returns to the
- * assistant with its transcript intact (one AssistantPanel
- * instance, kept mounted). Below lg the detail panel is a bottom
- * sheet and the assistant sits in flow after the spine.
+ * No floating chatbot: the assistant is reached through the ASK
+ * docked strip at the foot of the page (md+) and, below xl, through
+ * the docked bottom-right trigger that opens it in a Radix Dialog
+ * (spec §6.2: slide-over on tablet, 85vh sheet on mobile). The
+ * panel is docked beside the workspace at xl+ (sticky top-16,
+ * w-[380px], border-l, bg-surface/60). The detail panel (pool
+ * deep-dive / evidence detail / stored record) shares the
+ * right-hand zone with the assistant at xl+: opening a deep-dive
+ * swaps the zone to the panel, closing it returns to the assistant
+ * with its transcript intact (the in-flow AssistantPanel instance
+ * stays mounted; the Dialog instance restores the same persisted
+ * transcript). Below xl the detail panel is a bottom sheet.
  *
  * Motion: none. View switching and scrolling after an ASK are
  * instant state changes — asking is a keyboard action and the
- * animate skill's gate forbids animating it.
+ * animate skill's gate forbids animating it. Citation jumps are
+ * the exception: spec §6.1.5 requires smooth scrolling there.
  *
  * Understand/Verify + walkthrough mount points (integration
  * contract — the sibling modules are wired by the integration
@@ -95,11 +196,12 @@ const EXAMPLE_QUESTION =
  *   'understand' on every investigation, every visit. Switching
  *   never scrolls, never closes the detail panel, never clears a
  *   selection.
- * - `modeToggle`: the sibling toggle component, rendered in the
- *   workspace header zone — either as a node, or as a render
- *   function receiving `{ mode, onModeChange }` so the toggle works
- *   identically in the controlled and uncontrolled paths. Until it
- *   is supplied, the header states the mode in plain text.
+ * - The Verdict/Evidence switch is VerdictEvidenceTabs (spec
+ *   §6.1.3), rendered by ReportHeader between the KPI grid and the
+ *   Verdict & Reason card. It is no longer passed down as a
+ *   `modeToggle` render function (removed 6 Dec 2026): the mode
+ *   state still flows from this page through InvestigationWorkspace
+ *   into ReportHeader, which renders the only Tabs instance.
  * - `walkthrough`: the sibling walkthrough node, rendered in the
  *   workspace header area. Spine sections carry
  *   data-walkthrough="identify|explore|interpret|verify" anchors.
@@ -119,18 +221,11 @@ export default function InvestigationPage({
   id,
   mode: controlledMode,
   onModeChange,
-  modeToggle,
   walkthrough,
 }: {
   id: string;
   mode?: WorkspaceMode;
   onModeChange?: (mode: WorkspaceMode) => void;
-  modeToggle?:
-    | React.ReactNode
-    | ((props: {
-        mode: WorkspaceMode;
-        onModeChange: (mode: WorkspaceMode) => void;
-      }) => React.ReactNode);
   walkthrough?: React.ReactNode;
 }) {
   return (
@@ -139,7 +234,6 @@ export default function InvestigationPage({
         id={id}
         mode={controlledMode}
         onModeChange={onModeChange}
-        modeToggle={modeToggle}
         walkthrough={walkthrough}
       />
     </UnderstandVerifyProvider>
@@ -150,18 +244,11 @@ function InvestigationPageInner({
   id,
   mode: controlledMode,
   onModeChange,
-  modeToggle,
   walkthrough,
 }: {
   id: string;
   mode?: WorkspaceMode;
   onModeChange?: (mode: WorkspaceMode) => void;
-  modeToggle?:
-    | React.ReactNode
-    | ((props: {
-        mode: WorkspaceMode;
-        onModeChange: (mode: WorkspaceMode) => void;
-      }) => React.ReactNode);
   walkthrough?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -181,6 +268,18 @@ function InvestigationPageInner({
     text: string;
     nonce: number;
   } | null>(null);
+  const isXl = useIsXl();
+  /** Assistant Dialog open state (< 1280px: slide-over / sheet). */
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  /** Citation-highlight timer, cleared on unmount. */
+  const highlightTimer = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (highlightTimer.current !== null) {
+        window.clearTimeout(highlightTimer.current);
+      }
+    };
+  }, []);
   const [retrying, setRetrying] = useState(false);
   /** Deep-dive / evidence-detail selection (the detail panel). */
   const [selection, setSelection] = useState<WorkspaceSelection | null>(null);
@@ -188,8 +287,9 @@ function InvestigationPageInner({
   /* ---- Verdict/Evidence mode: controlled when the parent passes
      `mode`, otherwise owned by UnderstandVerifyProvider (default
      'understand', labelled "Verdict", reset per investigation).
-     The sibling toggle (wired below) changes the mode through
-     onModeChange; this page funnels every mode change through
+     The Tabs control (VerdictEvidenceTabs, spec §6.1.3) is
+     rendered by ReportHeader; it changes the mode through
+     onModeChange. This page funnels every mode change through
      handleModeChange so the controlled and provider paths behave
      identically. ---- */
   const { mode: providerMode, setMode } = useUnderstandVerify();
@@ -326,7 +426,8 @@ function InvestigationPageInner({
     inv?.report?.liquidity_observations?.[0]?.classification_version ?? null;
 
   /** The ASK strip: hand the question to the panel, reopen it if
-   *  dismissed, and bring it into view. Instant, no animation. */
+   *  dismissed, and bring it into view. Instant, no animation.
+   *  Below xl the panel lives in the Dialog, so submit opens it. */
   function submitStrip(e: React.FormEvent) {
     e.preventDefault();
     const question = stripInput.trim();
@@ -334,9 +435,44 @@ function InvestigationPageInner({
     setPanelDismissed(false);
     setStripInput("");
     setAskRequest({ text: question, nonce: Date.now() });
+    if (!isXl) {
+      setAssistantOpen(true);
+      return;
+    }
     document
       .getElementById("ask")
       ?.scrollIntoView({ behavior: "auto", block: "start" });
+  }
+
+  /** Hand a question to the assistant (prompt chips): reopen the
+   *  panel if dismissed, and open the Dialog below xl. */
+  function askQuestion(text: string) {
+    const question = text.trim();
+    if (!question || askDisabledReason) return;
+    setPanelDismissed(false);
+    setAskRequest({ text: question, nonce: Date.now() });
+    if (!isXl) setAssistantOpen(true);
+  }
+
+  /** Citation jump (spec §6.1.5): switch the Tabs value to
+   *  "evidence", smooth-scroll to the matching evidence section,
+   *  and highlight its border for 1500ms. The delay lets the mode
+   *  change settle and the Dialog close before scrolling. */
+  function jumpToEvidence(targetId: string) {
+    handleModeChange("verify");
+    if (assistantOpen) setAssistantOpen(false);
+    window.setTimeout(() => {
+      const el = document.getElementById(targetId);
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.add("border-accent", "bg-accent-tint/40");
+      if (highlightTimer.current !== null) {
+        window.clearTimeout(highlightTimer.current);
+      }
+      highlightTimer.current = window.setTimeout(() => {
+        el.classList.remove("border-accent", "bg-accent-tint/40");
+      }, 1500);
+    }, 120);
   }
 
   /** Focus the docked panel's own input (R-32 focus-affordance):
@@ -418,10 +554,14 @@ function InvestigationPageInner({
   }, []);
   const backToAsk = useCallback(() => {
     setPanelDismissed(false);
+    if (!isXl) {
+      setAssistantOpen(true);
+      return;
+    }
     document
       .getElementById("ask")
       ?.scrollIntoView({ behavior: "auto", block: "start" });
-  }, []);
+  }, [isXl]);
 
   /* Walkthrough readiness: the tour runs only on a completed
      investigation with a report. The provider wraps the whole page
@@ -439,14 +579,19 @@ function InvestigationPageInner({
       ready={walkthroughReady}
       onRequestModeChange={setMode}
     >
-    <div className="space-y-4">
-      <Link
-        href="/"
-        className="inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg"
-      >
-        <ArrowLeft className="size-4" aria-hidden />
-        New investigation
-      </Link>
+    <div className="mx-auto w-full max-w-4xl space-y-4 xl:max-w-[1440px]">
+      {/* The page-level breadcrumb shows only while the report has
+          not landed; for a completed investigation the compact
+          command header in ReportHeader owns Row 1 (spec §6.1.1). */}
+      {(!inv || inv.status !== "completed") && (
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-faint hover:text-ink"
+        >
+          <ArrowLeft className="size-4" aria-hidden />
+          New investigation
+        </Link>
+      )}
 
       {error && !inv ? (
         <div className="border border-danger/40 p-4 sm:p-5">
@@ -583,42 +728,11 @@ function InvestigationPageInner({
             </div>
           )}
 
-          {inv.status === "completed" && (
-            /* Screen D entry (Phase E): the comparison needs a
-               second completed investigation, and history selection
-               is a follow-up gated on the tracked history files
-               landing — so this entry lands on /compare with this
-               report as slot A and a picker for slot B. The share
-               action sits beside it: stable link + plain-text
-               summary (the Blinks alternative). Below lg, the Ask
-               entry sits here too — the mobile Report/Pools/Ask
-               tab bar is gone (the rail governs), so the assistant
-               is reached by scrolling to it. */
-            <div className="space-y-3">
-              <Link
-                href={`/compare?a=${inv.investigation_id}`}
-                className="inline-flex min-h-11 touch-manipulation items-center border border-line-strong px-3 py-2 text-sm text-fg hover:border-accent hover:text-accent"
-              >
-                Compare with another token
-              </Link>
-              <ShareInvestigation investigation={inv} />
-              <div className="lg:hidden">
-                <button
-                  type="button"
-                  onClick={backToAsk}
-                  disabled={askDisabledReason !== null}
-                  className="inline-flex min-h-11 touch-manipulation items-center border border-line-strong px-3 py-2 text-sm text-fg hover:border-accent hover:text-accent disabled:opacity-50"
-                >
-                  Ask about this investigation ↓
-                </button>
-                {askDisabledReason && (
-                  <p className="mt-1 text-xs leading-relaxed text-fg-muted">
-                    {askDisabledReason}
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
+          {/* The completed-investigation command header (Compare /
+              Copy summary / Share, token title, hashes, KPI grid,
+              verdict card) lives in ReportHeader (spec §6.1); the
+              assistant below xl opens from the docked trigger in a
+              Dialog (spec §6.2), not from an entry link here. */}
 
           {/* One assistant instance in all states, in the same tree
               position, so its state survives the running → completed
@@ -633,7 +747,7 @@ function InvestigationPageInner({
             className={
               panelDismissed && !selection
                 ? undefined
-                : "lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8"
+                : "xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:gap-8"
             }
           >
             <div
@@ -645,14 +759,6 @@ function InvestigationPageInner({
                   investigation={inv}
                   mode={mode}
                   onModeChange={handleModeChange}
-                  modeToggle={
-                    modeToggle ?? (
-                      <>
-                        <ModeToggle />
-                        <ModeNote />
-                      </>
-                    )
-                  }
                   walkthrough={
                     walkthrough ?? (
                       <>
@@ -675,7 +781,10 @@ function InvestigationPageInner({
               )}
             </div>
 
-            <div id="ask" className="min-w-0 scroll-mt-24">
+            <div
+              id="ask"
+              className="min-w-0 scroll-mt-24 xl:border-l xl:border-border xl:bg-surface/60 xl:pl-6"
+            >
               {selection && inv.report ? (
                 <DetailPanel
                   report={inv.report}
@@ -688,14 +797,31 @@ function InvestigationPageInner({
                   onBackToAsk={backToAsk}
                 />
               ) : null}
+              {/* Assistant-rail extras (spec §6.1.5): prompt chips +
+                  citation jump pills, above the docked panel. They
+                  sit outside the sticky wrapper so the panel keeps
+                  its own height (top-16 + 100dvh-5rem) and the ASK
+                  form stays visible. */}
+              <div
+                className={cn(
+                  "mb-3",
+                  selection || panelDismissed ? "hidden" : "hidden xl:block",
+                )}
+              >
+                <AssistantRailExtras
+                  disabled={askDisabledReason !== null}
+                  onAsk={askQuestion}
+                  onCite={jumpToEvidence}
+                />
+              </div>
               <div
                 className={cn(
                   "flex-col",
                   selection
                     ? "hidden"
                     : panelDismissed
-                      ? "hidden lg:hidden"
-                      : "flex lg:sticky lg:top-8 lg:flex",
+                      ? "hidden"
+                      : "hidden xl:flex xl:sticky xl:top-16",
                 )}
               >
                 <AssistantPanel
@@ -704,8 +830,9 @@ function InvestigationPageInner({
                   ready={ready}
                   initialQuestion={initialQuestion}
                   contextLabel={tokenSymbol}
-                  externalAsk={askRequest}
+                  externalAsk={isXl ? askRequest : null}
                   askDisabledReason={askDisabledReason}
+                  onCite={jumpToEvidence}
                   onClose={() => {
                     setPanelDismissed(true);
                   }}
@@ -714,17 +841,77 @@ function InvestigationPageInner({
             </div>
           </div>
 
+          {/* Assistant trigger (< 1280px, spec §6.2): docked
+              bottom-right button opening the assistant in a Radix
+              Dialog — slide-over (max-w-md) on tablet, 85vh sheet
+              on mobile. The Dialog mounts its own AssistantPanel
+              instance; the transcript is shared through the
+              persisted store, so either instance restores it. The
+              in-flow instance keeps externalAsk only at xl, so a
+              question is never sent twice. */}
+          <Dialog.Root open={assistantOpen} onOpenChange={setAssistantOpen}>
+            {!assistantOpen && (
+              <Dialog.Trigger asChild>
+                <TelemetryButton
+                  variant="primary"
+                  size="lg"
+                  disabled={askDisabledReason !== null}
+                  className="fixed right-4 bottom-4 z-40 xl:hidden"
+                >
+                  <MessageSquareText className="h-4 w-4" aria-hidden />
+                  Ask assistant
+                </TelemetryButton>
+              </Dialog.Trigger>
+            )}
+            <Dialog.Portal>
+              <Dialog.Overlay className="fixed inset-0 z-40 bg-ink/25" />
+              <Dialog.Content className="fixed inset-x-0 bottom-0 z-50 flex h-[85vh] flex-col overflow-y-auto border-t border-border bg-ground p-4 sm:inset-y-0 sm:right-0 sm:left-auto sm:h-full sm:w-full sm:max-w-md sm:border-t-0 sm:border-l">
+                <Dialog.Title className="sr-only">
+                  Ask about this investigation
+                </Dialog.Title>
+                <Dialog.Close asChild>
+                  <TelemetryButton
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Close assistant"
+                    className="absolute top-3 right-3 z-10"
+                  >
+                    <X className="h-4 w-4" aria-hidden />
+                  </TelemetryButton>
+                </Dialog.Close>
+                <div className="flex min-h-0 flex-1 flex-col gap-3">
+                  <AssistantRailExtras
+                    disabled={askDisabledReason !== null}
+                    onAsk={askQuestion}
+                    onCite={jumpToEvidence}
+                  />
+                  <AssistantPanel
+                    mint={inv.mint}
+                    investigationId={inv.investigation_id}
+                    ready={ready}
+                    initialQuestion={initialQuestion}
+                    contextLabel={tokenSymbol}
+                    externalAsk={!isXl ? askRequest : null}
+                    askDisabledReason={askDisabledReason}
+                    onCite={jumpToEvidence}
+                    onClose={() => setAssistantOpen(false)}
+                  />
+                </div>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+
           {/* ASK docked strip (terminal.html §6, .askline).
-              R-32 (focus-affordance): at lg, when the panel is
+              R-32 (focus-affordance): at xl, when the panel is
               already visible, the strip is a focus/open affordance
               — one question input is enough, and the panel's own
-              input is the real one. It stays a real input below lg
-              (tablet: the panel is a separate phone) and at lg when
-              the panel is dismissed. Shown at md+; below md the Ask
-              phone's own input is the question entry. */}
+              input is the real one. It stays a real input below xl
+              (tablet/mobile: the panel opens in a Dialog) and at xl
+              when the panel is dismissed. Shown at md+; below md
+              the Ask phone's own input is the question entry. */}
           <div className="border-t border-line pt-3 max-md:hidden">
             {!panelDismissed && !selection ? (
-              <div className="hidden lg:block">
+              <div className="hidden xl:block">
                 <button
                   type="button"
                   onClick={focusPanelInput}
@@ -751,7 +938,7 @@ function InvestigationPageInner({
               onSubmit={submitStrip}
               className={cn(
                 "flex flex-wrap items-center gap-2",
-                !panelDismissed && !selection && "lg:hidden",
+                !panelDismissed && !selection && "xl:hidden",
               )}
             >
               <span
@@ -779,7 +966,7 @@ function InvestigationPageInner({
                 ASK
               </Button>
             </form>
-            <p className={cn("mt-2 text-xs text-fg-muted", !panelDismissed && !selection && "lg:hidden")}>
+            <p className={cn("mt-2 text-xs text-fg-muted", !panelDismissed && !selection && "xl:hidden")}>
               <button
                 type="button"
                 onClick={() => setStripInput(EXAMPLE_QUESTION)}

@@ -1,87 +1,117 @@
 @import "tailwindcss";
 
+@theme inline {
+  /* Typography */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans--font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Core Surfaces & Borders */
+  --color-ground: #FFFFFF;
+  --color-surface: #F8F8F7;
+  --color-surface-hover: #F2F1EF;
+  --color-border: #E7E5E4;
+  --color-border-strong: #E5E5E0;
+
+  /* Ink Hierarchy */
+  --color-ink: #111827;
+  --color-muted: #4B5563;
+  --color-faint: #6B7280;
+  --color-dim: #9CA3AF;
+
+  /* Single Brand Accent */
+  --color-accent: #1D4ED8;
+  --color-accent-hover: #1E40AF;
+  --color-accent-tint: #EFF6FF;
+
+  /* Classification Chip Tints (Always paired with explicit text labels) */
+  --color-chip-exact-bg: #ECFDF5;
+  --color-chip-exact-text: #065F46;
+  --color-chip-exact-border: #A7F3D0;
+
+  --color-chip-partial-bg: #FFFBEB;
+  --color-chip-partial-text: #92400E;
+  --color-chip-partial-border: #FDE68A;
+
+  --color-chip-neutral-bg: #F3F4F6;
+  --color-chip-neutral-text: #374151;
+  --color-chip-neutral-border: #E5E7EB;
+
+  --color-chip-alert-bg: #FEF2F2;
+  --color-chip-alert-text: #991B1B;
+  --color-chip-alert-border: #FECACA;
+
+  /* Strict Radii */
+  --radius-card: 12px;
+  --radius-control: 8px;
+  --radius-chip: 9999px;
+}
+
 /*
- * TAILPROOF — design tokens (proper light theme, founder direction
- * 6 Dec 2026 ~11:03 + ~11:07 WAT).
+ * LEGACY TOKEN ALIASES — pre-spec token names used across the
+ * existing components (text-fg, border-line, bg-surface, …).
+ * Each old name maps to the spec's equivalent value so existing
+ * components keep rendering without edits. Do NOT delete these
+ * until every call site has migrated to the spec token names.
  *
- * A clean, professional, proper website — NOT a dark terminal, NOT a
- * generic AI SaaS dashboard. The earlier Obsidian Intelligence +
- * Electric Lime direction and the Canva mockup presentations are
- * REJECTED; no obsidian tokens, no lime, no dark backgrounds.
- *
- * Page ground #FFFFFF, sections #F8F8F7, surfaces #FFFFFF, borders
- * #E7E5E4 / #E5E5E0. Ink text #111827, muted #4B5563, faint
- * #6B7280, dim #9CA3AF. One accent: deep blue #1D4ED8 (hover
- * #1E40AF, tint #EFF6FF, ink #FFFFFF).
- *
- * Classification chips are tinted, light background, dark text:
- * VERIFIED green tint, OBSERVED blue tint, INFERRED violet tint,
- * UNKNOWN neutral, EXACT / PARTIAL amber tint, APPROXIMATE /
- * UNAVAILABLE neutral. Colour never carries meaning alone — every
- * chip also carries its word.
- *
- * Segments: measured pool solid accent blue #1D4ED8;
- * identified-only pool neutral grey #9CA3AF. (This changes the
- * 4 Dec 2026 segment decision's amber to the new accent blue; the
- * distinction — measured strong vs identified grey — is preserved.)
- *
- * Danger is red text #DC2626 on #FEF2F2, for actual failures only —
- * never for UNKNOWN. Radius: cards 12px, controls 8px, chips pill.
- * No glass blur, no grid, no grain, no amber lighting, no glow,
- * no dark backgrounds. .glass is a plain white card (border +
- * radius, no blur). Body is plain white, no background-image layers.
- *
- * Provenance: CoinGecko-sourced market observations render in the
- * market token (--color-market → OBSERVED blue) and carry their
- * timestamp; independently verified on-chain evidence renders in
- * the on-chain token (--color-onchain → VERIFIED green) or EXACT
- * amber — market and on-chain are never blurred into one
- * undifferentiated figure. Cached data is labelled cached /
- * historical with its timestamp (muted mono, never the accent) and
- * never presented as live.
- *
- * Fonts: Plus Jakarta Sans for prose/headings (see layout.tsx),
- * Geist Mono for ALL data.
+ * Two old names collide with spec names and are NOT redefined
+ * here — the spec value wins:
+ * - --color-ink: old #FFFFFF (page ground) → spec #111827. The
+ *   ground role moves to --color-ground. One call site,
+ *   SpineRail.tsx:163 (`bg-ink` on the mobile jump strip),
+ *   expects the old white and will render dark — flagged to the
+ *   coordinator; it needs `bg-ground`.
+ * - --color-surface: old #FFFFFF (white panels) → spec #F8F8F7.
+ *   Existing `bg-surface` panels render the spec surface
+ *   (#F8F8F7) instead of pure white — a deliberate, spec-driven
+ *   change; white panels should use `bg-ground`.
+ * --color-accent is identical in both systems (#1D4ED8).
  */
 @theme {
-  --color-ink: #ffffff; /* page ground — white */
-  --color-surface: #ffffff; /* panels — white */
-  --color-surface-2: #f8f8f7; /* sections — warm off-white */
-  --color-surface-3: #f5f5f4; /* raised panels, hover fills */
-  --color-line: #e7e5e4; /* hairline borders */
-  --color-line-strong: #d6d3d1; /* standard borders */
-  --color-line-hard: #a8a29e; /* strong borders */
-  --color-fg: #111827; /* primary type — ink */
-  --color-fg-muted: #4b5563; /* secondary type */
-  --color-fg-faint: #6b7280; /* muted type */
-  --color-fg-dim: #9ca3af; /* dim type */
-  --color-accent: #1d4ed8; /* deep blue — the single accent */
-  --color-accent-dim: #93c5fd; /* blue border tint */
-  --color-accent-bright: #1e40af; /* primary hover — darker, never lighter */
-  --color-accent-ink: #ffffff; /* text on a blue fill */
-  --color-warn: #92400e; /* PARTIAL / cap marker — dark amber text, readable on white */
-  --color-danger: #dc2626; /* failed only — never used for UNKNOWN */
-  --color-info: #1d4ed8; /* links / info / OBSERVED */
-  --color-ok: #065f46; /* semantic success/verified token — VERIFIED tag only */
-  --color-verified: var(--color-ok); /* VERIFIED tag — aliases --color-ok */
-  --color-unknown: #57534e; /* UNKNOWN — warm grey, never red */
-  --color-violet: #5b21b6; /* data only, sparing — INFERRED tag */
+  /* Ink hierarchy (old fg-* names → spec ink/muted/faint/dim) */
+  --color-fg: #111827;
+  --color-fg-muted: #4B5563;
+  --color-fg-faint: #6B7280;
+  --color-fg-dim: #9CA3AF;
 
-  /* Plain card + hairlines. .glass below is a plain white card. */
-  --color-glass: #ffffff; /* card fill — white */
-  --color-glass-border: #e7e5e4; /* card border */
+  /* Borders (old line-* names → spec border/border-strong) */
+  --color-line: #E7E5E4;
+  --color-line-strong: #E5E5E0;
+  --color-line-hard: #A8A29E; /* no spec equivalent — kept literal */
+
+  /* Surfaces (old section/raised names → spec surface/surface-hover) */
+  --color-surface-2: #F8F8F7;
+  --color-surface-3: #F2F1EF;
+  --color-surface-muted: #F2F1EF; /* was never defined — its old
+    `hover:bg-surface-muted` call sites were no-ops until now */
+
+  /* Accent variants */
+  --color-accent-bright: #1E40AF;
+  --color-accent-dim: #93C5FD; /* no spec equivalent — kept literal */
+  --color-accent-ink: #FFFFFF;
+
+  /* Semantic tokens */
+  --color-warn: #92400E;
+  --color-danger: #DC2626; /* no spec equivalent — kept literal */
+  --color-info: #1D4ED8;
+  --color-ok: #065F46;
+  --color-verified: #065F46;
+  --color-unknown: #57534E; /* no spec equivalent — kept literal */
+  --color-violet: #5B21B6; /* no spec equivalent — kept literal */
+
+  /* Plain card + hairlines */
+  --color-glass: #FFFFFF;
+  --color-glass-border: #E7E5E4;
   --color-hair: rgba(17, 24, 39, 0.08);
   --color-hair-2: rgba(17, 24, 39, 0.16);
 
-  /* Segment fills (measured blue / identified grey — see header). */
-  --color-seg-measured: #1d4ed8; /* measured pool — accent blue */
-  --color-seg-identified: #9ca3af; /* identified-only pool — neutral grey */
+  /* Segment fills (measured blue / identified grey) */
+  --color-seg-measured: #1D4ED8;
+  --color-seg-identified: #9CA3AF;
 
-  /* Provenance (CoinGecko centrality, founder 4 Dec 2026 — see header).
-     Aliases only: market observations are OBSERVED blue, on-chain
-     verified evidence is the VERIFIED token / EXACT amber. */
-  --color-market: var(--color-info);
-  --color-onchain: var(--color-verified);
+  /* Provenance (market OBSERVED blue / on-chain VERIFIED green) */
+  --color-market: #1D4ED8;
+  --color-onchain: #065F46;
 
   /* No glow. The primary action carries a soft neutral shadow only,
      so the old shadow token name keeps working for existing call
@@ -89,35 +119,15 @@
   --shadow-glow-primary:
     0 1px 2px rgba(17, 24, 39, 0.06), 0 4px 16px rgba(17, 24, 39, 0.08);
 
-  --font-sans: var(--font-jakarta-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono",
-    "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
-
   /*
    * Type roles — three voices, no new font:
-   * - display / headings: Plus Jakarta Sans, weight + size +
-   *   leading as a set (see the type scale below) — token name,
-   *   verdict sentence, section titles, finding titles.
-   * - body: sans, text-sm, line-height 1.6 (set on `body` below)
-   *   — looser on body, tighter on headings (Apple §15).
-   * - technical: Geist mono, tabular — data only (addresses,
-   *   hashes, figures, codes, timestamps, tags), loaded with
-   *   true 400–700 weights in layout.tsx (no synthetic bolding).
+   * - display / headings: weight + size + leading as a set — token
+   *   name, verdict sentence, section titles, finding titles.
+   * - body: sans, text-sm, line-height 1.6 (set on `body` below).
+   * - technical: mono, tabular — data only (addresses, hashes,
+   *   figures, codes, timestamps, tags).
    * One label scale: text-label (11px tracked labels) and
    * text-caption (12px captions).
-   *
-   * TYPOGRAPHY AUDIT (Apple §15 + Emil, 6 Dec 2026): the typeface
-   * was never the problem — Plus Jakarta Sans + Geist Mono are
-   * approved and stay. The problem was the scale: one fixed
-   * 0.14em tracking on the 11px label (too loose at that size —
-   * 1.54px of air per letter), no shared display/heading scale
-   * (every call site re-declared arbitrary sizes), and no body
-   * leading (preflight 1.5). Fixed here: label tracking 0.10em
-   * (the value most call sites already used via tracking-widest),
-   * a display/h1/h2/h3 scale with size-specific tracking and
-   * leading inverse to size, body leading 1.6. Plus Jakarta Sans
-   * has no optical-size axis, so there is no opsz tuning to do —
-   * hierarchy comes from weight + size + leading, as §15 directs.
    */
   --text-display: clamp(2.25rem, 5vw, 3.125rem);
   --text-display--line-height: 1.02;
@@ -155,12 +165,49 @@
   --radius-full: 9999px;
 }
 
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--color-ground);
+    color: var(--color-ink);
+  }
+
+  /* Enforce vertical alignment for dollar figures, pool counts, and hashes */
+  .tabular-data {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.015em;
+  }
+
+  /* Clean subtle scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #D6D3D1;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #A8A29E;
+  }
+}
+
+/*
+ * RETAINED (non-conflicting) pre-spec base rules. The spec base
+ * layer above governs ground/ink/scrollbars; these preserve
+ * behaviour existing pages rely on and do not contradict the spec.
+ * The old ::selection rule was dropped — selection colours now
+ * come from the layout's selection: utilities, per spec §4.1.
+ */
 :root {
   color-scheme: light;
 }
 
 html {
-  background: var(--color-ink);
   /* mobile-native: no tap flash; pull-to-refresh must not hijack
      the app's own scroll. */
   -webkit-tap-highlight-color: transparent;
@@ -168,13 +215,10 @@ html {
 }
 
 body {
-  background-color: var(--color-ink);
-  color: var(--color-fg);
-  font-family: var(--font-sans);
-  /* Body leading (Apple §15): looser on body copy than on
-     headings — 1.6 at the 14px body size. Call sites that set an
-     explicit leading-* keep their own value; this is the default
-     for unstyled prose. */
+  /* Body leading: looser on body copy than on headings — 1.6 at
+     the 14px body size (spec §3.2: Body & Assistant Prose
+     14px / 1.6). Call sites that set an explicit leading-*
+     keep their own value; this is the default for unstyled prose. */
   line-height: 1.6;
 }
 
@@ -199,13 +243,8 @@ body {
   overflow-x: clip;
 }
 
-/* Blue selection tint. */
-::selection {
-  background: #bfdbfe;
-  color: #111827;
-}
-
-/* Thin, quiet scrollbars for evidence panels and the assistant. */
+/* Thin, quiet scrollbars for evidence panels and the assistant
+   (Firefox; WebKit is covered by the spec rules above). */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--color-line-strong) transparent;
