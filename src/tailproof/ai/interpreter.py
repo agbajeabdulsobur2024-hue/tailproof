@@ -414,6 +414,66 @@ def _interpret_compare_tokens(result: dict) -> list[Claim]:
     return claims
 
 
+def _interpret_risk_findings(result: dict) -> list[Claim]:
+    """The verdict, quoted — plus the explicit no-risk-conclusion.
+
+    The verdict is an evidence verdict, not a safety judgement:
+    it is rendered as an OBSERVED claim about what the
+    investigation established, and the tool's own note (no risk
+    conclusion is drawn) is carried verbatim so the answer can
+    never be read as a safety claim.
+    """
+    if result.get("error"):
+        return []
+    claims: list[Claim] = []
+    verdict = result.get("verdict")
+    reason = result.get("verdict_reason")
+    if verdict:
+        text = f"Investigation verdict: {verdict}."
+        if reason:
+            text += f" {reason}"
+        claims.append(Claim(text=text, classification="OBSERVED"))
+    note = result.get("note")
+    if note:
+        claims.append(
+            Claim(text=str(note), classification="OBSERVED")
+        )
+    return claims
+
+
+def _interpret_volume_liquidity_relationship(
+    result: dict,
+) -> list[Claim]:
+    """Volume and liquidity side by side, as the tool returns them.
+
+    The tool states no validated relationship is assessed; the
+    interpreter quotes that, and reports the counts of each
+    section, without combining the figures into a finding the
+    result does not state.
+    """
+    if result.get("error"):
+        return []
+    claims: list[Claim] = []
+    market = result.get("market") or []
+    observations = result.get("liquidity_observations") or []
+    claims.append(
+        Claim(
+            text=(
+                f"The stored report has {len(market)} market "
+                f"section(s) and {len(observations)} liquidity "
+                "observation(s)."
+            ),
+            classification="OBSERVED",
+        )
+    )
+    note = result.get("note")
+    if note:
+        claims.append(
+            Claim(text=str(note), classification="OBSERVED")
+        )
+    return claims
+
+
 def _interpret_generic(tool: str, result: dict) -> list[Claim]:
     """Fallback for a tool with no dedicated interpreter.
 
@@ -446,6 +506,10 @@ _INTERPRETERS = {
     "get_liquidity_observations": _interpret_liquidity_observations,
     "get_evidence": _interpret_get_evidence,
     "compare_tokens": _interpret_compare_tokens,
+    "get_risk_findings": _interpret_risk_findings,
+    "analyse_volume_liquidity_relationship": (
+        _interpret_volume_liquidity_relationship
+    ),
 }
 
 

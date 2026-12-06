@@ -130,10 +130,10 @@ def load_backend_config() -> BackendConfig:
     # Provider fields derive from the actual provider chain, not
     # from env presence alone — the startup log must name the
     # provider that will serve, and whether one is configured.
-    # (GEMINI_API_KEY alone no longer counts: Gemini is excluded
-    # from the chain by the founder's 4 Dec 2026 stop, so the
-    # live Railway configuration — GEMINI_API_KEY only — has no
-    # live LLM and the log says so.)
+    # (GEMINI_API_KEY alone no longer counts: Gemini is
+    # hard-excluded — removed from the provider code 6 Dec 2026 —
+    # so the live Railway configuration — GEMINI_API_KEY only —
+    # has no live LLM and the log says so.)
     from tailproof.ai.providers import get_provider_chain
 
     _chain = get_provider_chain()

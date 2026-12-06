@@ -15,8 +15,8 @@ Flow for ``POST /api/assistant``:
    without a live LLM.
 3. Resolve the LLM provider chain via Track E's protocol
    (``tailproof.ai.providers.get_provider_chain``): Groq when
-   configured (Gemini is excluded by the founder's 4 Dec 2026
-   stop — see ``tailproof.ai.providers``). When no provider is
+   configured (Gemini is hard-excluded — removed from the
+   codebase, 6 Dec 2026 — see ``tailproof.ai.providers``). When no provider is
    configured, or every configured provider fails, run the plan
    deterministically: execute its steps through the registered
    tools and interpret the results
@@ -115,12 +115,20 @@ import re
 import time
 from dataclasses import dataclass, field
 
+from backend.agent_budgets import SYSTEM_CEILINGS
 from tailproof.ai.interpreter import interpret_tool_results, pool_inventory_lines
 from tailproof.ai.planner import InvestigationPlan, PlanContext, build_plan
 
 logger = logging.getLogger("tailproof.backend")
 
-MAX_TOOL_ROUNDS = 2
+# Q&A tool-call budget (autonomous-agent spec, 6 Dec 2026): the
+# fixed two-round cap (MAX_TOOL_ROUNDS = 2) is gone — a follow-up
+# needing three or more tools was cut off. The Q&A path now uses
+# the centrally enforced budget discipline: 6 tool calls, enough
+# for the investigation read set plus follow-up tools, and clamped
+# to the runtime's system ceiling (24) so this path can never
+# exceed what the autonomous runtime allows.
+QA_MAX_TOOL_CALLS = min(6, SYSTEM_CEILINGS["max_tool_calls"])
 MAX_HISTORY_MESSAGES = 20
 MAX_SUMMARY_CHARS = 4000
 
@@ -168,6 +176,7 @@ _CATEGORY_PRIORITY = (
     "comparison",
     "coordination",
     "recent-change",
+    "risk",
     "evidence",
     "liquidity",
     "volume-market",
@@ -278,6 +287,17 @@ _CATEGORY_PATTERNS: dict[str, tuple[str, ...]] = {
         r"\bwhich is better\b",
         r"\btwo tokens\b",
     ),
+    "risk": (
+        r"\brisk",
+        r"\bdanger",
+        r"\bsafe\b",
+        r"\bsafety\b",
+        r"\bscam\b",
+        r"\brug pull\b",
+        r"\brugpull\b",
+        r"\bshould i buy\b",
+        r"\bshould i sell\b",
+    ),
 }
 
 # Comparison needs a genuine two-entity signal. The weak lexical
@@ -333,6 +353,10 @@ def _has_two_entity_signal(message: str, text: str) -> bool:
 # model still decides whether to call. get_evidence is offered
 # for evidence questions; the model must supply a ref fragment
 # (a filename, tx hash, or pool address from the summary).
+# get_risk_findings is offered for risk questions: it returns the
+# verdict with the explicit statement that no risk conclusion is
+# drawn — a risk question is answered from it, never from a
+# volume or liquidity figure on its own.
 _CATEGORY_TOOLS: dict[str, tuple[str, ...]] = {
     "liquidity": ("investigate_token", "get_liquidity_observations"),
     "volume-market": ("investigate_token", "get_market_overview"),
@@ -341,12 +365,18 @@ _CATEGORY_TOOLS: dict[str, tuple[str, ...]] = {
         "investigate_token",
         "get_evidence",
     ),
+    "risk": (
+        "investigate_token",
+        "get_risk_findings",
+    ),
     "new-mint": ("investigate_token",),
     "general": (
         "investigate_token",
         "get_market_overview",
         "get_liquidity_observations",
         "get_evidence",
+        "get_risk_findings",
+        "analyse_volume_liquidity_relationship",
     ),
     "coordination": ("investigate_token", "get_market_overview"),
     "recent-change": (
@@ -373,7 +403,11 @@ _ROUTING_HINTS: dict[str, str] = {
         "Question type: liquidity. Call get_liquidity_observations "
         "with the current investigation id and ground your answer "
         "in its result. The summary is grounding only — investigate "
-        "with the tool, do not merely restate the summary."
+        "with the tool, do not merely restate the summary. For a "
+        "question about how volume relates to liquidity, also call "
+        "analyse_volume_liquidity_relationship — it reports both "
+        "side by side and states that no validated relationship "
+        "is assessed."
     ),
     "volume-market": (
         "Question type: market/volume. Call get_market_overview "
@@ -382,7 +416,10 @@ _ROUTING_HINTS: dict[str, str] = {
         "with the tool, do not merely restate it. Unusual-ness is "
         "not a validated claim: report the observed figures and "
         "their PARTIAL/complete labels, and state that no validated "
-        "signal exists."
+        "signal exists. For a question about how volume relates "
+        "to liquidity, also call analyse_volume_liquidity_relationship "
+        "— it reports both side by side and states that no "
+        "validated relationship is assessed."
     ),
     "identity": (
         "Question type: identity. Call get_market_overview with the "
@@ -419,6 +456,16 @@ _ROUTING_HINTS: dict[str, str] = {
         "what is missing. Ground any figures you cite in the "
         "summary or in a tool result."
     ),
+    "risk": (
+        "Question type: risk / safety. Call get_risk_findings "
+        "with the current investigation id and ground your answer "
+        "in its result. Lead with the investigation verdict and "
+        "the explicit statement that no risk conclusion is drawn "
+        "— Tailproof measures evidence, it does not score risk, "
+        "and no validated risk model exists. Never present volume, "
+        "liquidity, or trading activity as proof that a token is "
+        "safe or risky, and never recommend buying or selling."
+    ),
     "comparison": (
         "Question type: comparison. If the context note names "
         "comparison slots A and B, call compare_tokens with those "
@@ -446,8 +493,9 @@ def classify_question(
     ``tied_categories`` are all categories tied at the top score
     (the answer draws on the union of their sections). Categories:
     ``liquidity``, ``volume-market``, ``identity``, ``evidence``,
-    ``new-mint``, ``general``, ``coordination``, ``recent-change``,
-    ``comparison``. No keywords match → ``general``.
+    ``risk``, ``new-mint``, ``general``, ``coordination``,
+    ``recent-change``, ``comparison``. No keywords match →
+    ``general``.
 
     A mint address in the message with no investigation in context
     is a ``new-mint`` question (investigate first — there is
@@ -571,7 +619,8 @@ def _investigation_already_covers_token(
 
 
 def _load_provider_chain() -> list:
-    """Ordered configured providers (Groq; Gemini excluded), or [].
+    """Ordered configured providers (Groq, then OpenRouter when
+    explicitly selected), or [].
 
     Reads ``tailproof.ai.providers.get_provider_chain``; an ai
     package without it (or any construction failure) yields an
@@ -595,9 +644,9 @@ def _load_provider():
     and any provider-construction failure. The caller degrades to
     the deterministic reply. The chain behind this is
     ``tailproof.ai.providers.get_provider_chain`` (Groq when its
-    key resolves; Gemini never joins the chain while the
-    founder's 4 Dec 2026 stop stands); see
-    :func:`_load_next_provider` for the fallback step.
+    key resolves; Gemini is hard-excluded, removed from the
+    codebase 6 Dec 2026); see :func:`_load_next_provider` for the
+    fallback step.
     """
     chain = _load_provider_chain()
     return chain[0] if chain else None
@@ -609,10 +658,9 @@ def _load_next_provider(failed_name: str):
     The chain fallback: when the primary provider fails before any
     tool has executed, the backend retries the turn with the next
     configured provider (OpenRouter after Groq, when both are
-    configured; Gemini never joins the chain while the founder's
-    stop stands) instead of degrading straight to the
-    deterministic reply. A missing next provider is a normal
-    state — the caller then degrades.
+    configured; Gemini is hard-excluded) instead of degrading
+    straight to the deterministic reply. A missing next provider
+    is a normal state — the caller then degrades.
     """
     chain = _load_provider_chain()
     seen_failed = False
@@ -1447,7 +1495,7 @@ def _deterministic_comparison_reply(store, session: dict):
 # -- main handler ------------------------------------------------------------
 
 def handle_assistant(store, tools, session, message, mint, investigation_id,
-                     retry: bool = False):
+                     retry: bool = False, staleness_note: str | None = None):
     """Handle one assistant turn. Returns the API response dict.
 
     ``session`` is the stored session record (already resolved by
@@ -1645,13 +1693,13 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
         try:
             raw = complete_with_tools(
                 provider, messages, tool_schemas, execute_tool,
-                max_rounds=MAX_TOOL_ROUNDS,
+                max_tool_calls=QA_MAX_TOOL_CALLS,
             )
             reply = _normalise_reply(raw, provider_name)
         except Exception as exc:
             failed_providers.append(f"{provider_name} ({exc})")
-            # Chain fallback (next configured provider — with
-            # Gemini stopped this is OpenRouter after Groq, when
+            # Chain fallback (next configured provider — Gemini
+            # hard-excluded, so this is OpenRouter after Groq, when
             # configured): retry the turn, but ONLY when no tool
             # has executed yet — re-running after a tool call could
             # start a second investigation or repeat a side effect.
@@ -1662,7 +1710,7 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
                     try:
                         raw = complete_with_tools(
                             nxt, messages, tool_schemas, execute_tool,
-                            max_rounds=MAX_TOOL_ROUNDS,
+                            max_tool_calls=QA_MAX_TOOL_CALLS,
                         )
                         reply = _normalise_reply(raw, provider_name)
                     except Exception as exc2:
@@ -1776,6 +1824,14 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
             provider_name = "deterministic-fallback"
             fallback = True
             fallback_reason = "provider_failed"
+
+    # G2: a staleness disclosure supplied by the router rides on
+    # the reply itself — appended here, before the session save,
+    # the transcript write and the response are built, so all
+    # three agree. It is a disclosure about the stored report's
+    # age, never evidence.
+    if staleness_note:
+        reply_text = f"{reply_text}\n\n{staleness_note}"
 
     session["messages"].append({"role": "assistant", "content": reply_text})
     session["messages"] = _truncate_history(session["messages"])

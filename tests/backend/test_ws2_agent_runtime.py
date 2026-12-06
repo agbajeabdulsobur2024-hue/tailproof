@@ -492,3 +492,144 @@ def test_submit_objective_clamps_budgets_and_stores_subject():
     assert task["subject"] == {"kind": "token_investigation", "mint": MINT}
     assert task["budgets"]["max_tool_calls"] == 24
     assert task["state"] == "queued"
+
+
+# -- G3 (autonomous-agent spec, 6 Dec 2026): persisted decisions --------
+# Every evaluation decision is a durable WS1 action record; a plan
+# rejection records an explicit REPLAN decision; the intent
+# checkpoint carries the full plan.
+
+def _decisions(service, task_id):
+    return [
+        (a.get("payload") or {}).get("decision")
+        for a in service.list_actions(task_id)
+        if a.get("kind") == "decision"
+    ]
+
+
+def _decision_payloads(service, task_id):
+    return [
+        a.get("payload") or {}
+        for a in service.list_actions(task_id)
+        if a.get("kind") == "decision"
+    ]
+
+
+def test_decisions_are_persisted_for_a_completed_run():
+    service, store, starter, runtime = _setup()
+    task, outcome = _run_objective(
+        service, runtime, f"Investigate {MINT}")
+    assert outcome.outcome == "completed"
+    decisions = _decisions(service, task["task_id"])
+    # Intermediate continues (one per evaluation after an action)
+    # plus the terminal complete — all persisted, in order.
+    assert decisions, "no decision records were persisted"
+    assert decisions[-1] == "complete"
+    assert "continue" in decisions
+    for payload in _decision_payloads(service, task["task_id"]):
+        assert payload["reason"], "decision without a reason"
+        assert "step" in payload
+
+
+def test_replan_decision_is_recorded_on_plan_rejection():
+    # A planner that proposes an unknown tool once (the runtime's
+    # policy validator rejects it), then delegates to the
+    # deterministic planner. The rejection records an explicit
+    # REPLAN decision; the run still completes. (The LLM planner
+    # falls back internally, so it cannot exercise this path —
+    # the runtime's validator is the defence in depth.)
+    from backend.agent_planner import DeterministicPlanner, Plan
+
+    class _PoisonThenValid:
+        def __init__(self):
+            self.calls = 0
+
+        def plan(self, state, budgets=None, registry=None):
+            self.calls += 1
+            if self.calls == 1:
+                return Plan(
+                    objective_id="obj",
+                    reasoning_summary="injected",
+                    actions=[{
+                        "action_id": "bad-1",
+                        "tool_name": "delete_everything",
+                        "purpose": "injected",
+                        "arguments": {},
+                        "success_signal": "gone",
+                        "closes_gap": "resolve_identity",
+                    }],
+                    planner="stub",
+                )
+            return DeterministicPlanner().plan(state, budgets=budgets)
+
+    service, store, starter, runtime = _setup()
+    runtime.planner = _PoisonThenValid()
+    task, outcome = _run_objective(
+        service, runtime, f"Investigate {MINT}")
+    assert outcome.outcome == "completed"
+    decisions = _decisions(service, task["task_id"])
+    assert "replan" in decisions
+    replan = [
+        p for p in _decision_payloads(service, task["task_id"])
+        if p.get("decision") == "replan"
+    ][0]
+    assert "rejected" in replan["reason"]
+
+
+def test_intent_checkpoint_carries_the_full_plan():
+    service, store, starter, runtime = _setup()
+    task, outcome = _run_objective(
+        service, runtime, f"Investigate {MINT}")
+    assert outcome.outcome == "completed"
+    record = service.get_task(task["task_id"])
+    checkpoint = (record.get("checkpoint") or {}).get("data") or {}
+    assert "plan" in checkpoint, "intent checkpoint has no plan"
+    assert checkpoint["plan"]["actions"], "plan has no actions"
+    assert checkpoint["plan"]["planner"] == "deterministic"
+    # The intent checkpoint's "intended_action" is overwritten by
+    # the post-execution checkpoint by design (single slot) — the
+    # plan is what the durable record keeps.
+
+
+# -- G4 (autonomous-agent spec, 6 Dec 2026): runtime coverage -------
+# for the Stage 2 tools. A risk objective plans get_risk_findings
+# and credits the risk criterion; a volume+liquidity objective
+# plans the relationship tool; a plain objective is unchanged.
+
+def test_risk_objective_plans_and_credits_risk_tool():
+    service, store, starter, runtime = _setup()
+    task, outcome = _run_objective(
+        service, runtime, f"Is this token safe? Investigate {MINT}")
+    assert outcome.outcome == "completed"
+    assert _tool_trace(service, task["task_id"]) == [
+        "investigate_token", "await_investigation",
+        "get_market_overview", "get_liquidity_observations",
+        "get_risk_findings", "get_evidence",
+    ]
+    assert outcome.tool_calls == 6
+    assert outcome.result["criteria"]["risk"]["status"] == "satisfied"
+
+
+def test_volume_and_liquidity_objective_plans_relationship_tool():
+    service, store, starter, runtime = _setup()
+    task, outcome = _run_objective(
+        service, runtime,
+        f"How does the volume relate to the liquidity? Investigate {MINT}")
+    assert outcome.outcome == "completed"
+    assert _tool_trace(service, task["task_id"]) == [
+        "investigate_token", "await_investigation",
+        "get_market_overview", "get_liquidity_observations",
+        "analyse_volume_liquidity_relationship", "get_evidence",
+    ]
+    assert outcome.tool_calls == 6
+    assert outcome.result["criteria"]["volume_liquidity_relationship"]["status"] == "satisfied"
+
+
+def test_plain_objective_has_no_risk_or_relationship_step():
+    service, store, starter, runtime = _setup()
+    task, outcome = _run_objective(
+        service, runtime, f"Investigate {MINT}")
+    assert outcome.outcome == "completed"
+    assert outcome.tool_calls == 5
+    assert "risk" not in outcome.result["criteria"]
+    assert "volume_liquidity_relationship" not in outcome.result["criteria"]

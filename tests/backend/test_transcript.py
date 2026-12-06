@@ -479,6 +479,8 @@ def test_transcript_one_pair_per_turn_with_display_fields(
         "get_market_overview",
         "get_liquidity_observations",
         "get_evidence",
+        "get_risk_findings",
+        "analyse_volume_liquidity_relationship",
     ]
     assert assistant["plan"]["category"] == "general"
     assert assistant["evidence_refs"] == body["evidence_refs"]
@@ -874,9 +876,9 @@ def test_assistant_seeds_from_transcript_on_fresh_session(
     session_id = body["session_id"]
     _ask(client, monkeypatch, session_id, inv, "What about liquidity?")
     provider = RecordingProvider(
-        name="gemini",
+        name="groq",
         first=lambda messages: AssistantReply(
-            text="Seeded follow-up answer.", provider="gemini",
+            text="Seeded follow-up answer.", provider="groq",
         ),
         final_text="Seeded follow-up answer.",
     )
@@ -928,9 +930,9 @@ def test_assistant_rebind_to_other_investigation_clears_and_seeds(
     assert inv_b != inv_a
     _ask(client, monkeypatch, None, inv_b, "Question about JOB B")
     provider = RecordingProvider(
-        name="gemini",
+        name="groq",
         first=lambda messages: AssistantReply(
-            text="Answer about B.", provider="gemini",
+            text="Answer about B.", provider="groq",
         ),
         final_text="Answer about B.",
     )

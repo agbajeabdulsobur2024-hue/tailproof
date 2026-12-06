@@ -1,7 +1,7 @@
 """Assistant endpoint tests.
 
 Covers: mocked provider (tool call executed, follow-up keeps
-context without repeating the mint), mocked Gemini provider
+context without repeating the mint), mocked Groq provider
 (bounded report summary injected, tool schemas restricted to the
 question), no-provider deterministic fallback (fallback=true,
 reply quoted from the stored report, no invented facts) — now
@@ -248,7 +248,8 @@ def test_assistant_no_provider_deterministic_fallback(client, monkeypatch):
     assert body["provider"] == "deterministic-fallback"
     # The deterministic path executes the plan's tools and
     # interprets the results: a general question reads the market,
-    # liquidity, and evidence tools, in plan order.
+    # liquidity, evidence, risk, and volume-liquidity tools, in
+    # plan order.
     assert body["tool_calls"] == [
         {
             "name": "get_market_overview",
@@ -265,17 +266,29 @@ def test_assistant_no_provider_deterministic_fallback(client, monkeypatch):
                 "ref": "",
             },
         },
+        {
+            "name": "get_risk_findings",
+            "arguments": {"investigation_id": record["investigation_id"]},
+        },
+        {
+            "name": "analyse_volume_liquidity_relationship",
+            "arguments": {"investigation_id": record["investigation_id"]},
+        },
     ]
     assert body["plan"]["category"] == "general"
     assert [s["tool"] for s in body["plan"]["steps"]] == [
         "get_market_overview",
         "get_liquidity_observations",
         "get_evidence",
+        "get_risk_findings",
+        "analyse_volume_liquidity_relationship",
     ]
     assert [t["tool"] for t in body["tool_results"]] == [
         "get_market_overview",
         "get_liquidity_observations",
         "get_evidence",
+        "get_risk_findings",
+        "analyse_volume_liquidity_relationship",
     ]
     assert body["interpretation"]["claims"]
     assert any(
@@ -378,6 +391,8 @@ def test_assistant_no_provider_replies_differ_by_question(
         "get_market_overview",
         "get_liquidity_observations",
         "get_evidence",
+        "get_risk_findings",
+        "analyse_volume_liquidity_relationship",
     ]
 
     replies = {
@@ -443,7 +458,18 @@ def test_assistant_no_provider_coordinated_trading_is_unknown(
 def test_assistant_no_provider_recent_change_is_unknown(
     client, monkeypatch
 ):
-    """Recent-change question: UNKNOWN — single window only (vision Q6)."""
+    """Recent-change question: UNKNOWN — single window only (vision Q6).
+
+    G2 (autonomous-agent spec, 6 Dec 2026): a recent-change
+    question against a STALE stored report no longer answers
+    UNKNOWN from the stored window — the stored evidence cannot
+    answer what changed, so the router starts a fresh
+    investigation task instead of a stale answer. The UNKNOWN
+    answer is preserved as the no-runtime fallback (see
+    test_g2_freshness.py::test_stale_current_state_without_
+    runtime_falls_back_to_legacy): the agent never fabricates a
+    "nothing changed" — it investigates, or says UNKNOWN.
+    """
     monkeypatch.setattr(
         "backend.assistant._load_provider", lambda: None
     )
@@ -457,14 +483,11 @@ def test_assistant_no_provider_recent_change_is_unknown(
     )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["fallback"] is True
-    assert "UNKNOWN" in body["reply"]
-    assert "single window" in body["reply"].lower()
-    assert "multi-window" in body["reply"].lower()
-    assert "Phase C" in body["reply"]
-    # Partial answer from the one window that exists.
-    assert "999 trades" in body["reply"]
-    assert "131859.82" in body["reply"]
+    # A fresh follow-up task was created for the stored mint.
+    assert body["task_id"] is not None
+    assert body["task_state"] in ("queued", "planning", "executing")
+    assert "fresh investigation task" in body["reply"]
+    assert "over a day old" in body["reply"]
 
 
 def test_assistant_no_provider_comparison_needs_second_investigation(
@@ -639,10 +662,10 @@ class RecordingProvider:
         return AssistantReply(text=self._final_text, provider=self.name)
 
 
-def test_assistant_mocked_gemini_receives_summary_and_restricted_tools(
+def test_assistant_mocked_groq_receives_summary_and_restricted_tools(
     client, monkeypatch
 ):
-    """Gemini path: bounded summary injected; tools pre-selected.
+    """Groq path: bounded summary injected; tools pre-selected.
 
     The model investigates (calls the liquidity tool) instead of
     merely restating the summary; the schemas it is offered are
@@ -651,7 +674,7 @@ def test_assistant_mocked_gemini_receives_summary_and_restricted_tools(
     record = _completed_investigation(client)
     inv = record["investigation_id"]
     provider = RecordingProvider(
-        name="gemini",
+        name="groq",
         first=lambda messages: AssistantReply(
             text="",
             tool_calls=[
@@ -660,7 +683,7 @@ def test_assistant_mocked_gemini_receives_summary_and_restricted_tools(
                     arguments={"investigation_id": inv},
                 )
             ],
-            provider="gemini",
+            provider="groq",
         ),
         final_text=(
             "Liquidity for JOB: boundary liquidity $131859.82, "
@@ -679,7 +702,7 @@ def test_assistant_mocked_gemini_receives_summary_and_restricted_tools(
     )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["provider"] == "gemini"
+    assert body["provider"] == "groq"
     assert body["fallback"] is False
     assert body["tool_calls"] == [
         {
@@ -787,7 +810,9 @@ def test_assistant_unknown_session_starts_fresh(client, monkeypatch):
 def test_assistant_provider_failure_short_note_and_reason(
     client, monkeypatch, caplog
 ):
-    """Regression: the live Gemini 400 (3 Dec 2026).
+    """Regression: a live provider 400 (Gemini, 3 Dec 2026 — the
+    provider is hard-excluded now, but the failure-handling
+    contract is provider-agnostic).
 
     When a configured provider fails, the reply must NOT dump the
     provider's raw error body (the live reply carried truncated
@@ -798,15 +823,16 @@ def test_assistant_provider_failure_short_note_and_reason(
     from tailproof.ai.protocol import LLMError
 
     class _FailingProvider:
-        name = "gemini"
+        name = "groq"
 
         def complete(self, messages, tools=None):
             raise LLMError(
-                'gemini request failed with HTTP 400: {"error": '
-                '{"code": 400, "message": "Invalid JSON payload '
-                'received. Unknown name \\"additionalProperties\\" '
-                'at \'tools[0].function_declarations[0].parameters\'", '
-                '"status": "INVALID_ARGUMENT"}}'
+                'groq request failed with HTTP 400: {"error": '
+                '{"message": "Invalid JSON payload received. '
+                'Unknown field \\"bad_field\\" at '
+                "'tools[0].function.parameters'\", "
+                '"type": "invalid_request_error", '
+                '"code": "invalid_request"}}'
             )
 
     monkeypatch.setattr(
@@ -833,10 +859,10 @@ def test_assistant_provider_failure_short_note_and_reason(
         "quotes the investigation report directly."
     )
     assert "400" not in body["reply"]
-    assert "additionalProperties" not in body["reply"]
+    assert "bad_field" not in body["reply"]
     assert "Invalid JSON" not in body["reply"]
-    assert "INVALID_ARGUMENT" not in body["reply"]
-    assert "gemini" not in body["reply"].lower()
+    assert "invalid_request_error" not in body["reply"]
+    assert "groq" not in body["reply"].lower()
     assert "no llm configured" not in body["reply"].lower()
     assert (
         "Quoted from the investigation report — not generated by "
@@ -940,7 +966,7 @@ def test_assistant_completed_investigation_excludes_investigate_token(
     record = _completed_investigation(client)
     inv = record["investigation_id"]
     provider = RecordingProvider(
-        name="gemini",
+        name="groq",
         first=lambda messages: AssistantReply(
             text="",
             tool_calls=[
@@ -949,7 +975,7 @@ def test_assistant_completed_investigation_excludes_investigate_token(
                     arguments={"investigation_id": inv},
                 )
             ],
-            provider="gemini",
+            provider="groq",
         ),
         final_text=(
             "Liquidity for JOB: boundary liquidity $131859.82, "
@@ -994,7 +1020,7 @@ def test_assistant_completed_investigation_same_mint_named_excludes_investigate_
     record = _completed_investigation(client)
     inv = record["investigation_id"]
     provider = RecordingProvider(
-        name="gemini",
+        name="groq",
         first=lambda messages: AssistantReply(
             text="",
             tool_calls=[
@@ -1003,7 +1029,7 @@ def test_assistant_completed_investigation_same_mint_named_excludes_investigate_
                     arguments={"investigation_id": inv},
                 )
             ],
-            provider="gemini",
+            provider="groq",
         ),
         final_text=(
             "Liquidity for JOB: boundary liquidity $131859.82, "
@@ -1048,7 +1074,7 @@ def test_assistant_no_investigation_still_offers_investigate_token_only(
     investigation start are unchanged.
     """
     provider = RecordingProvider(
-        name="gemini",
+        name="groq",
         first=lambda messages: AssistantReply(
             text="",
             tool_calls=[
@@ -1057,7 +1083,7 @@ def test_assistant_no_investigation_still_offers_investigate_token_only(
                     arguments={"mint": JOB_MINT},
                 )
             ],
-            provider="gemini",
+            provider="groq",
         ),
         final_text="Investigation started for JOB.",
     )
@@ -1099,10 +1125,10 @@ def test_assistant_running_investigation_excludes_investigate_token(
     running = new_investigation(JOB_MINT, None)
     client.store.save_investigation(running)
     provider = RecordingProvider(
-        name="gemini",
+        name="groq",
         first=lambda messages: AssistantReply(
             text="That investigation is still running.",
-            provider="gemini",
+            provider="groq",
         ),
         final_text="That investigation is still running.",
     )
@@ -1145,7 +1171,7 @@ def test_assistant_failed_investigation_still_offers_investigate_token(
     failed["error"] = "boom"
     client.store.save_investigation(failed)
     provider = RecordingProvider(
-        name="gemini",
+        name="groq",
         first=lambda messages: AssistantReply(
             text="",
             tool_calls=[
@@ -1154,7 +1180,7 @@ def test_assistant_failed_investigation_still_offers_investigate_token(
                     arguments={"mint": JOB_MINT},
                 )
             ],
-            provider="gemini",
+            provider="groq",
         ),
         final_text="Investigation restarted for JOB.",
     )
@@ -1200,7 +1226,7 @@ def test_assistant_completed_investigation_different_mint_still_offers_investiga
     record = _completed_investigation(client)
     inv = record["investigation_id"]
     provider = RecordingProvider(
-        name="gemini",
+        name="groq",
         first=lambda messages: AssistantReply(
             text="",
             tool_calls=[
@@ -1209,7 +1235,7 @@ def test_assistant_completed_investigation_different_mint_still_offers_investiga
                     arguments={"mint": OTHER_MINT},
                 )
             ],
-            provider="gemini",
+            provider="groq",
         ),
         final_text="Investigation started for the second token.",
     )
@@ -1230,14 +1256,16 @@ def test_assistant_completed_investigation_different_mint_still_offers_investiga
     body = resp.json()
     assert body["fallback"] is False
     # The comparison plan quotes the one available report via the
-    # general read, so get_evidence rides along with the market
-    # and liquidity tools; investigate_token stays offered for the
-    # second token.
+    # general read, so get_evidence rides along with the market,
+    # liquidity, risk, and volume-liquidity tools;
+    # investigate_token stays offered for the second token.
     assert _offered_tool_names(provider) == {
         "investigate_token",
         "get_market_overview",
         "get_liquidity_observations",
         "get_evidence",
+        "get_risk_findings",
+        "analyse_volume_liquidity_relationship",
     }
     assert body["tool_calls"] == [
         {"name": "investigate_token", "arguments": {"mint": OTHER_MINT}}

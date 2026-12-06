@@ -21,7 +21,7 @@ class _ScriptedProvider:
     """Returns a tool call on the first complete, then a final text.
 
     ``first_id`` is the id on the returned tool call ("" means the
-    provider supplied none, e.g. Gemini / a mock).
+    provider supplied none, e.g. a mock).
     """
 
     def __init__(self, first_id=""):

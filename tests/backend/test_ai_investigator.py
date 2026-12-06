@@ -7,7 +7,8 @@ and the LLM-path pool appendix list ALL identified-only pools,
 (2) a VERIFIED-claiming LLM reply carries evidence refs;
 follow-up context retention via D7 transcript seeding with a
 fresh session id; transcript persistence; and the Gemini-only
-environment resolving to no provider (Gemini stopped).
+environment resolving to no provider (Gemini hard-excluded,
+6 Dec 2026).
 
 No live LLM calls. Persistence here is the MemoryStore path
 through the API; the live Postgres round-trip is covered by the
@@ -117,11 +118,15 @@ def test_deterministic_path_returns_plan_trace_and_interpretation(
         "get_market_overview",
         "get_liquidity_observations",
         "get_evidence",
+        "get_risk_findings",
+        "analyse_volume_liquidity_relationship",
     ]
     assert [t["tool"] for t in body["tool_results"]] == [
         "get_market_overview",
         "get_liquidity_observations",
         "get_evidence",
+        "get_risk_findings",
+        "analyse_volume_liquidity_relationship",
     ]
     assert all(t["ok"] is True for t in body["tool_results"])
     interpretation = body["interpretation"]
@@ -307,9 +312,10 @@ def test_transcript_persists_turn_with_plan(client, monkeypatch):
 
 
 def test_gemini_key_alone_means_no_live_provider(client, monkeypatch):
-    """GEMINI STOP: only GEMINI_API_KEY set → the real chain is
-    empty and the endpoint degrades to the deterministic path.
-    No provider is patched here: the chain resolution is real."""
+    """GEMINI HARD-EXCLUDED: only GEMINI_API_KEY set → the real
+    chain is empty and the endpoint degrades to the deterministic
+    path. No provider is patched here: the chain resolution is
+    real."""
     for var in (
         "LLM_PROVIDER",
         "LLM_API_KEY",

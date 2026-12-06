@@ -13,7 +13,7 @@ them, which is itself the honest statement — /compare conformance
 is only verifiable once Tier 1 exists. The D7 transcript
 assertions run only when the transcript route exists in the app.
 
-No network, no token, no live CoinGecko/Gemini/Groq/Helius calls:
+No network, no token, no live CoinGecko/Groq/Helius calls:
 the engine runner is fake, the CoinGecko budget cache is seeded
 in-memory, and the LLM is unconfigured (deterministic fallback).
 """

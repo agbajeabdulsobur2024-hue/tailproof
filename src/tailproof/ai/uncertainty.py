@@ -189,6 +189,21 @@ GAP_CATALOG: dict[str, dict[str, str]] = {
             "validated, so none is claimed."
         ),
     },
+    "risk": {
+        "what": "Whether this token is risky or safe.",
+        "why": (
+            "Tailproof measures evidence; it does not score risk, "
+            "and no validated risk model exists in this build. "
+            "The investigation's evidence verdict is not a safety "
+            "judgement, and no volume or liquidity figure on its "
+            "own proves a token safe or risky."
+        ),
+        "closes_gap": (
+            "A validated risk model, with the evidence it would "
+            "require stated in advance — no such model exists, "
+            "so none is claimed."
+        ),
+    },
 }
 
 

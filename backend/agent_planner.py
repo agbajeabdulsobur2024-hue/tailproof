@@ -34,6 +34,11 @@ import json
 import logging
 from dataclasses import dataclass, field
 
+from backend.agent_objective import (
+    asks_about_risk,
+    asks_about_volume_and_liquidity,
+)
+
 logger = logging.getLogger("tailproof.agent_planner")
 
 _PLAN_SYSTEM_PROMPT = (
@@ -331,6 +336,56 @@ class DeterministicPlanner:
                     "solana_evidence",
                 )],
                 expected_evidence=["liquidity_observations"],
+                planner=self.name,
+            )
+        # G4 (autonomous-agent spec, 6 Dec 2026): the Stage 2 tools
+        # are planned by the runtime only when the objective asks
+        # for them — a risk question plans get_risk_findings (its
+        # criterion is satisfied by the verdict + none_drawn), and
+        # a volume+liquidity question plans the relationship tool
+        # (its criterion is satisfied by the side-by-side return).
+        # Both run after liquidity, before evidence retrieval.
+        if asks_about_risk(objective.request) and not state.already_done(
+            "get_risk_findings", {"investigation_id": inv}
+        ):
+            return Plan(
+                objective_id=objective.objective_id,
+                reasoning_summary=(
+                    "The objective asks about risk; read what the "
+                    "investigation establishes about it."
+                ),
+                actions=[_action(
+                    "a-risk", "get_risk_findings",
+                    "Read the investigation's risk findings.",
+                    {"investigation_id": inv},
+                    "Verdict returned with no risk conclusion drawn",
+                    "risk",
+                )],
+                expected_evidence=["risk_findings"],
+                planner=self.name,
+            )
+        if (
+            asks_about_volume_and_liquidity(objective.request)
+            and not state.already_done(
+                "analyse_volume_liquidity_relationship",
+                {"investigation_id": inv},
+            )
+        ):
+            return Plan(
+                objective_id=objective.objective_id,
+                reasoning_summary=(
+                    "The objective asks about volume and liquidity; "
+                    "read them side by side from the same report."
+                ),
+                actions=[_action(
+                    "a-volume-liquidity",
+                    "analyse_volume_liquidity_relationship",
+                    "Read volume and liquidity side by side.",
+                    {"investigation_id": inv},
+                    "Market and liquidity returned side by side",
+                    "volume_liquidity_relationship",
+                )],
+                expected_evidence=["volume_liquidity_relationship"],
                 planner=self.name,
             )
         # Evidence discovered during the task chooses the next tool:

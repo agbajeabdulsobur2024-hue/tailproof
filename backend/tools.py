@@ -32,6 +32,17 @@ Tools (names adapted from blueprint §6 to the repository):
   NOT run new investigations, does NOT persist a comparison
   record (``POST /api/comparisons`` does that), and does NOT
   invent a verdict, ranking, or score.
+- ``get_risk_findings(investigation_id)`` (Stage 2) — the
+  investigation's verdict + verdict reason + counts, with the
+  explicit statement that NO risk conclusion is drawn. Tailproof
+  measures evidence; it does not score risk, and no validated
+  risk model exists in this build.
+- ``analyse_volume_liquidity_relationship(investigation_id)``
+  (Stage 2) — the stored report's market figures and liquidity
+  observations side by side, with the explicit statement that no
+  validated relationship between volume and liquidity is
+  assessed. Deterministic presentation of stored data only; it
+  measures nothing new and validates no signal.
 """
 
 from __future__ import annotations
@@ -318,6 +329,75 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
             "matches": matches,
         }
 
+    def get_risk_findings(investigation_id: str) -> dict:
+        """Stage 2 — what the investigation establishes about risk.
+
+        The answer is always "no risk conclusion is drawn": the
+        tool returns the investigation's evidence verdict (which
+        is NOT a safety judgement) plus the counts that verdict
+        rests on, and states plainly that no validated risk model
+        exists in this build. A question about whether a token is
+        risky or safe is answered from this tool, never from a
+        volume or liquidity figure on its own.
+        """
+        report, error = _require_report(store, investigation_id)
+        if error is not None:
+            return error
+        identity = report.get("identity") or {}
+        return {
+            "mint": report.get("mint"),
+            "verdict": report.get("verdict"),
+            "verdict_reason": report.get("verdict_reason"),
+            "attribution": report.get("attribution"),
+            "pools_discovered": len(identity.get("pools") or []),
+            "market_sections": len(report.get("market") or []),
+            "liquidity_observations": len(
+                report.get("liquidity_observations") or []
+            ),
+            "risk_conclusion": "none_drawn",
+            "note": (
+                "No risk conclusion is drawn. The verdict above "
+                "is the investigation's evidence verdict, not a "
+                "safety judgement: Tailproof measures evidence, "
+                "it does not score risk, and no validated risk "
+                "model exists in this build."
+            ),
+        }
+
+    def analyse_volume_liquidity_relationship(
+        investigation_id: str,
+    ) -> dict:
+        """Stage 2 — volume and liquidity, side by side.
+
+        Deterministic presentation of the stored report only: the
+        market figures and the liquidity observations from the
+        same investigation, returned together. No validated
+        relationship between them is assessed — no signal links
+        volume to liquidity in this build, and neither figure on
+        its own proves anything unusual, coordinated, or risky.
+        """
+        report, error = _require_report(store, investigation_id)
+        if error is not None:
+            return error
+        return {
+            "mint": report.get("mint"),
+            "verdict": report.get("verdict"),
+            "attribution": report.get("attribution"),
+            "market": report.get("market") or [],
+            "liquidity_observations": (
+                report.get("liquidity_observations") or []
+            ),
+            "relationship": "not_assessed",
+            "note": (
+                "Volume and liquidity are reported side by side "
+                "from the same stored report. No validated "
+                "relationship between them is assessed: no signal "
+                "links volume to liquidity in this build, and "
+                "neither figure on its own proves anything "
+                "unusual, coordinated, or risky."
+            ),
+        }
+
     tools = [
         Tool(
             name="investigate_token",
@@ -452,6 +532,49 @@ def build_tools(store, start_investigation) -> dict[str, Tool]:
             cost_category="local",
             provider="store",
             evidence_types=("evidence",),
+        ),
+        Tool(
+            name="get_risk_findings",
+            description=(
+                "What a completed investigation establishes about "
+                "risk: its evidence verdict and the counts the "
+                "verdict rests on, with the explicit statement "
+                "that no risk conclusion is drawn. Tailproof "
+                "measures evidence; it does not score risk."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "investigation_id": {"type": "string"},
+                },
+                "required": ["investigation_id"],
+                "additionalProperties": False,
+            },
+            function=get_risk_findings,
+            cost_category="local",
+            provider="store",
+            evidence_types=("investigation",),
+        ),
+        Tool(
+            name="analyse_volume_liquidity_relationship",
+            description=(
+                "The stored report's market figures and liquidity "
+                "observations side by side, with the explicit "
+                "statement that no validated relationship between "
+                "volume and liquidity is assessed."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "investigation_id": {"type": "string"},
+                },
+                "required": ["investigation_id"],
+                "additionalProperties": False,
+            },
+            function=analyse_volume_liquidity_relationship,
+            cost_category="local",
+            provider="store",
+            evidence_types=("market", "liquidity"),
         ),
     ]
     return {tool.name: tool for tool in tools}

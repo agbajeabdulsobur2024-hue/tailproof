@@ -4,8 +4,8 @@ This is the contract the backend track codes against: every provider
 — real or deterministic fallback — implements :class:`LLMProvider`.
 Tools are described in the OpenAI function-calling shape
 (``{"type": "function", "function": {"name": ..., "description": ...,
-"parameters": {...}}}``); providers whose native API differs
-(Gemini) translate that shape at the boundary.
+"parameters": {...}}}``); both providers speak that shape
+natively, so no translation boundary is needed.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ class ToolCall:
     # OpenAI-compatible providers return an id per tool call and
     # REQUIRE it back on the next round (the assistant message's
     # tool_calls entry and the tool result's tool_call_id must
-    # carry it). Providers without native ids (Gemini) leave it
+    # carry it). Providers without native ids (mocks) leave it
     # empty; the tool loop synthesises one. Default keeps every
     # existing constructor working.
     id: str = ""

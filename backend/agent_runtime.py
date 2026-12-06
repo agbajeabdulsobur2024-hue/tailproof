@@ -150,6 +150,7 @@ class AgentRuntime:
             )
         validator = PolicyValidator(self.tools, budgets=tracker)
         rejections = 0
+        decisions = 0
         step = len(state.observations)
         try:
             while True:
@@ -168,6 +169,15 @@ class AgentRuntime:
                         objective, state, budgets_exhausted=True,
                         budget_reason="execution budget exhausted",
                     )
+                    decisions += 1
+                    self._record_decision(
+                        task_id, worker_id,
+                        f"step-{step}-decision-{decisions}", step,
+                        decision=evaluation.decision,
+                        reason=evaluation.reason,
+                        next_tool=evaluation.next_tool,
+                        next_arguments=evaluation.next_arguments,
+                    )
                     return self._finish_evaluation(
                         task_id, worker_id, state, objective, tracker,
                         evaluation,
@@ -175,6 +185,15 @@ class AgentRuntime:
                 current = self.service.get_task(task_id)["state"]
                 if current == "evaluating":
                     evaluation = evaluate(objective, state)
+                    decisions += 1
+                    self._record_decision(
+                        task_id, worker_id,
+                        f"step-{step}-decision-{decisions}", step,
+                        decision=evaluation.decision,
+                        reason=evaluation.reason,
+                        next_tool=evaluation.next_tool,
+                        next_arguments=evaluation.next_arguments,
+                    )
                     if evaluation.decision != "continue":
                         return self._finish_evaluation(
                             task_id, worker_id, state, objective, tracker,
@@ -186,6 +205,15 @@ class AgentRuntime:
                     evaluation = evaluate(
                         objective, state, no_further_action=True,
                     )
+                    decisions += 1
+                    self._record_decision(
+                        task_id, worker_id,
+                        f"step-{step}-decision-{decisions}", step,
+                        decision=evaluation.decision,
+                        reason=evaluation.reason,
+                        next_tool=evaluation.next_tool,
+                        next_arguments=evaluation.next_arguments,
+                    )
                     return self._finish_evaluation(
                         task_id, worker_id, state, objective, tracker,
                         evaluation,
@@ -196,6 +224,18 @@ class AgentRuntime:
                     rejections += 1
                     self._record_rejection(
                         task_id, worker_id, plan, exc, step
+                    )
+                    # G3: the plan was rejected, so the loop replans
+                    # — record that as an explicit REPLAN decision
+                    # (reason + next action), not a silent retry.
+                    decisions += 1
+                    self._record_decision(
+                        task_id, worker_id,
+                        f"step-{step}-decision-{decisions}", step,
+                        decision="replan",
+                        reason=f"plan rejected: {exc.reason}",
+                        next_tool=None,
+                        next_arguments=None,
                     )
                     if rejections >= _MAX_PLANNER_REJECTIONS:
                         return self._finish_failed(
@@ -222,7 +262,14 @@ class AgentRuntime:
                 self._checkpoint(
                     task_id, worker_id, f"step-{step}-intent", step,
                     state, objective,
-                    extra={"intended_action": action},
+                    extra={
+                        "intended_action": action,
+                        # G3: the plan itself (reasoning, gaps,
+                        # stop conditions) rides on the durable
+                        # record, so the persisted intent is the
+                        # full plan, not just its first action.
+                        "plan": plan.to_dict(),
+                    },
                 )
                 envelope = self._execute_with_retries(
                     task_id, worker_id, action, tracker, step,
@@ -233,6 +280,12 @@ class AgentRuntime:
                 self._checkpoint(
                     task_id, worker_id, f"step-{step}", step,
                     state, objective,
+                    # G3: the checkpoint is a single slot, overwritten
+                    # by each step — the plan rides here too, so the
+                    # durable record keeps the most recent plan
+                    # (the intent checkpoint alone would be
+                    # overwritten by this one immediately after).
+                    extra={"plan": plan.to_dict()},
                 )
                 current = self.service.get_task(task_id)["state"]
                 if (
@@ -352,6 +405,36 @@ class AgentRuntime:
                 error={"code": exc.code, "message": exc.reason},
             )
         except Exception:  # noqa: BLE001 - rejection record is best-effort
+            pass
+
+    def _record_decision(self, task_id, worker_id, action_id, step,
+                         *, decision, reason, next_tool=None,
+                         next_arguments=None) -> None:
+        """Persist one evaluation decision as a WS1 action record.
+
+        G3 (autonomous-agent spec, step 11): every evaluation
+        decision — including intermediate ``continue`` and the
+        ``replan`` recorded on plan rejection — is durable and
+        visible in the task's action trace, with its reason and
+        next action. The record itself is ``completed`` (the
+        decision was made); the decision value lives in the
+        payload. Best-effort: a store failure here must never
+        fail the run.
+        """
+        try:
+            self.service.record_action(
+                task_id, worker_id, action_id, "decision", "completed",
+                payload={
+                    "decision": decision,
+                    "reason": reason,
+                    "next_tool": next_tool,
+                    "next_arguments": next_arguments,
+                    "step": step,
+                },
+                result=None,
+                error=None,
+            )
+        except Exception:  # noqa: BLE001 - decision record is best-effort
             pass
 
     # -- state helpers ------------------------------------------------------

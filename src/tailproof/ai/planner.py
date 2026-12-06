@@ -57,6 +57,7 @@ _INVESTIGATE_VERB_RE = re.compile(
 _HONESTY_BOUNDARY_TOPICS: dict[str, str] = {
     "coordination": "coordination",
     "recent-change": "recent-change",
+    "risk": "risk",
 }
 
 # Categories whose read tools answer the question from the stored
@@ -427,6 +428,35 @@ def build_plan(ctx: PlanContext) -> InvestigationPlan:
     read_steps, read_gaps = _read_steps_for(ctx, ctx.tied)
     steps.extend(read_steps)
     gaps.extend(read_gaps)
+    # A question about BOTH volume and liquidity gets the
+    # relationship tool (the two sections side by side, with the
+    # explicit no-validated-relationship statement). A question
+    # about one section only does NOT — the relationship tool
+    # returns both sections, so planning it for a single-section
+    # question would leak the other section's figures into the
+    # answer and break the question-aware separation the
+    # deterministic path guarantees. The LLM path offers exactly
+    # the plan's tools, so this rule governs both paths.
+    if (
+        "volume-market" in ctx.tied
+        and "liquidity" in ctx.tied
+        and "analyse_volume_liquidity_relationship"
+        in ctx.available_tools
+        and not any(
+            s.tool == "analyse_volume_liquidity_relationship"
+            for s in steps
+        )
+    ):
+        steps.append(
+            PlanStep(
+                tool="analyse_volume_liquidity_relationship",
+                arguments={"investigation_id": ctx.investigation_id},
+                purpose=(
+                    "Report volume and liquidity side by side for "
+                    "a question about both."
+                ),
+            )
+        )
     if not steps:
         answerable = False
         summary = "No tool can establish this question."
