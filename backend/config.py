@@ -99,10 +99,21 @@ class BackendConfig:
 
     @property
     def oidc_configured(self) -> bool:
-        """True when every OIDC login setting is present."""
+        """True when every OIDC login setting is present.
+
+        The client secret is required, not just issuer +
+        client id + redirect URI: the secret is what the token
+        exchange needs, so a deployment without it cannot log
+        anyone in — and must report login as unconfigured (503
+        at /api/auth/login) instead of failing later at the
+        callback. Session-based public-API access additionally
+        requires this to be true (see backend/auth.py), so
+        removing the secret disables web access too.
+        """
         return bool(
             self.oidc_issuer
             and self.oidc_client_id
+            and self.oidc_client_secret
             and self.oidc_redirect_uri
         )
 

@@ -123,7 +123,8 @@ from backend.assistant_tasks import route_assistant_turn
 from backend.auth import (
     ApiKeyAuthenticator,
     AuthError,
-    require_principal,
+    bearer_token,
+    resolve_session_principal,
 )
 from backend.circuit_breaker import check_coingecko_budget
 from backend.investigation_starter import make_investigation_starter
@@ -769,6 +770,12 @@ def create_app(
         public_api = {
             "enabled": config.public_api_enabled,
             "keys_configured": len(config.api_keys),
+            # Non-secret boolean only: whether OIDC login (and
+            # therefore session-based web access to the public
+            # surface) is fully configured, client secret
+            # included. Lets the founder verify login readiness
+            # from /health without the Railway dashboard.
+            "oidc_configured": config.oidc_configured,
         }
         try:
             monitoring = monitor_service.monitor_stats()
@@ -946,25 +953,96 @@ def create_app(
     # Authenticated, tenant-isolated task / monitoring / evidence
     # operations (backend/public_api.py — the same operations the
     # MCP server exposes). Default deny: the surface must be
-    # explicitly enabled AND the caller must present a valid bearer
-    # token. A disabled surface or a missing/invalid credential
-    # denies every route here; nothing on this surface is ever
-    # globally listable. See backend/auth.py and the WS6 report
-    # for the unresolved authentication-provider choice, which
-    # goes back to the founder before any public exposure.
+    # explicitly enabled AND the caller must authenticate. Two
+    # credential types share the one gate and the one ownership
+    # model (master closure, public-API enablement):
+    #   1. API-key bearer token — external integrations. The key
+    #      maps to a tenant in TAILPROOF_API_KEYS; the secret is
+    #      never in frontend code.
+    #   2. Authenticated OIDC web session — the browser user. The
+    #      session id is sent as the X-Session-Id header (preferred)
+    #      or the session_id query parameter (the /api/auth/me
+    #      convention) and resolved server-side; only a session
+    #      carrying a tenant_id set by the validated OIDC callback
+    #      authenticates, and only while OIDC is fully configured
+    #      (client secret included). An API key takes precedence
+    #      when both are presented.
+    # A disabled surface or a missing/invalid credential denies
+    # every route here; nothing on this surface is ever globally
+    # listable. See backend/auth.py.
 
     def _public_principal(request: Request):
-        """Authenticate one public-surface request, or 401/403."""
-        try:
-            return require_principal(
-                authenticator,
-                request.headers.get("Authorization"),
-                public_api_enabled=config.public_api_enabled,
-            )
-        except AuthError as exc:
+        """Authenticate one public-surface request, or 401/403.
+
+        The decision-6 gate comes first and covers both
+        credential types: a disabled surface denies even a valid
+        key or a logged-in session, so no credential alone can
+        ever expose anything. Audit: success and denial are both
+        logged with tenant + method + non-secret key id only —
+        no token or session value is ever logged.
+        """
+        if not config.public_api_enabled:
+            logger.info(json.dumps({
+                "event": "public_auth_denied",
+                "reason": "public_api_disabled",
+                "status": 403,
+            }))
             raise HTTPException(
-                status_code=exc.status, detail=str(exc)
+                status_code=403,
+                detail="The public API is not enabled on this deployment.",
             )
+        _auth_header = request.headers.get("Authorization")
+        principal = authenticator.authenticate(bearer_token(_auth_header))
+        method = "api_key"
+        if principal is None:
+            principal = _session_principal(request)
+            method = "oidc_session"
+        if principal is None:
+            logger.info(json.dumps({
+                "event": "public_auth_denied",
+                "reason": "no_valid_credential",
+                "status": 401,
+            }))
+            raise HTTPException(
+                status_code=401,
+                detail=(
+                    "Authentication is required: present a valid "
+                    "Authorization: Bearer token or an authenticated "
+                    "web session."
+                ),
+            )
+        logger.info(json.dumps({
+            "event": "public_auth",
+            "method": method,
+            "tenant_id": principal.tenant_id,
+            "key_id": principal.key_id,
+        }))
+        return principal
+
+    def _session_principal(request: Request):
+        """Resolve an OIDC web session to a principal, or None.
+
+        The session id arrives as the X-Session-Id header
+        (preferred — it stays out of URLs) or the session_id
+        query parameter. Resolution is server-side only
+        (backend/auth.py: only a session whose tenant_id was set
+        by the validated OIDC callback authenticates), and only
+        while OIDC is fully configured — removing the OIDC
+        configuration disables session access too. A store
+        failure is a 503, never a silent anonymous fallback.
+        """
+        if not config.oidc_configured:
+            return None
+        session_id = (
+            request.headers.get("X-Session-Id")
+            or request.query_params.get("session_id")
+        )
+        if not session_id:
+            return None
+        try:
+            return resolve_session_principal(store, session_id)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
 
     def _public_error(exc: PublicError) -> HTTPException:
         return HTTPException(status_code=exc.status, detail=str(exc))
