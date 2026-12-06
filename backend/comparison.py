@@ -570,15 +570,21 @@ def compute_field_comparisons(record_a: dict, record_b: dict) -> dict:
         f"{record_b.get('created_at')} ({_format_age(age_b)})."
     )
     if stale_a or stale_b:
-        stale_slots = " and ".join(
+        stale_labels = [
             label
             for label, stale in (("A", stale_a), ("B", stale_b))
             if stale
-        )
-        staleness_note += (
-            f" Slot {stale_slots} is stale (older than "
-            f"{int(STALE_AFTER_HOURS)}h); the comparison is partial."
-        )
+        ]
+        if len(stale_labels) == 2:
+            staleness_note += (
+                " Slots A and B are stale (older than "
+                f"{int(STALE_AFTER_HOURS)}h); the comparison is partial."
+            )
+        else:
+            staleness_note += (
+                f" Slot {stale_labels[0]} is stale (older than "
+                f"{int(STALE_AFTER_HOURS)}h); the comparison is partial."
+            )
     return {
         "field_comparisons": rows,
         "difference_summary": summary,

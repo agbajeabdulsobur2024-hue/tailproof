@@ -486,6 +486,12 @@ class Store(Protocol):
     def list_identity_links(
         self, tenant_id: str | None = None, limit: int = 100,
     ) -> list[dict]: ...
+    # -- WS7 health reporting (IDs 61/63): one heartbeat row per
+    # worker, keyed by worker_id; the API reads it for /health.
+    def save_worker_heartbeat(self, record: dict) -> dict: ...
+    def get_worker_heartbeat(
+        self, worker_id: str,
+    ) -> dict | None: ...
     # -- WS5 claim-by-id (kind-filtered worker claim) --------------------
     def claim_task(
         self, task_id: str, worker_id: str, lease_seconds: int,
@@ -519,6 +525,9 @@ class MemoryStore:
         self._monitor_notifications: dict[str, dict] = {}
         # G55-B identity links, keyed by chat id.
         self._identity_links: dict[int, dict] = {}
+        # WS7 health reporting (IDs 61/63): worker heartbeats,
+        # keyed by worker id.
+        self._worker_heartbeats: dict[str, dict] = {}
 
     def save_investigation(self, record: dict) -> dict:
         record = dict(record)
@@ -1246,6 +1255,20 @@ class MemoryStore:
             rows.sort(key=lambda r: r.get("created_at", ""), reverse=True)
             return [dict(r) for r in rows[:limit]]
 
+    def save_worker_heartbeat(self, record: dict) -> dict:
+        record = dict(record)
+        record["updated_at"] = _now_iso()
+        with self._lock:
+            self._worker_heartbeats[str(record["worker_id"])] = record
+            return dict(record)
+
+    def get_worker_heartbeat(
+        self, worker_id: str,
+    ) -> dict | None:
+        with self._lock:
+            record = self._worker_heartbeats.get(str(worker_id))
+            return dict(record) if record is not None else None
+
     def claim_task(
         self, task_id: str, worker_id: str, lease_seconds: int,
         *, now: str | None = None,
@@ -1393,6 +1416,12 @@ CREATE TABLE IF NOT EXISTS tailproof_monitor_notifications (
     updated_at TIMESTAMPTZ NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tailproof_identity_links (
+    id TEXT PRIMARY KEY,
+    data JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tailproof_worker_heartbeats (
     id TEXT PRIMARY KEY,
     data JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
@@ -2730,6 +2759,28 @@ class PostgresStore:
         finally:
             conn.close()
         return [self._decode(row[0]) for row in rows]
+
+    def save_worker_heartbeat(self, record: dict) -> dict:
+        return self._upsert(
+            "tailproof_worker_heartbeats", str(record["worker_id"]), record
+        )
+
+    def get_worker_heartbeat(
+        self, worker_id: str,
+    ) -> dict | None:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT data FROM tailproof_worker_heartbeats"
+                    " WHERE id = %s",
+                    (str(worker_id),),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        return self._decode(row[0]) if row else None
 
     # -- WS5 claim-by-id (kind-filtered worker claim) ------------------------
 

@@ -4,7 +4,7 @@ committed as a repeatable test.
 The ``tailproof_identity_links`` table (chat_id -> tenant_id)
 round-trips on real PostgreSQL: save / get by chat / list by
 tenant / re-link replaces / delete. Also verifies the schema
-carries the table (14 tables after G55-B). Gated behind
+carries the table (15 tables after the WS7 health fix). Gated behind
 ``TAILPROOF_LIVE_POSTGRES=1`` plus ``DATABASE_URL``, like
 tests/integration/test_ws5_live_postgres.py: the default suite
 stays fast and needs no database. ``DATABASE_URL`` must name a
@@ -100,7 +100,7 @@ def test_g55_identity_links_on_real_postgres(live_db_url):
             )
             tables = {row[0] for row in cur.fetchall()}
     assert "tailproof_identity_links" in tables
-    assert len(tables) == 14
+    assert len(tables) == 15
 
     assert store.get_identity_link_by_chat(CHAT_ID) is None
     assert resolve_telegram_owner(CHAT_ID, store) == f"telegram:{CHAT_ID}"

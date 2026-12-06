@@ -61,11 +61,12 @@ import logging
 import os
 import time
 
+from backend.monitor_service import DEFAULT_WORKER_ID
+
 logger = logging.getLogger("tailproof.monitor_worker")
 
 DEFAULT_POLL_INTERVAL_S = 60.0
 MAX_OBSERVATIONS_PER_TICK = 50
-DEFAULT_WORKER_ID = "monitor-worker-1"
 
 
 class MonitorWorker:
@@ -85,7 +86,8 @@ class MonitorWorker:
         self._sleep = sleep_fn or time.sleep
         self._clock = clock or time.monotonic
 
-    def run_once(self, *, worker_id: str | None = None) -> dict:
+    def run_once(self, *, worker_id: str | None = None,
+                 poll_interval_s: float | None = None) -> dict:
         """Run one tick: schedule, observe, follow up.
 
         Returns ``{"enqueued": [...], "expired": [...],
@@ -95,22 +97,64 @@ class MonitorWorker:
         per deferred follow-up / failed notification retried.
         The observation drain is bounded (``MAX_OBSERVATIONS_PER_TICK``)
         so one tick cannot run forever on a flooded queue.
+        Every tick — ok or failed — writes a heartbeat to the
+        shared store (WS7 IDs 61/63) so ``/health`` can report
+        worker/scheduler liveness; a failed tick re-raises after
+        recording, so ``run_forever`` still logs and continues.
         """
         worker_id = worker_id or self.worker_id
-        tick = self.service.run_due()
-        observations: list[dict] = []
-        for _ in range(MAX_OBSERVATIONS_PER_TICK):
-            outcome = self.service.run_next_observation(worker_id)
-            if outcome is None:
-                break
-            observations.append(outcome)
-        follow_ups = self.service.process_pending_follow_ups(worker_id)
-        return {
-            "enqueued": list(tick.get("enqueued") or []),
-            "expired": list(tick.get("expired") or []),
-            "observations": observations,
-            "follow_ups": follow_ups,
-        }
+        try:
+            tick = self.service.run_due()
+            observations: list[dict] = []
+            for _ in range(MAX_OBSERVATIONS_PER_TICK):
+                outcome = self.service.run_next_observation(worker_id)
+                if outcome is None:
+                    break
+                observations.append(outcome)
+            follow_ups = self.service.process_pending_follow_ups(worker_id)
+            summary = {
+                "enqueued": list(tick.get("enqueued") or []),
+                "expired": list(tick.get("expired") or []),
+                "observations": observations,
+                "follow_ups": follow_ups,
+            }
+        except Exception as exc:  # noqa: BLE001 - record, then re-raise
+            self._record_heartbeat(
+                worker_id, None, status="error",
+                error=str(exc) or exc.__class__.__name__,
+                poll_interval_s=poll_interval_s,
+            )
+            raise
+        self._record_heartbeat(
+            worker_id, summary, status="ok",
+            poll_interval_s=poll_interval_s,
+        )
+        return summary
+
+    def _record_heartbeat(self, worker_id, tick_summary, *,
+                          status, error=None,
+                          poll_interval_s=None) -> None:
+        """Write this tick's heartbeat (WS7 IDs 61/63). Best
+        effort: a failing write is logged, never fatal — a
+        heartbeat must not break a tick or mask its outcome.
+        A service without record_worker_heartbeat (a stub in
+        old tests) simply records nothing."""
+        record = getattr(
+            self.service, "record_worker_heartbeat", None,
+        )
+        if record is None:
+            return
+        try:
+            record(
+                worker_id, tick_summary=tick_summary, status=status,
+                error=error, poll_interval_s=poll_interval_s,
+            )
+        except Exception as exc:  # noqa: BLE001 - heartbeat is best-effort
+            logger.warning(json.dumps({
+                "event": "monitor_worker_heartbeat_failed",
+                "worker_id": worker_id,
+                "error": str(exc) or exc.__class__.__name__,
+            }))
 
     def run_forever(self, *, poll_interval_s: float = DEFAULT_POLL_INTERVAL_S,
                     stop_after: int | None = None,
@@ -122,7 +166,7 @@ class MonitorWorker:
         ticks = 0
         while stop_after is None or ticks < stop_after:
             try:
-                summary = self.run_once()
+                summary = self.run_once(poll_interval_s=poll_interval_s)
             except Exception as exc:  # noqa: BLE001 - one bad tick
                 logger.exception(json.dumps({
                     "event": "monitor_worker_tick_failed",
