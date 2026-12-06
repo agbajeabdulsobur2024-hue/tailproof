@@ -16,6 +16,24 @@ account — no Railway CLI login, no tokens, no dashboard actions
 from here. This checklist exists so the founder's account step is
 fast.*
 
+**Status refresh — 6 Dec 2026 (HEAD `8554a5b`, master-closure workstream
+E).** The 3 Dec body below is preserved as the setup record. What has
+changed since: deployed SHA `8554a5b` confirmed live via `/health`
+6 Dec ~15:00 WAT (CoinGecko 6,700 / 500,000 — the 4,948 figure below is
+stale). Services now: API `tailproof`, Web, Postgres, Telegram worker
+(deployed, 5 variables set incl. `TAILPROOF_LINK_SECRET` on both Worker
+and API services, 6 Dec ~02:11 WAT) — plus a monitor worker that is
+implemented but NOT deployed anywhere (no worker service runs the loop;
+deploying it needs a Railway worker service + a founder decision). Groq
+is the live LLM provider (`GROQ_API_KEY` set on the `tailproof` service);
+Gemini is STOPPED (founder decision 4 Dec 2026) and inert even though
+`GEMINI_API_KEY` is set. Full web login is BLOCKED (F3 — no OIDC client
+secret on the deployed backend; founder-held). The public API surface is
+disabled by default (`public_api_enabled: false`, `keys_configured: 0`).
+The CoinGecko plan name is UNRECONCILED (`/key` reports `"Other"`;
+gated-endpoint entitlement UNKNOWN). Current configuration reference:
+`docs/PRODUCTION_CONFIG.md`.
+
 *Status of the code this checklist deploys (3 Dec 2026): backend
 (FastAPI, `backend/`) and web (Next.js, `web/`) have both landed and
 were verified locally against each other (see §13). Correction

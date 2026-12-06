@@ -12,6 +12,20 @@
   `feat/ws6-interfaces`. `origin/main` was still `ca61ec0` at finish — no integration merge was needed.
 - **Status:** IMPLEMENTED + TESTED. Not merged, not pushed, not deployed, no PR (merge/deployment need the founder's separate go-ahead).
 
+**Status update — 6 Dec 2026 (HEAD `8554a5b`, master-closure workstream
+E):** WS6 is MERGED to `main` and DEPLOYED (deployed SHA `8554a5b`
+confirmed live via `/health` 6 Dec ~15:00 WAT). The public API/MCP
+surface is disabled by default on the deployed app
+(`public_api_enabled: false`, `keys_configured: 0`) — tasks/subscriptions
+lifecycle cannot be proven live until enablement is decided. The G55
+"PARTIAL" wording in this report (§"Remaining gaps" and the G55 row) is
+superseded: G55 merged 6 Dec 2026 (`8d8085a`) and deployed; the shared
+monitoring worker exists as `python -m backend.monitor_worker`, but the
+worker process itself is NOT deployed anywhere (live `/health`:
+`worker.status: "unknown"`, `tick_count: 0`). Current reference:
+`docs/API.md`, `docs/AGENT_ARCHITECTURE.md`,
+`docs/MONITOR_WORKER_DEPLOYMENT.md`.
+
 ## Scope — agent spec §16 WS6, acceptance IDs G55–G60
 
 1. **POST /api/assistant rewired through task creation** (WS2 seam `submit_objective` + `build_runtime` in `backend/agent_service.py`): investigation objectives become durable WS1 tasks run by the WS2 runtime in the background; the reply is an acknowledgement carrying the task id; active tasks answer with persisted progress (§13.2); completed/partial tasks answer follow-ups from the stored report through the existing report-grounded path; failed/cancelled tasks answer directly from the stored result. General questions keep the legacy Q&A path. The assistant never invents findings — every investigation answer comes from the engine via the task runtime or from a stored report.

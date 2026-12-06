@@ -17,6 +17,26 @@ Full suite 703 passed, 1 skipped, 1 warning. The D-30 Postgres
 production guard is implemented in this baseline — it is not an
 outstanding decision.***
 
+**Status refresh — 6 Dec 2026 (HEAD `8554a5b`, master-closure workstream
+E).** The 3 Dec body below is preserved as the deployment record. What
+has changed since: the app IS deployed and the deployed SHA is `8554a5b`
+(confirmed live via `/health` 6 Dec ~15:00 WAT; CoinGecko 6,700 /
+500,000; `public_api_enabled: false`; worker `unknown`; queue done 3).
+Services now: API `tailproof`, Web, Postgres, Telegram worker (deployed)
+— plus a monitor worker that is implemented but NOT deployed anywhere
+(no worker service runs the loop). The AI is NOT deferred any more:
+Groq is the live provider (verified live 4 Dec, re-proven 6 Dec);
+Gemini is STOPPED by founder decision (4 Dec 2026) — the "Gemini
+integration is the Step 4 milestone" line above is superseded. The
+CoinGecko key is described in §2/§3 below as "the CoinGecko Analyst API
+key" — that plan name is UNRECONCILED (`/key` reports `"Other"`;
+gated-endpoint entitlement UNKNOWN; see `docs/DATA_SOURCES.md`). Usage
+figures in this file (4,948) are stale — latest observed is 6,700 /
+500,000 (6 Dec ~15:00 WAT). Full web login is BLOCKED (F3 — no OIDC
+client secret on the deployed backend). Current deployment reference:
+`docs/PRODUCTION_CONFIG.md` (services, variables, security boundaries),
+`docs/TELEGRAM_DEPLOYMENT.md`, `docs/MONITOR_WORKER_DEPLOYMENT.md`.
+
 ***Live deployment record (verified 3 Dec 2026 ~11:19 WAT, live
 browser check of the deployed app): web URL
 https://accomplished-optimism-production-d09a7522.up.railway.app
@@ -81,7 +101,7 @@ name was never confirmed — it remains UNKNOWN; do not guess it.*
 ## §1 — What you need before starting
 
 - Your existing Railway account (do not create a new one).
-- The CoinGecko Analyst API key (the 500,000 calls/mo plan). Paste
+- The CoinGecko API key (the 500,000 calls/mo plan; `/key` reports plan `"Other"` — the plan name is UNRECONCILED, see the 6 Dec 2026 status refresh at the top of this file). Paste
   it into Railway variables only — never into chat, email, or any
   file. If you do not have it to hand, the deploy can still proceed
   to the build/health steps, but investigations will fail until it
@@ -144,7 +164,7 @@ name was never confirmed — it remains UNKNOWN; do not guess it.*
    | Variable | Value |
    |---|---|
    | `TAILPROOF_ENV` | `production` — **Required for production.** Makes `DATABASE_URL` mandatory and verifies live PostgreSQL (connect + schema) at startup; a missing, invalid, or unreachable database fails startup loudly instead of falling back to MemoryStore (D-30). |
-   | `COINGECKO_API_KEY` | Secret — paste the existing Analyst key. **Required for production.** Without it, CoinGecko calls fail and investigations fail. |
+   | `COINGECKO_API_KEY` | Secret — paste the existing CoinGecko key (500,000 calls/mo plan; `/key` reports plan `"Other"` — plan name UNRECONCILED). **Required for production.** Without it, CoinGecko calls fail and investigations fail. |
    | `DATABASE_URL` | Reference: `${{Postgres.DATABASE_URL}}` — use the exact Postgres service name from Step 2. **Required for production.** Enforced by the D-30 guard: without it the app refuses to start. |
    | `TAILPROOF_EVIDENCE_DIR` | `/app/evidence/checks` (on the §3 volume). **Required for production** (was "Recommended" in the checklist — corrected here per D-28.6). |
    | `TAILPROOF_ACCOUNTING_PATH` | `/app/evidence/accounting.json` (on the §3 volume). **Required for production** (was "Recommended" — corrected per D-28.7). Without it, CoinGecko counts are in-memory only. |
