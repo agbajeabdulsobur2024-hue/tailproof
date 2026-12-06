@@ -412,9 +412,13 @@ def test_ws1_task_surface_on_real_postgres(live_db_url):
         "restart: new store instance reads the same tasks"
 
     # 11. Existing investigation records intact alongside task tables.
-    from seed_job import build_job_record  # noqa: E402
+    # Isolated seed import (see tests/_seed_job_isolated.py): a direct
+    # `from seed_job import ...` inserts the stale
+    # tailproof-product-ux/src at sys.path[0], breaking later
+    # `import tailproof...` when the live tests run as a small subset.
+    from tests._seed_job_isolated import seed_job_record
 
-    job = build_job_record()
+    job = seed_job_record()
     store.save_investigation(job)
     got_job = store2.get_investigation(job["investigation_id"])
     assert got_job is not None and got_job["status"] == "completed" \
@@ -480,9 +484,10 @@ def test_ws1_migration_rollback_on_real_postgres(live_db_url):
     }, f"migrate: all 15 tables created, found={sorted(before)}"
 
     # Pre-existing data (what production already holds) + WS1 data.
-    from seed_job import build_job_record  # noqa: E402
+    # Isolated seed import (see tests/_seed_job_isolated.py).
+    from tests._seed_job_isolated import seed_job_record
 
-    job = build_job_record()
+    job = seed_job_record()
     store.save_investigation(job)
     service = TaskService(store)
     task = service.create_task(
