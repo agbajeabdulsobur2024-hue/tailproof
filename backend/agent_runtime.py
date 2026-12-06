@@ -275,7 +275,21 @@ class AgentRuntime:
                     task_id, worker_id, action, tracker, step,
                 )
                 state.record_observation(envelope)
-                state.mark_completed(action)
+                # A5 (master closure, 6 Dec 2026): only a SUCCEEDED
+                # action is completed. A failed envelope used to be
+                # marked completed too, so the deterministic planner
+                # (which skips ``already_done`` pairs) never
+                # re-planned it — the evaluator would decide
+                # "continue" for the still-open criterion while the
+                # planner returned no further action, and the run
+                # ended PARTIAL on a genuinely closable gap (a
+                # failed get_evidence for the run-3 ABR record's
+                # only evidence ref). Failed attempts stay
+                # re-plannable; each re-attempt still consumes tool
+                # budget, so a deterministically failing tool ends
+                # the run via budget exhaustion, never a loop.
+                if envelope.get("status") == "succeeded":
+                    state.mark_completed(action)
                 tracker.record_action()
                 self._checkpoint(
                     task_id, worker_id, f"step-{step}", step,
