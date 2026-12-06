@@ -54,6 +54,13 @@ class _FakeCursor:
             self._result = None
             self.rowcount = 0
             return
+        # D-WS5V-2: savepoint statements are no-ops in the fake.
+        if sql.startswith(
+            ("SAVEPOINT ", "ROLLBACK TO SAVEPOINT ", "RELEASE SAVEPOINT ")
+        ):
+            self._result = None
+            self.rowcount = 0
+            return
         # -- generic upsert (save_task / monitor rows) ------------------
         if sql.startswith("INSERT INTO tailproof_"):
             table = sql.split()[2]
