@@ -321,6 +321,59 @@ _CATEGORY_PATTERNS: dict[str, tuple[str, ...]] = {
     ),
 }
 
+# D-INT-3 (master closure, 6 Dec 2026): signals that a
+# no-keyword question is still about the investigation in
+# context — it asks for the report or its contents, or continues
+# the conversation about it ("Follow-up on B?"). A message
+# matching NONE of these and none of the category patterns is
+# "out-of-scope": it is not about this investigation at all, and
+# answering it from the report would be the generic dump.
+# Deliberately narrow: "what can you do" / greetings are NOT
+# here — a capability question is out of scope for a report
+# grounded assistant, and the short-circuit reply says what the
+# assistant does answer.
+_REPORT_SEEKING_PATTERNS: tuple[str, ...] = (
+    r"\breport\b",
+    r"\bfinding",
+    r"\bsummar",
+    r"\bprogress\b",
+    r"\bstatus\b",
+    r"\bresult",
+    r"\bconclusion\b",
+    r"\boverview\b",
+    r"\binvestigat",
+    r"\btoken\b",
+    r"\bwhat did\b",
+    r"\bwhat happened\b",
+    # Bare "tell/show/give me" is too broad ("Tell me a joke" is
+    # not about the report) — require the continuation that ties
+    # it to the investigation.
+    r"\btell me (more|about)\b",
+    r"\bshow me (the|more|this|that|all)\b",
+    r"\bgive me (the|more|this|that)\b",
+    r"\bexplain\b",
+    r"\bhow did\b",
+    r"\bfollow[- ]up\b",
+    r"\bwhat else\b",
+    r"\banything else\b",
+    r"\bgo on\b",
+    r"\bcontinue\b",
+    r"\bmore about\b",
+    r"\bmore detail",
+    r"\bdid it\b",
+    r"\bdoes it\b",
+    r"\bis it\b",
+    r"\bwas it\b",
+    r"\bwere there\b",
+    r"\bare there\b",
+)
+
+
+def _is_report_seeking(text: str) -> bool:
+    """True when a keyword-free message still asks about the report."""
+    return any(re.search(p, text) for p in _REPORT_SEEKING_PATTERNS)
+
+
 # Comparison needs a genuine two-entity signal. The weak lexical
 # triggers (``vs`` / ``versus`` / ``compar*``) also appear inside
 # single-report questions ("measured vs only identified", "volume
@@ -515,8 +568,12 @@ def classify_question(
     (the answer draws on the union of their sections). Categories:
     ``liquidity``, ``volume-market``, ``identity``, ``evidence``,
     ``risk``, ``new-mint``, ``general``, ``coordination``,
-    ``recent-change``, ``comparison``. No keywords match →
-    ``general``.
+    ``recent-change``, ``comparison``, ``out-of-scope``. No keywords
+    match → ``general`` when the message still asks about the
+    report (see ``_REPORT_SEEKING_PATTERNS``), else
+    ``out-of-scope`` — the question is not about this
+    investigation at all, and must never be answered from the
+    report (D-INT-3).
 
     A mint address in the message with no investigation in context
     is a ``new-mint`` question (investigate first — there is
@@ -543,7 +600,9 @@ def classify_question(
     if not scores:
         if not has_investigation and _extract_mint(message):
             return "new-mint", ["new-mint"]
-        return "general", ["general"]
+        if _is_report_seeking(text):
+            return "general", ["general"]
+        return "out-of-scope", ["out-of-scope"]
     top = max(scores.values())
     tied = [c for c, s in scores.items() if s == top]
     if not has_investigation and _extract_mint(message):
@@ -1015,11 +1074,17 @@ def _make_tool_executor(tools, session, tool_calls_executed, results=None):
     def execute_tool(call) -> dict:
         tool = tools.get(call.name)
         if tool is None:
-            return {"error": f"unknown tool: {call.name}"}
-        try:
-            result = tool(call.arguments)
-        except Exception as exc:
-            result = {"error": f"tool {call.name} failed: {exc}"}
+            # D-INT-4: a tool the model asked for that does not
+            # exist is still a call that happened — record it
+            # with its error, never silently drop it. The
+            # response trace must show every call the turn
+            # attempted, including the ones that could not run.
+            result = {"error": f"unknown tool: {call.name}"}
+        else:
+            try:
+                result = tool(call.arguments)
+            except Exception as exc:
+                result = {"error": f"tool {call.name} failed: {exc}"}
         tool_calls_executed.append(
             {"name": call.name, "arguments": call.arguments}
         )
@@ -1571,6 +1636,68 @@ def _deterministic_comparison_reply(store, session: dict):
     return "\n".join(lines), deduped
 
 
+# -- D-INT-3 short-circuit replies --------------------------------------
+# (master closure, 6 Dec 2026)
+#
+# An out-of-scope question, or one naming a token with no
+# investigation, is answered here — a short deterministic reply
+# that states the limitation — instead of reaching either the LLM
+# (which would restate the report summary as an answer) or the
+# deterministic path (which would execute the full "general" read
+# set and render the generic report dump). No tool is executed
+# for these turns: there is no stored evidence that answers
+# them, so ``tool_calls`` is honestly empty and no unrelated
+# report section is ever presented as an answer.
+
+def _short_circuit_reply(
+    plan, record: dict, new_token_symbol: str | None,
+) -> tuple[str, list, list, dict]:
+    """Reply for an out-of-scope / new-token turn.
+
+    Returns ``(text, evidence_refs, tool_results_compact,
+    interpretation)`` — the same shape
+    :func:`_investigate_deterministically` returns, so the caller
+    can use one tail for both. No tool calls, no evidence refs:
+    nothing was retrieved, because nothing in the stored report
+    answers the question.
+    """
+    from backend.agent_objective import symbol_needs_input_reason
+
+    report = record.get("report") or {}
+    identity = report.get("identity") or {}
+    current_symbol = (
+        identity.get("symbol") or identity.get("name") or "this token"
+    )
+    current_mint = record.get("mint") or report.get("mint") or "unknown mint"
+    if plan.category == "new-token":
+        symbol = new_token_symbol or "that token"
+        text = (
+            f"{symbol_needs_input_reason(symbol)} The investigation "
+            f"in this conversation is about {current_symbol} "
+            f"({current_mint}) — I can't answer about {symbol} "
+            "from that report."
+        )
+    else:
+        text = (
+            "I can't answer that question from this investigation. "
+            "I answer questions about the token already investigated "
+            f"in this conversation — {current_symbol} "
+            f"({current_mint}) — from its stored report: its "
+            "identity, pools, market activity, liquidity, and "
+            "evidence. Anything outside that report I can't "
+            "establish, and I won't guess. Ask about the "
+            "investigation, or send another token's mint to start "
+            "a new investigation."
+        )
+    interpretation = {
+        "claims": [],
+        "unknowns": [gap.to_dict() for gap in plan.gaps],
+        "text": text,
+        "evidence_refs": [],
+    }
+    return text, [], [], interpretation
+
+
 # -- main handler ------------------------------------------------------------
 
 def handle_assistant(store, tools, session, message, mint, investigation_id,
@@ -1651,6 +1778,62 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
     current_record = (
         store.get_investigation(current) if current else None
     )
+    # D-INT-3: a turn naming a NEW token symbol is a question the
+    # current investigation cannot answer — whatever category the
+    # keywords suggest ("What is BONK's liquidity?" classifies as
+    # liquidity, "What about BONK" as general). Overriding the
+    # category here keeps the legacy path (no task in context)
+    # and the terminal-task fall-through honest, the same way the
+    # router's §3 D-A6 gate does for terminal tasks. Comparison
+    # keeps its own path: naming a second token inside a
+    # comparison is handled there, with its single-report limit
+    # disclosed. The current token's own symbol is never a new
+    # token — the verb-anchored detector does not exclude it, so
+    # this check does ("Investigate JOB" stays a follow-up).
+    current_symbol = (
+        ((current_record or {}).get("report") or {}).get("identity") or {}
+    ).get("symbol")
+    new_token_symbol: str | None = None
+    if primary != "comparison":
+        from backend.agent_objective import extract_new_token_symbol
+
+        candidate = extract_new_token_symbol(
+            message, current_symbol=current_symbol
+        )
+        if candidate is not None and (
+            current_symbol is None
+            or candidate.upper() != str(current_symbol).upper()
+        ):
+            new_token_symbol = candidate.upper()
+            primary, tied = "new-token", ["new-token"]
+    # D-INT-3: the classifier cannot know the current token's
+    # symbol, so "What about JOB?" (the current symbol) lands in
+    # "out-of-scope" above. A turn that names the token already
+    # in context — its symbol, name, or mint — is a follow-up
+    # about this investigation, not an out-of-scope question
+    # (D-A6 guard: "What about JOB?" returns the stored report).
+    if primary == "out-of-scope" and current_record is not None:
+        _identity = (
+            (current_record.get("report") or {}).get("identity") or {}
+        )
+        _names = {
+            (current_symbol or "").lower(),
+            (_identity.get("name") or "").lower(),
+            (current_record.get("mint") or "").lower(),
+        }
+        _text_lower = (message or "").lower()
+        if any(
+            name and len(name) >= 2 and name in _text_lower
+            for name in _names
+        ):
+            primary, tied = "general", ["general"]
+        elif _comparison_referent(message) is not None:
+            # A comparison referent ("What about the first one?")
+            # names a slot, not a token — it is a question about
+            # the comparison in context, not an out-of-scope one.
+            _slots = _session_comparison_slots(session)
+            if _slots.get("slot_a") and _slots.get("slot_b"):
+                primary, tied = "general", ["general"]
     provider = _load_provider()
     comparison = session.get("comparison")
     comparison_slots: tuple[str | None, str | None] | None = None
@@ -1678,6 +1861,7 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
             execute_investigations=provider is not None,
             category_tools=_CATEGORY_TOOLS,
             available_tools=frozenset(tools),
+            new_token_symbol=new_token_symbol,
         )
     )
     tool_calls_executed: list[dict] = []
@@ -1687,7 +1871,35 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
     interpretation: dict | None = None
     fallback_reason: str | None = None
 
-    if provider is None:
+    if (
+        plan.category in ("out-of-scope", "new-token")
+        and current_record is not None
+    ):
+        # D-INT-3 short-circuit: no provider call, no tool
+        # execution, no report dump. The reply states the
+        # limitation; the tail below (staleness note, session
+        # save, transcript append, response shape) still runs,
+        # so the turn is recorded exactly like any other.
+        # Scoped to a conversation WITH an investigation: with
+        # none in context the existing no-investigation flow
+        # already answers honestly, and its wording is pinned
+        # by existing tests.
+        (
+            reply_text,
+            evidence_refs,
+            tool_results_compact,
+            interpretation,
+        ) = _short_circuit_reply(
+            plan, current_record, new_token_symbol
+        )
+        provider_name = "deterministic-fallback"
+        fallback = True
+        fallback_reason = (
+            "needs_input"
+            if plan.category == "new-token"
+            else "out_of_scope"
+        )
+    elif provider is None:
         # No live LLM: execute the plan's read steps through the
         # registered tools and interpret the results. Never starts
         # an engine run (the planner plans no investigate_token
@@ -1841,6 +2053,33 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
                         current_record.get("report") or {},
                         primary,
                         reply_text,
+                    )
+            # D-INT-4: the model may answer from the report
+            # summary in context without calling any tool — the
+            # reply then cites figures while the turn records
+            # ``tool_calls: []``, so the audit trail does not
+            # support its citations. When the turn executed no
+            # tool, run the plan's READ steps now (stored records
+            # only, no CoinGecko, no engine run): the recorded
+            # calls are the actual evidence sources for the
+            # question, executed for real in this turn — never
+            # the planned list copied into the response.
+            # ``investigate_token`` is never executed here: it
+            # would start an engine run the model chose not to
+            # start. Steps the failed attempt already executed
+            # cannot exist here (this branch runs only when the
+            # model answered), and the guard below keeps the pass
+            # to zero-call turns only, so no call is ever
+            # recorded twice.
+            if not tool_calls_executed:
+                for step in plan.steps:
+                    if step.tool == "investigate_token":
+                        continue
+                    execute_tool(
+                        ToolCall(
+                            name=step.tool,
+                            arguments=step.arguments,
+                        )
                     )
             tool_results_compact = [
                 _compact_tool_result(entry["tool"], entry["result"])
