@@ -546,6 +546,71 @@ function LiquidityObservationView({
               figure.
             </p>
           </div>
+          {/* Route 2 narrow: current liquidity for this same pool —
+              a point-in-time OBSERVED read of the vault balances
+              now. Shown in BOTH modes with the same figure,
+              classification and wording as the report; never
+              merged into the boundary figure above. A missing or
+              failed read is visibly unknown, never zero-filled. */}
+          <div>
+            <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
+              Current liquidity · point-in-time read
+            </p>
+            {!obs.current_liquidity ? (
+              <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+                Not read for this investigation — no current
+                vault-balance read ran, so there is no current figure
+                to report.
+              </p>
+            ) : "error" in obs.current_liquidity ? (
+              <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+                Unknown — {obs.current_liquidity.error}. No partial
+                figure is reported.
+              </p>
+            ) : (
+              <>
+                <p className="mt-1 flex flex-wrap items-center gap-2 font-mono text-2xl text-fg tabular-nums">
+                  {obs.current_liquidity.liquidity_usd != null ? (
+                    formatUsd(obs.current_liquidity.liquidity_usd)
+                  ) : (
+                    <>
+                      {formatTokenAmount(
+                        obs.current_liquidity.sol_amount,
+                        obs.current_liquidity.sol_decimals,
+                      )}{" "}
+                      SOL ·{" "}
+                      {formatTokenAmount(
+                        obs.current_liquidity.token_amount,
+                        obs.current_liquidity.token_decimals,
+                      )}{" "}
+                      {obs.current_liquidity.token_symbol ??
+                        "token units"}
+                    </>
+                  )}
+                  <FindingLevelTag level="OBSERVED" />
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+                  {obs.current_liquidity.liquidity_usd != null
+                    ? `${formatTokenAmount(
+                        obs.current_liquidity.sol_amount,
+                        obs.current_liquidity.sol_decimals,
+                      )} SOL · ${formatTokenAmount(
+                        obs.current_liquidity.token_amount,
+                        obs.current_liquidity.token_decimals,
+                      )} ${obs.current_liquidity.token_symbol ?? "token units"}`
+                    : "Native balances only — no USD total could be computed"}
+                  {obs.current_liquidity.observed_at_utc
+                    ? ` · observed ${formatUtc(obs.current_liquidity.observed_at_utc)}`
+                    : ""}
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+                  {obs.current_liquidity.liquidity_usd != null
+                    ? "This is the liquidity now, not the boundary liquidity above — a single point-in-time read, not EXACT under Route C rules."
+                    : `No USD total: ${obs.current_liquidity.unpriced_reason ?? "a price was not available"}. Never presented as a USD figure.`}
+                </p>
+              </>
+            )}
+          </div>
           {/* M-09: the BEI on-chain locators (BEI-2026-12-04-01).
               The boundary slot, block time, and vault addresses
               were carried in the report for the UI to show and
