@@ -109,6 +109,7 @@ import { cn } from "@/lib/utils";
    report. It explains the SAME findings; it never changes them. */
 import {
   findingLabelDefinitions,
+  hasLargestAccounts,
   kpiPlainLines,
   limitationPlainLine,
   plainLine,
@@ -137,6 +138,19 @@ function ClassificationBadge({
   if (classification === "UNAVAILABLE")
     return <Badge variant="default">UNAVAILABLE</Badge>;
   return <Badge variant="muted">{classification ?? "Unclassified"}</Badge>;
+}
+
+/** Route 1: a raw token-unit amount in whole tokens, using the
+ *  mint decimals when known; raw units when they are not. */
+function formatTokenAmount(
+  amountRaw: number,
+  decimals: number | null,
+): string {
+  if (decimals === null || !Number.isFinite(decimals)) {
+    return `${formatInt(amountRaw)} raw units`;
+  }
+  const units = amountRaw / 10 ** decimals;
+  return units.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
 /**
@@ -1461,6 +1475,20 @@ export function ReportView({
     selectedCandidate ? item.pool === selectedCandidate.address : false,
   ) ?? null;
   const generatedAt = report.generated_at_utc;
+  /* Route 1: the largest token accounts (report.largest_accounts)
+     and the on-chain mint facts (report.solana_mint). Both are
+     absent on records completed before Route 1. */
+  const largestAccounts = report.largest_accounts ?? null;
+  const hasLargest = hasLargestAccounts(report);
+  const mintFacts = report.solana_mint ?? null;
+  const decimalsRaw = mintFacts?.decimals ?? identity.decimals ?? null;
+  const decimals =
+    decimalsRaw === null || decimalsRaw === undefined
+      ? null
+      : Number(decimalsRaw);
+  const decimalsOk =
+    decimals !== null && Number.isFinite(decimals) ? decimals : null;
+  const symbol = identity.symbol ?? "tokens";
   const selectedCandidateAddresses = new Set(
     selectedCandidate ? [selectedCandidate.address] : [],
   );
@@ -2381,49 +2409,176 @@ export function ReportView({
         )}
       </SpineSection>
 
-      {/* C — Holders and distribution: explicit unpopulated text
-          state. No empty chart, no zeros, no "coming soon". */}
+      {/* C — Holders and distribution: Route 1 renders the largest
+          token accounts when the engine retrieved them; older
+          records keep the explicit unpopulated text state. No
+          empty chart, no zeros, no "coming soon". */}
       <SpineSection
         id="holders"
         letter="C"
         title="Holders and distribution"
         question="Who holds it?"
-        description="Who holds this token — not established by this investigation."
+        description={
+          hasLargest
+            ? `The ${largestAccounts?.accounts_returned ?? largestAccounts?.accounts?.length ?? 0} largest token accounts, as of ${formatGeneratedAt(largestAccounts?.observed_at_utc ?? generatedAt)}.`
+            : "Who holds this token — not established by this investigation."
+        }
         soWhat={soWhatForSection("C", report)}
-        state={<Badge variant="muted">Not yet established</Badge>}
+        state={
+          hasLargest ? (
+            <Badge variant="default">OBSERVED — largest accounts</Badge>
+          ) : (
+            <Badge variant="muted">Not yet established</Badge>
+          )
+        }
       >
-        <p className="text-sm leading-relaxed text-fg-muted">
-          This question cannot be answered for this investigation. No
-          holder census was retrieved — no distribution, no top
-          holders, no seniority breakdown. The reason is stated
-          plainly: no holder retrieval runs in the current engine, and
-          no holder method exists in the data source.
-        </p>
-        <HolderDistributionChart />
-        <p className="text-xs leading-relaxed text-fg-faint">
-          This section is text, not a visualisation, until the engine
-          can populate it. No empty chart, no zero-holder figure, no
-          &lsquo;coming soon&rsquo;.
-        </p>
-        <div>
-          <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
-            What remains unknown
-          </h3>
+        {hasLargest ? (
+          <>
+            <p className="text-sm leading-relaxed text-fg-muted">
+              Largest token accounts:{" "}
+              {plainLine("Largest token accounts")}
+            </p>
+            <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+              These are the largest token accounts, not verified human
+              holders — pool vaults are included. Known vaults are
+              labelled; unrecognised pool vaults may remain in this
+              list. No holder count is established by this list, and
+              no historical claim is made from it.
+            </p>
+            <ul className="mt-3 space-y-2">
+              {largestAccounts?.accounts?.map((account, index) => (
+                <li
+                  key={account.address}
+                  className="text-sm leading-relaxed text-fg-muted"
+                >
+                  <span className="font-medium text-fg">
+                    #{index + 1}
+                  </span>{" "}
+                  {mode === "verify" ? (
+                    <a
+                      href={solscanAccountUrl(account.address)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono text-xs break-all text-accent underline-offset-4 hover:underline"
+                    >
+                      {account.address}
+                    </a>
+                  ) : (
+                    <span className="font-mono text-xs">
+                      {shortAddress(account.address)}
+                    </span>
+                  )}{" "}
+                  — {formatTokenAmount(account.amount_raw, decimalsOk)}{" "}
+                  {symbol} (
+                  {formatPct(account.share_of_supply_pct)} of supply)
+                  {account.vault_label ? (
+                    <span className="text-fg-faint">
+                      {" "}
+                      — {account.vault_label}
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+              Together, the{" "}
+              {largestAccounts?.accounts_returned ??
+                largestAccounts?.accounts?.length ??
+                0}{" "}
+              largest token accounts hold{" "}
+              {formatPct(largestAccounts?.total_share_of_supply_pct)}{" "}
+              of supply.
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+              Share of supply: {plainLine("Share of supply")}
+            </p>
+            {mintFacts && !mintFacts.error ? (
+              <div className="mt-3">
+                <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+                  Supply and authorities
+                </h3>
+                <p className="text-sm leading-relaxed text-fg-muted">
+                  Current supply:{" "}
+                  {mintFacts.supply != null
+                    ? `${formatTokenAmount(mintFacts.supply, decimalsOk)} ${symbol}`
+                    : "Unknown"}
+                  . Mint authority:{" "}
+                  {mintFacts.mint_authority
+                    ? shortAddress(mintFacts.mint_authority)
+                    : "disabled (none)"}
+                  . Freeze authority:{" "}
+                  {mintFacts.freeze_authority
+                    ? shortAddress(mintFacts.freeze_authority)
+                    : "disabled (none)"}
+                  .
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+                  Mint authority: {plainLine("Mint authority")}
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+                  Freeze authority: {plainLine("Freeze authority")}
+                </p>
+              </div>
+            ) : null}
+            <div className="mt-3">
+              <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+                What remains unknown
+              </h3>
+              <p className="text-sm leading-relaxed text-fg-muted">
+                How many holders there are in total, and how long each
+                account has held. No holder is labelled — an address
+                is never called an insider, team wallet, fund, or
+                whale, and no attribution is inferred.
+              </p>
+              {/* Audit 9.3: the insider labels need a plain line. */}
+              <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
+                Insider / team wallet / fund / whale:{" "}
+                {plainLine("Insider / team wallet / fund / whale")}
+              </p>
+            </div>
+          </>
+        ) : largestAccounts?.error ? (
           <p className="text-sm leading-relaxed text-fg-muted">
-            Everything in this section: who holds{" "}
-            {identity.symbol ?? "this token"}, in what amounts, and for
-            how long. No holder is labelled — an address is never
-            called an insider, team wallet, fund, or whale, and no
-            attribution is inferred. What would populate this section:
-            a holder snapshot at a stated time, with the exclusion set
-            specified.
+            Largest token accounts UNKNOWN — the lookup failed (
+            {largestAccounts.error}). No account list is reported for
+            this investigation.
           </p>
-          {/* Audit 9.3: the insider labels need a plain line. */}
-          <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
-            Insider / team wallet / fund / whale:{" "}
-            {plainLine("Insider / team wallet / fund / whale")}
-          </p>
-        </div>
+        ) : (
+          <>
+            <p className="text-sm leading-relaxed text-fg-muted">
+              This question cannot be answered for this investigation. No
+              holder census was retrieved — no distribution, no top
+              holders, no seniority breakdown. The reason is stated
+              plainly: no holder retrieval runs in the current engine, and
+              no holder method exists in the data source.
+            </p>
+            <HolderDistributionChart />
+            <p className="text-xs leading-relaxed text-fg-faint">
+              This section is text, not a visualisation, until the engine
+              can populate it. No empty chart, no zero-holder figure, no
+              &lsquo;coming soon&rsquo;.
+            </p>
+            <div>
+              <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+                What remains unknown
+              </h3>
+              <p className="text-sm leading-relaxed text-fg-muted">
+                Everything in this section: who holds{" "}
+                {identity.symbol ?? "this token"}, in what amounts, and for
+                how long. No holder is labelled — an address is never
+                called an insider, team wallet, fund, or whale, and no
+                attribution is inferred. What would populate this section:
+                a holder snapshot at a stated time, with the exclusion set
+                specified.
+              </p>
+              {/* Audit 9.3: the insider labels need a plain line. */}
+              <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
+                Insider / team wallet / fund / whale:{" "}
+                {plainLine("Insider / team wallet / fund / whale")}
+              </p>
+            </div>
+          </>
+        )}
       </SpineSection>
 
       {/* E — Wallet relationships: explicit unpopulated state + the
