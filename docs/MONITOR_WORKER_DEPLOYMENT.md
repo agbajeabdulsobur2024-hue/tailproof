@@ -11,6 +11,14 @@ and reports honestly — there is simply no worker process heartbeat.
 PASS was bounded, code-level). Do not claim monitoring is
 production-operational because the subscription endpoints exist.
 
+**Status update — 7 Dec 2026 (HEAD `409caf8`):** the monitor worker is
+deployed and running (Railway worker service; live `/health`:
+`worker.status: healthy`, ticking every 60 s). A live subscription
+observation cycle is proven (baseline + worker-run, 7 Dec 2026), so WS5
+is production-verified as a running loop at the observation level. No
+event has fired live yet — no observed change has crossed a threshold —
+and no notification has been delivered by the loop.
+
 Sources: `backend/monitor_worker.py`, `backend/monitor_service.py`
 (1,202 lines), `backend/monitoring.py`, `docs/WS5_AUTONOMOUS_MONITORING_2026-12-05.md`,
 the WS5 verification report, and the remaining-work register §7.
@@ -81,8 +89,8 @@ is a production deployment change).
 
 **Do not confuse this worker with the Telegram worker.** The Telegram
 worker is a separate service and IS deployed; the monitor worker is a
-separate service and is NOT deployed. The two workers are not the same
-thing.
+separate service and IS deployed (Railway worker service, running since
+6 Dec 2026). The two workers are not the same thing.
 
 ## 3. How to tell it is running (health)
 
@@ -108,8 +116,9 @@ shared worker writes per tick (WS7 IDs 61/63):
   tick enqueues one observation and re-anchors the schedule to now +
   cadence instead of flooding the queue with stale slots.
 - Live liquidity movement is not observable through it yet (separate
-  future workstream) — the loop has never run in production, so no
-  observation has ever fired live.
+  future workstream) — the loop itself has run in production (live
+  observation cycle proven 7 Dec 2026), but no liquidity-movement
+  observation has fired live.
 
 ## 5. Open defects (WS5 verification)
 
@@ -120,10 +129,11 @@ shared worker writes per tick (WS7 IDs 61/63):
 
 ## 6. What "monitoring" means today (honest statement)
 
-Subscriptions can be created/listed (gated API; frontend renders honest
-gated panels while `public_api_enabled: false`), the observation loop
-code is merged and tested, and the health endpoint reports worker
-liveness honestly. **No observation has ever fired in production, no
-event has ever been detected live, and no notification has ever been
-delivered by the loop** — because no worker process runs. Monitoring is
+Subscriptions can be created/listed through the public API (enabled on
+the deployment 7 Dec 2026; the frontend renders the live data), the
+observation loop code is merged and tested, and the health endpoint
+reports worker liveness honestly. **A live observation cycle is proven
+in production** (baseline + worker-run, 7 Dec 2026); no event has been
+detected live yet and no notification has been delivered by the loop,
+because no observed change has crossed a threshold. Monitoring is
 implemented, not production-operational.

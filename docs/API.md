@@ -50,7 +50,14 @@ behaviour in §3 and the slot-A-only comparison in §4.
   reconfigured the API service between ~15:00 and ~16:18 WAT; no
   Railway access exists from here, so what changed is an open question
   for the founder — do not assume he set the variables. The code
-  statements in this document are unaffected.
+  statements in this document are unaffected. **Deployment-state note
+  (7 Dec 2026):** the open question above is resolved — the founder set
+  `TAILPROOF_PUBLIC_API_ENABLED=1` and `TAILPROOF_API_KEYS` on the API
+  service 6 Dec ~16:04 WAT; the public API has been enabled since,
+  confirmed live 7 Dec (`public_api_enabled: true`,
+  `keys_configured: 1`, `oidc_configured: true`, deployed SHA `409caf8`).
+  The tasks/subscriptions lifecycle is proven live (external-key PAPI
+  tests PASS, 7 Dec).
 - **Envelope:** gated routes and comparisons return the shared
   response-contract envelope `{"data": ..., "meta": {...}}`
   (`backend/response_contract.py`). Open investigation/assistant routes
@@ -189,7 +196,7 @@ OIDC scopes default to `openid` only (recorded founder decision).
 
 | Route | Request | Response / notes |
 |---|---|---|
-| `GET /api/auth/login` | `?session_id=` | Redirects to Auth0. 503 "OIDC not configured" when the client secret is not set — **F3 (OPEN)**: the stored credential is an access token for the Tailproof API audience, NOT the client secret, so the backend cannot do a live token exchange. Full web login cannot complete on the deployed backend until the client secret is set on the API service (Railway; founder-held). Until then `/signin` honestly reports "isn't set up on this deployment yet" and no button is rendered. |
+| `GET /api/auth/login` | `?session_id=` | Redirects to Auth0. 503 "OIDC not configured" when the client secret is not set — **F3 CLOSED 6 Dec 2026**: the OIDC client secret is set on the API service and proven (sign-in verified live twice, 6–7 Dec 2026; `/signin` shows the form and the button redirects to Auth0). |
 | `GET /api/auth/callback` | `?code=` (+ `state`) | OIDC callback; redirects onward (M-02: failed login lands on a notice, not silently at the root). F4 (trailing-slash issuer) fixed. |
 | `GET /api/auth/me` | — | The authenticated principal, or anonymous when no session. O2 re-run PASSED 6 Dec ~01:10 WAT (browser login, callback fail-closed with a real code, `/api/auth/me` anonymous). |
 | `POST /api/auth/logout` | `{"session_id"?}` | Ends the session. |
@@ -276,6 +283,6 @@ M-03 reuse fix (`CompareView.tsx:668`) — so the audit table's claim is
 now true for that route on that branch only, and only via the reuse
 path. The audit document itself is a dated record and is not rewritten
 here; this table is the corrected reference. Gated routes (tasks,
-subscriptions, events) have callers, but their lifecycle is not
-exercisable live while `public_api_enabled: false` — the frontend shows
-honest gated panels.
+subscriptions, events) have callers, and their lifecycle is now
+exercisable live (`public_api_enabled: true`, 7 Dec 2026) — the frontend
+shows the live data.

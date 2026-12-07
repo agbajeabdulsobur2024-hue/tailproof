@@ -13,7 +13,7 @@
 | Web (Next.js) | Frontend. Proxies `/api/*` to the backend via rewrites (`API_INTERNAL_URL`, needed at build time as well as runtime). Public domain `https://accomplished-optimism-production-d09a7522.up.railway.app` (3 Dec 2026 record; not re-verified 6 Dec). | Name never confirmed — UNKNOWN; do not guess. |
 | `Postgres` | Railway managed PostgreSQL: investigations, sessions, conversation context, tasks, subscriptions, events. | `Postgres` |
 | Telegram worker | `python -m backend.telegram.worker` (polling). The ONLY worker service on the founder's Railway. | "tailproof telegram worker" (founder screenshot, 6 Dec ~02:00 WAT) |
-| Monitor worker | `python -m backend.monitor_worker`. | **NOT DEPLOYED anywhere** (see `docs/MONITOR_WORKER_DEPLOYMENT.md`). |
+| Monitor worker | `python -m backend.monitor_worker`. | **Deployed and running** (Railway worker service; live `/health`: `worker.status: healthy`). |
 
 No `railway.json` by design. The merge → Railway auto-deploy chain is
 working (each merge landed and the deployed SHA moved). Deployment
@@ -44,7 +44,7 @@ in it; `.env` is gitignored). Values are read at runtime only.
 | `TAILPROOF_LINK_SECRET` | API + worker services | HMAC-SHA256 key for Telegram link codes. Set on both services (6 Dec ~02:11 WAT). 32 random bytes recommended. Value not saved anywhere — if lost, generate a fresh one and set it on both. |
 | `TAILPROOF_API_KEYS` | Only if enabling the public API | `tenant_id:secret` pairs (F1: split on the last colon). Secrets held in memory only, never logged or printed. **A configured key alone never exposes anything** — the surface stays disabled unless `TAILPROOF_PUBLIC_API_ENABLED` is set. |
 | `TAILPROOF_PUBLIC_API_ENABLED` | No (default `false`) | Master switch for the public API/MCP surface. See §4. |
-| `TAILPROOF_OIDC_ISSUER` / `TAILPROOF_OIDC_CLIENT_ID` / `TAILPROOF_OIDC_CLIENT_SECRET` / `TAILPROOF_OIDC_REDIRECT_URI` | For web login | Auth0 tenant `tailproof.eu.auth0.com`, client ID `F1PlSMJ1bNPTGH2jfnfuBlWPbUoNZhRn` (public). **F3 OPEN: the client secret is NOT set on the deployed backend** — full web login cannot complete until it is (founder-held; setting it is a deployment change). OIDC scopes default to `openid` only (recorded founder decision). |
+| `TAILPROOF_OIDC_ISSUER` / `TAILPROOF_OIDC_CLIENT_ID` / `TAILPROOF_OIDC_CLIENT_SECRET` / `TAILPROOF_OIDC_REDIRECT_URI` | For web login | Auth0 tenant `tailproof.eu.auth0.com`, client ID `F1PlSMJ1bNPTGH2jfnfuBlWPbUoNZhRn` (public). **F3 CLOSED 6 Dec 2026**: the client secret is set on the deployed backend and proven (sign-in verified live twice, 6–7 Dec 2026). OIDC scopes default to `openid` only (recorded founder decision). |
 | `TAILPROOF_HEALTH_LIVE_USAGE` | No (default off) | `1` re-enables a live CoinGecko `/key` read from `/health` (each read spends one call). Default: usage from cache/snapshot or `"unavailable"`. |
 | `TAILPROOF_MONITOR_POLL_SECONDS` | No (default 60) | Monitor worker tick interval. |
 | `TAILPROOF_ALLOW_LIVE_COINGECKO` | **RETIRED — do not set** | WS4 (merged 5 Dec 2026, `d0475d3`) removed the freeze guard; no code reads this variable. CoinGecko is never deliberately blocked, frozen or disabled — the circuit breaker is the cost control. |
@@ -84,11 +84,11 @@ in it; `.env` is gitignored). Values are read at runtime only.
   must be explicitly enabled (`TAILPROOF_PUBLIC_API_ENABLED=1`) AND the
   caller must present a valid bearer token. Disabled → 403 for every
   route; enabled but unauthenticated → 401. Nothing on this surface is
-  ever globally listable (tenant-isolated). Live state 6 Dec ~15:00 WAT:
-  `public_api_enabled: false`, `keys_configured: 0`. Enabling it is a
-  founder/deployment decision with a security surface — keys must be
-  configured. Tasks/subscriptions lifecycle cannot be proven live until
-  then.
+  ever globally listable (tenant-isolated). Live state 7 Dec 2026:
+  `public_api_enabled: true`, `keys_configured: 1`,
+  `oidc_configured: true` (deployed SHA `409caf8`). Enabled 6 Dec 2026
+  on founder approval. Tasks/subscriptions lifecycle proven live
+  (external-key PAPI tests PASS, 7 Dec).
 - **No credentials in the repo.** Never put API keys, tokens, or
   credentials in files, commits, logs, or docs. Keys live in the secure
   connectors or in `.env` (gitignored). `.env.example` carries
@@ -119,15 +119,15 @@ in it; `.env` is gitignored). Values are read at runtime only.
 - **$0 budget:** no purchases, subscriptions, paid datasets, no new
   accounts, no exceptions unless explicitly approved.
 
-## 5. What is NOT configured / NOT enabled (honest list, 6 Dec 2026)
+## 5. Configuration state (honest list, updated 7 Dec 2026)
 
 | Item | State | What unblocks it |
 |---|---|---|
-| Public API / MCP surface | Disabled (`public_api_enabled: false`, `keys_configured: 0`) | Founder/deployment decision to enable + configure `TAILPROOF_API_KEYS`. |
-| Full web login (F3) | Blocked — no OIDC client secret on the deployed backend | Founder sets the client secret on the API service (Railway). |
-| Monitor worker | Not deployed anywhere | Founder deployment decision + a Railway worker service. No code change needed. |
+| Public API / MCP surface | Enabled on this deployment (`public_api_enabled: true`, `keys_configured: 1`, live `/health` 7 Dec 2026) | Enabled 6 Dec 2026 (founder approval; `TAILPROOF_PUBLIC_API_ENABLED=1`, `TAILPROOF_API_KEYS` set). Default deny (decision 6) still stands — disabled by default, enabled explicitly. MCP is not exposed. |
+| Full web login (F3) | Deployed — OIDC client secret set and proven (sign-in verified live twice, 6–7 Dec 2026) | F3 CLOSED 6 Dec 2026. Nothing outstanding. |
+| Monitor worker | Deployed and running (Railway worker service; live `/health`: `worker.status: healthy`, `tick_count: 502`) | Deployed 6 Dec 2026. Nothing outstanding. |
 | Telegram `/link` round-trip (O3) | Never run | Issue a code for the real tenant; founder sends `/link <code>` in a private chat. |
-| Telegram `/investigate` live | Never run | Bounded founder authorisation (~16 CoinGecko calls, one mint). |
+| Telegram `/investigate` live | Run live 6 Dec 2026 22:47 WAT (investigation `a06b6fdde532497692d57874dbda652d`) | Done. `/link` round-trip still owed (blocked on the founder's OIDC session id). |
 | D1 double-reply | Open | Founder checks Railway Deployments tab / worker logs. |
 | D6 BotFather menu | `/link`, `/unlink` not listed | Founder runs `/setcommands` in @BotFather. |
 | Groq 429 headroom | Provider constraint (8,000 TPM) | None at $0 — design around it (space live calls ~1 turn/min). |

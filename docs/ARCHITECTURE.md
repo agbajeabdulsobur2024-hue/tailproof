@@ -29,6 +29,17 @@ variables, security boundaries), `docs/PRODUCT_CAPABILITY_BASELINE.md`
 §0 (6 Dec re-audit). Population discovery and the Signal A experiment
 run remain open, unchanged.
 
+**Status refresh — 7 Dec 2026 (HEAD `409caf8`).** Deployed SHA `409caf8`
+confirmed live via `/health` 7 Dec (CoinGecko 6,915 / 500,000). What has
+changed since 6 Dec: the public API is enabled on the deployment
+(`public_api_enabled: true`, `keys_configured: 1`, `oidc_configured: true`)
+— disabled by default, enabled explicitly on founder approval. Sign-in
+via Auth0 is deployed and working (F3 closed 6 Dec — OIDC client secret
+set and proven). The monitor worker is deployed and running (live
+`/health`: `worker.status: healthy`, `tick_count: 502`); a live
+subscription observation cycle is proven (baseline + worker-run, 7 Dec).
+MCP is not exposed (no `/mcp` route).
+
 ## Product pipeline principle (D-29, founder, 3 Dec 2026)
 
 CoinGecko is the **foundational data layer** of Tailproof's

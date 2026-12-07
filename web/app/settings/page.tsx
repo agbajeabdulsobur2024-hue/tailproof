@@ -3,8 +3,10 @@ import { SettingsView } from "@/components/SettingsView";
 /**
  * Settings (spec §3.1): access, monitoring & notifications,
  * connected interfaces, data controls. Everything on the page is
- * real and states plainly what does not exist yet — no account, no
- * backend preferences store, public API/MCP disabled by default.
+ * real and states plainly what does not exist yet — no backend
+ * preferences store. Sign-in (Auth0) is deployed; signed-out use
+ * stays anonymous. The public API is disabled by default and
+ * enabled on this deployment; MCP is not exposed.
  */
 export default function SettingsPage() {
   return (

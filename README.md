@@ -171,9 +171,10 @@ attribution. Per-user, per-group and per-channel rate limits sit on top of the
 global budget gate. The worker is a separate Railway service (`python -m
 backend.telegram.worker`) — the only worker service on the founder's
 Railway — and makes no CoinGecko or LLM calls itself (thin client over
-the FastAPI backend). Handler simulation: 40/40 tests pass. **Not yet
-done live:** `/investigate` has never run (needs a bounded founder
-authorisation, ~16 CoinGecko calls, one mint); the `/link` round-trip
+the FastAPI backend). Handler simulation: 40/40 tests pass. **Done live:**
+`/investigate` ran 6 Dec 2026 22:47 WAT (investigation
+`a06b6fdde532497692d57874dbda652d`, JOB mint). **Not yet
+done live:** the `/link` round-trip
 has never run (code must be issued for the real tenant, then the founder
 sends `/link <code>` in a private chat); D1 is OPEN — one `/start`
 produced TWO replies with contradictory comparison wording (live, 5 Dec);
@@ -245,7 +246,10 @@ is set on both the Worker and API services (6 Dec ~02:11 WAT). Full detail:
   (live `/health` 6 Dec ~15:00 WAT: `worker.status: "unknown"`,
   `tick_count: 0`); the Telegram worker IS deployed as a separate
   Railway service, but live `/investigate` has never run and the
-  `/link` round-trip has never run (see "Telegram" below).
+  `/link` round-trip has never run (see "Telegram" below). **Update
+  7 Dec 2026:** the monitor worker is deployed and running (live
+  `/health`: `worker.status: healthy`); live `/investigate` ran 6 Dec
+  22:47 WAT; the `/link` round-trip has still never run.
 
 ## What was built from 1 Dec onwards
 
@@ -335,6 +339,8 @@ product work.
   D-INT-2/3/4, M-13 docs, and a real investigation through the frontend
   build are all still outstanding).
 
+- **7 Dec 2026:** Public API enabled on the deployment (founder approval; `TAILPROOF_PUBLIC_API_ENABLED=1`, `TAILPROOF_API_KEYS` set; live `/health`: `public_api_enabled: true`, `keys_configured: 1`, `oidc_configured: true`, deployed SHA `409caf8`). Full web login deployed (F3 closed — OIDC client secret set and proven; sign-in verified live twice). Monitor worker deployed and running (live `/health`: `worker.status: healthy`, `tick_count: 502`); live subscription observation proven (baseline + worker-run, 7 Dec). External-key PAPI tests PASS (invalid key 401; full task/subscription lifecycle). Telegram `/investigate` run live (6 Dec 22:47 WAT). Proper frontend merged (`600d688`) and deployed, spec rework also merged (`d0cde4a`) and deployed; the deployed app serves the current frontend. A real investigation through the frontend build ran live 6 Dec 2026 (JOB, investigation `af7b9525fb434d489f5137c180ee1427`). Settings copy corrected (sign-in/session storage; the "no account" wording is superseded).
+
 ## In progress — not yet shipped
 
 The following work is not in the deployed app and is not described
@@ -346,26 +352,20 @@ as shipped anywhere above.
   identity (G55-B, Auth0 tenant `tailproof.eu.auth0.com`, EU) are on
   `main` and deployed. The O2 live re-run PASSED 6 Dec ~01:10 WAT
   (browser login, callback fail-closed, `/api/auth/me` anonymous).
-  What is still outstanding: the monitor worker process itself is
-  **NOT deployed anywhere** (live `/health` 6 Dec ~15:00 WAT:
-  `worker.status: "unknown"`, `tick_count: 0`) — the code is deployed
-  with the API, but no worker service runs the loop; full web login is
-  BLOCKED (F3 — no OIDC client secret on the deployed backend); the
-  `/link` round-trip has never run (O3).
+  What is still outstanding: the `/link` round-trip has never run (O3).
+  Resolved since: the monitor worker process is deployed and running
+  (live `/health` 7 Dec: `worker.status: healthy`, `tick_count: 502`);
+  full web login is deployed (F3 closed 6 Dec — OIDC client secret set
+  and proven; sign-in verified live twice).
 - **WS7 evaluation and production verification:** gaps 46, 52 and 65 are
   merged and PASS (see "What was built"). The public API
-  and MCP stay closed until the authentication mechanism, tenant
-  boundaries and authorisation tests are implemented and verified
-  (founder decision 6, 4 Dec 2026). The public surface is disabled by
-  default (`public_api_enabled: false`, `keys_configured: 0` on the
-  deployed app) — tasks/subscriptions lifecycle cannot be proven live
-  until enabling it is decided (founder/deployment decision).
-- **Proper frontend (`feat/proper-frontend`, `979eafa`):** implemented
-  and independently verified in code/dev-server, NOT merged, NOT
-  deployed, NOT pushed. The deployed app serves the OLD frontend.
-  Merge + deploy need separate founder approval; a real investigation
-  through the frontend build has never run (needs a fresh founder
-  authorisation, ~16 CoinGecko calls).
+  and MCP stayed closed until the authentication mechanism, tenant
+  boundaries and authorisation tests were implemented and verified
+  (founder decision 6, 4 Dec 2026). That condition is now met: the
+  public API is enabled on the deployment (live `/health` 7 Dec:
+  `public_api_enabled: true`, `keys_configured: 1`, `oidc_configured:
+  true`); the tasks/subscriptions lifecycle is proven live
+  (external-key PAPI tests PASS, 7 Dec). MCP is not exposed.
 - **Open backend items (implementable now, no founder decision):**
   D-INT-3 (fallback generic dump for out-of-scope questions), D-INT-4
   (`tool_calls: []` recording gap), D-V-1/D-V-2, D-WS5V-1/D-WS5V-2,
@@ -374,12 +374,14 @@ as shipped anywhere above.
   the report record. **Open, needs a founder decision:** M-01
   ("Explain the differences" — backend seam or stop claiming two-report
   answers), D-INT-2 (async/polling architecture for slow assistant
-  turns — design + build), public-API enablement, monitor-worker
-  deployment, F3 client secret. **Open, needs a founder action:**
+  turns — design + build). **Open, needs a founder action:**
   Telegram D1 (double-reply on `/start`) and D6 (`/link`, `/unlink`
-  missing from the BotFather menu), live `/investigate` (~16 calls),
-  the `/link` round-trip, deliberate step-M provider-failure induction,
-  the demo video (after acceptance).
+  missing from the BotFather menu), the `/link` round-trip,
+  deliberate step-M provider-failure induction, the demo video (after
+  acceptance). **Resolved 6–7 Dec:** public-API enablement (enabled
+  on the deployment, 7 Dec), monitor-worker deployment (deployed and
+  running, 6 Dec), F3 client secret (set and proven, closed 6 Dec),
+  live `/investigate` (ran live 6 Dec 22:47 WAT).
 
 ## Quick start
 

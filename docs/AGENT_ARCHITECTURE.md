@@ -88,7 +88,10 @@ unobservable through the public API. The records exist in the store; they
 cannot be fetched by design. Steps B/F/G of run 3 therefore rest on
 assistant replies + the investigation record, not on fetched task records.
 Making them observable needs either enabling the public API or a different
-evidence route — a founder/deployment decision.
+evidence route — a founder/deployment decision. **Update 7 Dec 2026:** the public API is now enabled on
+the deployment (live `/health`: `public_api_enabled: true`,
+`keys_configured: 1`), so `/api/tasks/*` returns 200 for the owning tenant
+and task plan/action/decision records are observable through the public API.
 
 ## 3. Tool registry (8 tools, `backend/tools.py:build_tools`)
 
@@ -143,8 +146,8 @@ restart); live failure-injection is code-verified only.
 | Item | Status |
 |---|---|
 | Replan/continuation for a closable gap | **NOT DONE / unproven.** Run 3 steps G/H PARTIAL. Needs a run in which a closable gap exists, or a deliberately constructed one. |
-| Task plan/action/decision records observable | **NOT DONE by design.** `/api/tasks/*` 403s (`public_api_enabled: false`). Needs a founder/deployment decision (enable the public API or another evidence route). |
-| `LLMPlanner` producing a valid plan live | **OPEN.** Wiring confirmed (`agent_service.py:91-111`); live `/health` reports `llm_provider: groq`; never observed producing a plan, and the plan is unobservable through the 403'd routes. |
+| Task plan/action/decision records observable | **DONE 7 Dec 2026.** `/api/tasks/*` returns 200 for the owning tenant (public API enabled on the deployment; live `/health`: `public_api_enabled: true`). Task plan/action/decision records are observable through the public API. |
+| `LLMPlanner` producing a valid plan live | **OPEN.** Wiring confirmed (`agent_service.py:91-111`); live `/health` reports `llm_provider: groq`; never observed producing a plan, and the plan is now observable through the public API (enabled 7 Dec 2026). |
 | D-A6 live re-proof ("What about BONK" guard) | **OPEN — dispatch only, zero CoinGecko calls.** Targeted probe on the stored run-3 session. |
 | Step-B mistargeted call | **OPEN — small backend fix.** Run 3 step B's first retrieval call used the task id as `investigation_id`. A call addressed to a non-investigation id should not be issued. |
 | D-INT-2 (slow turns) / D-INT-3 (fallback dump) / D-INT-4 (`tool_calls: []` gap) | **OPEN.** See `docs/ASSISTANT_ASYNC_TURNS.md` (D-INT-2) and `docs/AI_INVESTIGATOR.md`. |
