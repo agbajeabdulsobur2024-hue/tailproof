@@ -662,6 +662,12 @@ function LiquidityObservationView({
                   label="LP events in (boundary, T]"
                   value={obs.lp_event_count}
                 />
+                {/* Beginner readability (glossary render coverage):
+                    "LP event" needs its plain line beside the row.
+                    This list is Evidence only, as are the terms. */}
+                <li className="py-1.5 text-xs leading-relaxed text-fg-muted">
+                  LP event: {plainLine("LP event")}
+                </li>
                 <WalkCheck
                   label="Unknown events"
                   value={obs.unknown_event_count}
@@ -671,6 +677,12 @@ function LiquidityObservationView({
                   <span className="text-xs font-medium tabular-nums text-fg">
                     {formatPct(obs.side_gap_pct)}
                   </span>
+                </li>
+                {/* Beginner readability (glossary render coverage):
+                    "Side gap" needs its plain line beside the row.
+                    This list is Evidence only, as is the term. */}
+                <li className="py-1.5 text-xs leading-relaxed text-fg-muted">
+                  Side gap: {plainLine("Side gap")}
                 </li>
               </ul>
               {obs.classification_reasons.length > 0 && (
@@ -1113,6 +1125,15 @@ export function ReportHeader({
               tone={liquidityPill.tone}
               className="mt-2.5"
             />
+            {/* Beginner readability (glossary render coverage):
+                the EXACT pill needs its plain line beside it. It
+                renders only when the classification is EXACT — the
+                term appears on the page only then. */}
+            {liquidity?.classification === "EXACT" && (
+              <p className="text-xs leading-relaxed text-fg-muted mt-2">
+                EXACT: {plainLine("EXACT")}
+              </p>
+            )}
             {kpiPlain.liquidity && (
               <p className="text-xs leading-relaxed text-fg-muted mt-2">
                 {kpiPlain.liquidity}
@@ -1246,7 +1267,7 @@ function MarketSummaryView({
   return (
     <div className="space-y-4">
       <dl>
-        <Rowline label="Pool">
+        <Rowline label="Pool" note={plainLine("Pool")}>
           <span className="font-mono text-xs break-all">
             <a
               href={solscanAccountUrl(m.pool)}
@@ -1261,7 +1282,10 @@ function MarketSummaryView({
           </span>{" "}
           <CopyButton value={m.pool} />
         </Rowline>
-        <Rowline label="Venue">
+        <Rowline
+          label="Venue"
+          note={pool?.quote_is_wsol ? plainLine("SOL-quote") : undefined}
+        >
           {pool ? (
             <>
               {programLabel(pool.program)}
@@ -1294,7 +1318,7 @@ function MarketSummaryView({
             {m.current_fdv_usd !== null ? <Badge variant="info">OBSERVED</Badge> : null}
           </span>
         </Rowline>
-        <Rowline label="Snapshot time">
+        <Rowline label="Snapshot time" note={plainLine("Snapshot time")}>
           {m.current_as_of ? formatUtcShort(m.current_as_of) : "Unknown"}
         </Rowline>
         <Rowline label="Window">
@@ -1332,7 +1356,7 @@ function MarketSummaryView({
           )}
         </Rowline>
         {!m.volume_complete && m.trade_count !== null && (
-          <Rowline label="Volume note">
+          <Rowline label="Volume note" note={plainLine("Lower bound")}>
             <span className="text-fg-muted">
               lower bound — page cap reached
             </span>
@@ -1694,7 +1718,11 @@ export function ReportView({
               {identity.name ?? "Unknown token"}
               {identity.symbol ? ` / ${identity.symbol}` : ""}
             </Rowline>
-            <Rowline label="Mint" stack>
+            <Rowline
+              label="Mint"
+              stack
+              note={plainLine("Mint")}
+            >
               <span className="flex flex-wrap items-center gap-1">
                 <a
                   href={solscanAccountUrl(report.mint)}
@@ -1843,6 +1871,11 @@ export function ReportView({
             <p className="mt-1 text-sm leading-relaxed text-fg-muted">
               On-chain evidence:{" "}
               {report.attribution.on_chain_evidence ?? "None recorded"}
+            </p>
+            {/* Beginner readability (glossary render coverage):
+                "On-chain evidence" needs its plain line beside it. */}
+            <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+              On-chain evidence: {plainLine("On-chain evidence")}
             </p>
           </div>
         )}
@@ -2281,6 +2314,12 @@ export function ReportView({
               </p>
               <p className="mt-1 text-xs leading-relaxed text-fg-muted">
                 Vault walk: {plainLine("Vault walk (walk)")}
+              </p>
+              {/* Beginner readability (glossary render coverage):
+                  "Vaults" needs its plain line beside the
+                  vault-walk records. */}
+              <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+                Vaults: {plainLine("Vaults")}
               </p>
               {measuredObs?.limitation ? (
                 <p className="mt-2 text-xs leading-relaxed text-fg-faint">
