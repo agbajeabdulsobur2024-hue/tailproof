@@ -244,7 +244,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     term: "Holder census",
-    plain: "A list of who holds the token and how much each holds. Not retrieved in this investigation.",
+    plain: "A list of who holds the token and how much each holds.",
     source: "§C ('No holder census was retrieved')",
   },
   {
@@ -301,6 +301,26 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     term: "Write-once",
     plain: "Stored once and never changed afterwards — the file cannot be edited or overwritten.",
     source: "EvidenceIndex.tsx E4 storage ('write-once, sha256')",
+  },
+  {
+    term: "Largest token accounts",
+    plain: "The 20 accounts holding the most of this token right now. They include pool vaults, not only individual holders.",
+    source: "report.py Route 1 (getTokenLargestAccounts); §C",
+  },
+  {
+    term: "Mint authority",
+    plain: "The wallet allowed to create more of this token. When none is listed, no new tokens can be minted.",
+    source: "report.py solana_mint (getAccountInfo); §C",
+  },
+  {
+    term: "Freeze authority",
+    plain: "The wallet allowed to freeze token accounts so they cannot move their tokens. When none is listed, no account can be frozen.",
+    source: "report.py solana_mint (getAccountInfo); §C",
+  },
+  {
+    term: "Share of supply",
+    plain: "One account's holding as a part of all tokens that exist, shown as a percentage.",
+    source: "report.py Route 1 (share_of_supply_pct); §C",
   },
 ];
 
@@ -396,6 +416,19 @@ export function measuredCount(report: CheckReport | null): number {
       )
       .map((observation) => observation.pool),
   ).size;
+}
+
+/**
+ * Route 1: the report carries a largest-accounts read with at
+ * least one account. Old records (no lookup ran) and failed
+ * lookups do not — both render the unpopulated holders state.
+ */
+export function hasLargestAccounts(report: CheckReport | null): boolean {
+  if (!report) return false;
+  const largest = report.largest_accounts;
+  return Boolean(
+    largest && !largest.error && (largest.accounts?.length ?? 0) > 0,
+  );
 }
 
 /**
@@ -603,8 +636,20 @@ export function soWhatForSection(
       const unmeasured = pools.length - count;
       return `So what: the ${figure} is old — it is the pool's money at T, 24 hours after the pool was created, not what the pool holds now. And ${unmeasured} of ${pools.length} pools have no figure at all.`;
     }
-    case "C":
-      return "So what: you cannot tell whether a few wallets own most of this token. That is the question beginners most want answered, and this report cannot answer it.";
+    case "C": {
+      if (!hasLargestAccounts(report)) {
+        return "So what: you cannot tell whether a few wallets own most of this token. That is the question beginners most want answered, and this report cannot answer it.";
+      }
+      const largest = report.largest_accounts;
+      const n =
+        largest?.accounts_returned ?? largest?.accounts?.length ?? 0;
+      const total = largest?.total_share_of_supply_pct;
+      const totalText =
+        typeof total === "number"
+          ? `${total.toFixed(2)}%`
+          : "an unknown share";
+      return `So what: the ${n} largest token accounts hold ${totalText} of the supply between them — but that list includes pool vaults, so it is not a count of individual holders, and the total number of holders is still unknown.`;
+    }
     case "D": {
       if (!market || market.volume_usd === null || market.trade_count === null) {
         return "So what: no trading was measured in the first 24 hours, so nothing here says how much was traded.";
@@ -929,7 +974,14 @@ export function deriveIntro(report: CheckReport | null): Intro | null {
   // originality (UNKNOWN on every current report), and the pools
   // that were found but not measured. If a future engine populates
   // an area, its clause drops out.
-  const unknownClauses: string[] = ["who holds this token"];
+  const unknownClauses: string[] = [];
+  if (hasLargestAccounts(report)) {
+    // Route 1 populates the largest accounts, not the holder
+    // count: the unknown is now how many holders there are.
+    unknownClauses.push("how many holders there are in total");
+  } else {
+    unknownClauses.push("who holds this token");
+  }
   unknownClauses.push(
     symbol
       ? `whether this is the original ${symbol} or a copy`

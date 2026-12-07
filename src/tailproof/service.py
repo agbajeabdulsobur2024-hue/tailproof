@@ -163,6 +163,35 @@ def _collect_solana_mint_evidence(rpc, mint: str) -> dict | None:
     return dict(info)
 
 
+def _collect_largest_accounts(rpc, mint: str) -> dict | None:
+    """Top-20 token accounts via ``getTokenLargestAccounts`` (Route 1).
+
+    Runs after identity resolution, alongside the on-chain mint
+    facts: one RPC call, zero CoinGecko cost. Never raises: an
+    RPC failure is returned as ``{"error": <plain-language
+    reason>}``, and a client without the lookup returns None.
+    Missing data is never a zero balance or an invented holder.
+    The returned accounts are the largest token accounts at the
+    read slot — pool vaults are labelled later, at report time,
+    from the measured pool's vaults (Route C identifies them
+    after this call runs).
+    """
+    get_largest = getattr(rpc, "get_token_largest_accounts", None)
+    if not callable(get_largest):
+        return None
+    try:
+        result = get_largest(mint)
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "Largest token accounts lookup failed for mint %s: %s",
+            mint, exc,
+        )
+        return {"error": "Largest token accounts lookup failed"}
+    if result is None:
+        return {"error": "Largest token accounts were not returned"}
+    return dict(result)
+
+
 def _store_identity_artifact(
     store: EvidenceStore, mint: str, pools_response: dict,
 ) -> dict:
@@ -348,6 +377,7 @@ def _run_degraded_investigation(
 
     _say("CoinGecko unavailable — continuing on Solana evidence")
     solana_mint = _collect_solana_mint_evidence(rpc, mint)
+    largest_accounts = _collect_largest_accounts(rpc, mint)
     if not callable(getattr(rpc, "get_program_accounts", None)):
         # Legacy WS4 path (founder decision 4): the RPC cannot
         # discover pools, so only the on-chain mint facts are
@@ -359,6 +389,7 @@ def _run_degraded_investigation(
             observations=[], evidence_entries=[],
             errors=errors,
             solana_mint=solana_mint,
+            largest_accounts=largest_accounts,
             identity_evidence_refs=identity_evidence_refs,
         )
         entries = store_report(store, mint, report)
@@ -420,6 +451,7 @@ def _run_degraded_investigation(
         evidence_entries=evidence_entries,
         errors=errors,
         solana_mint=solana_mint,
+        largest_accounts=largest_accounts,
         solana_pool_facts=[p.to_dict() for p in discovery.pools],
         degraded_mode=True,
         coingecko_coverage=coverage,
@@ -616,6 +648,13 @@ def check_mint(
     # not current getProgramAccounts discoveries — shaping them
     # into SolanaPool entries would mislabel them.
     solana_mint = _collect_solana_mint_evidence(rpc, mint)
+    # Route 1: the top-20 token accounts, one RPC call, zero
+    # CoinGecko cost. Collected here — after identity
+    # resolution, before pool selection — so every normal-path
+    # report carries it, including the no-measurable-pool paths.
+    # The measured pool's vaults are labelled at report time
+    # (Route C identifies them later in this run).
+    largest_accounts = _collect_largest_accounts(rpc, mint)
 
     # -- pool selection ---------------------------------------------------
     if pool is not None:
@@ -666,6 +705,7 @@ def check_mint(
             observations=[], evidence_entries=evidence_entries, errors=errors,
             identity_evidence_refs=identity_evidence_refs,
             solana_mint=solana_mint,
+            largest_accounts=largest_accounts,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -687,6 +727,7 @@ def check_mint(
             observations=[], evidence_entries=evidence_entries, errors=errors,
             identity_evidence_refs=identity_evidence_refs,
             solana_mint=solana_mint,
+            largest_accounts=largest_accounts,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -880,6 +921,7 @@ def check_mint(
         errors=errors,
         identity_evidence_refs=identity_evidence_refs,
         solana_mint=solana_mint,
+        largest_accounts=largest_accounts,
     )
     entries = store_report(store, mint, report)
     return CheckOutcome(

@@ -120,6 +120,85 @@ def _bool_word(value, *, true_word="yes", false_word="no") -> str:
     return "not recorded"
 
 
+def _share_of_supply_pct(amount: int, supply) -> float | None:
+    """One account's share of total supply, in percent (Route 1).
+
+    None when supply is unknown or not positive — a share
+    without a known supply would be invented, so it is never
+    computed. Rounded to 4 decimals for the record; callers
+    format it to 2 decimals for reading.
+    """
+    if not isinstance(amount, int) or not isinstance(supply, int):
+        return None
+    if supply <= 0:
+        return None
+    return round(amount / supply * 100, 4)
+
+
+def _normalize_largest_accounts(
+    largest_accounts, *, supply, known_vaults, observed_at,
+) -> dict | None:
+    """Normalize the raw largest-accounts read for the report.
+
+    Returns None when no lookup ran, ``{"error": ...}`` when
+    it failed, else ``{"observed_at_utc", "source",
+    "accounts", "accounts_returned",
+    "total_share_of_supply_pct", "supply_known"}``. Each
+    account carries its share of supply (None when supply is
+    unknown) and its vault label (None when it is not a known
+    vault). The raw amounts stay in the record; shares are
+    presentation figures derived from them.
+    """
+    if largest_accounts is None:
+        return None
+    if isinstance(largest_accounts, dict) and largest_accounts.get("error"):
+        return {"error": largest_accounts["error"]}
+    raw = (largest_accounts or {}).get("accounts") or []
+    supply_known = isinstance(supply, int) and supply > 0
+    accounts: list[dict] = []
+    total = 0
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        address = entry.get("address")
+        amount = entry.get("amount")
+        if not isinstance(address, str) or not isinstance(amount, int):
+            continue
+        total += amount
+        accounts.append({
+            "address": address,
+            "amount_raw": amount,
+            "share_of_supply_pct": _share_of_supply_pct(amount, supply),
+            "is_pool_vault": address in known_vaults,
+            "vault_label": known_vaults.get(address),
+        })
+    return {
+        "observed_at_utc": observed_at,
+        "source": "Solana RPC getTokenLargestAccounts",
+        "accounts": accounts,
+        "accounts_returned": len(accounts),
+        "total_share_of_supply_pct": (
+            _share_of_supply_pct(total, supply) if accounts else None
+        ),
+        "supply_known": supply_known,
+    }
+
+
+# The vault-account caveat (Route 1): the largest token accounts
+# include pool vaults, not only human holders. This wording is
+# used verbatim in §5 and in substance in the §6 finding, so the
+# limitation is stated wherever the accounts are shown.
+LARGEST_ACCOUNTS_CAVEAT = (
+    "Largest token accounts (includes pool vaults): the largest "
+    "accounts include pool vaults, not only individual holders. "
+    "Known vaults are labelled; unrecognised pool vaults may "
+    "remain in this list, so these figures describe the largest "
+    "token accounts, not verified human holders. No "
+    "historical-holder claim is made from this snapshot, and no "
+    "holder count is established by it."
+)
+
+
 def _launchpad_hint_prose(hint) -> str:
     """Render a CoinGecko launchpad_details hint as prose, not a dict."""
     if not hint:
@@ -384,6 +463,7 @@ def build_report(
     errors: list[str] | None = None,
     generated_at: str | None = None,
     solana_mint: dict | None = None,
+    largest_accounts: dict | None = None,
     identity_evidence_refs: list[str] | None = None,
     solana_pool_facts: list[dict] | None = None,
     degraded_mode: bool = False,
@@ -397,6 +477,16 @@ def build_report(
     "mint_authority", "freeze_authority"}`` or ``{"error": ...}``
     when the lookup failed. It complements CoinGecko; it never
     replaces it.
+
+    ``largest_accounts`` carries the Route 1 top-20 token
+    accounts read (``{"slot", "accounts"}`` from
+    ``getTokenLargestAccounts``, or ``{"error": ...}`` when the
+    lookup failed, or None when no lookup ran). Shares of
+    supply are computed here from ``solana_mint`` supply, and
+    known pool vaults are labelled here from the measured
+    pool's vaults (Route C) and the degraded-mode pool facts.
+    The accounts are the largest token accounts — pool vaults
+    included — never presented as verified human holders.
 
     ``identity_evidence_refs`` carries the stored CoinGecko
     token→pools artifact reference (WS3, §7.1) in the
@@ -434,6 +524,110 @@ def build_report(
     )
     for forbidden in FORBIDDEN_VERDICTS:
         assert forbidden not in verdict, "report must never claim a risk tier"
+
+    # Route 1: normalize the largest-accounts read once; the §1
+    # line, §5 block, §6 finding (Markdown + structured), §7
+    # unknowns and the JSON record all render from this one
+    # value, so they cannot disagree. Known vaults come from
+    # the measured pool's vaults (Route C observations) and, in
+    # degraded mode, from the on-chain pool facts.
+    known_vaults: dict[str, str] = {}
+    for obs in observations:
+        if obs.sol_vault:
+            known_vaults[obs.sol_vault] = (
+                f"pool vault of the measured pool `{obs.pool}`"
+            )
+        if obs.token_vault:
+            known_vaults[obs.token_vault] = (
+                f"pool vault of the measured pool `{obs.pool}`"
+            )
+    for pool_fact in solana_pool_facts:
+        pool_address = pool_fact.get("address") or "UNKNOWN"
+        for vault_key in ("base_vault", "quote_vault"):
+            vault = pool_fact.get(vault_key)
+            if isinstance(vault, str) and vault:
+                known_vaults[vault] = (
+                    f"pool vault of pool `{pool_address}`"
+                )
+    supply_for_shares = (
+        solana_mint.get("supply")
+        if isinstance(solana_mint, dict) else None
+    )
+    largest = _normalize_largest_accounts(
+        largest_accounts,
+        supply=supply_for_shares,
+        known_vaults=known_vaults,
+        observed_at=generated_at,
+    )
+    # The §6 largest-accounts finding, composed once so the
+    # Markdown line and the structured finding carry the same
+    # label, subject, text and limitation. None when no lookup
+    # ran — an unrun lookup is not a finding.
+    largest_md_finding: str | None = None
+    largest_structured_finding: dict | None = None
+    if largest is not None:
+        if largest.get("error"):
+            largest_md_finding = (
+                "- UNKNOWN — largest token accounts (Solana RPC): "
+                f"the lookup failed ({largest['error']}). No account "
+                "list is reported."
+            )
+            largest_structured_finding = {
+                "label": "UNKNOWN",
+                "subject": "largest token accounts (Solana RPC)",
+                "text": (
+                    "the lookup failed "
+                    f"({largest['error']}). No account list is "
+                    "reported."
+                ),
+                "evidence_refs": [],
+                "limitation": None,
+            }
+        else:
+            n_largest = largest["accounts_returned"]
+            total_share = largest["total_share_of_supply_pct"]
+            top_share = (
+                largest["accounts"][0]["share_of_supply_pct"]
+                if largest["accounts"] else None
+            )
+            if total_share is not None and top_share is not None:
+                largest_summary = (
+                    f"{n_largest} account(s) returned, together "
+                    f"holding {total_share:.2f}% of supply; the "
+                    f"largest holds {top_share:.2f}% of supply"
+                )
+            elif total_share is not None:
+                largest_summary = (
+                    f"{n_largest} account(s) returned, together "
+                    f"holding {total_share:.2f}% of supply"
+                )
+            else:
+                largest_summary = (
+                    f"{n_largest} account(s) returned; supply is "
+                    "unknown, so shares of supply are not shown"
+                )
+            largest_limitation = (
+                "largest token accounts include pool vaults, not "
+                "only individual holders; known vaults are "
+                "labelled, unrecognised pool vaults may remain; "
+                "this is a current snapshot — it establishes no "
+                "holder count and no historical claim."
+            )
+            largest_md_finding = (
+                "- OBSERVED — largest token accounts (Solana RPC): "
+                f"{largest_summary}. Evidence: Solana RPC "
+                "`getTokenLargestAccounts` for this mint (observed "
+                f"{generated_at}). Limitation: {largest_limitation}"
+            )
+            largest_structured_finding = {
+                "label": "OBSERVED",
+                "subject": "largest token accounts (Solana RPC)",
+                "text": f"{largest_summary}.",
+                "evidence_refs": [
+                    "Solana RPC getTokenLargestAccounts for this mint"
+                ],
+                "limitation": largest_limitation,
+            }
 
     mint = resolution.mint
     lines: list[str] = []
@@ -574,6 +768,42 @@ def build_report(
                     else "disabled (none)"
                 )
                 + "."
+            )
+    if largest is not None:
+        if largest.get("error"):
+            lines.append(
+                "- Largest token accounts (Solana RPC "
+                "`getTokenLargestAccounts`): "
+                f"FAILED — {largest['error']}"
+            )
+        else:
+            n_largest = largest["accounts_returned"]
+            total_share = largest["total_share_of_supply_pct"]
+            top_share = (
+                largest["accounts"][0]["share_of_supply_pct"]
+                if largest["accounts"] else None
+            )
+            summary = (
+                f"{n_largest} account(s) returned"
+                + (
+                    f"; together they hold {total_share:.2f}% of supply"
+                    if total_share is not None else ""
+                )
+                + (
+                    f"; the largest holds {top_share:.2f}% of supply"
+                    if top_share is not None else ""
+                )
+                + (
+                    "; supply unknown, so shares are not shown"
+                    if total_share is None else ""
+                )
+            )
+            lines.append(
+                "- Largest token accounts (Solana RPC "
+                "`getTokenLargestAccounts`, observed "
+                f"{generated_at}): {summary}. These are the largest "
+                "token accounts, not verified human holders — pool "
+                "vaults are included (see §5)."
             )
     if resolution.token_lookup_error:
         lines.append(f"- Token lookup: FAILED — {resolution.token_lookup_error}")
@@ -990,6 +1220,43 @@ def build_report(
                 + (f"`{freeze_auth}`" if freeze_auth else "disabled (none)")
                 + "."
             )
+    if largest is not None:
+        if largest.get("error"):
+            lines.append(
+                "- Largest token accounts (Solana RPC "
+                "`getTokenLargestAccounts`): "
+                f"FAILED — {largest['error']}"
+            )
+        else:
+            lines.append(
+                "- Largest token accounts (Solana RPC "
+                "`getTokenLargestAccounts`, observed "
+                f"{largest['observed_at_utc']}):"
+            )
+            for rank, acct in enumerate(largest["accounts"], 1):
+                share = acct["share_of_supply_pct"]
+                share_text = (
+                    f"{share:.2f}% of supply"
+                    if share is not None
+                    else "share of supply UNKNOWN (supply unknown)"
+                )
+                vault_note = (
+                    f" — {acct['vault_label']}"
+                    if acct["vault_label"] else ""
+                )
+                lines.append(
+                    f"  - #{rank} `{acct['address']}`: "
+                    f"{acct['amount_raw']:,} raw units "
+                    f"({share_text}){vault_note}"
+                )
+            total_share = largest["total_share_of_supply_pct"]
+            if total_share is not None:
+                lines.append(
+                    "- Together, the "
+                    f"{largest['accounts_returned']} largest token "
+                    f"accounts hold {total_share:.2f}% of supply."
+                )
+            lines.append(f"- {LARGEST_ACCOUNTS_CAVEAT}")
     if solana_pool_facts:
         lines.append(
             "- Pools discovered on-chain (Solana RPC "
@@ -1039,6 +1306,7 @@ def build_report(
         not any(o.boundary_tx_hash for o in observations)
         and not walk_files
         and solana_mint is None
+        and largest is None
         and not solana_pool_facts
     ):
         lines.append("No on-chain transaction evidence was produced.")
@@ -1160,6 +1428,8 @@ def build_report(
                 "account only; they establish no pools, no market "
                 "activity, and no originality."
             )
+    if largest_md_finding is not None:
+        findings.append(largest_md_finding)
     if resolution.pools:
         measurable_n = len(resolution.measurable_candidates)
         if degraded_mode:
@@ -1383,6 +1653,8 @@ def build_report(
                     "and no originality."
                 ),
             })
+    if largest_structured_finding is not None:
+        structured_findings.append(largest_structured_finding)
     if resolution.pools:
         if degraded_mode:
             structured_findings.append({
@@ -1562,6 +1834,25 @@ def build_report(
             f"- {unmeasured_n} of {len(resolution.pools)} discovered "
             "pool(s) have no measured liquidity."
         )
+    if largest is None:
+        specifics.append(
+            "- Largest token accounts were not retrieved in this "
+            "check: no largest-accounts lookup ran, so who holds "
+            "the token is UNKNOWN."
+        )
+    elif largest.get("error"):
+        specifics.append(
+            "- Largest token accounts are UNKNOWN: the lookup "
+            f"failed ({largest['error']}). No account list is "
+            "reported."
+        )
+    else:
+        specifics.append(
+            "- Holder count is UNKNOWN: the largest-accounts read "
+            f"lists the {largest['accounts_returned']} largest "
+            "token accounts, not how many holders exist. No "
+            "holder-count source is wired into this check."
+        )
     if any(
         not s.volume_complete and s.trade_count is not None
         for s in market_summaries
@@ -1692,6 +1983,19 @@ def build_report(
             "- Obtain a creation signature to lift the identity "
             "confidence cap."
         )
+    if largest is None or largest.get("error"):
+        next_steps.append(
+            "- Retrieve the largest token accounts for this token. "
+            "Blocker: the largest-accounts lookup did not run or "
+            "failed in this check (see §7)."
+        )
+    elif largest is not None:
+        next_steps.append(
+            "- Establish the holder count for this token. Blocker: "
+            "no holder-count source is wired into this check; the "
+            "largest-accounts read lists the largest accounts, "
+            "not how many holders exist."
+        )
     elif resolution.confidence in (Confidence.LOW, Confidence.UNRESOLVED):
         next_steps.append(
             "- Establish the token's identity with attested pools before "
@@ -1725,6 +2029,7 @@ def build_report(
         or bool(evidence_entries)
         or bool(solana_pool_facts)
         or bool(solana_mint and not solana_mint.get("error"))
+        or bool(largest and not largest.get("error"))
     )
     lines.append("---")
     lines.append("")
@@ -1768,6 +2073,7 @@ def build_report(
             ),
         },
         "solana_mint": solana_mint,
+        "largest_accounts": largest,
         "degraded_mode": degraded_mode,
         "coingecko_coverage": coingecko_coverage,
         "solana_pools": solana_pool_facts,

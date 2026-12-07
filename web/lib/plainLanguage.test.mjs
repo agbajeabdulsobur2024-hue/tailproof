@@ -25,6 +25,7 @@ import {
   findingLabelDefinitions,
   firstQuestionChip,
   guidedQuestions,
+  hasLargestAccounts,
   kpiPlainLines,
   limitationPlainLine,
   measuredCount,
@@ -156,12 +157,13 @@ function jobReport() {
 }
 
 describe("glossary", () => {
-  it("has 48 entries, each at most 25 words", () => {
+  it("has 52 entries, each at most 25 words", () => {
     // 40 from the plan §2 audit + 8 audit-named terms the §2 list
     // missed (slice 3: venue, migration relationship, seniority
     // breakdown, exclusions, snapshot time, SOL-quote, insider
-    // labels, write-once).
-    assert.equal(GLOSSARY.length, 48);
+    // labels, write-once) + 4 Route 1 terms (largest token
+    // accounts, mint authority, freeze authority, share of supply).
+    assert.equal(GLOSSARY.length, 52);
     const terms = new Set();
     for (const entry of GLOSSARY) {
       assert.ok(entry.term.length > 0, "term must not be empty");
@@ -666,5 +668,94 @@ describe("walkthrough tour sources (slice 4)", () => {
       assert.equal(typeof d.plain, "string");
       assert.ok(d.plain.length > 0, `${d.label} has a definition`);
     }
+  });
+});
+
+describe("Route 1 — largest token accounts", () => {
+  /** JOB-like report with the Route 1 read attached. */
+  function jobReportWithLargestAccounts() {
+    const report = jobReport();
+    report.largest_accounts = {
+      observed_at_utc: "2026-12-03T11:06:37Z",
+      source: "Solana RPC getTokenLargestAccounts",
+      accounts: [
+        {
+          address: "TokVault11111111111111111111111111111111111",
+          amount_raw: 264092760000,
+          share_of_supply_pct: 26.4093,
+          is_pool_vault: true,
+          vault_label: "pool vault of the measured pool `HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8`",
+        },
+        {
+          address: "HolderAddr2222222222222222222222222222222",
+          amount_raw: 100000000000,
+          share_of_supply_pct: 10.0,
+          is_pool_vault: false,
+          vault_label: null,
+        },
+      ],
+      accounts_returned: 2,
+      total_share_of_supply_pct: 36.4093,
+      supply_known: true,
+    };
+    report.solana_mint = {
+      supply: 1000000000000,
+      decimals: 6,
+      is_initialized: true,
+      mint_authority: null,
+      freeze_authority: null,
+      account_owner: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    };
+    return report;
+  }
+
+  it("the new glossary terms resolve to plain lines", () => {
+    assert.equal(
+      plainLine("Largest token accounts"),
+      "The 20 accounts holding the most of this token right now. They include pool vaults, not only individual holders.",
+    );
+    assert.equal(
+      plainLine("Mint authority"),
+      "The wallet allowed to create more of this token. When none is listed, no new tokens can be minted.",
+    );
+    assert.equal(
+      plainLine("Freeze authority"),
+      "The wallet allowed to freeze token accounts so they cannot move their tokens. When none is listed, no account can be frozen.",
+    );
+    assert.equal(
+      plainLine("Share of supply"),
+      "One account's holding as a part of all tokens that exist, shown as a percentage.",
+    );
+  });
+
+  it("hasLargestAccounts is true only with accounts and no error", () => {
+    assert.equal(hasLargestAccounts(jobReportWithLargestAccounts()), true);
+    assert.equal(hasLargestAccounts(jobReport()), false);
+    const failed = jobReportWithLargestAccounts();
+    failed.largest_accounts = { error: "Largest token accounts lookup failed" };
+    assert.equal(hasLargestAccounts(failed), false);
+    const empty = jobReportWithLargestAccounts();
+    empty.largest_accounts = { accounts: [], accounts_returned: 0 };
+    assert.equal(hasLargestAccounts(empty), false);
+  });
+
+  it("section C so-what names the total share and the vault caveat when populated", () => {
+    const line = soWhatForSection("C", jobReportWithLargestAccounts());
+    assert.match(line, /2 largest token accounts hold 36\.41% of the supply/);
+    assert.match(line, /includes pool vaults/);
+    assert.match(line, /total number of holders is still unknown/);
+    assert.equal(
+      soWhatForSection("C", jobReport()),
+      "So what: you cannot tell whether a few wallets own most of this token. That is the question beginners most want answered, and this report cannot answer it.",
+    );
+  });
+
+  it("the intro line 3 swaps 'who holds' for the holder-count unknown when populated", () => {
+    const intro = deriveIntro(jobReportWithLargestAccounts());
+    assert.ok(intro);
+    assert.match(intro.lines[2], /how many holders there are in total/);
+    assert.doesNotMatch(intro.lines[2], /who holds this token/);
+    const plain = deriveIntro(jobReport());
+    assert.match(plain.lines[2], /who holds this token/);
   });
 });

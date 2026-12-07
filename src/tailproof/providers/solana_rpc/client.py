@@ -343,6 +343,62 @@ class SolanaRpcClient:
         value = result.get("value")
         return value if isinstance(value, dict) else None
 
+    def get_token_largest_accounts(self, mint: str) -> dict | None:
+        """``getTokenLargestAccounts`` for a mint (Route 1).
+
+        Returns ``{"slot": int | None, "accounts": [...]}`` where
+        each account is ``{"address", "amount", "decimals",
+        "ui_amount"}`` with ``amount`` in raw token units
+        (parsed from the RPC's string form; entries without an
+        address or a parseable amount are skipped, never
+        invented). The list is the 20 largest token accounts
+        at the returned slot — a current snapshot, not a holder
+        count and not a historical claim. Returns None when the
+        RPC returns a null result. Transport failures retry
+        through :meth:`call`; RPC errors propagate, and the
+        caller records the failure (largest accounts UNKNOWN,
+        never a crash).
+        """
+        result = self.call("getTokenLargestAccounts", [
+            mint, {"commitment": "confirmed"},
+        ])
+        if result is None:
+            return None
+        if not isinstance(result, dict):
+            raise SolanaRpcError(
+                "getTokenLargestAccounts returned a non-object result"
+            )
+        value = result.get("value")
+        if value is None:
+            return None
+        if not isinstance(value, list):
+            raise SolanaRpcError(
+                "getTokenLargestAccounts returned a non-list value"
+            )
+        accounts: list[dict] = []
+        for entry in value:
+            if not isinstance(entry, dict):
+                continue
+            address = entry.get("address")
+            if not isinstance(address, str) or not address:
+                continue
+            try:
+                amount = int(entry.get("amount"))
+            except (TypeError, ValueError):
+                continue
+            accounts.append({
+                "address": address,
+                "amount": amount,
+                "decimals": entry.get("decimals"),
+                "ui_amount": entry.get("uiAmount"),
+            })
+        context = result.get("context")
+        slot = (
+            context.get("slot")
+            if isinstance(context, dict) else None
+        )
+        return {"slot": slot, "accounts": accounts}
+
     def get_mint_info(self, address: str) -> dict | None:
         """SPL Token / Token-2022 mint facts for an address, or None.
 

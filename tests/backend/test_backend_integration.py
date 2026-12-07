@@ -645,9 +645,10 @@ _MISSING = object()
 
 
 class _StubRpc:
-    def __init__(self, tx, *, mint_info=_MISSING):
+    def __init__(self, tx, *, mint_info=_MISSING, largest_accounts=_MISSING):
         self._tx = tx
         self._mint_info = mint_info
+        self._largest_accounts = largest_accounts
 
     def call(self, method, params):
         assert method == "getSignaturesForAddress"
@@ -664,6 +665,14 @@ class _StubRpc:
         if self._mint_info is _MISSING:
             return None
         return self._mint_info
+
+    def get_token_largest_accounts(self, mint):
+        # Route 1: same _MISSING convention — a stub built
+        # without largest_accounts simulates a lookup that
+        # returns nothing (recorded as an unreturned lookup).
+        if self._largest_accounts is _MISSING:
+            return None
+        return self._largest_accounts
 
 
 def test_check_mint_carries_onchain_locators_into_report(tmp_path):
@@ -758,3 +767,93 @@ def test_check_mint_normal_path_without_get_mint_info_method(tmp_path):
     assert outcome.status == "completed"
     assert outcome.report.data["solana_mint"] is None
     assert outcome.report.data["solana_pools"] == []
+
+
+def _route1_largest_accounts():
+    # Amounts fit _b7_mint_info supply (1,000,000,000 raw units):
+    # 264,092,760 -> 26.4093%, 100,000,000 -> 10.0%.
+    return {
+        "slot": 462590060,
+        "accounts": [
+            {"address": TOK_VAULT, "amount": 264_092_760,
+             "decimals": 6, "ui_amount": 264.09276},
+            {"address": "HolderAddr2222222222222222222222222222222",
+             "amount": 100_000_000, "decimals": 6,
+             "ui_amount": 100.0},
+        ],
+    }
+
+
+def test_check_mint_normal_path_carries_largest_accounts(tmp_path):
+    """Route 1: the normal CoinGecko path collects the top-20
+    token accounts (one RPC call, zero CoinGecko cost) and the
+    report carries them with shares of supply and the measured
+    pool's token vault labelled."""
+    cg = _StubCoinGecko()
+    rpc = _StubRpc(
+        _stub_tx(JOB_POOL), mint_info=_b7_mint_info(),
+        largest_accounts=_route1_largest_accounts(),
+    )
+    store = EvidenceStore(tmp_path / "evidence")
+    outcome = check_mint(JOB_MINT, coingecko=cg, rpc=rpc, store=store)
+    assert outcome.status == "completed"
+    data = outcome.report.data
+    largest = data["largest_accounts"]
+    assert largest["accounts_returned"] == 2
+    assert largest["total_share_of_supply_pct"] == 36.4093
+    assert largest["accounts"][0]["share_of_supply_pct"] == 26.4093
+    assert largest["accounts"][0]["is_pool_vault"] is True
+    assert largest["accounts"][1]["is_pool_vault"] is False
+    assert "Largest token accounts (includes pool vaults)" in (
+        outcome.report.markdown
+    )
+    assert "Holder count is UNKNOWN" in outcome.report.markdown
+    # Markdown and structured findings agree, including the new one.
+    labels = _markdown_finding_labels(outcome.report)
+    assert labels == [f["label"] for f in data["findings"]]
+    subjects = [f["subject"] for f in data["findings"]]
+    assert "largest token accounts (Solana RPC)" in subjects
+
+
+def test_check_mint_largest_accounts_failure_is_unknown_not_crash(tmp_path):
+    """Route 1: an RPC failure on the largest-accounts lookup is
+    recorded as UNKNOWN — the investigation still completes and
+    no account list is reported."""
+    cg = _StubCoinGecko()
+
+    class _FailingLargestRpc(_StubRpc):
+        def get_token_largest_accounts(self, mint):
+            raise RuntimeError("RPC down")
+
+    rpc = _FailingLargestRpc(
+        _stub_tx(JOB_POOL), mint_info=_b7_mint_info()
+    )
+    store = EvidenceStore(tmp_path / "evidence")
+    outcome = check_mint(JOB_MINT, coingecko=cg, rpc=rpc, store=store)
+    assert outcome.status == "completed"
+    data = outcome.report.data
+    assert data["largest_accounts"] == {
+        "error": "Largest token accounts lookup failed"
+    }
+    finding = next(
+        f for f in data["findings"]
+        if f["subject"] == "largest token accounts (Solana RPC)"
+    )
+    assert finding["label"] == "UNKNOWN"
+    assert "Largest token accounts are UNKNOWN" in outcome.report.markdown
+
+
+def test_check_mint_without_largest_accounts_method_keeps_none(tmp_path):
+    """Route 1: an RPC object with no get_token_largest_accounts
+    attribute at all leaves largest_accounts None — the
+    collector's getattr guard, same as the mint-facts path."""
+    cg = _StubCoinGecko()
+
+    class _BareRpc(_StubRpc):
+        get_token_largest_accounts = None  # not callable
+
+    rpc = _BareRpc(_stub_tx(JOB_POOL), mint_info=_b7_mint_info())
+    store = EvidenceStore(tmp_path / "evidence")
+    outcome = check_mint(JOB_MINT, coingecko=cg, rpc=rpc, store=store)
+    assert outcome.status == "completed"
+    assert outcome.report.data["largest_accounts"] is None

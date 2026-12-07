@@ -134,6 +134,44 @@ export interface StructuredFinding {
   limitation: string | null;
 }
 
+/** Independent on-chain mint facts (report.py: `solana_mint` —
+ *  supply, decimals, authorities from `getAccountInfo`). */
+export interface SolanaMintFacts {
+  supply?: number | null;
+  decimals?: number | null;
+  is_initialized?: boolean | null;
+  mint_authority?: string | null;
+  freeze_authority?: string | null;
+  account_owner?: string | null;
+  error?: string | null;
+}
+
+/** One of the 20 largest token accounts (Route 1, report.py:
+ *  `largest_accounts.accounts[]` — raw amount, share of supply,
+ *  and whether it is a known pool vault). */
+export interface LargestTokenAccount {
+  address: string;
+  amount_raw: number;
+  share_of_supply_pct: number | null;
+  is_pool_vault: boolean;
+  vault_label: string | null;
+}
+
+/** The Route 1 largest-accounts read (report.py:
+ *  `largest_accounts`). Absent on records completed before
+ *  Route 1; `error` when the lookup failed. The accounts are
+ *  the largest token accounts — pool vaults included — never
+ *  verified human holders, and they establish no holder count. */
+export interface LargestAccounts {
+  observed_at_utc?: string | null;
+  source?: string | null;
+  accounts?: LargestTokenAccount[];
+  accounts_returned?: number | null;
+  total_share_of_supply_pct?: number | null;
+  supply_known?: boolean | null;
+  error?: string | null;
+}
+
 /** The engine's JSON report (src/tailproof/report.py::build_report). */
 export interface CheckReport {
   mint: string;
@@ -158,7 +196,8 @@ export interface CheckReport {
    *  pools discovered via independent Solana RPC). */
   degraded_mode?: boolean;
   coingecko_coverage?: string | null;
-  solana_mint?: string | null;
+  solana_mint?: SolanaMintFacts | null;
+  largest_accounts?: LargestAccounts | null;
   solana_pools?: unknown;
   sections: string[];
   identity: IdentitySection;
