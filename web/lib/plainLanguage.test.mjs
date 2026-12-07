@@ -605,3 +605,40 @@ describe("limitation plain line", () => {
     assert.equal(limitationPlainLine(none), null);
   });
 });
+
+describe("walkthrough tour sources (slice 4)", () => {
+  it("every term stage 2 defines resolves in the glossary, byte-exact", () => {
+    assert.equal(
+      plainLine("Boundary liquidity"),
+      "The money in ONE pool at ONE moment — 24 hours after that pool was created. Not the token's total, not live, not a price.",
+    );
+    assert.equal(
+      plainLine("Measurable candidate / measurable"),
+      "A pool our measurement method can measure. Only certain pool types qualify.",
+    );
+    assert.equal(
+      plainLine("Identified-only"),
+      "A pool we found and named, but did not measure. No liquidity figure was retrieved for it.",
+    );
+    assert.equal(
+      plainLine("Pool"),
+      "A shared pot of two tokens that buyers and sellers trade against.",
+    );
+  });
+
+  it("an unknown term resolves to null, so the tour renders nothing rather than inventing a definition", () => {
+    assert.equal(plainLine("No such term"), null);
+  });
+
+  it("the finding-label definitions the tour renders are the same shared source as the §A footer", () => {
+    const defs = findingLabelDefinitions();
+    assert.deepEqual(
+      defs.map((d) => d.label),
+      ["VERIFIED", "OBSERVED", "INFERRED", "UNKNOWN"],
+    );
+    for (const d of defs) {
+      assert.equal(typeof d.plain, "string");
+      assert.ok(d.plain.length > 0, `${d.label} has a definition`);
+    }
+  });
+});
