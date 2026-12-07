@@ -322,6 +322,16 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     plain: "One account's holding as a part of all tokens that exist, shown as a percentage.",
     source: "report.py Route 1 (share_of_supply_pct); §C",
   },
+  {
+    term: "Liquidity lock",
+    plain: "Whether a pool's LP tokens are burned or locked, so the liquidity cannot be removed. This check does not establish it.",
+    source: "report.py Route 4 (risk_facts); §G",
+  },
+  {
+    term: "Deployer share",
+    plain: "The part of the supply held by the wallet that created the token. This check does not identify the deployer, so it stays unknown.",
+    source: "report.py Route 4 (risk_facts); §G",
+  },
 ];
 
 /** The plain line for a glossary term, or null when the term has none. */
@@ -614,7 +624,7 @@ export function soWhatForFinding(
 /* line (§A) and the unknowns-list line (§A).                         */
 /* ------------------------------------------------------------------ */
 
-export type SectionLetter = "A" | "B" | "C" | "D" | "E" | "F";
+export type SectionLetter = "A" | "B" | "C" | "D" | "E" | "F" | "G";
 
 /** The "so what" line for one report section (plan §3.4). */
 export function soWhatForSection(
@@ -666,6 +676,8 @@ export function soWhatForSection(
       return pair
         ? "So what: this is where you check a claim yourself. Start with E4 — the one measured figure — and its stored files."
         : "So what: this is where you check a claim yourself. Each row says what it does and does not establish — start with the row behind the finding you care about.";
+    case "G":
+      return "So what: each fact here carries its evidence and its limit. Read the fact and its evidence — the section does not add a conclusion of its own.";
   }
 }
 

@@ -65,6 +65,7 @@ export const SPINE_SECTIONS: SpineSection[] = [
     label: "E · Wallet relationships — Not yet established",
   },
   { id: "evidence", label: "F · Evidence and verification" },
+  { id: "risk-facts", label: "G · Risk-relevant facts" },
 ];
 
 /** The pre-spec section list, in spec label form, for callers that
@@ -104,6 +105,13 @@ export const SPINE_SECTIONS_META: SpineSectionMeta[] = [
     letter: "F",
     title: "Evidence and verification",
     note: "Index + explorer",
+    state: "populated",
+  },
+  {
+    id: "risk-facts",
+    letter: "G",
+    title: "Risk-relevant facts",
+    note: "Facts only — no verdict",
     state: "populated",
   },
 ];

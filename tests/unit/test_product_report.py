@@ -2,7 +2,7 @@
 SYNTHETIC fixtures only. These prove the report is honest; they are
 NOT historical validation.
 
-Covered: all eight sections present; the INSUFFICIENT EVIDENCE paths
+Covered: all ten sections present; the INSUFFICIENT EVIDENCE paths
 (unresolved identity, pool-discovery failure, retrieval errors, no
 observations, failed measurement, non-EXACT measurement);
 the plain-language summary path (resolved identity + all EXACT);
@@ -46,6 +46,8 @@ REPORT_SECTIONS = (
     "## 6. Findings",
     "## 7. Unknowns and limitations",
     "## 8. Evidence references",
+    "## 9. Suggested next investigations",
+    "## 10. Risk-relevant facts",
 )
 
 FORBIDDEN_STRINGS = (

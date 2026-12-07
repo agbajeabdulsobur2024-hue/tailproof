@@ -1137,7 +1137,7 @@ export function HolderDistributionChart() {
       </ChartTitle>
       <UnavailableState
         title="Holder distribution not established for this investigation"
-        body="No holder census was retrieved — no distribution, no top holders, no seniority breakdown. No holder retrieval runs in the current engine, and no holder method exists in the data source."
+        body="No holder census was retrieved — no distribution, no top holders, no seniority breakdown. No holder retrieval ran for this investigation."
         populate="a holder snapshot at a stated time, with LP/curve/burn/exchange exclusions specified. Trade records describe trading, not holdings, and are never used as a substitute."
       />
       {/* Audit 9.1–9.2: "holder census", "seniority breakdown" and
