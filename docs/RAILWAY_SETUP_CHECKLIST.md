@@ -34,6 +34,19 @@ The CoinGecko plan name is UNRECONCILED (`/key` reports `"Other"`;
 gated-endpoint entitlement UNKNOWN). Current configuration reference:
 `docs/PRODUCTION_CONFIG.md`.
 
+**Status refresh — 7 Dec 2026 (HEAD `409caf8`).** Deployed SHA `409caf8`
+confirmed live via `/health` 7 Dec (CoinGecko 6,915 / 500,000). What has
+changed since 6 Dec: the public API is enabled on the deployment
+(`public_api_enabled: true`, `keys_configured: 1`, `oidc_configured: true`)
+— disabled by default, enabled explicitly on founder approval. Full web
+login is deployed (F3 closed 6 Dec — OIDC client secret set and proven;
+sign-in verified live twice). The monitor worker is deployed and running
+(Railway worker service; live `/health`: `worker.status: healthy`,
+`tick_count: 502`); a live subscription observation cycle is proven
+(baseline + worker-run, 7 Dec). Telegram `/investigate` run live (6 Dec
+22:47 WAT); `/link` round-trip still owed (blocked on the founder's OIDC
+session id).
+
 *Status of the code this checklist deploys (3 Dec 2026): backend
 (FastAPI, `backend/`) and web (Next.js, `web/`) have both landed and
 were verified locally against each other (see §13). Correction

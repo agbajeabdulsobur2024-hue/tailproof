@@ -31,11 +31,11 @@ in this matrix claims the deployed app has the proper frontend.
 | 6 | Assistant | Yes | Yes | Yes | Yes (dev server, after D-INT-1 fix) | Q1 200 in 9.53 s, follow-up 2.70 s, Groq, real tool calls. See `docs/ASSISTANT_ASYNC_TURNS.md` — turns over 120 s still 500 at the proxy (D-INT-2). |
 | 7 | Assistant tools | Yes | Yes | Yes (M-05 trace now displayed) | Yes (dev server) | `interpretation` null on Groq turns (only set on deterministic path) — code-verified, unobserved live. |
 | 8 | Comparisons | Yes | Yes | Yes (M-03 reuse) | Yes (dev server, live) | One comparison created live (JOB→ABR, 201, id 1f99e0d0…); reuse confirmed, total stays 1. M-01 OPEN (see below). |
-| 9 | Agent tasks | Yes | Yes | Gated (403) — lifecycle not exercisable live | Gated state verified | `public_api_enabled: false`; frontend renders honest gated panels, no fake lists. |
-| 10 | Task continuation/cancellation | Yes | Yes (wired) | Gated (403) — not exercisable live | Gated state verified | Same backend gating. Replan/continuation also unproven at backend level (no closable-gap run yet). |
-| 11 | Monitoring subscriptions | Yes | Yes | Gated (403) — lifecycle not exercisable live | Gated state verified | Gated panel points at Telegram as the working route. Monitor worker NOT deployed (see `docs/MONITOR_WORKER_DEPLOYMENT.md`). |
-| 12 | Monitoring events | Yes | Yes (list) | Gated (403) | Gated state verified | `GET /api/events/{id}` has no frontend caller (audit G8, agreed). |
-| 13 | Authentication | Partial (F3) | Yes (rewrites + /signin + header) | Honest states verified; full login BLOCKED | Surface verified | Login 503 "OIDC not configured" — no client secret on deployed backend (F3, founder-held). |
+| 9 | Agent tasks | Yes | Yes | Yes (live) — lifecycle exercisable | Verified live 7 Dec 2026 | `public_api_enabled: true`; external-key PAPI tests PASS (task lifecycle: create/get/progress/result/continue/cancel). |
+| 10 | Task continuation/cancellation | Yes | Yes (wired) | Yes (live) — continuation/cancellation exercisable | Verified live 7 Dec 2026 | Same backend (public API enabled). Replan/continuation also unproven at backend level (no closable-gap run yet). |
+| 11 | Monitoring subscriptions | Yes | Yes | Yes (live) — lifecycle exercisable | Verified live 7 Dec 2026 | Public API enabled; monitor worker deployed and running (live observation proven 7 Dec). |
+| 12 | Monitoring events | Yes | Yes (list) | Yes (live) | Verified live 7 Dec 2026 | `GET /api/events/{id}` has no frontend caller (audit G8, agreed). |
+| 13 | Authentication | Yes | Yes (rewrites + /signin + header) | Full login deployed (F3 closed) | Verified live | Sign-in verified live twice (6–7 Dec 2026); OIDC configured (issuer `tailproof.eu.auth0.com`). |
 | 14 | Telegram identity linking | Yes (backend) | No web surface possible | BLOCKED on auth (G7) | — | Needs an authenticated principal; not simulated in the frontend. `/link` round-trip never run live. |
 | 15 | System health | Yes | Yes | Yes (live values) | Yes (dev server) | M-14: any-provider recognition. |
 | 16 | LLM health | Yes | Yes | Yes (live values) | Yes (dev server) | Groq ok; `too_large_hits: 0`. |
@@ -75,9 +75,8 @@ in this matrix claims the deployed app has the proper frontend.
 **NOT YET ACCEPTED** as a complete product. The integration is proven for
 the exercisable surface; the remaining acceptance blockers are:
 live-browser visual + interaction verification (D1); M-01 (product
-decision); F3 (full web login blocked — no OIDC client secret); tasks /
-subscriptions lifecycle not exercisable live (`public_api_enabled: false`);
-Telegram identity linking (G7, blocked on auth); D-INT-2; D-INT-3;
+decision); Telegram identity linking (G7 — round-trip never run, blocked
+on the founder's OIDC session id); D-INT-2; D-INT-3;
 D-INT-4; M-13 (corrected in `docs/API.md` §9 by this refresh); M-10
 residual; a real mint investigation through THIS frontend build (not
 re-proven — deliberate, zero CoinGecko spend; proven at backend level in

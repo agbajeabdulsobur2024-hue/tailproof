@@ -28,7 +28,7 @@ register (`REMAINING.md` §2.2/§4).
 | `/investigate` | **NOT DONE, never authorised.** Handler proven in simulation only (40/40). | Needs a bounded founder authorisation (~16 CoinGecko calls, one mint). |
 | `/compare` | Listed in the menu. | Comparison backend works; no live Telegram comparison run is recorded. |
 | `/evidence` | Listed in the menu. | Evidence retrieval backend works; no live Telegram evidence run is recorded. |
-| `/monitor`, `/watch`, `/alerts` | Implemented in code (WS6). | Monitoring backend is gated (`public_api_enabled: false`); the monitor worker is NOT deployed, so no observations fire. |
+| `/monitor`, `/watch`, `/alerts` | Implemented in code (WS6). | Monitoring backend is enabled (`public_api_enabled: true`); the monitor worker is deployed and running, observations fire on schedule (live observation proven 7 Dec). |
 | `/link <code>` | **NOT DONE (O3).** | Needs: a code issued for the real OIDC tenant via `POST /api/identity/telegram-link`, then the founder sends `/link <code>` in a private chat with `@tailproof_bot`. Expected reply is recorded in the E2E report §4b. Code TTL 10 minutes; send only to the bot, never to a group or channel. |
 | `/unlink` | Implemented in code; not in the menu (D6). | |
 

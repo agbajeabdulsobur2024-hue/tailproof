@@ -335,6 +335,8 @@ product work.
   D-INT-2/3/4, M-13 docs, and a real investigation through the frontend
   build are all still outstanding).
 
+- **7 Dec 2026:** Public API enabled on the deployment (founder approval; `TAILPROOF_PUBLIC_API_ENABLED=1`, `TAILPROOF_API_KEYS` set; live `/health`: `public_api_enabled: true`, `keys_configured: 1`, `oidc_configured: true`, deployed SHA `409caf8`). Full web login deployed (F3 closed — OIDC client secret set and proven; sign-in verified live twice). Monitor worker deployed and running (live `/health`: `worker.status: healthy`, `tick_count: 502`); live subscription observation proven (baseline + worker-run, 7 Dec). External-key PAPI tests PASS (invalid key 401; full task/subscription lifecycle). Telegram `/investigate` run live (6 Dec 22:47 WAT). Settings copy corrected (sign-in/session storage; the "no account" wording is superseded).
+
 ## In progress — not yet shipped
 
 The following work is not in the deployed app and is not described
@@ -346,20 +348,20 @@ as shipped anywhere above.
   identity (G55-B, Auth0 tenant `tailproof.eu.auth0.com`, EU) are on
   `main` and deployed. The O2 live re-run PASSED 6 Dec ~01:10 WAT
   (browser login, callback fail-closed, `/api/auth/me` anonymous).
-  What is still outstanding: the monitor worker process itself is
-  **NOT deployed anywhere** (live `/health` 6 Dec ~15:00 WAT:
-  `worker.status: "unknown"`, `tick_count: 0`) — the code is deployed
-  with the API, but no worker service runs the loop; full web login is
-  BLOCKED (F3 — no OIDC client secret on the deployed backend); the
-  `/link` round-trip has never run (O3).
+  What is still outstanding: the `/link` round-trip has never run (O3).
+  Resolved since: the monitor worker process is deployed and running
+  (live `/health` 7 Dec: `worker.status: healthy`, `tick_count: 502`);
+  full web login is deployed (F3 closed 6 Dec — OIDC client secret set
+  and proven; sign-in verified live twice).
 - **WS7 evaluation and production verification:** gaps 46, 52 and 65 are
   merged and PASS (see "What was built"). The public API
-  and MCP stay closed until the authentication mechanism, tenant
-  boundaries and authorisation tests are implemented and verified
-  (founder decision 6, 4 Dec 2026). The public surface is disabled by
-  default (`public_api_enabled: false`, `keys_configured: 0` on the
-  deployed app) — tasks/subscriptions lifecycle cannot be proven live
-  until enabling it is decided (founder/deployment decision).
+  and MCP stayed closed until the authentication mechanism, tenant
+  boundaries and authorisation tests were implemented and verified
+  (founder decision 6, 4 Dec 2026). That condition is now met: the
+  public API is enabled on the deployment (live `/health` 7 Dec:
+  `public_api_enabled: true`, `keys_configured: 1`, `oidc_configured:
+  true`); the tasks/subscriptions lifecycle is proven live
+  (external-key PAPI tests PASS, 7 Dec). MCP is not exposed.
 - **Proper frontend (`feat/proper-frontend`, `979eafa`):** implemented
   and independently verified in code/dev-server, NOT merged, NOT
   deployed, NOT pushed. The deployed app serves the OLD frontend.

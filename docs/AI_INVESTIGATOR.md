@@ -84,8 +84,9 @@ question → classify → plan → (LLM tool-calling loop | deterministic fallba
   call, zero new CoinGecko calls). The earlier note that Railway sets
   `GEMINI_API_KEY` only is obsolete. The remaining provider gap is
   verification, not wiring: `LLMPlanner` has never been observed
-  producing a valid plan live, and the plan itself is unobservable
-  through the public API (`public_api_enabled: false` → 403).
+  producing a valid plan live, and the plan itself is now observable
+  through the public API (enabled on the deployment 7 Dec 2026; live
+  `/health`: `public_api_enabled: true`).
 - **CoinGecko freeze removed** (founder decision 1, revised 4 Dec
   2026, FD-2026-12-04-05): CoinGecko must never be deliberately
   blocked, frozen or disabled. Budget enforcement is the circuit

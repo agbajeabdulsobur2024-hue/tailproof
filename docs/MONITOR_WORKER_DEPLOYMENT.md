@@ -120,10 +120,11 @@ shared worker writes per tick (WS7 IDs 61/63):
 
 ## 6. What "monitoring" means today (honest statement)
 
-Subscriptions can be created/listed (gated API; frontend renders honest
-gated panels while `public_api_enabled: false`), the observation loop
-code is merged and tested, and the health endpoint reports worker
-liveness honestly. **No observation has ever fired in production, no
-event has ever been detected live, and no notification has ever been
-delivered by the loop** — because no worker process runs. Monitoring is
+Subscriptions can be created/listed through the public API (enabled on
+the deployment 7 Dec 2026; the frontend renders the live data), the
+observation loop code is merged and tested, and the health endpoint
+reports worker liveness honestly. **A live observation cycle is proven
+in production** (baseline + worker-run, 7 Dec 2026); no event has been
+detected live yet and no notification has been delivered by the loop,
+because no observed change has crossed a threshold. Monitoring is
 implemented, not production-operational.

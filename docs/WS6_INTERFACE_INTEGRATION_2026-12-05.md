@@ -26,6 +26,17 @@ worker process itself is NOT deployed anywhere (live `/health`:
 `docs/API.md`, `docs/AGENT_ARCHITECTURE.md`,
 `docs/MONITOR_WORKER_DEPLOYMENT.md`.
 
+**Status update — 7 Dec 2026 (HEAD `409caf8`):** the public API is
+enabled on the deployment (live `/health`: `public_api_enabled: true`,
+`keys_configured: 1`, `oidc_configured: true`) — disabled by default,
+enabled explicitly on founder approval. The tasks/subscriptions lifecycle
+is proven live (external-key PAPI tests PASS, 7 Dec). The monitor worker
+is deployed and running (live `/health`: `worker.status: healthy`,
+`tick_count: 502`); a live subscription observation cycle is proven. The
+auth-provider choice is resolved: Auth0 is the provider, OIDC is
+configured, sign-in is deployed and verified live. MCP is not exposed
+(no `/mcp` route).
+
 ## Scope — agent spec §16 WS6, acceptance IDs G55–G60
 
 1. **POST /api/assistant rewired through task creation** (WS2 seam `submit_objective` + `build_runtime` in `backend/agent_service.py`): investigation objectives become durable WS1 tasks run by the WS2 runtime in the background; the reply is an acknowledgement carrying the task id; active tasks answer with persisted progress (§13.2); completed/partial tasks answer follow-ups from the stored report through the existing report-grounded path; failed/cancelled tasks answer directly from the stored result. General questions keep the legacy Q&A path. The assistant never invents findings — every investigation answer comes from the engine via the task runtime or from a stored report.
@@ -124,7 +135,7 @@ Zero live CoinGecko calls. Every investigation in every test uses the fake engin
 
 ## Remaining gaps
 
-- **Auth-provider choice unresolved — decision needed from the founder.** The mechanism is implemented and verified (env bearer keys, tenant isolation, authorisation tests), but no external IdP/OAuth/managed directory has been chosen. The public surface stays disabled by default (`TAILPROOF_PUBLIC_API_ENABLED` unset → 403 even with a valid key) and nothing is publicly exposed. The provider choice must be approved before any public exposure.
+- **Auth-provider choice unresolved — decision needed from the founder.** The mechanism is implemented and verified (env bearer keys, tenant isolation, authorisation tests), but no external IdP/OAuth/managed directory has been chosen. The public surface stays disabled by default (`TAILPROOF_PUBLIC_API_ENABLED` unset → 403 even with a valid key) and nothing is publicly exposed. The provider choice must be approved before any public exposure. **Update 7 Dec 2026: RESOLVED — Auth0 is the provider; OIDC configured; sign-in deployed and verified live; public API enabled on the deployment (bearer-key auth, live `/health`).**
 - **G55 partial:** web and Telegram share the engine runtime, but Telegram runs its own in-process MonitorService and the assistant's session owner (`session:{id}`) is not yet unified with an authorised tenant identity — full web/Telegram login unification awaits the auth-provider decision.
 - **Continue supplies no new input:** a resumed needs-input task parks again with the same reason (WS1 has no objective-update operation). The user must send the mint as a fresh objective.
 - **Telegram scheduler/worker loop still unwired** (WS5's recorded gap, unchanged): subscriptions are created and listed, but scheduled observations and event follow-ups await a scheduler + worker caller.

@@ -84,11 +84,11 @@ in it; `.env` is gitignored). Values are read at runtime only.
   must be explicitly enabled (`TAILPROOF_PUBLIC_API_ENABLED=1`) AND the
   caller must present a valid bearer token. Disabled → 403 for every
   route; enabled but unauthenticated → 401. Nothing on this surface is
-  ever globally listable (tenant-isolated). Live state 6 Dec ~15:00 WAT:
-  `public_api_enabled: false`, `keys_configured: 0`. Enabling it is a
-  founder/deployment decision with a security surface — keys must be
-  configured. Tasks/subscriptions lifecycle cannot be proven live until
-  then.
+  ever globally listable (tenant-isolated). Live state 7 Dec 2026:
+  `public_api_enabled: true`, `keys_configured: 1`,
+  `oidc_configured: true` (deployed SHA `409caf8`). Enabled 6 Dec 2026
+  on founder approval. Tasks/subscriptions lifecycle proven live
+  (external-key PAPI tests PASS, 7 Dec).
 - **No credentials in the repo.** Never put API keys, tokens, or
   credentials in files, commits, logs, or docs. Keys live in the secure
   connectors or in `.env` (gitignored). `.env.example` carries
@@ -119,15 +119,15 @@ in it; `.env` is gitignored). Values are read at runtime only.
 - **$0 budget:** no purchases, subscriptions, paid datasets, no new
   accounts, no exceptions unless explicitly approved.
 
-## 5. What is NOT configured / NOT enabled (honest list, 6 Dec 2026)
+## 5. Configuration state (honest list, updated 7 Dec 2026)
 
 | Item | State | What unblocks it |
 |---|---|---|
-| Public API / MCP surface | Disabled (`public_api_enabled: false`, `keys_configured: 0`) | Founder/deployment decision to enable + configure `TAILPROOF_API_KEYS`. |
-| Full web login (F3) | Blocked — no OIDC client secret on the deployed backend | Founder sets the client secret on the API service (Railway). |
-| Monitor worker | Not deployed anywhere | Founder deployment decision + a Railway worker service. No code change needed. |
+| Public API / MCP surface | Enabled on this deployment (`public_api_enabled: true`, `keys_configured: 1`, live `/health` 7 Dec 2026) | Enabled 6 Dec 2026 (founder approval; `TAILPROOF_PUBLIC_API_ENABLED=1`, `TAILPROOF_API_KEYS` set). Default deny (decision 6) still stands — disabled by default, enabled explicitly. MCP is not exposed. |
+| Full web login (F3) | Deployed — OIDC client secret set and proven (sign-in verified live twice, 6–7 Dec 2026) | F3 CLOSED 6 Dec 2026. Nothing outstanding. |
+| Monitor worker | Deployed and running (Railway worker service; live `/health`: `worker.status: healthy`, `tick_count: 502`) | Deployed 6 Dec 2026. Nothing outstanding. |
 | Telegram `/link` round-trip (O3) | Never run | Issue a code for the real tenant; founder sends `/link <code>` in a private chat. |
-| Telegram `/investigate` live | Never run | Bounded founder authorisation (~16 CoinGecko calls, one mint). |
+| Telegram `/investigate` live | Run live 6 Dec 2026 22:47 WAT (investigation `a06b6fdde532497692d57874dbda652d`) | Done. `/link` round-trip still owed (blocked on the founder's OIDC session id). |
 | D1 double-reply | Open | Founder checks Railway Deployments tab / worker logs. |
 | D6 BotFather menu | `/link`, `/unlink` not listed | Founder runs `/setcommands` in @BotFather. |
 | Groq 429 headroom | Provider constraint (8,000 TPM) | None at $0 — design around it (space live calls ~1 turn/min). |
