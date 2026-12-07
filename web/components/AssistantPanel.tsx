@@ -25,6 +25,12 @@ import {
   solscanTxUrl,
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
+/* Beginner readability (slice 1): the guided questions are
+   derived from this investigation's own report, and a guided
+   answer is a deterministic plain-language answer written from
+   that stored report — the same whether the LLM is available
+   or not. */
+import type { GuidedQuestion } from "@/lib/plainLanguage";
 
 interface ChatMessage {
   id: number;
@@ -660,6 +666,7 @@ export function AssistantPanel({
   askDisabledReason,
   standalone,
   onCite,
+  guidedQuestions,
 }: {
   mint: string;
   investigationId: string;
@@ -691,6 +698,11 @@ export function AssistantPanel({
    *  citeJump) — that path cannot close the Dialog, so the parent
    *  wiring is the complete one. */
   onCite?: (targetId: string) => void;
+  /** Beginner readability (slice 1): the guided questions derived
+   *  from this investigation's own report. When provided, the
+   *  follow-up chips after each answer are these questions —
+   *  the chip shows the short label and sends the full question. */
+  guidedQuestions?: GuidedQuestion[];
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
     // Lazy initializer: restore the persisted transcript once.
@@ -704,15 +716,17 @@ export function AssistantPanel({
   // answer — see send()). Transcripts written before the reason
   // field existed default to "not_configured".
   const [fallbackReason, setFallbackReason] = useState<
-    "not_configured" | "provider_failed" | null
+    "not_configured" | "provider_failed" | "guided_question" | null
   >(() => {
     const stored = [...readTranscript(investigationId)]
       .reverse()
       .find((m) => m.role === "assistant");
     if (!stored || !stored.fallback) return null;
-    return stored.fallbackReason === "provider_failed"
-      ? "provider_failed"
-      : "not_configured";
+    if (stored.fallbackReason === "provider_failed")
+      return "provider_failed";
+    if (stored.fallbackReason === "guided_question")
+      return "guided_question";
+    return "not_configured";
   });
   const [sessionId, setSessionId] = useState<string | null>(() => {
     // Lazy initializer (not an effect): read the persisted session id
@@ -861,7 +875,9 @@ export function AssistantPanel({
           latestAssistant?.fallback
             ? latestAssistant.fallbackReason === "provider_failed"
               ? "provider_failed"
-              : "not_configured"
+              : latestAssistant.fallbackReason === "guided_question"
+                ? "guided_question"
+                : "not_configured"
             : null,
         );
         restoredForRef.current = investigationId;
@@ -1153,7 +1169,9 @@ export function AssistantPanel({
           <p className="mt-2 border-l-2 border-line-strong pl-3 text-xs leading-relaxed text-fg-muted">
             {fallbackReason === "provider_failed"
               ? "The language model is unavailable — answers are quoted from the stored report, not generated."
-              : "No language model is configured — answers are quoted from the stored report, not generated."}
+              : fallbackReason === "guided_question"
+                ? "Guided answer — a plain-language summary written from the stored report, the same whether the language model is available or not."
+                : "No language model is configured — answers are quoted from the stored report, not generated."}
           </p>
         )}
         {sessionReset && (
@@ -1223,6 +1241,11 @@ export function AssistantPanel({
               )}
               {m.fallback && m.fallbackReason === "not_configured" && (
                 <span className="font-mono">— no model configured</span>
+              )}
+              {m.fallback && m.fallbackReason === "guided_question" && (
+                <span className="font-mono">
+                  Guided answer — written from the stored report
+                </span>
               )}
               {m.role === "assistant" && m.provider && (
                 <span className="font-mono">
@@ -1300,15 +1323,26 @@ export function AssistantPanel({
           <div className="space-y-1.5">
             <p className="text-xs text-fg-faint">Follow up:</p>
             <ul className="divide-y divide-line border-y border-line">
-              {FOLLOW_UPS.map((q) => (
-                <li key={q}>
+              {/* Beginner readability (slice 1): when the guided
+                  questions are provided, the follow-ups are those
+                  questions — the chip shows the short label and
+                  sends the full question. Otherwise the static
+                  FOLLOW_UPS are the fallback. */}
+              {(guidedQuestions && guidedQuestions.length > 0
+                ? guidedQuestions.map((g) => ({
+                    label: g.chip,
+                    question: g.question,
+                  }))
+                : FOLLOW_UPS.map((q) => ({ label: q, question: q }))
+              ).map((c) => (
+                <li key={c.label}>
                   <button
                     type="button"
-                    onClick={() => void send(q)}
+                    onClick={() => void send(c.question)}
                     className="flex min-h-11 w-full touch-manipulation items-center gap-2 py-2 text-left text-sm text-fg select-none"
                   >
                     <span aria-hidden className="text-fg-faint">›</span>
-                    {q}
+                    {c.label}
                   </button>
                 </li>
               ))}

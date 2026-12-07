@@ -1,0 +1,357 @@
+/**
+ * Unit tests for the plain-language module (web/lib/plainLanguage.ts).
+ *
+ * Run: node --test web/lib/plainLanguage.test.mjs
+ *
+ * This is a plain .mjs file on purpose: the repo has no JS test
+ * framework (no vitest/jest in web/package.json), and Node 24
+ * runs TypeScript directly via type stripping, so the built-in
+ * node:test runner needs no new dependency — the same pattern as
+ * web/lib/auth.test.mjs.
+ *
+ * The fixture is a minimal JOB-like report built in this file
+ * (figures from the seeded JOB record: $131,859.82 EXACT,
+ * 999 trades / $53,796.66 PARTIAL, 17 pools, 1 measurable
+ * PumpSwap). Variants (no measurement, complete volume) are
+ * derived from it by copying and changing the relevant fields,
+ * so the tests prove the derivation is report-driven, not
+ * hardcoded to JOB.
+ */
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  GLOSSARY,
+  firstQuestionChip,
+  guidedQuestions,
+  kpiPlainLines,
+  measuredCount,
+  measuredPair,
+  plainLine,
+  soWhatForKpi,
+  soWhatForVerdict,
+  venueDisplayName,
+  wordCount,
+} from "./plainLanguage.ts";
+
+const JOB_MINT = "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump";
+const JOB_POOL = "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8";
+const JOB_BOUNDARY_TX =
+  "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp";
+
+function identifiedOnlyPool(i) {
+  return {
+    address: `IdentifiedOnlyPool${String(i).padStart(2, "0")}xxxxxxxxxxxxxxxxxxxx`,
+    name: "JOB / SOL",
+    dex: "pump-fun",
+    program: "pump.fun bonding curve",
+    pool_created_at: "2026-10-27T19:13:28Z",
+    measurable_candidate: false,
+    not_measured_reason:
+      "identified, not measured — dex pump-fun is outside the D-19 Route C measurement scope",
+    is_base_side: true,
+    quote_is_wsol: true,
+    fdv_usd: null,
+    reserve_in_usd: null,
+    base_token_address: JOB_MINT,
+    quote_token_address: "So11111111111111111111111111111111111111112",
+  };
+}
+
+/** Minimal JOB-like report (seeded record aa440eb7…, abridged). */
+function jobReport() {
+  return {
+    mint: JOB_MINT,
+    generated_at_utc: "2026-12-03T11:06:37Z",
+    verdict: "Checks run as described below; no risk conclusion is drawn.",
+    verdict_reason:
+      "Every liquidity measurement in this check classified EXACT under the current rules, and the identity is resolved.",
+    verdict_rule: "",
+    sections: [],
+    identity: {
+      mint: JOB_MINT,
+      name: "DogWifJob",
+      symbol: "JOB",
+      decimals: 6,
+      confidence: "MEDIUM",
+      pools: [
+        {
+          address: JOB_POOL,
+          name: "JOB / SOL",
+          dex: "pumpswap",
+          program: "pumpswap",
+          pool_created_at: "2026-10-27T19:13:28Z",
+          measurable_candidate: true,
+          not_measured_reason: null,
+          is_base_side: true,
+          quote_is_wsol: true,
+          fdv_usd: "5295310.45256533",
+          reserve_in_usd: "255611.443",
+          base_token_address: JOB_MINT,
+          quote_token_address: "So11111111111111111111111111111111111111112",
+        },
+        ...Array.from({ length: 16 }, (_, i) => identifiedOnlyPool(i + 1)),
+      ],
+      launchpad_hint: null,
+      launchpad_note: null,
+      token_lookup_error: null,
+      pools_error: null,
+      pools_complete: true,
+    },
+    market: [
+      {
+        pool: JOB_POOL,
+        token_mint: JOB_MINT,
+        from_iso: "2026-10-27T19:13",
+        to_iso: "2026-10-28T19:13:28Z",
+        trade_count: 999,
+        volume_usd: "53796.66289089655007565247499",
+        volume_complete: false,
+        volume_data_quality: "ok",
+        pages_fetched: 10,
+        current_price_usd: "0.0054361072",
+        current_fdv_usd: "5295310.45256533",
+        current_reserve_in_usd: "255611.443",
+        current_as_of: "CURRENT (pool state at check time, not history)",
+        ohlcv_status: "OHLCV not available in this check.",
+        reserve_warning: "WARNING: current reserve_in_usd is unreliable.",
+        error: null,
+        skipped_missing_volume: 0,
+      },
+    ],
+    liquidity_observations: [
+      {
+        pool: JOB_POOL,
+        token_mint: JOB_MINT,
+        horizon_iso: "2026-10-28T19:13:28Z",
+        boundary_tx_hash: JOB_BOUNDARY_TX,
+        boundary_liquidity_usd: "131859.8152311924669298374029",
+        side_gap_pct: "1.450401192055322914918573072",
+        data_quality: "ok",
+        classification: "EXACT",
+        classification_reasons: [],
+        classification_version: "2026-12-03.3",
+        limitation:
+          "Boundary-trade balance: liquidity seconds before T. The intervening vault walk over (boundary, T] is complete: 584 rows examined, 0 LP events, 0 unknown events.",
+        walk_complete: true,
+        deposit_detection_verified: true,
+        boundary_verified_onchain_last: true,
+        lp_event_count: 0,
+        unknown_event_count: 0,
+        error: null,
+        evidence_refs: [
+          `boundary tx ${JOB_BOUNDARY_TX}`,
+          `pool ${JOB_POOL}`,
+        ],
+      },
+    ],
+    errors: [],
+    evidence_entries: [],
+  };
+}
+
+describe("glossary", () => {
+  it("has 40 entries, one per audit term, each at most 25 words", () => {
+    assert.equal(GLOSSARY.length, 40);
+    const terms = new Set();
+    for (const entry of GLOSSARY) {
+      assert.ok(entry.term.length > 0, "term must not be empty");
+      assert.ok(!terms.has(entry.term), `duplicate term: ${entry.term}`);
+      terms.add(entry.term);
+      assert.ok(entry.plain.length > 0, `${entry.term}: plain must not be empty`);
+      assert.ok(
+        wordCount(entry.plain) <= 25,
+        `${entry.term}: plain is ${wordCount(entry.plain)} words, over the 25-word limit: ${entry.plain}`,
+      );
+      assert.ok(entry.source.length > 0, `${entry.term}: source must be named`);
+    }
+  });
+
+  it("plainLine returns the line for a known term and null otherwise", () => {
+    assert.equal(
+      plainLine("Boundary liquidity"),
+      "The money in ONE pool at ONE moment — 24 hours after that pool was created. Not the token's total, not live, not a price.",
+    );
+    assert.equal(plainLine("No such term"), null);
+  });
+});
+
+describe("report derivation", () => {
+  it("measuredPair finds the PumpSwap EXACT observation on JOB", () => {
+    const pair = measuredPair(jobReport());
+    assert.ok(pair);
+    assert.equal(pair.pool.address, JOB_POOL);
+    assert.equal(pair.observation.classification, "EXACT");
+    assert.equal(measuredCount(jobReport()), 1);
+  });
+
+  it("measuredPair is null when no pool was measured", () => {
+    const report = jobReport();
+    report.liquidity_observations = [];
+    report.identity.pools = report.identity.pools.map((p) => ({
+      ...p,
+      measurable_candidate: false,
+    }));
+    assert.equal(measuredPair(report), null);
+    assert.equal(measuredCount(report), 0);
+  });
+
+  it("venueDisplayName maps known programs and passes unknown ones through", () => {
+    assert.equal(venueDisplayName("pumpswap"), "PumpSwap");
+    assert.equal(venueDisplayName("pump.fun bonding curve"), "Pump.fun");
+    assert.equal(venueDisplayName("meteora-damm-v2"), "Meteora");
+    assert.equal(venueDisplayName("some-new-dex"), "some-new-dex");
+    assert.equal(venueDisplayName(null), "Unknown venue");
+  });
+});
+
+describe("KPI so-what lines", () => {
+  it("JOB renders the plan's worked examples", () => {
+    const so = soWhatForKpi(jobReport());
+    assert.equal(
+      so.identity,
+      "So what: we are fairly sure this mint is DogWifJob, but we could not check the token's creation record, so this is as sure as we can be from the evidence we have.",
+    );
+    assert.equal(
+      so.liquidity,
+      "So what: one pool held $131,859.82 at the moment we measured it (24 hours after it was created). That is the only pool we could measure — it is not the token's total liquidity, and it is not what the pool holds now.",
+    );
+    assert.equal(
+      so.volume,
+      "So what: at least $53,796.66 changed hands in the first 24 hours. The real total is higher — our count stopped at a page limit, so this is a floor, not the full amount.",
+    );
+    assert.equal(
+      so.coverage,
+      "So what: we found 17 places this token trades, but we could measure only 1. Most of this token's trading is not visible in this report — treat every conclusion as partial.",
+    );
+  });
+
+  it("no usable measurement renders the no-figure template", () => {
+    const report = jobReport();
+    report.liquidity_observations = [];
+    const so = soWhatForKpi(report);
+    assert.match(so.liquidity, /no liquidity figure could be measured/);
+    assert.match(so.coverage, /we could measure only 0/);
+  });
+
+  it("complete volume renders the complete template, not the PARTIAL one", () => {
+    const report = jobReport();
+    report.market[0].volume_complete = true;
+    const so = soWhatForKpi(report);
+    assert.match(so.volume, /count is complete/);
+    assert.doesNotMatch(so.volume, /floor, not the full amount/);
+  });
+
+  it("HIGH confidence and no-market variants are honest", () => {
+    const report = jobReport();
+    report.identity.confidence = "HIGH";
+    report.market = [];
+    const so = soWhatForKpi(report);
+    assert.match(so.identity, /checked the token's creation record/);
+    assert.match(so.volume, /no trading was measured/);
+    assert.match(so.volume, /unknown, not zero/);
+  });
+});
+
+describe("KPI plain lines", () => {
+  it("JOB explains each card's term or pill", () => {
+    const plain = kpiPlainLines(jobReport());
+    assert.match(plain.identity, /could not check its creation record/);
+    assert.match(plain.liquidity, /The money in ONE pool at ONE moment/);
+    assert.match(plain.volume, /lower bound/);
+    assert.match(plain.coverage, /100 at a time/);
+  });
+
+  it("no market means no volume or coverage plain line", () => {
+    const report = jobReport();
+    report.market = [];
+    const plain = kpiPlainLines(report);
+    assert.equal(plain.volume, null);
+    assert.equal(plain.coverage, null);
+    assert.ok(plain.identity);
+    assert.ok(plain.liquidity);
+  });
+
+  it("complete volume swaps the PARTIAL lines for the complete line", () => {
+    const report = jobReport();
+    report.market[0].volume_complete = true;
+    const plain = kpiPlainLines(report);
+    assert.match(plain.volume, /count is complete/);
+    assert.match(plain.coverage, /count is complete/);
+  });
+});
+
+describe("verdict so-what line", () => {
+  it("standard verdict names no safety claim and no trade signal", () => {
+    const line = soWhatForVerdict(jobReport());
+    assert.match(line, /not saying whether this token is safe or risky/);
+    assert.match(line, /not as a buy or sell signal/);
+  });
+
+  it("INSUFFICIENT EVIDENCE verdict renders the alternate template", () => {
+    const report = jobReport();
+    report.verdict = "INSUFFICIENT EVIDENCE";
+    const line = soWhatForVerdict(report);
+    assert.match(line, /not enough evidence/);
+    assert.match(line, /the gaps listed below are the finding/);
+  });
+});
+
+describe("guided questions", () => {
+  it("JOB renders four report-specific questions", () => {
+    const qs = guidedQuestions(jobReport());
+    assert.equal(qs.length, 4);
+    assert.equal(qs[0].chip, "What does 'boundary liquidity' mean here?");
+    assert.equal(
+      qs[0].question,
+      "What does boundary liquidity mean in this investigation?",
+    );
+    assert.equal(qs[1].chip, "What is still unknown about this token?");
+    assert.equal(
+      qs[1].question,
+      "What is still unknown about this token?",
+    );
+    assert.equal(qs[2].chip, "Why is the volume only PARTIAL?");
+    assert.equal(
+      qs[2].question,
+      "Why is the first-24h volume only PARTIAL?",
+    );
+    assert.equal(qs[3].chip, "Is this the original JOB or a copy?");
+    assert.equal(
+      qs[3].question,
+      "Is this mint the original JOB token or a copycat?",
+    );
+    // Every chip/question names the report's own figures or terms.
+    assert.match(qs[0].question, /boundary liquidity/);
+    assert.match(qs[3].chip, /JOB/);
+  });
+
+  it("no measurement swaps Q1 to the why-none variant", () => {
+    const report = jobReport();
+    report.liquidity_observations = [];
+    const qs = guidedQuestions(report);
+    assert.equal(qs[0].chip, "Why could no liquidity be measured here?");
+    assert.equal(
+      qs[0].question,
+      "Why could no liquidity be measured in this investigation?",
+    );
+  });
+
+  it("complete volume swaps Q3 to the how-much variant", () => {
+    const report = jobReport();
+    report.market[0].volume_complete = true;
+    const qs = guidedQuestions(report);
+    assert.equal(
+      qs[2].chip,
+      "How much trading was measured in the first 24 hours?",
+    );
+  });
+
+  it("no report yields no questions; firstQuestionChip follows Q1", () => {
+    assert.deepEqual(guidedQuestions(null), []);
+    assert.equal(firstQuestionChip(null), null);
+    assert.equal(
+      firstQuestionChip(jobReport()),
+      "What does 'boundary liquidity' mean here?",
+    );
+  });
+});

@@ -1868,6 +1868,495 @@ def _deterministic_comparison_reply(
     return "\n".join(lines), deduped
 
 
+# -- Guided questions (beginner readability, slice 1, D1) --------------
+# (7 Dec 2026)
+#
+# The four guided questions the report itself offers — the same four
+# the frontend derives in web/lib/plainLanguage.ts — are answered
+# DETERMINISTICALLY from the stored report, before either the
+# provider branch or the deterministic path. The answer is the same
+# whether Groq is available or not: the same plain language, the
+# same figures, the same four-part teaching structure the founder
+# required (1. what the finding means; 2. which actual report
+# evidence supports it; 3. what the report cannot establish;
+# 4. what to inspect next). Bounded to these four known questions
+# only — anything else falls through to the normal paths, unchanged.
+# No tool is executed for these turns (the answer is written from
+# the stored record, so ``tool_calls`` is honestly empty), and no
+# figure is ever claimed that the record does not carry: a missing
+# field is omitted from the answer, never filled in. In particular
+# the walk row count is NOT a record field (it lives only in an
+# observation's limitation prose), so no guided answer ever states
+# one; the LP/unknown event counts ARE fields and are used.
+#
+# The matcher compares the message against the four KNOWN guided
+# questions (full question and chip text), normalised — so the
+# chips and the ASK strip land here, and a free-text rephrasing
+# takes the normal path unchanged.
+
+def _fmt_usd(value) -> str:
+    """Format a decimal string/number as $X,XXX.XX for plain text.
+
+    Returns "Unknown" when the value is missing or unparsable —
+    never a zero, never a guess.
+    """
+    if value is None or value == "":
+        return "Unknown"
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return "Unknown"
+    if number != number or number in (float("inf"), float("-inf")):
+        return "Unknown"
+    return f"${number:,.2f}"
+
+
+def _short_addr(address: str | None, head: int = 6, tail: int = 4) -> str:
+    """Short address in the frontend's shortAddress style."""
+    if not address:
+        return "unknown address"
+    if len(address) <= head + tail + 1:
+        return address
+    return f"{address[:head]}\u2026{address[-tail:]}"
+
+
+def _venue_name(program: str | None) -> str:
+    """Display name for a pool program (mirrors the frontend)."""
+    if not program:
+        return "Unknown venue"
+    lower = program.lower()
+    if "pumpswap" in lower:
+        return "PumpSwap"
+    if "pump" in lower:
+        return "Pump.fun"
+    if "meteora" in lower:
+        return "Meteora"
+    if "raydium" in lower:
+        return "Raydium"
+    if "orca" in lower:
+        return "Orca"
+    return program
+
+
+def _guided_report_facts(record: dict) -> dict | None:
+    """The facts the guided answers are written from, or None.
+
+    None when the record has no completed report — a guided
+    answer needs the stored report, and a running/failed
+    investigation has none to answer from. Every figure is read
+    from the record's own fields; a field the record does not
+    carry is None here, and the answers omit it rather than
+    claiming it.
+    """
+    if not isinstance(record, dict):
+        return None
+    if record.get("status") != "completed":
+        return None
+    report = record.get("report") or {}
+    if not isinstance(report, dict) or not report:
+        return None
+    identity = report.get("identity") or {}
+    pools = identity.get("pools") or []
+    pools = [p for p in pools if isinstance(p, dict)]
+    observations = report.get("liquidity_observations") or []
+    observations = [o for o in observations if isinstance(o, dict)]
+    # The usable measurement: the first observation with a figure
+    # and no error — the same rule the frontend's measuredPair
+    # uses. Its pool is matched by address for the venue.
+    measured = None
+    for obs in observations:
+        if obs.get("error"):
+            continue
+        if obs.get("boundary_liquidity_usd") is None:
+            continue
+        pool = next(
+            (p for p in pools if p.get("address") == obs.get("pool")),
+            None,
+        )
+        measured = {
+            "pool": obs.get("pool"),
+            "venue": _venue_name(
+                (pool or {}).get("program") or (pool or {}).get("dex")
+            ),
+            "amount": _fmt_usd(obs.get("boundary_liquidity_usd")),
+            "classification": obs.get("classification"),
+            "boundary_tx": obs.get("boundary_tx_hash"),
+            "horizon": obs.get("horizon_iso"),
+            "walk_complete": obs.get("walk_complete"),
+            "lp_events": obs.get("lp_event_count"),
+            "unknown_events": obs.get("unknown_event_count"),
+        }
+        break
+    market_rows = report.get("market") or []
+    market_rows = [m for m in market_rows if isinstance(m, dict)]
+    market = None
+    if market_rows:
+        # The market row for the measured pool when there is one,
+        # else the first row.
+        row = None
+        if measured is not None:
+            row = next(
+                (m for m in market_rows if m.get("pool") == measured["pool"]),
+                None,
+            )
+        row = row or market_rows[0]
+        market = {
+            "trade_count": row.get("trade_count"),
+            "volume": _fmt_usd(row.get("volume_usd")),
+            "volume_complete": bool(row.get("volume_complete")),
+            "pages_fetched": row.get("pages_fetched"),
+        }
+    measured_count = len(
+        [o for o in observations if o.get("boundary_liquidity_usd") is not None
+         and not o.get("error")]
+    )
+    return {
+        "symbol": identity.get("symbol") or identity.get("name") or "this token",
+        "name": identity.get("name") or identity.get("symbol") or "this token",
+        "mint": report.get("mint") or record.get("mint") or "unknown mint",
+        "confidence": identity.get("confidence"),
+        "pools_total": len(pools),
+        "pools_measured": measured_count,
+        "pools_identified_only": len(pools) - measured_count,
+        "measured": measured,
+        "market": market,
+        "verdict": report.get("verdict") or "",
+    }
+
+
+def _match_guided_question(message: str) -> str | None:
+    """Which guided question this message asks, if any.
+
+    Matches the 4 KNOWN guided questions (plan §4 / D1) — the
+    full question and the chip text for each, as the frontend
+    derives them — after normalising case, whitespace, and
+    trailing punctuation. Q4 embeds the token's symbol/name,
+    which varies by report, so it is matched by form ("is this
+    mint/the original … or a copy[cat]") rather than by an exact
+    string.
+
+    Deliberately NOT a distinctive-phrase match: a free-text
+    question that rephrases one of the guided questions — e.g.
+    "What is the boundary liquidity for the main pool, and what
+    does it mean?" — takes the normal path, unchanged. The D-A4
+    and D-INT-3 guards pin that behaviour for that question, and
+    D1 is scoped to the four known questions, not to every
+    rephrasing. The chips (which send the exact question) and
+    the ASK strip (which sends the exact chip text) are the
+    guided surface, and they match exactly.
+    """
+    text = re.sub(r"\s+", " ", (message or "").strip().lower())
+    text = text.rstrip("?!.").strip()
+    if text in (
+        "what does boundary liquidity mean in this investigation",
+        "why could no liquidity be measured in this investigation",
+        "what does 'boundary liquidity' mean here",
+        "why could no liquidity be measured here",
+    ):
+        return "q1"
+    if text == "what is still unknown about this token":
+        return "q2"
+    if text in (
+        "why is the first-24h volume only partial",
+        "how much trading was measured in the first 24 hours",
+        "why is the volume only partial",
+    ):
+        return "q3"
+    if (
+        "is this mint the original" in text
+        or "is this the original" in text
+    ) and "copy" in text:
+        return "q4"
+    return None
+
+
+def _guided_answer_q1(facts: dict) -> str:
+    """What boundary liquidity means in this investigation."""
+    measured = facts["measured"]
+    parts = [
+        "Boundary liquidity is the money in ONE pool at ONE moment "
+        "— 24 hours after that pool was created. It is not the "
+        "token's total liquidity, not live, and not a price.",
+        "",
+    ]
+    if measured is None:
+        parts.append(
+            "In this investigation, no liquidity figure could be "
+            "measured: no pool produced a usable measurement, so "
+            "there is no boundary-liquidity figure to explain. "
+            "That is the finding — the absence is not a zero."
+        )
+        parts.append("")
+        parts.append(
+            "What this report cannot establish: how much money any "
+            "pool held at the 24-hour mark. Nothing here supports "
+            "a liquidity figure for this token."
+        )
+        parts.append("")
+        parts.append(
+            "What to inspect next: the report's Liquidity and pools "
+            "section lists every pool found and why each one was "
+            "not measured."
+        )
+        return "\n".join(parts)
+    horizon = measured["horizon"]
+    horizon_text = (
+        f" at {str(horizon).replace('T', ' ').replace('Z', '')} UTC"
+        if horizon
+        else ""
+    )
+    classification = measured["classification"] or "UNKNOWN"
+    evidence = (
+        f"In this investigation, one pool held {measured['amount']}"
+        f"{horizon_text} — the {measured['venue']} pool "
+        f"{_short_addr(measured['pool'])}. The measurement is "
+        f"classified {classification}"
+    )
+    if classification == "EXACT" and measured["walk_complete"]:
+        evidence += (
+            ": the vault walk over the intervening period was "
+            "complete"
+        )
+        if measured["lp_events"] is not None:
+            evidence += f" ({measured['lp_events']} liquidity-provider events"
+            if measured["unknown_events"] is not None:
+                evidence += f", {measured['unknown_events']} unknown events"
+            evidence += ")"
+        evidence += "."
+    elif classification == "APPROXIMATE":
+        evidence += (
+            " — the figure is an estimate, not an exact "
+            "measurement."
+        )
+    else:
+        evidence += "."
+    parts.append(evidence)
+    parts.append("")
+    unmeasured = facts["pools_identified_only"]
+    parts.append(
+        "What this report cannot establish: what the pool holds "
+        "now — the figure is historical, at the 24-hour mark — "
+        + (
+            f"and the liquidity of the other {unmeasured} pool(s), "
+            "which were found but not measured."
+            if unmeasured > 0
+            else "and the liquidity of any other pool, since this "
+            "was the only pool measured."
+        )
+    )
+    parts.append("")
+    parts.append(
+        "What to inspect next: open the boundary transaction in "
+        "the evidence refs below to see the pool's balances at "
+        "that moment, or look at the report's Liquidity and pools "
+        "section for the full pool list."
+    )
+    return "\n".join(parts)
+
+
+def _guided_answer_q2(facts: dict) -> str:
+    """What is still unknown about this token."""
+    parts = [
+        "Here is what this investigation could not establish. The "
+        "gaps are part of the finding, not a failure to look — "
+        "each one says what would close it.",
+        "",
+    ]
+    unknowns: list[str] = []
+    confidence = facts["confidence"]
+    if confidence != "HIGH":
+        if confidence == "MEDIUM":
+            unknowns.append(
+                f"Identity: we are fairly sure this mint is "
+                f"{facts['name']}, but we could not check the "
+                "token's creation record, so the identity is "
+                "MEDIUM, not HIGH."
+            )
+        else:
+            unknowns.append(
+                "Identity: it is not established that this mint is "
+                f"the named token {facts['name']} — the name is "
+                "unproven."
+            )
+    if facts["pools_identified_only"] > 0:
+        unknowns.append(
+            f"Pools: we found {facts['pools_total']} places this "
+            f"token trades but could measure only "
+            f"{facts['pools_measured']} — the liquidity of the "
+            f"other {facts['pools_identified_only']} is unknown."
+        )
+    if facts["measured"] is None:
+        unknowns.append(
+            "Liquidity: no liquidity figure could be measured in "
+            "this investigation."
+        )
+    market = facts["market"]
+    if market is None:
+        unknowns.append(
+            "Trading: no trading was measured — the volume is "
+            "unknown, not zero."
+        )
+    elif not market["volume_complete"]:
+        unknowns.append(
+            f"Volume: the first-24h volume is at least "
+            f"{market['volume']} — the real total is higher, "
+            "because the count stopped at a page limit."
+        )
+    unknowns.append(
+        "Holders and wallets: this investigation does not "
+        "establish who holds the token or how wallets relate to "
+        "each other — no holder distribution or wallet-"
+        "relationship evidence is in the report."
+    )
+    parts.append("\n".join(f"- {u}" for u in unknowns))
+    parts.append("")
+    parts.append(
+        "What this report cannot establish, taken together: "
+        "whether the token is safe or risky, what its total "
+        "liquidity is, or what its full first-24h volume was. "
+        "Nothing here supports a conclusion about the token — "
+        "only about what was found and what was not."
+    )
+    parts.append("")
+    parts.append(
+        "What to inspect next: check the token's creation record "
+        "on Solscan for the identity question, and look at the "
+        "report's Liquidity and pools section for the pools that "
+        "were not measured."
+    )
+    return "\n".join(parts)
+
+
+def _guided_answer_q3(facts: dict) -> str:
+    """Why the first-24h volume is only PARTIAL."""
+    market = facts["market"]
+    parts: list[str] = []
+    if market is None:
+        parts.append(
+            "No trading was measured in this investigation, so "
+            "there is no volume figure to explain. The volume is "
+            "unknown — not zero, and not a claim that no trading "
+            "happened."
+        )
+        parts.append("")
+        parts.append(
+            "What this report cannot establish: how much trading "
+            "happened in the first 24 hours."
+        )
+        parts.append("")
+        parts.append(
+            "What to inspect next: the report's Trading activity "
+            "section shows what was measured and what was not."
+        )
+        return "\n".join(parts)
+    if market["volume_complete"]:
+        trades = market["trade_count"]
+        trades_text = f"{trades} trades" if trades is not None else "trades"
+        parts.append(
+            f"The volume count is complete: {market['volume']} "
+            f"changed hands in the first 24 hours across "
+            f"{trades_text}, and the page limit was not reached. "
+            "This is the full measured total, not a floor."
+        )
+        parts.append("")
+        parts.append(
+            "What this report cannot establish: trading after the "
+            "first 24 hours — this figure covers the creation to "
+            "creation+24h window only."
+        )
+        parts.append("")
+        parts.append(
+            "What to inspect next: the report's Trading activity "
+            "section shows the measured window and its figures."
+        )
+        return "\n".join(parts)
+    pages = market["pages_fetched"]
+    pages_text = f" ({pages} pages fetched)" if pages is not None else ""
+    parts.append(
+        f"The volume figure is a floor, not the total: at least "
+        f"{market['volume']} changed hands in the first 24 hours, "
+        "and the real total is higher."
+    )
+    parts.append("")
+    trades = market["trade_count"]
+    trades_text = f"{trades} trades were retrieved" if trades is not None else "trades were retrieved"
+    parts.append(
+        f"Why: {trades_text}, but the count stopped at a page "
+        f"limit{pages_text} — the data source returns a fixed "
+        "number of trades at a time, so later trades were never "
+        "reached. The figure is labelled PARTIAL and lower bound "
+        "for that reason."
+    )
+    parts.append("")
+    parts.append(
+        "What this report cannot establish: the full 24h total. "
+        "The missing trades are not zero, and the figure must not "
+        "be read as the complete volume."
+    )
+    parts.append("")
+    parts.append(
+        "What to inspect next: the volume is measured from the "
+        "stored report's Trading activity section. A fuller count "
+        "would need the page limit raised — a future capability, "
+        "not a re-read of this report."
+    )
+    return "\n".join(parts)
+
+
+def _guided_answer_q4(facts: dict) -> str:
+    """Is this mint the original token or a copycat?"""
+    confidence = facts["confidence"] or "UNKNOWN"
+    parts = [
+        f"This investigation cannot say whether this mint is the "
+        f"original {facts['name']} token or a copycat. That is an "
+        "explicit unknown, not a suspicion.",
+        "",
+        f"What the report does establish: the identity is "
+        f"{confidence} — {facts['name']} / {facts['symbol']}, mint "
+        f"{facts['mint']}. Identity confidence caps at MEDIUM "
+        "without a creation signature, and lineage is UNKNOWN — "
+        "the report carries no attested creation/lineage link.",
+        "",
+        "What this report cannot establish: a copycat verdict. "
+        "No copycat verdict is drawn — nothing in this report "
+        "proves this is the original, and nothing proves it is "
+        "a copy.",
+        "",
+        "What to inspect next: check the token's creation record "
+        "on Solscan — the transaction that created this mint — "
+        "and compare it with the creation record of any other "
+        "token claiming the same name.",
+    ]
+    return "\n".join(parts)
+
+
+_GUIDED_ANSWERS = {
+    "q1": _guided_answer_q1,
+    "q2": _guided_answer_q2,
+    "q3": _guided_answer_q3,
+    "q4": _guided_answer_q4,
+}
+
+
+def _guided_answer(record: dict, message: str) -> tuple[str | None, list]:
+    """The deterministic guided answer for this turn, if any.
+
+    Returns ``(text, evidence_refs)`` when the message asks one
+    of the four guided questions and a completed report is in
+    context, else ``(None, [])`` so the caller falls through to
+    the normal paths unchanged.
+    """
+    which = _match_guided_question(message)
+    if which is None:
+        return None, []
+    facts = _guided_report_facts(record)
+    if facts is None:
+        return None, []
+    answer = _GUIDED_ANSWERS[which](facts)
+    refs = _deduped_evidence_refs(record, record.get("report") or {})
+    return answer, refs
+
+
 # -- D-INT-3 short-circuit replies --------------------------------------
 # (master closure, 6 Dec 2026)
 #
@@ -2127,7 +2616,34 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
     # deterministic path never sets it.
     budget_truncated = False
 
-    if (
+    # Beginner readability (slice 1, D1): a guided question — one
+    # of the four questions the report itself offers — is answered
+    # deterministically from the stored report, before either the
+    # provider branch or the deterministic path. The answer is the
+    # same whether Groq is available or not: the same plain
+    # language, the same figures, the same four-part teaching
+    # structure. Bounded to the four known questions; anything else
+    # falls through unchanged. Requires a completed report in
+    # context and no comparison turn (a comparison is a different
+    # question). No tool runs, so tool_calls is honestly empty.
+    guided_text: str | None = None
+    guided_refs: list[str] = []
+    if comparison_context is None and current_record is not None:
+        guided_text, guided_refs = _guided_answer(current_record, message)
+    if guided_text is not None:
+        reply_text = guided_text
+        evidence_refs = guided_refs
+        tool_results_compact = []
+        interpretation = {
+            "claims": [],
+            "unknowns": [gap.to_dict() for gap in plan.gaps],
+            "text": guided_text,
+            "evidence_refs": guided_refs,
+        }
+        provider_name = "deterministic-fallback"
+        fallback = True
+        fallback_reason = "guided_question"
+    elif (
         plan.category in ("out-of-scope", "new-token")
         and current_record is not None
     ):

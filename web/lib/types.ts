@@ -442,9 +442,12 @@ export interface AssistantResponse {
   provider: string;
   fallback: boolean;
   /** Why the reply fell back, when it did: "not_configured" (no LLM
-   *  set up for this deployment) or "provider_failed" (a configured
-   *  model failed this turn). Null when no fallback happened. */
-  fallback_reason?: "not_configured" | "provider_failed" | null;
+   *  set up for this deployment), "provider_failed" (a configured
+   *  model failed this turn), or "guided_question" (a guided
+   *  question answered deterministically from the stored report —
+   *  the same plain-language answer whether the LLM is available
+   *  or not). Null when no fallback happened. */
+  fallback_reason?: "not_configured" | "provider_failed" | "guided_question" | null;
   /** WS6: the agent task this turn concerns (assistant rewired
    *  through task creation). Null on legacy Q&A turns. */
   task_id?: string | null;
@@ -475,7 +478,7 @@ export interface TranscriptEntry {
   evidence_refs?: string[];
   provider?: string;
   fallback?: boolean;
-  fallback_reason?: "not_configured" | "provider_failed" | null;
+  fallback_reason?: "not_configured" | "provider_failed" | "guided_question" | null;
   superseded?: boolean;
   /** The plan the backend made for this turn (stored with the
    *  assistant entry; tool results and interpretation are not
@@ -518,7 +521,7 @@ export interface TranscriptEntry {
   evidence_refs?: string[];
   provider?: string;
   fallback?: boolean;
-  fallback_reason?: "not_configured" | "provider_failed" | null;
+  fallback_reason?: "not_configured" | "provider_failed" | "guided_question" | null;
   superseded?: boolean;
 }
 
