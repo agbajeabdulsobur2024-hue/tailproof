@@ -171,9 +171,10 @@ attribution. Per-user, per-group and per-channel rate limits sit on top of the
 global budget gate. The worker is a separate Railway service (`python -m
 backend.telegram.worker`) — the only worker service on the founder's
 Railway — and makes no CoinGecko or LLM calls itself (thin client over
-the FastAPI backend). Handler simulation: 40/40 tests pass. **Not yet
-done live:** `/investigate` has never run (needs a bounded founder
-authorisation, ~16 CoinGecko calls, one mint); the `/link` round-trip
+the FastAPI backend). Handler simulation: 40/40 tests pass. **Done live:**
+`/investigate` ran 6 Dec 2026 22:47 WAT (investigation
+`a06b6fdde532497692d57874dbda652d`, JOB mint). **Not yet
+done live:** the `/link` round-trip
 has never run (code must be issued for the real tenant, then the founder
 sends `/link <code>` in a private chat); D1 is OPEN — one `/start`
 produced TWO replies with contradictory comparison wording (live, 5 Dec);

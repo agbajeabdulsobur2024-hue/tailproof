@@ -36,7 +36,7 @@ in this matrix claims the deployed app has the proper frontend.
 | 11 | Monitoring subscriptions | Yes | Yes | Yes (live) — lifecycle exercisable | Verified live 7 Dec 2026 | Public API enabled; monitor worker deployed and running (live observation proven 7 Dec). |
 | 12 | Monitoring events | Yes | Yes (list) | Yes (live) | Verified live 7 Dec 2026 | `GET /api/events/{id}` has no frontend caller (audit G8, agreed). |
 | 13 | Authentication | Yes | Yes (rewrites + /signin + header) | Full login deployed (F3 closed) | Verified live | Sign-in verified live twice (6–7 Dec 2026); OIDC configured (issuer `tailproof.eu.auth0.com`). |
-| 14 | Telegram identity linking | Yes (backend) | No web surface possible | BLOCKED on auth (G7) | — | Needs an authenticated principal; not simulated in the frontend. `/link` round-trip never run live. |
+| 14 | Telegram identity linking | Yes (backend) | No web surface possible | BLOCKED on the `/link` round-trip (G7) | — | Needs a code issued for the real OIDC tenant via the HTTP route, then the founder sends `/link <code>`; not simulated in the frontend. `/link` round-trip never run live. |
 | 15 | System health | Yes | Yes | Yes (live values) | Yes (dev server) | M-14: any-provider recognition. |
 | 16 | LLM health | Yes | Yes | Yes (live values) | Yes (dev server) | Groq ok; `too_large_hits: 0`. |
 | 17 | Persistence | Yes | Yes | Code-verified; reload-restore needs a browser | Partial | `tailproof.currentInvestigationId` write/read + transcript restore verified in code; transcript is a server resource (`GET /api/investigations/{id}/transcript`). |

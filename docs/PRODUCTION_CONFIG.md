@@ -13,7 +13,7 @@
 | Web (Next.js) | Frontend. Proxies `/api/*` to the backend via rewrites (`API_INTERNAL_URL`, needed at build time as well as runtime). Public domain `https://accomplished-optimism-production-d09a7522.up.railway.app` (3 Dec 2026 record; not re-verified 6 Dec). | Name never confirmed — UNKNOWN; do not guess. |
 | `Postgres` | Railway managed PostgreSQL: investigations, sessions, conversation context, tasks, subscriptions, events. | `Postgres` |
 | Telegram worker | `python -m backend.telegram.worker` (polling). The ONLY worker service on the founder's Railway. | "tailproof telegram worker" (founder screenshot, 6 Dec ~02:00 WAT) |
-| Monitor worker | `python -m backend.monitor_worker`. | **NOT DEPLOYED anywhere** (see `docs/MONITOR_WORKER_DEPLOYMENT.md`). |
+| Monitor worker | `python -m backend.monitor_worker`. | **Deployed and running** (Railway worker service; live `/health`: `worker.status: healthy`). |
 
 No `railway.json` by design. The merge → Railway auto-deploy chain is
 working (each merge landed and the deployed SHA moved). Deployment

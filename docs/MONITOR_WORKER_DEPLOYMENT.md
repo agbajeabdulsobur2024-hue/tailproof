@@ -108,8 +108,9 @@ shared worker writes per tick (WS7 IDs 61/63):
   tick enqueues one observation and re-anchors the schedule to now +
   cadence instead of flooding the queue with stale slots.
 - Live liquidity movement is not observable through it yet (separate
-  future workstream) — the loop has never run in production, so no
-  observation has ever fired live.
+  future workstream) — the loop itself has run in production (live
+  observation cycle proven 7 Dec 2026), but no liquidity-movement
+  observation has fired live.
 
 ## 5. Open defects (WS5 verification)
 
