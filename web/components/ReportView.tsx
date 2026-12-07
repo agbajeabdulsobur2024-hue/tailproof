@@ -108,8 +108,13 @@ import { cn } from "@/lib/utils";
    glossary definitions and "so what" lines derived from this
    report. It explains the SAME findings; it never changes them. */
 import {
+  findingLabelDefinitions,
   kpiPlainLines,
+  limitationPlainLine,
+  plainLine,
+  soWhatForFinding,
   soWhatForKpi,
+  soWhatForSection,
   soWhatForVerdict,
 } from "@/lib/plainLanguage";
 
@@ -182,6 +187,7 @@ function SpineSection({
   title,
   question,
   description,
+  soWhat,
   state,
   legacyAnchor,
   walkthrough,
@@ -194,6 +200,10 @@ function SpineSection({
   question?: string;
   /** One line, plain English: what this section shows. */
   description?: string;
+  /** Plan §3.4: the section "so what" line, directly beneath the
+   *  description, in both modes. It explains the same section; it
+   *  never changes the findings. */
+  soWhat?: string;
   state?: React.ReactNode;
   legacyAnchor?: string;
   walkthrough?: "identify" | "explore" | "interpret" | "verify";
@@ -228,19 +238,29 @@ function SpineSection({
           {description}
         </p>
       ) : null}
+      {soWhat ? (
+        <p className="pt-2 text-xs leading-relaxed text-fg-muted">
+          {soWhat}
+        </p>
+      ) : null}
       <div className="space-y-6 pt-4">{children}</div>
     </section>
   );
 }
 
-/** One terminal rowline: muted label left, value right. */
+/** One terminal rowline: muted label left, value right. `note` is
+ *  a plain-language line directly beneath the row it explains
+ *  (plan §2 rendering rule) — it sits inside the row's flex box
+ *  as a full-width wrap so the row separators are untouched. */
 function Rowline({
   label,
   stack,
+  note,
   children,
 }: {
   label: string;
   stack?: boolean;
+  note?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -261,6 +281,11 @@ function Rowline({
       >
         {children}
       </dd>
+      {note ? (
+        <p className="w-full text-xs leading-relaxed text-fg-faint">
+          {note}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -272,6 +297,10 @@ interface Finding {
   title: string;
   body: string;
   evidence?: React.ReactNode;
+  /** Plan §3.3: the "so what" line under this finding, in both
+   *  modes. The engine's own structured findings carry none — that
+   *  list is shown verbatim. */
+  soWhat?: string;
 }
 
 /** One finding row of the numbered table: number, level tag, title,
@@ -282,6 +311,7 @@ function FindingRow({
   title,
   body,
   evidence,
+  soWhat,
 }: Finding & { index: number }) {
   return (
     <li className="border-t border-line py-3 first:border-t-0 first:pt-0">
@@ -293,6 +323,11 @@ function FindingRow({
         <span className="text-[15px] font-semibold tracking-tight">{title}</span>
       </p>
       <p className="mt-1.5 text-sm leading-relaxed text-fg-muted">{body}</p>
+      {soWhat && (
+        <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
+          {soWhat}
+        </p>
+      )}
       {evidence && (
         <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           {evidence}
@@ -475,13 +510,16 @@ function LiquidityObservationView({
           {/* M-09: the BEI on-chain locators (BEI-2026-12-04-01).
               The boundary slot, block time, and vault addresses
               were carried in the report for the UI to show and
-              link — and never shown. Shown in both modes, only
-              the fields the record carries; a missing locator is
-              omitted, never zero-filled. */}
-          {(obs.boundary_slot != null ||
-            obs.boundary_block_time != null ||
-            obs.sol_vault ||
-            obs.token_vault) && (
+              link — and never shown. Beginner readability (slice
+              3, plan §6.2): Evidence only. In Understand mode the
+              locator rows are hidden; the boundary transaction
+              link below stays visible in both modes. A missing
+              locator is omitted, never zero-filled. */}
+          {mode === "verify" &&
+            (obs.boundary_slot != null ||
+              obs.boundary_block_time != null ||
+              obs.sol_vault ||
+              obs.token_vault) && (
             <div>
               <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
                 On-chain locator
@@ -621,9 +659,20 @@ function LiquidityObservationView({
             </>
           ) : null}
           {obs.limitation && (
-            <p className="text-xs leading-relaxed text-fg-muted">
-              Limitation: {obs.limitation}
-            </p>
+            <>
+              <p className="text-xs leading-relaxed text-fg-muted">
+                Limitation: {obs.limitation}
+              </p>
+              {/* Audit 7.10: the limitation is the most important
+                  sentence for trust and the hardest to read. The
+                  plain line is derived from the observation's own
+                  walk fields, never from parsing the text. */}
+              {limitationPlainLine(obs) && (
+                <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+                  {limitationPlainLine(obs)}
+                </p>
+              )}
+            </>
           )}
           {obs.classification === "UNAVAILABLE" ? (
             <p className="text-xs leading-relaxed text-fg-muted">
@@ -1134,6 +1183,11 @@ export function ReportHeader({
         figure is never presented as on-chain evidence, and cached
         data is never presented as live.
       </p>
+      {/* Audit 1.4: the provenance terms themselves need a plain
+          line — CoinGecko, cached, verified on-chain, (E4). */}
+      <p className="text-xs leading-relaxed text-fg-muted">
+        In plain language: {plainLine("CoinGecko / market observation")}
+      </p>
     </div>
   );
 }
@@ -1259,14 +1313,22 @@ function MarketSummaryView({
             </span>
           </Rowline>
         )}
-        <Rowline label="Pages fetched">
-          {m.pages_fetched === null
-            ? "Unknown"
-            : formatInt(m.pages_fetched)}
-        </Rowline>
-        <Rowline label="Data quality">
-          {m.volume_data_quality ?? "Unknown"}
-        </Rowline>
+        {/* Beginner readability (slice 3, plan §6.2): the "Pages
+            fetched" and "Data quality" rows are Evidence only —
+            they describe how the count was fetched, not what was
+            found. */}
+        {mode === "verify" ? (
+          <>
+            <Rowline label="Pages fetched">
+              {m.pages_fetched === null
+                ? "Unknown"
+                : formatInt(m.pages_fetched)}
+            </Rowline>
+            <Rowline label="Data quality">
+              {m.volume_data_quality ?? "Unknown"}
+            </Rowline>
+          </>
+        ) : null}
       </dl>
       <p className="text-xs leading-relaxed text-fg-faint">
         Source: CoinGecko market observation — cached data from the
@@ -1366,6 +1428,7 @@ export function ReportView({
         level: "UNKNOWN",
         title: `Liquidity — ${shortAddress(obs.pool, 8, 6)}`,
         body: "We couldn't measure liquidity for this pool, so no figure is reported for it.",
+        soWhat: soWhatForFinding("liquidity-unmeasured", report),
         evidence: (
           <a
             href="#liquidity"
@@ -1380,6 +1443,10 @@ export function ReportView({
         level: "VERIFIED",
         title: `Boundary liquidity — ${shortAddress(obs.pool, 8, 6)}`,
         body: `${formatUsd(obs.boundary_liquidity_usd)} at the boundary transaction ${shortAddress(obs.boundary_tx_hash ?? "", 8, 8)}, classified EXACT under rules ${obs.classification_version ?? "unknown"}. The boundary balance is the liquidity seconds before T as verified by the intervening walk; it is a measurement, not a safety claim.`,
+        soWhat: soWhatForFinding("liquidity", report, {
+          figure: obs.boundary_liquidity_usd,
+          classification: "EXACT",
+        }),
         evidence: (
           <>
             {obs.boundary_tx_hash && (
@@ -1413,6 +1480,19 @@ export function ReportView({
         level: "OBSERVED",
         title: `Boundary liquidity — ${shortAddress(obs.pool, 8, 6)}`,
         body,
+        // UNAVAILABLE carries no usable figure, so it renders the
+        // no-figure template (plan §3.3); any other non-EXACT
+        // figure names its own classification.
+        soWhat: soWhatForFinding(
+          obs.classification === "UNAVAILABLE"
+            ? "liquidity-unmeasured"
+            : "liquidity",
+          report,
+          {
+            figure: obs.boundary_liquidity_usd,
+            classification: obs.classification,
+          },
+        ),
         evidence: (
           <>
             {obs.boundary_tx_hash && (
@@ -1443,6 +1523,9 @@ export function ReportView({
       level: "OBSERVED",
       title: `Trading activity — first 24 hours, ${measuredPool ? "measured pool" : "selected pool candidate"}`,
       body: `On the ${measuredPool ? "measured pool" : "selected pool candidate"}, in its first 24 hours (${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}): ${formatInt(market.trade_count)} trades, ${formatUsd(market.volume_usd)}. ${market.volume_complete ? "The provider reports the window as complete." : `The trade page was capped at ${formatInt(market.pages_fetched ?? 0)} pages × 100 trades, so the figures are a lower bound. ${COVERAGE_CAPTION}`} This is a CoinGecko market observation — what the provider returned at check time — not an on-chain measurement, and not a live feed.`,
+      soWhat: soWhatForFinding("trading", report, {
+        volumeComplete: market.volume_complete,
+      }),
       evidence: (
         <>
           <a
@@ -1465,6 +1548,9 @@ export function ReportView({
       level: "UNKNOWN",
       title: `Trading activity — first 24 hours, ${measuredPool ? "measured pool" : "selected pool candidate"}`,
       body: "No market summary was produced for this check, so trading activity is UNKNOWN — missing data is never zero.",
+      soWhat: soWhatForFinding("trading", report, {
+        noMarket: true,
+      }),
       evidence: (
         <a
           href="#evidence"
@@ -1481,6 +1567,7 @@ export function ReportView({
       level: "OBSERVED",
       title: "Pool set",
       body: `${pools.length} pool(s) discovered; ${measurableCandidates.length} selected as measurable candidate(s). The search covers the sources Tailproof can reach; an incomplete search is not proof no other pools exist.`,
+      soWhat: soWhatForFinding("pool-set", report),
       evidence: (
         <a
           href="#liquidity"
@@ -1496,6 +1583,7 @@ export function ReportView({
       level: "UNKNOWN",
       title: "Token identity",
       body: "The mint could not be resolved to a single token with attested pools. No downstream conclusion is possible.",
+      soWhat: soWhatForFinding("identity", report, { unresolved: true }),
       evidence: (
         <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
           Mint on Solscan
@@ -1512,6 +1600,7 @@ export function ReportView({
       // body must match the badge on the same page, never
       // hard-code "at most MEDIUM".
       body: `The mint address is the token's identity, with ${pools.filter((p) => p.is_base_side).length} base-side pool(s) returned by CoinGecko. Name/symbol matching is not identity proof${identity.confidence === "MEDIUM" ? "; no creation signature was available, so confidence is at most MEDIUM" : identity.confidence ? `; confidence is ${identity.confidence}` : ""}.`,
+      soWhat: soWhatForFinding("identity", report),
       evidence: (
         <>
           <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
@@ -1535,6 +1624,7 @@ export function ReportView({
     level: "UNKNOWN",
     title: "Whether this mint is the original token or a copycat",
     body: "Whether this mint is the original token or a copycat is UNKNOWN. Deployer, creator and authority are not established by this investigation — all three are UNKNOWN — and LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because no creation signature was available, so originality cannot be verified from the available evidence.",
+    soWhat: soWhatForFinding("originality", report),
     evidence: (
       <>
         <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
@@ -1594,7 +1684,10 @@ export function ReportView({
                 <CopyButton value={report.mint} />
               </span>
             </Rowline>
-            <Rowline label="Confidence">
+            <Rowline
+              label="Confidence"
+              note={kpiPlainLines(report).identity}
+            >
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <ConfidenceBadge confidence={identity.confidence} />
                 {identity.confidence === "MEDIUM" && (
@@ -1604,11 +1697,19 @@ export function ReportView({
                 )}
               </span>
             </Rowline>
-            <Rowline label="LaunchLab lineage">Unknown</Rowline>
-            <Rowline label="Decimals">
+            <Rowline
+              label="LaunchLab lineage"
+              note={plainLine("LaunchLab lineage")}
+            >
+              Unknown
+            </Rowline>
+            <Rowline label="Decimals" note={plainLine("Decimals")}>
               {identity.decimals ?? "Unknown"}
             </Rowline>
-            <Rowline label="Pools discovered">
+            <Rowline
+              label="Pools discovered"
+              note={plainLine("Measurable candidate / measurable")}
+            >
               {pools.length} ({measurableCandidates.length} candidates)
             </Rowline>
             <Rowline label="Discovery">
@@ -1626,11 +1727,22 @@ export function ReportView({
             token&apos;s identity is its mint address; nothing here
             declares the token original or authentic.
           </p>
+          {/* Audit 6.6: "metadata" and "cached" need a plain line. */}
+          <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
+            In plain language:{" "}
+            {plainLine("CoinGecko / market observation")}
+          </p>
           {identity.confidence === "MEDIUM" && (
-            <p className="mt-3 text-sm leading-relaxed text-fg-muted">
-              Confidence is MEDIUM because no creation signature was
-              available — a resolver-only record caps at MEDIUM.
-            </p>
+            <>
+              <p className="mt-3 text-sm leading-relaxed text-fg-muted">
+                Confidence is MEDIUM because no creation signature was
+                available — a resolver-only record caps at MEDIUM.
+              </p>
+              {/* Audit 6.7: "creation signature" needs a plain line. */}
+              <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
+                Creation signature: {plainLine("Creation signature")}
+              </p>
+            </>
           )}
           {isPlainLanguageSummary(report) && (
             <p className="mt-3 text-sm">
@@ -1663,6 +1775,14 @@ export function ReportView({
             trading was measured in that pool&apos;s first 24 hours
             (CoinGecko trade page). Signal A: INCONCLUSIVE — no
             validated outcome.
+          </p>
+          {/* Audit 6.8: "Route C" and "Signal A: INCONCLUSIVE" need
+              plain lines. */}
+          <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
+            Route C: {plainLine("Route C")}
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+            Signal A: {plainLine("Signal A")}
           </p>
         </div>
 
@@ -1753,14 +1873,27 @@ export function ReportView({
               <FindingRow key={`${f.title}-${i}`} index={i + 1} {...f} />
             ))}
           </ol>
+          {/* Audit 6.14: OBSERVED, INFERRED and UNKNOWN were never
+              defined (only VERIFIED was). All four labels are now
+              defined in one line each, from the same source as the
+              §F "Classifications used" list. */}
           <p className="mt-3 text-xs leading-relaxed text-fg-faint">
             Each finding is labelled VERIFIED, OBSERVED, INFERRED or
             UNKNOWN, and links to its evidence in the index below —
             the link is the finding&apos;s row, not a separate
-            tab-hunt. VERIFIED means the evidence was checked against
-            its stated source and methodology; it does not guarantee
-            the broader conclusion is true.
+            tab-hunt.
           </p>
+          <ul className="mt-2 space-y-1 text-xs leading-relaxed text-fg-muted">
+            {findingLabelDefinitions().map((def) => (
+              <li key={def.label}>
+                <span className="font-mono font-semibold text-fg">
+                  {def.label}
+                </span>
+                {": "}
+                {def.plain}
+              </li>
+            ))}
+          </ul>
         </div>
 
         {/* M-08: the engine's own structured findings
@@ -1827,6 +1960,11 @@ export function ReportView({
               </li>
             ))}
           </ul>
+          {/* Plan §3.4: the unknowns list as a whole gets its "so
+              what" line, in both modes. */}
+          <p className="mt-2 text-xs leading-relaxed text-fg-muted">
+            {soWhatForSection("A", report)}
+          </p>
         </div>
 
         <div>
@@ -1869,6 +2007,7 @@ export function ReportView({
         title="Liquidity and pools"
         question="Where is its liquidity?"
         description="How much liquidity was measured in one pool, and which pools were only identified, not measured."
+        soWhat={soWhatForSection("B", report)}
         legacyAnchor="pools"
         walkthrough="explore"
         state={
@@ -1953,6 +2092,10 @@ export function ReportView({
             Current liquidity is also unknown: the measured figure is
             a historical measurement at T, not liquidity now.
           </p>
+          {/* Audit 7.11: "migration relationship" needs a plain line. */}
+          <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
+            Migration relationship: {plainLine("Migration relationship")}
+          </p>
         </div>
       </SpineSection>
 
@@ -1963,6 +2106,7 @@ export function ReportView({
         title="Trading activity"
         question="What trading was measured?"
         description="What trading was measured in the pool's first 24 hours, and how complete that count is."
+        soWhat={soWhatForSection("D", report)}
         legacyAnchor="mkt"
         state={
           market && !market.volume_complete ? (
@@ -2016,24 +2160,30 @@ export function ReportView({
                 </>
               )}
             </p>
-            <div className="border-y border-line py-3">
-              <p className="text-sm font-semibold tracking-tight text-fg">
-                Aggregate measurement only
-              </p>
-              <p className="mt-1 text-sm leading-relaxed text-fg-muted">
-                The stored report contains one first-24-hour aggregate for this
-                pool, not a price series or time-bucket breakdown. Tailproof
-                therefore shows the measured totals and their coverage below
-                instead of drawing a time-series chart from invented buckets.
-              </p>
-              <button
-                type="button"
-                onClick={() => onSelectEvidence("E5")}
-                className="mt-2 min-h-11 touch-manipulation text-sm font-medium text-accent underline-offset-4 hover:underline"
-              >
-                Inspect the E5 market evidence →
-              </button>
-            </div>
+            {/* Beginner readability (slice 3, plan §6.2): the
+                "Aggregate measurement only" methodology paragraph
+                is Evidence only — it explains why a chart is not
+                drawn, not what was found. */}
+            {mode === "verify" ? (
+              <div className="border-y border-line py-3">
+                <p className="text-sm font-semibold tracking-tight text-fg">
+                  Aggregate measurement only
+                </p>
+                <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+                  The stored report contains one first-24-hour aggregate for this
+                  pool, not a price series or time-bucket breakdown. Tailproof
+                  therefore shows the measured totals and their coverage below
+                  instead of drawing a time-series chart from invented buckets.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onSelectEvidence("E5")}
+                  className="mt-2 min-h-11 touch-manipulation text-sm font-medium text-accent underline-offset-4 hover:underline"
+                >
+                  Inspect the E5 market evidence →
+                </button>
+              </div>
+            ) : null}
             <MeasuredPeriodChart
               id="C2"
               title="Volume history — first 24 hours"
@@ -2053,6 +2203,7 @@ export function ReportView({
               pagesFetched={market.pages_fetched}
               tradeCount={market.trade_count}
               generatedAt={generatedAt}
+              mode={mode}
               onSelect={() => onSelectEvidence("E5")}
             />
             <MarketSummaryView m={market} pools={pools} mode={mode} />
@@ -2097,6 +2248,15 @@ export function ReportView({
                   not a list of records. (E5)
                 </li>
               </ul>
+              {/* Audit 8.5: "sha256", "Vault-walk page" and "Route C"
+                  need plain lines. Route C is defined under §A "What
+                  was checked"; the two file terms are defined here. */}
+              <p className="mt-2 text-xs leading-relaxed text-fg-muted">
+                sha256: {plainLine("sha256")}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+                Vault walk: {plainLine("Vault walk (walk)")}
+              </p>
               {measuredObs?.limitation ? (
                 <p className="mt-2 text-xs leading-relaxed text-fg-faint">
                   Walk record: {measuredObs.limitation}
@@ -2126,14 +2286,28 @@ export function ReportView({
                   describe the pool&apos;s first 24 hours, not the
                   trailing 24 hours and not current activity.
                 </li>
-                <li>
-                  The activity-over-time view (C6) is this same
-                  measured period — one aggregate, not a second
-                  series. No per-bucket breakdown is drawn: the engine
-                  stores the aggregate count for the window, not a
-                  bucket series; splitting it would invent data.
-                </li>
+                {/* Beginner readability (slice 3, plan §6.2): the
+                    activity-over-time (C6) paragraph is Evidence
+                    only — it explains why a chart is not drawn, not
+                    what was found. */}
+                {mode === "verify" ? (
+                  <li>
+                    The activity-over-time view (C6) is this same
+                    measured period — one aggregate, not a second
+                    series. No per-bucket breakdown is drawn: the engine
+                    stores the aggregate count for the window, not a
+                    bucket series; splitting it would invent data.
+                  </li>
+                ) : null}
               </ul>
+              {/* Audit 8.6: "buy/sell split" and the aggregate terms
+                  need plain lines. */}
+              <p className="mt-2 text-xs leading-relaxed text-fg-muted">
+                Buy/sell split: {plainLine("Buy/sell split")}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+                Aggregates: {plainLine("Aggregates / time buckets")}
+              </p>
             </div>
           </>
         ) : (
@@ -2151,6 +2325,7 @@ export function ReportView({
         title="Holders and distribution"
         question="Who holds it?"
         description="Who holds this token — not established by this investigation."
+        soWhat={soWhatForSection("C", report)}
         state={<Badge variant="muted">Not yet established</Badge>}
       >
         <p className="text-sm leading-relaxed text-fg-muted">
@@ -2179,6 +2354,11 @@ export function ReportView({
             a holder snapshot at a stated time, with the exclusion set
             specified.
           </p>
+          {/* Audit 9.3: the insider labels need a plain line. */}
+          <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
+            Insider / team wallet / fund / whale:{" "}
+            {plainLine("Insider / team wallet / fund / whale")}
+          </p>
         </div>
       </SpineSection>
 
@@ -2190,6 +2370,7 @@ export function ReportView({
         title="Wallet relationships"
         question="How do participants relate?"
         description="Whether wallets are linked through this token — not established by this investigation."
+        soWhat={soWhatForSection("E", report)}
         state={<Badge variant="muted">Not yet established</Badge>}
       >
         <p className="text-sm leading-relaxed text-fg-muted">
@@ -2201,6 +2382,15 @@ export function ReportView({
           Interaction alone is not a relationship — two wallets in one
           transaction, a shared pool, or a shared counterparty
           establishes interaction, nothing more.
+        </p>
+        {/* Audit 10.1: "funding graph", "clustering rule" and
+            "counterparty" need plain lines. */}
+        <p className="text-xs leading-relaxed text-fg-muted">
+          Funding graph / clustering rule:{" "}
+          {plainLine("Funding graph / clustering rule")}
+        </p>
+        <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+          Counterparty: {plainLine("Counterparty")}
         </p>
         <WalletFlowsDemo />
         <div>
@@ -2227,6 +2417,7 @@ export function ReportView({
         title="Evidence and verification"
         question="What record supports each conclusion?"
         description="Every record behind the findings above, each with a link you can check."
+        soWhat={soWhatForSection("F", report)}
         legacyAnchor="evid"
         walkthrough="verify"
         state={
