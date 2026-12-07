@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { CheckReport } from "@/lib/types";
+import { findingLabelDefinitions, plainLine } from "@/lib/plainLanguage";
 import {
   formatBoundaryLiquidity,
   formatInt,
@@ -31,6 +32,15 @@ import { asUtcIso, COVERAGE_CAPTION } from "@/components/UnderstandVerify";
  * investigate next (one concrete action). If a stage cannot fill
  * all four honestly from the current investigation's data, it
  * states the unknown instead of inventing a filling.
+ *
+ * Slice 4 (beginner readability, plan §8): the tour teaches
+ * meaning. "Why it matters" is an explicit "What this means for
+ * you" line in every stage; stage 2 defines the terms it uses
+ * from the glossary (plainLine); stage 3 lists the finding-label
+ * definitions (G23) from the same shared source as the §A
+ * footer (findingLabelDefinitions). Four stages, anchors,
+ * once-only auto-show, dismissal persistence, and the §7.1
+ * no-distant-auto-scroll rule are unchanged.
  *
  * JOB appears ONLY as the labelled worked example
  * (JOB_WORKED_EXAMPLE_DATA), reached via an explicit link — never
@@ -276,6 +286,46 @@ function Tag({
   );
 }
 
+/**
+ * Slice 4 (beginner readability, plan §8): the tour teaches
+ * meaning, not just movement. One glossary definition, rendered
+ * from the shared source in plainLanguage.ts so the tour and the
+ * report can never disagree. Renders nothing when the term has
+ * no entry — never invented. `label` is the display form when
+ * it differs from the glossary term string.
+ */
+function GlossaryDef({ term, label }: { term: string; label?: string }) {
+  const line = plainLine(term);
+  if (!line) return null;
+  return (
+    <>
+      <strong className="font-semibold text-fg">{label ?? term}</strong> —{" "}
+      {line}
+    </>
+  );
+}
+
+/**
+ * The four finding-label definitions (G23), rendered from the
+ * shared source in plainLanguage.ts — the same source as the §A
+ * findings footer (slice 3), so the tour and the report can
+ * never disagree.
+ */
+function LabelDefinitions() {
+  const defs = findingLabelDefinitions();
+  return (
+    <>
+      {defs.map((d, i) => (
+        <Fragment key={d.label}>
+          {i > 0 ? <br /> : null}
+          <strong className="font-semibold text-fg">{d.label}</strong> —{" "}
+          {d.plain}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 function venueLabel(venue: string | null): string {
   switch ((venue ?? "").toLowerCase()) {
     case "pumpswap":
@@ -339,9 +389,9 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
       ),
       whatDoes: (
         <>
-          It fixes the investigation to one token, so everything that
-          follows — every pool, every trade, every figure — is about
-          this token and nothing else.
+          What this means for you: the whole report stands or falls
+          on this mint — every pool, trade, and figure that follows
+          is about this one token and nothing else.
         </>
       ),
       concrete: (
@@ -376,19 +426,34 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
           &ldquo;pools&rdquo; — shared pots of tokens that buyers and
           sellers trade against) and the trading that was actually
           measured in each one.
+          <br />
+          <strong className="font-semibold text-fg">
+            Terms used here:
+          </strong>
+          <br />
+          <GlossaryDef term="Boundary liquidity" />
+          <br />
+          <GlossaryDef
+            term="Measurable candidate / measurable"
+            label="Measurable"
+          />
+          <br />
+          <GlossaryDef term="Identified-only" />
         </>
       ),
       whatDoes: (
         <>
-          It shows you the raw findings before any interpretation, so
-          you can see what is known, what was measured, and what was
-          not. Two kinds of evidence appear here, and they are not the
-          same: the trading figures are market observations from
-          CoinGecko — what the provider returned at check time,
-          cached, not live — while boundary liquidity is measured
-          on-chain from the pool&apos;s own vaults and verified
-          transaction by transaction. A market observation is never
-          stated as if it were an on-chain measurement.
+          What this means for you: you see what was actually
+          measured before any interpretation — so a big number here
+          is still only a lower bound when its label says PARTIAL,
+          and a missing number is unknown, not zero. Two kinds of
+          evidence appear here, and they are not the same: the
+          trading figures are market observations from CoinGecko —
+          what the provider returned at check time, cached, not
+          live — while boundary liquidity is measured on-chain from
+          the pool&apos;s own vaults and verified transaction by
+          transaction. A market observation is never stated as if it
+          were an on-chain measurement.
         </>
       ),
       concrete: (
@@ -466,13 +531,21 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
           it is: EXACT means the figure passed the stated checks; PARTIAL
           means the result is incomplete; APPROXIMATE means it is an
           estimate; UNKNOWN means it was not established at all.
+          <br />
+          <strong className="font-semibold text-fg">
+            The findings themselves carry a second set of labels:
+          </strong>
+          <br />
+          <LabelDefinitions />
         </>
       ),
       whatDoes: (
         <>
-          It stops you from reading more into the numbers than they
-          support. A big number with a PARTIAL label is still a lower
-          bound. A missing number is unknown, not zero.
+          What this means for you: the labels tell you how far to
+          trust each claim. A big number with a PARTIAL label is
+          still a lower bound. A missing number is unknown, not
+          zero. And nothing here says whether the token is safe or
+          risky — no label changes that.
         </>
       ),
       concrete: (
@@ -535,14 +608,14 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
       ),
       whatDoes: (
         <>
-          It lets you verify a claim instead of taking
-          Tailproof&apos;s word for it. The evidence stays attached to
-          the finding it supports, and the links take you to the
-          public record, not to another Tailproof page. Evidence also
-          shows the source and the time for every finding: CoinGecko
-          market observations carry their check time and are cached,
-          not live; on-chain evidence carries its transaction and its
-          measurement time.
+          What this means for you: you never have to take
+          Tailproof&apos;s word for a claim — the evidence stays
+          attached to the finding it supports, and the links take
+          you to the public record, not to another Tailproof page.
+          Evidence also shows the source and the time for every
+          finding: CoinGecko market observations carry their check
+          time and are cached, not live; on-chain evidence carries
+          its transaction and its measurement time.
         </>
       ),
       concrete: (
