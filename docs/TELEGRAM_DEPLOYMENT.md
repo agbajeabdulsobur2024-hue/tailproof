@@ -8,6 +8,12 @@ Sources: `backend/telegram/worker.py` (1,503 lines), the Telegram E2E
 report (`telegram-e2e-2026-12-05/REPORT.md`), and the remaining-work
 register (`REMAINING.md` §2.2/§4).
 
+**Status update — 7 Dec 2026 (HEAD `409caf8`):** live `/investigate` ran
+6 Dec 22:47 WAT (investigation `a06b6fdde532497692d57874dbda652d`, JOB);
+full web login is deployed (F3 closed — OIDC client secret set and
+proven); the `/link` round-trip has still never run (blocked on the
+founder's OIDC session id).
+
 ## 1. What is deployed
 
 | Item | State (6 Dec 2026) |
@@ -25,7 +31,7 @@ register (`REMAINING.md` §2.2/§4).
 |---|---|---|
 | `/start` | Answered live (5 Dec ~23:53 WAT) — **D1 OPEN** (see §3). | One `/start` produced TWO replies with contradictory comparison wording. |
 | `/help` | Answered live (5 Dec ~23:53 WAT). | Says comparison NOT available, monitoring available. (Comparison IS available at the backend level — the help text predates it; a copy fix is owed, not a behaviour change.) |
-| `/investigate` | **NOT DONE, never authorised.** Handler proven in simulation only (40/40). | Needs a bounded founder authorisation (~16 CoinGecko calls, one mint). |
+| `/investigate` | **DONE live 6 Dec 2026 22:47 WAT** (investigation `a06b6fdde532497692d57874dbda652d`, JOB mint). Handler proven in simulation (40/40) and live. | Ran on bounded founder authorisation (~16 CoinGecko calls, one mint). |
 | `/compare` | Listed in the menu. | Comparison backend works; no live Telegram comparison run is recorded. |
 | `/evidence` | Listed in the menu. | Evidence retrieval backend works; no live Telegram evidence run is recorded. |
 | `/monitor`, `/watch`, `/alerts` | Implemented in code (WS6). | Monitoring backend is enabled (`public_api_enabled: true`); the monitor worker is deployed and running, observations fire on schedule (live observation proven 7 Dec). |
@@ -39,9 +45,9 @@ register (`REMAINING.md` §2.2/§4).
 | D1 (High) | Double-reply on `/start` | **OPEN.** One `/start` produced TWO replies with contradictory comparison wording (live, 5 Dec ~23:53 WAT). The founder's screenshot confirms the "tailproof telegram worker" is the ONLY worker service on his Railway, which weakens the two-workers hypothesis — likely a redeploy overlap or a handler-level double reply. Needs the Railway Deployments tab / worker logs (founder-only access). Risk if it is two pollers: the same double-delivery would start two investigations for one `/investigate`, spending the allowance twice (not observed). |
 | D6 | BotFather command menu | **NOT DONE.** No `setMyCommands` call exists anywhere in the code. After G55 deployed, the founder must run `/setcommands` in @BotFather adding `/link` and `/unlink`. |
 | O3 | `/link` round-trip (real tenant) | **NOT DONE, now unblocked at the code level.** F1 fixed and merged (`75509dd`); G55 merged (`8d8085a`) and deployed; `TAILPROOF_LINK_SECRET` set on both services. What remains: issue a code for the real OIDC tenant via the HTTP route, then the founder sends `/link <code>` in a private chat. |
-| Live `/investigate` | Never run | **NOT DONE, never authorised.** Bounded founder authorisation (~16 CoinGecko calls, one mint). |
-| F3 (auth) | Full web login blocked | No OIDC client secret on the deployed backend. Blocks G7 (Telegram identity linking needs an authenticated principal). Founder holds the secret; setting it on Railway is a deployment change. |
-| G7 | Telegram identity linking blocked on auth | **OPEN — blocked on F3 + the `/link` round-trip.** |
+| Live `/investigate` | **DONE live 6 Dec 2026 22:47 WAT** (investigation `a06b6fdde532497692d57874dbda652d`) | Ran on bounded founder authorisation. |
+| F3 (auth) | **DONE — full web login deployed** | OIDC client secret set on the deployed backend and proven (sign-in verified live twice, 6–7 Dec 2026). F3 CLOSED 6 Dec 2026. |
+| G7 | Telegram identity linking blocked on auth | **OPEN — blocked on the `/link` round-trip only.** F3 is resolved (sign-in deployed); what remains is issuing a code for the real OIDC tenant and the founder sending `/link <code>`. |
 | O1 | Client ID shared | **DONE.** |
 | O2 | Live Auth0 re-run | **PASSED** (6 Dec ~01:10 WAT: browser login, callback fail-closed with a real code, `/api/auth/me` anonymous). |
 
@@ -74,8 +80,8 @@ register (`REMAINING.md` §2.2/§4).
 
 Do not claim Telegram is production-operational merely because the worker
 service exists and `/start` answered once. Live `/investigate` — the
-product path — has never run; the `/link` round-trip has never run; D1
-(double-reply) is unresolved and could double-spend the CoinGecko
+product path — ran 6 Dec 2026 22:47 WAT; the `/link` round-trip has never
+run; D1 (double-reply) is unresolved and could double-spend the CoinGecko
 allowance; D6 (menu) is undone. The honest statement is: **worker
 deployed, handlers simulation-verified (40/40), `/start`/`/help` live,
-investigation + linking live paths unproven.**
+investigation live path proven, linking live path unproven.**
