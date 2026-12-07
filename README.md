@@ -374,12 +374,14 @@ as shipped anywhere above.
   the report record. **Open, needs a founder decision:** M-01
   ("Explain the differences" — backend seam or stop claiming two-report
   answers), D-INT-2 (async/polling architecture for slow assistant
-  turns — design + build), public-API enablement, monitor-worker
-  deployment, F3 client secret. **Open, needs a founder action:**
+  turns — design + build). **Open, needs a founder action:**
   Telegram D1 (double-reply on `/start`) and D6 (`/link`, `/unlink`
-  missing from the BotFather menu), live `/investigate` (~16 calls),
-  the `/link` round-trip, deliberate step-M provider-failure induction,
-  the demo video (after acceptance).
+  missing from the BotFather menu), the `/link` round-trip,
+  deliberate step-M provider-failure induction, the demo video (after
+  acceptance). **Resolved 6–7 Dec:** public-API enablement (enabled
+  on the deployment, 7 Dec), monitor-worker deployment (deployed and
+  running, 6 Dec), F3 client secret (set and proven, closed 6 Dec),
+  live `/investigate` (ran live 6 Dec 22:47 WAT).
 
 ## Quick start
 

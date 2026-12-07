@@ -196,7 +196,7 @@ OIDC scopes default to `openid` only (recorded founder decision).
 
 | Route | Request | Response / notes |
 |---|---|---|
-| `GET /api/auth/login` | `?session_id=` | Redirects to Auth0. 503 "OIDC not configured" when the client secret is not set — **F3 (OPEN)**: the stored credential is an access token for the Tailproof API audience, NOT the client secret, so the backend cannot do a live token exchange. Full web login cannot complete on the deployed backend until the client secret is set on the API service (Railway; founder-held). Until then `/signin` honestly reports "isn't set up on this deployment yet" and no button is rendered. |
+| `GET /api/auth/login` | `?session_id=` | Redirects to Auth0. 503 "OIDC not configured" when the client secret is not set — **F3 CLOSED 6 Dec 2026**: the OIDC client secret is set on the API service and proven (sign-in verified live twice, 6–7 Dec 2026; `/signin` shows the form and the button redirects to Auth0). |
 | `GET /api/auth/callback` | `?code=` (+ `state`) | OIDC callback; redirects onward (M-02: failed login lands on a notice, not silently at the root). F4 (trailing-slash issuer) fixed. |
 | `GET /api/auth/me` | — | The authenticated principal, or anonymous when no session. O2 re-run PASSED 6 Dec ~01:10 WAT (browser login, callback fail-closed with a real code, `/api/auth/me` anonymous). |
 | `POST /api/auth/logout` | `{"session_id"?}` | Ends the session. |
