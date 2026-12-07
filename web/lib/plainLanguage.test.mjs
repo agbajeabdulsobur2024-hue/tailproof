@@ -21,6 +21,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   GLOSSARY,
+  deriveIntro,
   firstQuestionChip,
   guidedQuestions,
   kpiPlainLines,
@@ -353,5 +354,87 @@ describe("guided questions", () => {
       firstQuestionChip(jobReport()),
       "What does 'boundary liquidity' mean here?",
     );
+  });
+});
+
+describe("assistant intro", () => {
+  it("JOB renders the plan's exact intro (plan §5)", () => {
+    const intro = deriveIntro(jobReport());
+    assert.ok(intro);
+    assert.equal(
+      intro.heading,
+      "Summary of this investigation — DogWifJob (JOB)",
+    );
+    assert.equal(
+      intro.lines[0],
+      "This is DogWifJob. We found 17 places it trades, but we could only measure one pool — a PumpSwap pool that held $131,859.82 when we measured it, 24 hours after it was created. That figure passed every check.",
+    );
+    assert.equal(
+      intro.lines[1],
+      "In that pool's first 24 hours, at least $53,796.66 changed hands across 999 trades — but our count stopped at a page limit, so the real total is higher. We don't know by how much.",
+    );
+    assert.equal(
+      intro.lines[2],
+      "We don't know who holds this token, whether this is the original JOB or a copy, or what happened in the 16 pools we couldn't measure. Nothing here says whether the token is safe or risky.",
+    );
+  });
+
+  it("null report yields no intro", () => {
+    assert.equal(deriveIntro(null), null);
+  });
+
+  it("no measurement renders the no-figure templates and invents no figure", () => {
+    const report = jobReport();
+    report.liquidity_observations = [];
+    report.identity.pools = report.identity.pools.map((p) => ({
+      ...p,
+      measurable_candidate: false,
+    }));
+    const intro = deriveIntro(report);
+    assert.match(intro.lines[0], /could not measure any of them/);
+    assert.match(intro.lines[0], /no liquidity figure in this report/);
+    assert.match(intro.lines[1], /No trading was measured/);
+    assert.match(intro.lines[1], /unknown, not zero/);
+    assert.doesNotMatch(intro.lines[0], /\$/);
+    assert.doesNotMatch(intro.lines[1], /\$/);
+    // Line 3 still names the unknowns, now all 17 unmeasured.
+    assert.match(intro.lines[2], /17 pools we couldn't measure/);
+  });
+
+  it("complete volume renders the complete template, not the PARTIAL one", () => {
+    const report = jobReport();
+    report.market[0].volume_complete = true;
+    const intro = deriveIntro(report);
+    assert.match(intro.lines[1], /and the count is complete/);
+    assert.doesNotMatch(intro.lines[1], /at least/);
+    assert.doesNotMatch(intro.lines[1], /page limit/);
+  });
+
+  it("a non-EXACT measurement names its label and points at §B", () => {
+    const report = jobReport();
+    report.liquidity_observations[0].classification = "APPROXIMATE";
+    const intro = deriveIntro(report);
+    assert.match(
+      intro.lines[0],
+      /That figure carries the APPROXIMATE label — see §B/,
+    );
+    assert.doesNotMatch(intro.lines[0], /passed every check/);
+  });
+
+  it("all pools measured drops the unmeasured-pools clause from line 3", () => {
+    const report = jobReport();
+    report.identity.pools = [report.identity.pools[0]];
+    const intro = deriveIntro(report);
+    assert.match(intro.lines[0], /We found 1 place it trades/);
+    assert.match(
+      intro.lines[2],
+      /We don't know who holds this token or whether this is the original JOB or a copy\. Nothing here says/,
+    );
+    assert.doesNotMatch(intro.lines[2], /couldn't measure/);
+  });
+
+  it("re-derivation is byte-identical (deterministic, no LLM)", () => {
+    const report = jobReport();
+    assert.deepEqual(deriveIntro(report), deriveIntro(report));
   });
 });

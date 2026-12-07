@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, Loader2, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import type {
   AssistantPlan,
   AssistantToolCall,
   AssistantToolResult,
+  CheckReport,
   TranscriptEntry,
 } from "@/lib/types";
 import {
@@ -29,8 +30,14 @@ import { cn } from "@/lib/utils";
    derived from this investigation's own report, and a guided
    answer is a deterministic plain-language answer written from
    that stored report — the same whether the LLM is available
-   or not. */
-import type { GuidedQuestion } from "@/lib/plainLanguage";
+   or not. Slice 2: the proactive intro is derived from the
+   same report (deriveIntro) — deterministic, frontend-only,
+   never a server turn. */
+import {
+  deriveIntro,
+  guidedQuestions as deriveGuidedQuestions,
+  type GuidedQuestion,
+} from "@/lib/plainLanguage";
 
 interface ChatMessage {
   id: number;
@@ -667,6 +674,7 @@ export function AssistantPanel({
   standalone,
   onCite,
   guidedQuestions,
+  report,
 }: {
   mint: string;
   investigationId: string;
@@ -703,6 +711,15 @@ export function AssistantPanel({
    *  follow-up chips after each answer are these questions —
    *  the chip shows the short label and sends the full question. */
   guidedQuestions?: GuidedQuestion[];
+  /** Beginner readability (slice 2): this investigation's
+   *  report. When present, the panel opens with the proactive
+   *  deterministic intro (deriveIntro) instead of an empty
+   *  "Try asking" list, and the guided questions are derived
+   *  from it when the parent did not pass them. Null while the
+   *  investigation is running or failed — the panel then keeps
+   *  its current empty state. The intro is a view, never a
+   *  server turn: it re-derives identically on reload. */
+  report?: CheckReport | null;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
     // Lazy initializer: restore the persisted transcript once.
@@ -946,6 +963,32 @@ export function AssistantPanel({
   }, [ready, investigationId]);
 
   const askDisabled = sending || !ready || askDisabledReason != null;
+
+  /* Beginner readability (slice 2): the proactive intro — the
+     top 3 things about THIS token, derived from the report by a
+     pure function. It is deterministic and frontend-only, so it
+     renders identically whether Groq is live or the assistant is
+     in deterministic fallback, and it costs no LLM call. It is a
+     view, not a message: it is never stored as a server turn and
+     never enters the persisted transcript — it renders at the top
+     of the panel, above any stored transcript, and re-derives
+     identically on reload. Null when there is no report
+     (running/failed), so those states keep the current empty
+     state.
+     The guided questions are the parent's when provided, else
+     derived from the same report — one source of truth either
+     way; the follow-ups after each answer and the intro's chips
+     use the same list. */
+  const intro = useMemo(() => deriveIntro(report ?? null), [report]);
+  const guided = useMemo(
+    () =>
+      guidedQuestions && guidedQuestions.length > 0
+        ? guidedQuestions
+        : report
+          ? deriveGuidedQuestions(report)
+          : [],
+    [guidedQuestions, report],
+  );
 
   async function send(
     text: string,
@@ -1192,7 +1235,53 @@ export function AssistantPanel({
             last 10 turns are kept.
           </p>
         )}
-        {messages.length === 0 && !sending && (
+        {intro && (
+          /* Beginner readability (slice 2): the proactive intro —
+             the top 3 things about THIS token, in plain English,
+             with the guided questions directly beneath it as
+             tappable chips. It is the first thing in the panel, not
+             a chat reply: a view derived from the report, never
+             stored as a server turn, so it re-derives identically
+             on reload and renders above any stored transcript
+             (the seeded report's transcript is non-empty, so an
+             empty-only intro would never show there). It renders
+             whenever a completed report exists; running/failed
+             investigations have no report and keep the empty state
+             below. */
+          <div className="space-y-3 border-b border-line pb-4">
+            <p className="text-xs font-semibold uppercase tracking-widest text-fg">
+              {intro.heading}
+            </p>
+            <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-fg">
+              {intro.lines.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ol>
+            {guided.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-xs text-fg-faint">
+                  Ask about this report:
+                </p>
+                <ul className="divide-y divide-line border-y border-line">
+                  {guided.map((g) => (
+                    <li key={g.chip}>
+                      <button
+                        type="button"
+                        onClick={() => void send(g.question)}
+                        disabled={askDisabled}
+                        className="flex min-h-11 w-full touch-manipulation items-center gap-2 py-2 text-left text-sm text-fg select-none disabled:opacity-50"
+                      >
+                        <span aria-hidden className="text-fg-faint">›</span>
+                        {g.chip}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+        {messages.length === 0 && !sending && !intro && (
           <div className="space-y-2 text-sm text-fg-muted">
             {serverTranscriptEmpty && (
               <p className="text-xs leading-relaxed text-fg-faint">
@@ -1323,13 +1412,15 @@ export function AssistantPanel({
           <div className="space-y-1.5">
             <p className="text-xs text-fg-faint">Follow up:</p>
             <ul className="divide-y divide-line border-y border-line">
-              {/* Beginner readability (slice 1): when the guided
-                  questions are provided, the follow-ups are those
-                  questions — the chip shows the short label and
-                  sends the full question. Otherwise the static
-                  FOLLOW_UPS are the fallback. */}
-              {(guidedQuestions && guidedQuestions.length > 0
-                ? guidedQuestions.map((g) => ({
+              {/* Beginner readability (slices 1–2): the follow-ups
+                  are the guided questions — the chip shows the
+                  short label and sends the full question. They
+                  come from the parent when provided, otherwise
+                  they are derived from the report (see `guided`
+                  above); the static FOLLOW_UPS are the fallback
+                  only when there is no report. */}
+              {(guided.length > 0
+                ? guided.map((g) => ({
                     label: g.chip,
                     question: g.question,
                   }))

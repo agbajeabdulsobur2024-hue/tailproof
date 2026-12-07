@@ -878,6 +878,7 @@ function InvestigationPageInner({
                   askDisabledReason={askDisabledReason}
                   onCite={jumpToEvidence}
                   guidedQuestions={guided}
+                  report={inv.report}
                   onClose={() => {
                     setPanelDismissed(true);
                   }}
@@ -950,6 +951,7 @@ function InvestigationPageInner({
                     askDisabledReason={askDisabledReason}
                     onCite={jumpToEvidence}
                     guidedQuestions={guided}
+                    report={inv.report}
                     onClose={() => setAssistantOpen(false)}
                   />
                 </div>

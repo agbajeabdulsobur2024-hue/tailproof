@@ -287,6 +287,7 @@ function AssistantPageInner() {
             initialQuestion={initialQuestion}
             contextLabel={`${tokenName}${tokenSymbol ? ` / ${tokenSymbol}` : ""}`}
             askDisabledReason={askDisabledReason}
+            report={inv.report}
             standalone
           />
         </div>
