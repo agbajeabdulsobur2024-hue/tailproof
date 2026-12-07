@@ -25,6 +25,7 @@ import {
   EvidenceRefDetail,
   type EvidenceRefId,
 } from "@/components/EvidenceIndex";
+import type { WorkspaceMode } from "@/components/ReportView";
 import { cn } from "@/lib/utils";
 
 export type WorkspaceSelection =
@@ -49,7 +50,14 @@ export function selectionBackLabel(
   return "Trading activity";
 }
 
-function RecordDetail({ entry }: { entry: EvidenceEntry }) {
+function RecordDetail({
+  entry,
+  mode,
+}: {
+  entry: EvidenceEntry;
+  /** The workspace mode: the hash is Evidence only (plan §6.2). */
+  mode: WorkspaceMode;
+}) {
   return (
     <div className="space-y-4">
       <p className="font-mono text-xs text-fg-faint">
@@ -68,19 +76,30 @@ function RecordDetail({ entry }: { entry: EvidenceEntry }) {
           </p>
         ) : null}
       </div>
-      <div className="border-t border-line pt-3">
-        <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
-          SHA-256
-        </p>
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-xs break-all text-fg-muted">
-          <span title={entry.sha256}>{truncateHash(entry.sha256)}</span>
-          <CopyButton value={entry.sha256} label="Copy full SHA-256" />
-        </p>
-        <p className="mt-1 text-xs leading-relaxed text-fg-faint">
-          The full hash is available via copy. A hash on its own does
-          not prove the file.
-        </p>
-      </div>
+      {mode === "verify" ? (
+        <div className="border-t border-line pt-3">
+          <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
+            SHA-256
+          </p>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-xs break-all text-fg-muted">
+            <span title={entry.sha256}>{truncateHash(entry.sha256)}</span>
+            <CopyButton value={entry.sha256} label="Copy full SHA-256" />
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+            The full hash is available via copy. A hash on its own does
+            not prove the file.
+          </p>
+        </div>
+      ) : (
+        <div className="border-t border-line pt-3">
+          <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
+            SHA-256
+          </p>
+          <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+            Stored file — switch to Evidence above to see its hash.
+          </p>
+        </div>
+      )}
       <div className="border-t border-line pt-3">
         <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
           Stored
@@ -96,8 +115,9 @@ function RecordDetail({ entry }: { entry: EvidenceEntry }) {
       </div>
       <p className="border-t border-line pt-3 text-sm leading-relaxed text-fg-muted">
         Stored evidence is write-once: the file was written at
-        investigation time and is referenced here by name and hash.
-        There is no download endpoint — the reference is the record.
+        investigation time and is referenced here by name
+        {mode === "verify" ? " and hash" : ""}. There is no download
+        endpoint — the reference is the record.
       </p>
     </div>
   );
@@ -106,6 +126,7 @@ function RecordDetail({ entry }: { entry: EvidenceEntry }) {
 export function DetailPanel({
   report,
   selection,
+  mode,
   tokenLabel,
   onClose,
   onSelectEvidence,
@@ -115,6 +136,9 @@ export function DetailPanel({
 }: {
   report: CheckReport;
   selection: WorkspaceSelection;
+  /** The workspace mode — hashes are Evidence only (plan §6.2),
+   *  and the detail panel is reachable from both modes. */
+  mode: WorkspaceMode;
   /** e.g. "JOB · Identity MEDIUM" — stays visible in the panel. */
   tokenLabel: string;
   onClose: () => void;
@@ -196,13 +220,14 @@ export function DetailPanel({
           <EvidenceRefDetail
             report={report}
             refId={selection.ref}
+            mode={mode}
             onBack={() => {
               onClose();
               onBackToSection(backSectionId);
             }}
           />
         ) : (
-          <RecordDetail entry={selection.entry} />
+          <RecordDetail entry={selection.entry} mode={mode} />
         )}
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-2 border-t border-line px-4 py-3">

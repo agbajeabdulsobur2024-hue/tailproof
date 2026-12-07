@@ -39,6 +39,11 @@ import {
   solscanAccountUrl,
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import type { WorkspaceMode } from "@/components/ReportView";
+/* Beginner readability (slice 3): the plain-language layer —
+   glossary definitions and "so what" lines derived from the
+   report. It explains the SAME findings; it never changes them. */
+import { plainLine, priceHistorySoWhat } from "@/lib/plainLanguage";
 
 /** Display label for a pool program value from the engine.
  * ReportView carries its own copy of these labels — keep the two
@@ -162,6 +167,14 @@ export function PriceHistoryChart({
         }
         populate="a verified price source, with its interval and window stated. The trade-volume figures are not reused as a price proxy."
       />
+      {/* Audit 6.15: "OHLCV" needs a plain line; the chart as a
+          whole needs its "so what" line (plan §3.4). */}
+      <p className="mt-2 text-xs leading-relaxed text-fg-muted">
+        OHLCV: {plainLine("OHLCV / price history")}
+      </p>
+      <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+        {priceHistorySoWhat()}
+      </p>
     </figure>
   );
 }
@@ -877,6 +890,10 @@ export function PoolComparisonChart({
             Venue and creation time were retrieved for each; no
             liquidity figure was retrieved for any of them.
           </p>
+          {/* Audit 7.5: "venue" needs a plain line. */}
+          <p className="mb-2 text-xs leading-relaxed text-fg-muted">
+            Venue: {plainLine("Venue")}
+          </p>
           <div className="space-y-4">
             {identifiedGroups.map((g) => (
               <div key={g.program}>
@@ -969,6 +986,7 @@ export function MeasuredPeriodChart({
   pagesFetched,
   tradeCount,
   generatedAt,
+  mode,
   onSelect,
 }: {
   id: "C2" | "C6";
@@ -982,6 +1000,11 @@ export function MeasuredPeriodChart({
   tradeCount: number | null;
   /** Check timestamp: the trade page is CoinGecko data, cached. */
   generatedAt: string;
+  /** The workspace mode: the page ticks and the "retrieved in N
+   *  pages" fetch detail are Evidence only (plan §6.2 — "Pages
+   *  fetched" is a retrieval detail, not a finding). The PARTIAL
+   *  qualification and the coverage limitation stay in both modes. */
+  mode: WorkspaceMode;
   onSelect?: () => void;
 }) {
   return (
@@ -1040,8 +1063,10 @@ export function MeasuredPeriodChart({
         {/* v2.1: page ticks — why the figure is PARTIAL. One tick
             per trade page fetched (100 trades each); the fetch
             stopped at the page cap. No per-page counts are claimed:
-            the record holds the aggregate, not a per-page series. */}
-        {pagesFetched !== null && pagesFetched > 0 ? (
+            the record holds the aggregate, not a per-page series.
+            Evidence only (plan §6.2): the ticks name the fetch
+            itself, not the finding. */}
+        {mode === "verify" && pagesFetched !== null && pagesFetched > 0 ? (
           <div className="mx-auto mt-3 flex max-w-md flex-wrap items-center gap-1">
             {Array.from({ length: pagesFetched }, (_, i) => (
               <span
@@ -1068,7 +1093,9 @@ export function MeasuredPeriodChart({
           {partial ? (
             <>
               Page-capped —{" "}
-              {tradeCount !== null && pagesFetched !== null
+              {mode === "verify" &&
+              tradeCount !== null &&
+              pagesFetched !== null
                 ? `${formatInt(tradeCount)} trades retrieved in ${pagesFetched} page${pagesFetched === 1 ? "" : "s"} (100 trades per page, 1,000-trade fetch cap); the true window total is unknown and is at least this figure.`
                 : "the trade page was capped, so the figures are a lower bound."}{" "}
               <span className="font-medium text-fg">
@@ -1113,6 +1140,18 @@ export function HolderDistributionChart() {
         body="No holder census was retrieved — no distribution, no top holders, no seniority breakdown. No holder retrieval runs in the current engine, and no holder method exists in the data source."
         populate="a holder snapshot at a stated time, with LP/curve/burn/exchange exclusions specified. Trade records describe trading, not holdings, and are never used as a substitute."
       />
+      {/* Audit 9.1–9.2: "holder census", "seniority breakdown" and
+          the exclusions need plain lines. */}
+      <p className="mt-2 text-xs leading-relaxed text-fg-muted">
+        Holder census: {plainLine("Holder census")}
+      </p>
+      <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+        Seniority breakdown: {plainLine("Seniority breakdown")}
+      </p>
+      <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+        LP / curve / burn / exchange exclusions:{" "}
+        {plainLine("LP / curve / burn / exchange exclusions")}
+      </p>
     </figure>
   );
 }
@@ -1136,7 +1175,14 @@ export function WalletFlowsDemo() {
         the capability will look like, with no investigation data in it.
       </ChartTitle>
       <div className="border border-dashed border-line-hard bg-surface-2 px-3 py-4 sm:px-4">
-        <p className="border border-warn/50 bg-surface px-3 py-2 text-xs font-medium leading-relaxed text-fg">
+        {/* Founder decision D4 (slice 3): one plain line above the
+            demo chrome, so a beginner does not read it as a working
+            feature. */}
+        <p className="text-xs leading-relaxed text-fg-muted">
+          This is a preview of a future feature. It shows no data from
+          this investigation.
+        </p>
+        <p className="mt-2 border border-warn/50 bg-surface px-3 py-2 text-xs font-medium leading-relaxed text-fg">
           Demonstration — no investigation data. Future capability ·
           demonstration only.
         </p>

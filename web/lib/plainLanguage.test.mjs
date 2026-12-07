@@ -22,13 +22,18 @@ import assert from "node:assert/strict";
 import {
   GLOSSARY,
   deriveIntro,
+  findingLabelDefinitions,
   firstQuestionChip,
   guidedQuestions,
   kpiPlainLines,
+  limitationPlainLine,
   measuredCount,
   measuredPair,
   plainLine,
+  priceHistorySoWhat,
+  soWhatForFinding,
   soWhatForKpi,
+  soWhatForSection,
   soWhatForVerdict,
   venueDisplayName,
   wordCount,
@@ -151,8 +156,12 @@ function jobReport() {
 }
 
 describe("glossary", () => {
-  it("has 40 entries, one per audit term, each at most 25 words", () => {
-    assert.equal(GLOSSARY.length, 40);
+  it("has 48 entries, each at most 25 words", () => {
+    // 40 from the plan §2 audit + 8 audit-named terms the §2 list
+    // missed (slice 3: venue, migration relationship, seniority
+    // breakdown, exclusions, snapshot time, SOL-quote, insider
+    // labels, write-once).
+    assert.equal(GLOSSARY.length, 48);
     const terms = new Set();
     for (const entry of GLOSSARY) {
       assert.ok(entry.term.length > 0, "term must not be empty");
@@ -436,5 +445,163 @@ describe("assistant intro", () => {
   it("re-derivation is byte-identical (deterministic, no LLM)", () => {
     const report = jobReport();
     assert.deepEqual(deriveIntro(report), deriveIntro(report));
+  });
+});
+
+describe("finding so-what lines", () => {
+  it("JOB renders the plan's worked examples (plan §3.3)", () => {
+    const report = jobReport();
+    const obs = report.liquidity_observations[0];
+    assert.equal(
+      soWhatForFinding("liquidity", report, {
+        figure: obs.boundary_liquidity_usd,
+        classification: "EXACT",
+      }),
+      "So what: the $131,859.82 figure passed every check we could run — the vaults were identified, the last trade before T was confirmed, and nothing changed the vaults in between. It is the most solid number in this report.",
+    );
+    assert.equal(
+      soWhatForFinding("trading", report, { volumeComplete: false }),
+      "So what: the trading we counted is real but incomplete. Do not compare this volume to another token's full volume — you would be comparing a partial count to a complete one.",
+    );
+    assert.equal(
+      soWhatForFinding("pool-set", report),
+      "So what: there may be more pools we could not reach. The 17 we found are the ones our sources list — not a guarantee that no others exist.",
+    );
+    assert.equal(
+      soWhatForFinding("identity", report),
+      "So what: the mint address is the token. The name 'DogWifJob' matches, but a matching name is not proof — anyone can create a token with the same name.",
+    );
+    assert.equal(
+      soWhatForFinding("originality", report),
+      "So what: we cannot tell you whether this is the original JOB or a copy. If that matters to you, check the token's creation record on Solscan before going further.",
+    );
+  });
+
+  it("an unmeasured pool and an UNAVAILABLE figure render the no-figure template", () => {
+    const report = jobReport();
+    const line = soWhatForFinding("liquidity-unmeasured", report);
+    assert.match(line, /no liquidity figure could be measured/);
+    assert.match(line, /the absence is itself the finding/);
+    // UNAVAILABLE carries no usable figure, even when the engine
+    // computed a number — the same template applies.
+    assert.equal(
+      soWhatForFinding("liquidity", report, {
+        figure: "131859.81",
+        classification: "UNAVAILABLE",
+      }),
+      line,
+    );
+    // A liquidity finding with no figure at all falls back the same way.
+    assert.equal(
+      soWhatForFinding("liquidity", report, { figure: null }),
+      line,
+    );
+  });
+
+  it("a non-EXACT figure names its label; complete trading and unresolved identity have their own lines", () => {
+    const report = jobReport();
+    assert.match(
+      soWhatForFinding("liquidity", report, {
+        figure: "131859.81",
+        classification: "APPROXIMATE",
+      }),
+      /carries the APPROXIMATE label/,
+    );
+    assert.match(
+      soWhatForFinding("trading", report, { volumeComplete: true }),
+      /the count is complete/,
+    );
+    assert.match(
+      soWhatForFinding("identity", report, { unresolved: true }),
+      /could not be resolved to a single token/,
+    );
+    assert.match(
+      soWhatForFinding("trading", report, { noMarket: true }),
+      /no trading was measured.*unknown, not zero/,
+    );
+  });
+});
+
+describe("section so-what lines", () => {
+  it("JOB renders the plan's worked examples (plan §3.4)", () => {
+    const report = jobReport();
+    assert.equal(
+      soWhatForSection("A", report),
+      "So what: these unknowns are the edges of this report. A conclusion that needs any of them is not supported — and the report does not make it.",
+    );
+    assert.equal(
+      soWhatForSection("B", report),
+      "So what: the $131,859.82 is old — it is the pool's money at T, 24 hours after the pool was created, not what the pool holds now. And 16 of 17 pools have no figure at all.",
+    );
+    assert.equal(
+      soWhatForSection("C", report),
+      "So what: you cannot tell whether a few wallets own most of this token. That is the question beginners most want answered, and this report cannot answer it.",
+    );
+    assert.equal(
+      soWhatForSection("D", report),
+      "So what: the first 24 hours had at least 999 trades and $53,796.66. That is the earliest day only — it says nothing about trading since, and the total is a floor, not the full amount.",
+    );
+    assert.equal(
+      soWhatForSection("E", report),
+      "So what: nothing here shows whether any wallets are connected. Two wallets appearing in the same trade does not make them related.",
+    );
+    assert.equal(
+      soWhatForSection("F", report),
+      "So what: this is where you check a claim yourself. Start with E4 — the one measured figure — and its stored files.",
+    );
+    assert.equal(
+      priceHistorySoWhat(),
+      "So what: you cannot see whether the price went up or down. The trading total is not a price chart.",
+    );
+  });
+
+  it("no measurement, no market, and complete volume render their own templates", () => {
+    const report = jobReport();
+    report.liquidity_observations = [];
+    assert.match(soWhatForSection("B", report), /no pool was measured/);
+    assert.match(soWhatForSection("F", report), /Each row says what it does and does not establish/);
+    report.market = [];
+    assert.match(soWhatForSection("D", report), /no trading was measured/);
+    const complete = jobReport();
+    complete.market[0].volume_complete = true;
+    assert.match(soWhatForSection("D", complete), /the first 24 hours had 999 trades and \$53,796\.66/);
+    assert.doesNotMatch(soWhatForSection("D", complete), /at least/);
+    assert.doesNotMatch(soWhatForSection("D", complete), /floor/);
+  });
+});
+
+describe("finding label definitions", () => {
+  it("defines all four labels in one line each (plan §6.5, audit 6.14)", () => {
+    const defs = findingLabelDefinitions();
+    assert.deepEqual(
+      defs.map((d) => d.label),
+      ["VERIFIED", "OBSERVED", "INFERRED", "UNKNOWN"],
+    );
+    assert.match(defs[0].plain, /checked against its stated source/);
+    assert.match(defs[1].plain, /Seen in a retrieved record/);
+    assert.match(defs[2].plain, /Reasoned from evidence/);
+    assert.match(defs[3].plain, /Not established by this investigation/);
+  });
+});
+
+describe("limitation plain line", () => {
+  it("JOB's clean walk renders the stands-as-measured line", () => {
+    const obs = jobReport().liquidity_observations[0];
+    assert.equal(
+      limitationPlainLine(obs),
+      "In plain language: we checked every transaction that touched the pool's vaults between the last trade and the measurement moment, and nothing changed the money in between — so the figure stands as measured.",
+    );
+  });
+
+  it("an incomplete walk and a walk with events render their own lines; no limitation renders null", () => {
+    const incomplete = jobReport().liquidity_observations[0];
+    incomplete.walk_complete = false;
+    assert.match(limitationPlainLine(incomplete), /could not be completed/);
+    const withEvents = jobReport().liquidity_observations[0];
+    withEvents.lp_event_count = 2;
+    assert.match(limitationPlainLine(withEvents), /qualified, not exact/);
+    const none = jobReport().liquidity_observations[0];
+    none.limitation = null;
+    assert.equal(limitationPlainLine(none), null);
   });
 });

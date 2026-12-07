@@ -262,6 +262,46 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     plain: "Totals for a whole window, not a breakdown over time. This report has one 24-hour total, not hour-by-hour figures.",
     source: "§D 'Aggregate measurement only'",
   },
+  {
+    term: "Venue",
+    plain: "A place where a token trades — one pool on one exchange.",
+    source: "PoolComparisonChart identified-only groups; ReportView §B",
+  },
+  {
+    term: "Migration relationship",
+    plain: "Whether a token moved from one pool to another.",
+    source: "§B unknowns ('No migration relationship is asserted')",
+  },
+  {
+    term: "Seniority breakdown",
+    plain: "How long holders have held the token — new buyers versus long-term holders.",
+    source: "§C ('no seniority breakdown')",
+  },
+  {
+    term: "LP / curve / burn / exchange exclusions",
+    plain: "Wallets left out of a holder count on purpose — the pool's own funds, burnt tokens, and exchanges.",
+    source: "§C 'What would populate it' (HolderDistributionChart)",
+  },
+  {
+    term: "Snapshot time",
+    plain: "The moment a snapshot was taken. Figures called 'current' are as of this moment — not now.",
+    source: "MarketSummaryView 'Snapshot time'",
+  },
+  {
+    term: "SOL-quote",
+    plain: "The pool prices the token in SOL — SOL is the other side of the pair.",
+    source: "MarketSummaryView 'Venue — PumpSwap · SOL-quote'",
+  },
+  {
+    term: "Insider / team wallet / fund / whale",
+    plain: "Guesses about who owns a wallet — insider, team member, fund, or large holder. This report never labels a wallet this way.",
+    source: "§C unknowns ('an address is never called an insider, team wallet, fund, or whale')",
+  },
+  {
+    term: "Write-once",
+    plain: "Stored once and never changed afterwards — the file cannot be edited or overwritten.",
+    source: "EvidenceIndex.tsx E4 storage ('write-once, sha256')",
+  },
 ];
 
 /** The plain line for a glossary term, or null when the term has none. */
@@ -456,6 +496,198 @@ export function soWhatForVerdict(report: CheckReport): string {
     return "So what: there is not enough evidence to draw even the plain summary above. Nothing in this report supports a conclusion about this token — the gaps listed below are the finding.";
   }
   return "So what: Tailproof checked what it could and is not saying whether this token is safe or risky. Use this report to understand what is known and what is not — not as a buy or sell signal.";
+}
+
+/* ------------------------------------------------------------------ */
+/* Finding "so what" lines (plan §3.3) — one line under each         */
+/* numbered finding in §A, in both modes. Each is a fixed sentence   */
+/* per finding kind with the report's own figures slotted in.         */
+/* ------------------------------------------------------------------ */
+
+export type FindingKind =
+  | "liquidity"
+  | "liquidity-unmeasured"
+  | "trading"
+  | "pool-set"
+  | "identity"
+  | "originality";
+
+export interface FindingContext {
+  /** The finding's own figure (that observation's boundary
+   *  liquidity), as the raw string/number from the record. */
+  figure?: string | number | null;
+  /** The finding's own classification (EXACT, APPROXIMATE, …). */
+  classification?: string | null;
+  /** Whether the trading window was fully retrieved. */
+  volumeComplete?: boolean;
+  /** Whether no market summary was produced at all. */
+  noMarket?: boolean;
+  /** Whether identity could not be resolved at all. */
+  unresolved?: boolean;
+}
+
+/** The "so what" line for one numbered finding (plan §3.3). */
+export function soWhatForFinding(
+  kind: FindingKind,
+  report: CheckReport,
+  ctx: FindingContext = {},
+): string {
+  const name = tokenLabel(report);
+  const symbol = report.identity.symbol ?? null;
+  const pools = report.identity.pools ?? [];
+  switch (kind) {
+    case "liquidity": {
+      const figure =
+        ctx.figure !== null && ctx.figure !== undefined
+          ? formatMoney(ctx.figure)
+          : null;
+      // UNAVAILABLE carries no usable figure, even when the engine
+      // computed a number — the number is never reported as a
+      // measurement, so the no-figure template applies.
+      if (!figure || ctx.classification === "UNAVAILABLE") {
+        return "So what: no liquidity figure could be measured for this pool, so nothing here can be used as a liquidity number — the absence is itself the finding.";
+      }
+      if (ctx.classification === "EXACT") {
+        return `So what: the ${figure} figure passed every check we could run — the vaults were identified, the last trade before T was confirmed, and nothing changed the vaults in between. It is the most solid number in this report.`;
+      }
+      return `So what: the ${figure} figure carries the ${ctx.classification ?? "unclassified"} label — it is an estimate, not an exact measurement, and cannot support a conclusion beyond insufficient evidence.`;
+    }
+    case "liquidity-unmeasured":
+      return "So what: no liquidity figure could be measured for this pool, so nothing here can be used as a liquidity number — the absence is itself the finding.";
+    case "trading":
+      if (ctx.noMarket) {
+        return "So what: no trading was measured for this token in its first 24 hours — that is unknown, not zero.";
+      }
+      return ctx.volumeComplete
+        ? "So what: the trading we counted is the full window — the page limit was not reached, so the count is complete."
+        : "So what: the trading we counted is real but incomplete. Do not compare this volume to another token's full volume — you would be comparing a partial count to a complete one.";
+    case "pool-set":
+      return `So what: there may be more pools we could not reach. The ${pools.length} we found are the ones our sources list — not a guarantee that no others exist.`;
+    case "identity":
+      if (ctx.unresolved) {
+        return "So what: the mint could not be resolved to a single token, so no conclusion about this token is possible from this report.";
+      }
+      return `So what: the mint address is the token. The name '${name}' matches, but a matching name is not proof — anyone can create a token with the same name.`;
+    case "originality":
+      return symbol
+        ? `So what: we cannot tell you whether this is the original ${symbol} or a copy. If that matters to you, check the token's creation record on Solscan before going further.`
+        : "So what: we cannot tell you whether this is the original token or a copy. If that matters to you, check the token's creation record on Solscan before going further.";
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Section "so what" lines (plan §3.4) — one line under each         */
+/* section's description, in both modes, plus the price-history      */
+/* line (§A) and the unknowns-list line (§A).                         */
+/* ------------------------------------------------------------------ */
+
+export type SectionLetter = "A" | "B" | "C" | "D" | "E" | "F";
+
+/** The "so what" line for one report section (plan §3.4). */
+export function soWhatForSection(
+  letter: SectionLetter,
+  report: CheckReport,
+): string {
+  const pools = report.identity.pools ?? [];
+  const pair = measuredPair(report);
+  const count = measuredCount(report);
+  const market = marketForMeasuredPool(report);
+  switch (letter) {
+    case "A":
+      return "So what: these unknowns are the edges of this report. A conclusion that needs any of them is not supported — and the report does not make it.";
+    case "B": {
+      if (!pair) {
+        return "So what: no pool was measured, so there is no liquidity figure in this report — every pool is identified only.";
+      }
+      const figure = formatMoney(pair.observation.boundary_liquidity_usd);
+      const unmeasured = pools.length - count;
+      return `So what: the ${figure} is old — it is the pool's money at T, 24 hours after the pool was created, not what the pool holds now. And ${unmeasured} of ${pools.length} pools have no figure at all.`;
+    }
+    case "C":
+      return "So what: you cannot tell whether a few wallets own most of this token. That is the question beginners most want answered, and this report cannot answer it.";
+    case "D": {
+      if (!market || market.volume_usd === null || market.trade_count === null) {
+        return "So what: no trading was measured in the first 24 hours, so nothing here says how much was traded.";
+      }
+      const trades = market.trade_count.toLocaleString("en-US");
+      const volume = formatMoney(market.volume_usd);
+      return market.volume_complete
+        ? `So what: the first 24 hours had ${trades} trades and ${volume}. That is the earliest day only — it says nothing about trading since.`
+        : `So what: the first 24 hours had at least ${trades} trades and ${volume}. That is the earliest day only — it says nothing about trading since, and the total is a floor, not the full amount.`;
+    }
+    case "E":
+      return "So what: nothing here shows whether any wallets are connected. Two wallets appearing in the same trade does not make them related.";
+    case "F":
+      return pair
+        ? "So what: this is where you check a claim yourself. Start with E4 — the one measured figure — and its stored files."
+        : "So what: this is where you check a claim yourself. Each row says what it does and does not establish — start with the row behind the finding you care about.";
+  }
+}
+
+/** The price-history "so what" line (plan §3.4, §A). */
+export function priceHistorySoWhat(): string {
+  return "So what: you cannot see whether the price went up or down. The trading total is not a price chart.";
+}
+
+/* ------------------------------------------------------------------ */
+/* Finding-label definitions (plan §6.5, audit 6.14) — VERIFIED,     */
+/* OBSERVED, INFERRED, UNKNOWN each defined in one line. The wording  */
+/* matches the §F "Classifications used" list, so the two lists can   */
+/* never disagree; both render from this one source.                  */
+/* ------------------------------------------------------------------ */
+
+export interface FindingLabelDefinition {
+  label: "VERIFIED" | "OBSERVED" | "INFERRED" | "UNKNOWN";
+  plain: string;
+}
+
+export function findingLabelDefinitions(): FindingLabelDefinition[] {
+  return [
+    {
+      label: "VERIFIED",
+      plain: "Evidence checked against its stated source and methodology. It does not mean the broader interpretation or conclusion is guaranteed true.",
+    },
+    {
+      label: "OBSERVED",
+      plain: "Seen in a retrieved record at check time.",
+    },
+    {
+      label: "INFERRED",
+      plain: "Reasoned from evidence; the reasoning and its source are stated with it.",
+    },
+    {
+      label: "UNKNOWN",
+      plain: "Not established by this investigation. Missing is not zero.",
+    },
+  ];
+}
+
+/* ------------------------------------------------------------------ */
+/* Limitation plain line (audit 7.10) — the §B limitation sentence   */
+/* is the most important sentence for trust and the hardest to read.  */
+/* The plain line is derived from the observation's own walk fields,  */
+/* never from parsing the limitation text, so it stays true on any    */
+/* record.                                                             */
+/* ------------------------------------------------------------------ */
+
+/** The plain-language line under a §B limitation, or null when the
+ *  observation carries no limitation. */
+export function limitationPlainLine(
+  obs: LiquidityObservation,
+): string | null {
+  if (!obs.limitation) return null;
+  if (obs.walk_complete === false) {
+    return "In plain language: the check of the pool's vault records could not be completed, so this figure carries a limitation.";
+  }
+  const lp = obs.lp_event_count ?? null;
+  const unknown = obs.unknown_event_count ?? null;
+  if (lp === 0 && unknown === 0) {
+    return "In plain language: we checked every transaction that touched the pool's vaults between the last trade and the measurement moment, and nothing changed the money in between — so the figure stands as measured.";
+  }
+  if (lp !== null || unknown !== null) {
+    return "In plain language: the check of the pool's vault records found events that changed the money, so this figure is qualified, not exact.";
+  }
+  return "In plain language: the vault check behind this figure has a stated limit — read the limitation above as the boundary of what this figure can support.";
 }
 
 /* ------------------------------------------------------------------ */

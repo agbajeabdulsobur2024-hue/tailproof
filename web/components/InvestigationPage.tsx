@@ -832,6 +832,7 @@ function InvestigationPageInner({
                 <DetailPanel
                   report={inv.report}
                   selection={selection}
+                  mode={mode}
                   tokenLabel={`${tokenName}${tokenSymbol ? ` / ${tokenSymbol}` : ""} · Identity ${identity?.confidence ?? "Unknown"}`}
                   onClose={closeSelection}
                   onSelectEvidence={selectEvidence}

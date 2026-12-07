@@ -21,6 +21,10 @@ import { CopyButton } from "@/components/CopyButton";
 import { EvidenceExplorer } from "@/components/EvidenceExplorer";
 import type { WorkspaceMode } from "@/components/ReportView";
 import type { CheckReport, EvidenceEntry } from "@/lib/types";
+/* Beginner readability (slice 3): the plain-language layer —
+   glossary definitions and the finding-label definitions, from
+   the one shared source. */
+import { findingLabelDefinitions, plainLine } from "@/lib/plainLanguage";
 import {
   formatGeneratedAt,
   formatInt,
@@ -241,23 +245,45 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
   ];
 }
 
-/** One stored evidence file, rendered compactly inside the E4 row. */
-function StoredFileLine({ entry }: { entry: EvidenceEntry }) {
+/** One stored evidence file, rendered compactly inside the E4 row.
+ *  Beginner readability (slice 3, plan §6.2): the sha256 hash is
+ *  Evidence only. In Understand mode the row shows the file as a
+ *  stored file with its stored time and size — the hash itself, and
+ *  the copy-hash button, stay behind the Evidence gate. */
+function StoredFileLine({
+  entry,
+  mode,
+}: {
+  entry: EvidenceEntry;
+  mode: WorkspaceMode;
+}) {
   return (
     <li className="py-1.5">
       <p className="font-mono text-xs break-all text-fg-muted">
         {entry.filename}
       </p>
-      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-[11px] text-fg-faint">
-        <span title={entry.sha256}>sha256 {truncateHash(entry.sha256)}</span>
-        <CopyButton value={entry.sha256} label="Copy full SHA-256" />
-        {entry.timestamp_utc ? (
-          <span>Stored {formatUtc(entry.timestamp_utc)}</span>
-        ) : null}
-        {typeof entry.size_bytes === "number" ? (
-          <span>{entry.size_bytes.toLocaleString("en-US")} bytes</span>
-        ) : null}
-      </p>
+      {mode === "verify" ? (
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-[11px] text-fg-faint">
+          <span title={entry.sha256}>sha256 {truncateHash(entry.sha256)}</span>
+          <CopyButton value={entry.sha256} label="Copy full SHA-256" />
+          {entry.timestamp_utc ? (
+            <span>Stored {formatUtc(entry.timestamp_utc)}</span>
+          ) : null}
+          {typeof entry.size_bytes === "number" ? (
+            <span>{entry.size_bytes.toLocaleString("en-US")} bytes</span>
+          ) : null}
+        </p>
+      ) : (
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-[11px] text-fg-faint">
+          <span>Stored file</span>
+          {entry.timestamp_utc ? (
+            <span>Stored {formatUtc(entry.timestamp_utc)}</span>
+          ) : null}
+          {typeof entry.size_bytes === "number" ? (
+            <span>{entry.size_bytes.toLocaleString("en-US")} bytes</span>
+          ) : null}
+        </p>
+      )}
       {entry.note ? (
         <p className="mt-0.5 text-xs text-fg-faint">{entry.note}</p>
       ) : null}
@@ -286,6 +312,14 @@ export function EvidenceIndex({
         to something real: the report section for every ref, plus the
         stored evidence file where one exists. Where no stored file
         exists, the ref says so — it does not imply an openable record.
+      </p>
+      {/* Audit 11.2: the E1–E5 labels and "write-once" are used
+          throughout the report without ever being defined. */}
+      <p className="text-xs leading-relaxed text-fg-muted">
+        Evidence E1–E5: {plainLine("Evidence E1–E5")}
+      </p>
+      <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+        Write-once: {plainLine("Write-once")}
       </p>
       <ol className="divide-y divide-line border-y border-line">
         {refs.map((ref) => (
@@ -347,6 +381,7 @@ export function EvidenceIndex({
                   <StoredFileLine
                     key={`${e.filename}-${e.sha256}`}
                     entry={e}
+                    mode={mode}
                   />
                 ))}
               </ul>
@@ -359,43 +394,30 @@ export function EvidenceIndex({
         <h3 className="mb-2 text-sm font-semibold tracking-tight text-fg">
           Classifications used
         </h3>
+        {/* Rendered from the one shared source (plainLanguage.ts),
+            so this list and the §A findings footer can never
+            disagree. The VERIFIED badge keeps the design-system
+            --color-ok token (founder decision FE-2026-12-04-01). */}
         <ul className="space-y-2">
-          <li className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
-            {/* VERIFIED uses the design-system --color-ok token
-                (founder decision FE-2026-12-04-01; F3 consistency):
-                text-ok / border-ok utilities, same as ReportView. */}
-            <span className="inline-flex items-center border border-ok px-1.5 py-px font-mono text-[10px] uppercase leading-4 tracking-[0.08em] whitespace-nowrap text-ok">
-              VERIFIED
-            </span>
-            <span className="text-fg-muted">
-              <strong className="font-semibold text-fg">
-                Evidence checked against its stated source and
-                methodology.
-              </strong>{" "}
-              It does not mean the broader interpretation or
-              conclusion is guaranteed true.
-            </span>
-          </li>
-          <li className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
-            <Badge variant="info">OBSERVED</Badge>
-            <span className="text-fg-muted">
-              Seen in a retrieved record at check time.
-            </span>
-          </li>
-          <li className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
-            <Badge variant="violet">INFERRED</Badge>
-            <span className="text-fg-muted">
-              Reasoned from evidence; the reasoning and its source are
-              stated with it.
-            </span>
-          </li>
-          <li className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
-            <Badge variant="muted">UNKNOWN</Badge>
-            <span className="text-fg-muted">
-              Not established by this investigation. Missing is not
-              zero.
-            </span>
-          </li>
+          {findingLabelDefinitions().map((def) => (
+            <li
+              key={def.label}
+              className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm"
+            >
+              {def.label === "VERIFIED" ? (
+                <span className="inline-flex items-center border border-ok px-1.5 py-px font-mono text-[10px] uppercase leading-4 tracking-[0.08em] whitespace-nowrap text-ok">
+                  VERIFIED
+                </span>
+              ) : def.label === "OBSERVED" ? (
+                <Badge variant="info">OBSERVED</Badge>
+              ) : def.label === "INFERRED" ? (
+                <Badge variant="violet">INFERRED</Badge>
+              ) : (
+                <Badge variant="muted">UNKNOWN</Badge>
+              )}
+              <span className="text-fg-muted">{def.plain}</span>
+            </li>
+          ))}
         </ul>
       </div>
 
@@ -468,10 +490,14 @@ export function EvidenceIndex({
 export function EvidenceRefDetail({
   report,
   refId,
+  mode,
   onBack,
 }: {
   report: CheckReport;
   refId: EvidenceRefId;
+  /** The workspace mode: hashes are Evidence only (plan §6.2),
+   *  so the detail panel must know which mode opened it. */
+  mode: WorkspaceMode;
   onBack: () => void;
 }) {
   const ref = buildEvidenceRefs(report).find((r) => r.id === refId);
@@ -517,6 +543,7 @@ export function EvidenceRefDetail({
               <StoredFileLine
                 key={`${e.filename}-${e.sha256}`}
                 entry={e}
+                mode={mode}
               />
             ))}
           </ul>
