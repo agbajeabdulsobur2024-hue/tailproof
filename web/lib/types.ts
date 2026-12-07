@@ -172,6 +172,25 @@ export interface LargestAccounts {
   error?: string | null;
 }
 
+/** One Route 4 risk-relevant fact (report.py: `risk_facts[]` —
+ *  value, evidence, observation time, classification, and the
+ *  plain-language lines saying what it means and what it does
+ *  not establish). `address` carries a pubkey the fact is about
+ *  (a mint or freeze authority), so renderers can show it
+ *  mode-aware; `value` itself stays plain text. Facts only —
+ *  no score, tier, verdict, or trade recommendation. */
+export interface RiskFact {
+  id: string;
+  subject: string;
+  classification: "VERIFIED" | "OBSERVED" | "INFERRED" | "UNKNOWN";
+  value: string;
+  address?: string | null;
+  evidence: string;
+  observed_at_utc: string;
+  means: string;
+  does_not_establish: string;
+}
+
 /** The engine's JSON report (src/tailproof/report.py::build_report). */
 export interface CheckReport {
   mint: string;
@@ -198,6 +217,9 @@ export interface CheckReport {
   coingecko_coverage?: string | null;
   solana_mint?: SolanaMintFacts | null;
   largest_accounts?: LargestAccounts | null;
+  /** Route 4 risk-relevant facts (report.py: `risk_facts`,
+   *  §10). Absent on records completed before Route 4. */
+  risk_facts?: RiskFact[] | null;
   solana_pools?: unknown;
   sections: string[];
   identity: IdentitySection;

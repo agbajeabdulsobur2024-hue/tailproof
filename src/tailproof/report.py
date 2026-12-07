@@ -5,6 +5,11 @@ Sections: 1. Token identity. 2. Pool overview. 3. Market activity.
 6. Findings. 7. Unknowns and limitations. 8. Evidence references.
 9. Suggested next investigations (derived deterministically from
 the report's own gaps — no new inference).
+10. Risk-relevant facts (Route 4): the facts that bear on risk,
+each with its value, evidence, observation time and
+classification, plus a plain-language line saying what it means
+and what it does not establish. Facts only — this section draws
+no risk conclusion and adds no score, tier, or verdict.
 
 Verdict rules (frozen: no signal is validated):
 
@@ -197,6 +202,481 @@ LARGEST_ACCOUNTS_CAVEAT = (
     "historical-holder claim is made from this snapshot, and no "
     "holder count is established by it."
 )
+
+
+def _risk_fact(
+    *,
+    fact_id: str,
+    subject: str,
+    classification: str,
+    value: str,
+    evidence: str,
+    observed_at: str,
+    means: str,
+    does_not_establish: str,
+    address: str | None = None,
+) -> dict:
+    """One risk-relevant fact (Route 4): value, evidence,
+    observation time, classification, and the plain-language
+    lines saying what it means and what it does not establish.
+    ``address`` carries a pubkey the fact is about (a mint or
+    freeze authority), so renderers can show it mode-aware;
+    ``value`` itself stays plain text ("present" / "disabled
+    (none)")."""
+    return {
+        "id": fact_id,
+        "subject": subject,
+        "classification": classification,
+        "value": value,
+        "address": address,
+        "evidence": evidence,
+        "observed_at_utc": observed_at,
+        "means": means,
+        "does_not_establish": does_not_establish,
+    }
+
+
+def _build_risk_facts(
+    *,
+    mint: str,
+    solana_mint: dict | None,
+    largest: dict | None,
+    observations: list[LiquidityObservation],
+    market_summaries: list[MarketSummary],
+    resolution: TokenResolution,
+    generated_at: str,
+) -> list[dict]:
+    """Build the §10 risk-relevant facts from data the report
+    already holds — no new data path, no new inference.
+
+    Every fact carries its value, evidence, observation time,
+    classification, and plain-language "means" /
+    "does not establish" lines. Facts that cannot be
+    established stay UNKNOWN with the reason stated, never
+    guessed: liquidity lock status (needs a separate
+    per-program investigation), deployer share and holder
+    count (no source wired into this check), and originality
+    (a clean authority audit does not distinguish originals
+    from copycats — see §6). No fact is phrased as a risk
+    judgment: there is no score, tier, verdict, severity, or
+    trade recommendation anywhere in this section.
+    """
+    mint_evidence = f"Solana RPC `getAccountInfo` for `{mint}`"
+    facts: list[dict] = []
+
+    # 1–2. Mint / freeze authority — VERIFIED by the direct
+    # on-chain mint-account read (Route 1's get_mint_info path).
+    mint_ok = isinstance(solana_mint, dict) and not solana_mint.get("error")
+    mint_lookup_note = (
+        f"the mint lookup failed ({solana_mint['error']})"
+        if isinstance(solana_mint, dict) and solana_mint.get("error")
+        else "no mint lookup ran in this check"
+    )
+    for fact_id, subject, authority_key, present_means, absent_means in (
+        (
+            "mint_authority",
+            "Mint authority",
+            "mint_authority",
+            "The holder of this authority can create new tokens.",
+            "No new tokens can be created through a mint authority "
+            "— minting is disabled.",
+        ),
+        (
+            "freeze_authority",
+            "Freeze authority",
+            "freeze_authority",
+            "The holder of this authority can freeze token accounts.",
+            "Token accounts cannot be frozen through a freeze "
+            "authority.",
+        ),
+    ):
+        authority = solana_mint.get(authority_key) if mint_ok else None
+        if mint_ok:
+            facts.append(_risk_fact(
+                fact_id=fact_id,
+                subject=subject,
+                classification="VERIFIED",
+                value="present" if authority else "disabled (none)",
+                address=authority if authority else None,
+                evidence=mint_evidence,
+                observed_at=generated_at,
+                means=present_means if authority else absent_means,
+                does_not_establish=(
+                    "This does not establish who holds the authority, "
+                    "whether the authority will be renounced later, "
+                    "or whether the token is original."
+                ),
+            ))
+        else:
+            facts.append(_risk_fact(
+                fact_id=fact_id,
+                subject=subject,
+                classification="UNKNOWN",
+                value=f"UNKNOWN — {mint_lookup_note}.",
+                evidence=mint_evidence,
+                observed_at=generated_at,
+                means=(
+                    f"Nothing is established about the {subject.lower()}."
+                ),
+                does_not_establish=(
+                    "A failed or unrun lookup is not evidence that no "
+                    f"{subject.lower()} exists."
+                ),
+            ))
+
+    # 3. Total supply + decimals — VERIFIED by the same read.
+    supply = solana_mint.get("supply") if mint_ok else None
+    decimals = solana_mint.get("decimals") if mint_ok else None
+    if mint_ok and isinstance(supply, int):
+        supply_value = (
+            f"{supply:,} raw units"
+            + (f" ({decimals} decimals)" if decimals is not None else "")
+        )
+        facts.append(_risk_fact(
+            fact_id="total_supply",
+            subject="Total supply",
+            classification="VERIFIED",
+            value=supply_value,
+            evidence=mint_evidence,
+            observed_at=generated_at,
+            means=(
+                "This is the total number of tokens recorded on-chain "
+                "at the observation time."
+            ),
+            does_not_establish=(
+                "This does not establish how the supply is "
+                "distributed, or whether more can be created — that "
+                "is the mint-authority fact above."
+            ),
+        ))
+    else:
+        facts.append(_risk_fact(
+            fact_id="total_supply",
+            subject="Total supply",
+            classification="UNKNOWN",
+            value=(
+                "UNKNOWN — the mint account did not return a supply."
+                if mint_ok
+                else f"UNKNOWN — {mint_lookup_note}."
+            ),
+            evidence=mint_evidence,
+            observed_at=generated_at,
+            means="Nothing is established about the total supply.",
+            does_not_establish=(
+                "A failed or unrun lookup is not evidence of any "
+                "particular supply."
+            ),
+        ))
+
+    # 4. Largest token accounts + shares — OBSERVED (Route 1
+    # snapshot; vaults included unless identified). The vault
+    # caveat is the does-not-establish line, verbatim.
+    largest_evidence = "Solana RPC `getTokenLargestAccounts` for this mint"
+    if largest is not None and not largest.get("error"):
+        n_largest = largest["accounts_returned"]
+        total_share = largest["total_share_of_supply_pct"]
+        top_share = (
+            largest["accounts"][0]["share_of_supply_pct"]
+            if largest["accounts"] else None
+        )
+        if total_share is not None and top_share is not None:
+            largest_value = (
+                f"{n_largest} largest token accounts returned; together "
+                f"they hold {total_share:.2f}% of supply; the largest "
+                f"holds {top_share:.2f}% of supply"
+            )
+            largest_means = (
+                f"The {n_largest} largest token accounts hold "
+                f"{total_share:.2f}% of the supply between them."
+            )
+        elif total_share is not None:
+            largest_value = (
+                f"{n_largest} largest token accounts returned; together "
+                f"they hold {total_share:.2f}% of supply"
+            )
+            largest_means = (
+                f"The {n_largest} largest token accounts hold "
+                f"{total_share:.2f}% of the supply between them."
+            )
+        else:
+            largest_value = (
+                f"{n_largest} largest token accounts returned; supply "
+                "is unknown, so shares of supply are not shown"
+            )
+            largest_means = (
+                f"These are the {n_largest} largest token accounts "
+                "returned for this mint."
+            )
+        facts.append(_risk_fact(
+            fact_id="largest_accounts",
+            subject="Largest token accounts",
+            classification="OBSERVED",
+            value=largest_value,
+            evidence=largest_evidence,
+            observed_at=generated_at,
+            means=largest_means,
+            does_not_establish=LARGEST_ACCOUNTS_CAVEAT,
+        ))
+    else:
+        largest_note = (
+            f"the lookup failed ({largest['error']})"
+            if largest is not None
+            else "no largest-accounts lookup ran in this check"
+        )
+        facts.append(_risk_fact(
+            fact_id="largest_accounts",
+            subject="Largest token accounts",
+            classification="UNKNOWN",
+            value=f"UNKNOWN — {largest_note}.",
+            evidence=largest_evidence,
+            observed_at=generated_at,
+            means=(
+                "Nothing is established about the largest token "
+                "accounts."
+            ),
+            does_not_establish=(
+                "A failed or unrun lookup is not evidence that no "
+                "large accounts exist."
+            ),
+        ))
+
+    # 5–6. Pool concentration + LP events for the measured pool —
+    # OBSERVED, from the existing Route C observation and the
+    # market summary. The LP-events fact carries the
+    # observation's own classification (VERIFIED when the
+    # measurement classified EXACT, otherwise OBSERVED).
+    measured = [o for o in observations if o.error is None]
+    unmeasured_n = len(resolution.pools) - len(measured)
+    if measured:
+        obs = measured[0]
+        market = next(
+            (s for s in market_summaries if s.pool == obs.pool), None
+        )
+        boundary_fig = _fmt_usd(obs.boundary_liquidity_usd) or "UNKNOWN"
+        if market is not None and market.trade_count is not None:
+            volume_fig = _fmt_usd(market.volume_usd) or "UNKNOWN"
+            completeness = (
+                "complete"
+                if market.volume_complete
+                else "PARTIAL lower bound"
+            )
+            market_value = (
+                f"{market.trade_count} trades, {volume_fig} "
+                f"({completeness}) in the first 24 hours"
+            )
+            market_means = (
+                f"At the boundary — the last trade at or before T, 24 "
+                f"hours after the pool was created — the measured pool "
+                f"held {boundary_fig} of liquidity, and "
+                f"{market.trade_count} trades totalling {volume_fig} "
+                "were recorded in the first 24 hours."
+            )
+        else:
+            market_value = (
+                "no market summary was produced for the measured pool"
+            )
+            market_means = (
+                f"At the boundary — the last trade at or before T, 24 "
+                f"hours after the pool was created — the measured pool "
+                f"held {boundary_fig} of liquidity."
+            )
+        facts.append(_risk_fact(
+            fact_id="pool_concentration",
+            subject="Pool concentration (measured pool)",
+            classification="OBSERVED",
+            value=(
+                f"Boundary liquidity {boundary_fig} "
+                f"({obs.classification or 'UNCLASSIFIED'}) for the "
+                f"measured pool `{obs.pool}` at T "
+                f"({obs.horizon_iso or 'UNKNOWN'}); market: "
+                f"{market_value}"
+            ),
+            evidence=(
+                f"Boundary transaction `{obs.boundary_tx_hash}`; "
+                "market summary in §3"
+            ),
+            observed_at=generated_at,
+            means=market_means,
+            does_not_establish=(
+                "This is the liquidity at the boundary, not the "
+                "liquidity now"
+                + (
+                    f"; the other {unmeasured_n} discovered pool(s) "
+                    "were not measured, so this says nothing about "
+                    "them."
+                    if unmeasured_n > 0
+                    else "; every discovered pool was measured, so "
+                    "this still says nothing about pools that were "
+                    "not discovered."
+                )
+            ),
+        ))
+        walk_state = _bool_word(
+            obs.walk_complete,
+            true_word="complete", false_word="not complete",
+        )
+        lp_count = (
+            str(obs.lp_event_count)
+            if obs.lp_event_count is not None else "not recorded"
+        )
+        unknown_count = (
+            str(obs.unknown_event_count)
+            if obs.unknown_event_count is not None else "not recorded"
+        )
+        if (obs.walk_complete and obs.lp_event_count == 0
+                and obs.unknown_event_count == 0):
+            lp_means = (
+                "Nothing was found that would change the boundary "
+                "balance before T."
+            )
+        elif (obs.lp_event_count is not None
+                and obs.unknown_event_count is not None):
+            lp_means = (
+                f"{obs.lp_event_count} LP event(s) and "
+                f"{obs.unknown_event_count} unknown event(s) were found "
+                "between the boundary and T."
+            )
+        else:
+            lp_means = (
+                "The walk over (boundary, T] was not completed, so the "
+                "events in that window are not established."
+            )
+        facts.append(_risk_fact(
+            fact_id="lp_events",
+            subject="LP events in (boundary, T]",
+            classification=(
+                "VERIFIED" if obs.classification == "EXACT" else "OBSERVED"
+            ),
+            value=(
+                f"Walk over (boundary, T]: {walk_state}; LP events: "
+                f"{lp_count}; unknown events: {unknown_count}"
+            ),
+            evidence=(
+                f"Boundary transaction `{obs.boundary_tx_hash}` "
+                f"(horizon T: {obs.horizon_iso or 'UNKNOWN'})"
+            ),
+            observed_at=generated_at,
+            means=lp_means,
+            does_not_establish=(
+                "This covers only the window (boundary, T] for the "
+                "measured pool; it says nothing about activity after "
+                "T or in other pools."
+            ),
+        ))
+    else:
+        for fact_id, subject, means in (
+            (
+                "pool_concentration",
+                "Pool concentration (measured pool)",
+                "Nothing is established about pool concentration.",
+            ),
+            (
+                "lp_events",
+                "LP events in (boundary, T]",
+                "Nothing is established about LP events in "
+                "(boundary, T].",
+            ),
+        ):
+            facts.append(_risk_fact(
+                fact_id=fact_id,
+                subject=subject,
+                classification="UNKNOWN",
+                value="UNKNOWN — no pool was measured in this check.",
+                evidence="None — no liquidity measurement ran.",
+                observed_at=generated_at,
+                means=means,
+                does_not_establish=(
+                    "No measurement ran, so nothing is established "
+                    "either way."
+                ),
+            ))
+
+    # 7. Liquidity lock status — UNKNOWN, always. Lock status
+    # needs a separate investigation per program; no lock check
+    # runs in this check, so the status is never guessed.
+    facts.append(_risk_fact(
+        fact_id="liquidity_lock",
+        subject="Liquidity lock status",
+        classification="UNKNOWN",
+        value="UNKNOWN",
+        evidence="None — no liquidity-lock check runs in this check.",
+        observed_at=generated_at,
+        means=(
+            "Nothing is established about whether the measured "
+            "pool's LP tokens are burned or locked."
+        ),
+        does_not_establish=(
+            "Absence of a lock fact is not evidence of a lock, and "
+            "not evidence that no lock exists. Lock status needs a "
+            "separate investigation per program."
+        ),
+    ))
+
+    # 8. Deployer share — UNKNOWN, always. The deployer wallet
+    # has not been identified in this check; no deployer-share
+    # source is wired into this check.
+    facts.append(_risk_fact(
+        fact_id="deployer_share",
+        subject="Deployer share",
+        classification="UNKNOWN",
+        value="UNKNOWN",
+        evidence="None — no deployer-share source is wired into this check.",
+        observed_at=generated_at,
+        means="Nothing is established about the deployer's share of supply.",
+        does_not_establish=(
+            "The deployer wallet has not been identified in this "
+            "check, so no share can be computed; this section does "
+            "not guess one."
+        ),
+    ))
+
+    # 9. Holder count — UNKNOWN, always. The largest-accounts
+    # read lists the largest accounts, not how many holders
+    # exist; no holder-count source is wired into this check.
+    facts.append(_risk_fact(
+        fact_id="holder_count",
+        subject="Holder count",
+        classification="UNKNOWN",
+        value="UNKNOWN",
+        evidence=(
+            "Solana RPC `getTokenLargestAccounts` for this mint — "
+            "it lists the largest accounts, not a count."
+            if largest is not None and not largest.get("error")
+            else "None — no holder-count source is wired into this check."
+        ),
+        observed_at=generated_at,
+        means="Nothing is established about how many holders exist in total.",
+        does_not_establish=(
+            "The largest-accounts read lists the largest accounts, "
+            "not how many holders exist; no holder-count source is "
+            "wired into this check."
+        ),
+    ))
+
+    # 10. Copycat / originality — NO verdict. A clean authority
+    # audit does not distinguish originals from copycats; the
+    # identity section already states what can and cannot be
+    # established (§6).
+    facts.append(_risk_fact(
+        fact_id="originality",
+        subject="Originality (original token or copycat)",
+        classification="UNKNOWN",
+        value="UNKNOWN",
+        evidence=(
+            "Identity finding in §6 (confidence capped at MEDIUM: "
+            "no creation signature was available)."
+        ),
+        observed_at=generated_at,
+        means=(
+            "The facts in this section do not establish whether this "
+            "mint is the original token or a copycat."
+        ),
+        does_not_establish=(
+            "A clean authority audit does not distinguish originals "
+            "from copycats; no originality claim is made."
+        ),
+    ))
+    return facts
 
 
 def _launchpad_hint_prose(hint) -> str:
@@ -559,6 +1039,24 @@ def build_report(
         known_vaults=known_vaults,
         observed_at=generated_at,
     )
+    # Route 4: the §10 risk-relevant facts, built once from the
+    # same inputs as the sections above — the Markdown §10 and
+    # the JSON ``risk_facts`` record render from this one list,
+    # so they cannot disagree.
+    risk_facts = _build_risk_facts(
+        mint=resolution.mint,
+        solana_mint=solana_mint,
+        largest=largest,
+        observations=observations,
+        market_summaries=market_summaries,
+        resolution=resolution,
+        generated_at=generated_at,
+    )
+    for forbidden in FORBIDDEN_VERDICTS:
+        assert forbidden not in "\n".join(
+            f"{f['subject']} {f['value']} {f['means']} "
+            f"{f['does_not_establish']}" for f in risk_facts
+        ), "risk facts must never claim a risk tier"
     # The §6 largest-accounts finding, composed once so the
     # Markdown line and the structured finding carry the same
     # label, subject, text and limitation. None when no lookup
@@ -681,6 +1179,12 @@ def build_report(
         "- The **boundary** is the last trade at or before T (the "
         "horizon, creation + 24h); the **walk** is the check of vault "
         "activity between the boundary trade and T."
+    )
+    lines.append(
+        "- **§10 Risk-relevant facts** lists the facts that bear on "
+        "risk, each with its value, evidence, observation time and "
+        "classification. It states facts only and draws no risk "
+        "conclusion."
     )
     lines.append(
         "- Figures shown are rounded for reading (USD to 2 decimals, "
@@ -1989,14 +2493,18 @@ def build_report(
             "Blocker: the largest-accounts lookup did not run or "
             "failed in this check (see §7)."
         )
-    elif largest is not None:
+    else:
         next_steps.append(
             "- Establish the holder count for this token. Blocker: "
             "no holder-count source is wired into this check; the "
             "largest-accounts read lists the largest accounts, "
             "not how many holders exist."
         )
-    elif resolution.confidence in (Confidence.LOW, Confidence.UNRESOLVED):
+    # Route 4 fix (verifier note): the old `elif largest is not
+    # None:` was always true here, so the identity step below it
+    # could never run. It is now a separate step, added whenever
+    # identity is LOW or UNRESOLVED.
+    if resolution.confidence in (Confidence.LOW, Confidence.UNRESOLVED):
         next_steps.append(
             "- Establish the token's identity with attested pools before "
             "drawing any conclusion."
@@ -2007,6 +2515,42 @@ def build_report(
         lines.append(
             "- No open investigations follow from this check's gaps."
         )
+    lines.append("")
+
+    # 10. Risk-relevant facts (Route 4) — the facts that bear on
+    # risk, each with its value, evidence, observation time and
+    # classification, plus a plain-language line saying what it
+    # means and what it does not establish. Rendered from the
+    # single ``risk_facts`` list built above, so the Markdown and
+    # the JSON record cannot disagree. Facts only: this section
+    # states what was established and what was not, and draws no
+    # risk conclusion — see the verdict above.
+    lines.append("## 10. Risk-relevant facts")
+    lines.append("")
+    lines.append(
+        "Facts that bear on risk, each with its value, evidence, "
+        "observation time and classification. This section states "
+        "facts only; it draws no risk conclusion."
+    )
+    lines.append("")
+    for fact in risk_facts:
+        value_text = fact["value"]
+        if fact["address"]:
+            value_text += f" (`{fact['address']}`)"
+        lines.append(f"### {fact['subject']}")
+        lines.append("")
+        lines.append(f"- Classification: **{fact['classification']}**")
+        lines.append(f"- Value: {value_text}")
+        lines.append(
+            f"- Evidence: {fact['evidence']} (observed "
+            f"{fact['observed_at_utc']})"
+        )
+        lines.append(f"- What this means: {fact['means']}")
+        lines.append(
+            f"- What this does not establish: "
+            f"{fact['does_not_establish']}"
+        )
+        lines.append("")
     lines.append("")
 
     # Attribution footer (founder decision 3, FD-2026-12-04-05):
@@ -2087,11 +2631,13 @@ def build_report(
             "7. Unknowns and limitations",
             "8. Evidence references",
             "9. Suggested next investigations",
+            "10. Risk-relevant facts",
         ],
         "identity": resolution.to_dict(),
         "market": [s.to_dict() for s in market_summaries],
         "liquidity_observations": [o.to_dict() for o in observations],
         "findings": structured_findings,
+        "risk_facts": risk_facts,
         "errors": errors,
         "evidence_entries": evidence_entries,
     }

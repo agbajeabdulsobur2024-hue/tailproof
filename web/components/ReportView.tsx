@@ -2549,8 +2549,7 @@ export function ReportView({
               This question cannot be answered for this investigation. No
               holder census was retrieved — no distribution, no top
               holders, no seniority breakdown. The reason is stated
-              plainly: no holder retrieval runs in the current engine, and
-              no holder method exists in the data source.
+              plainly: no holder retrieval ran for this investigation.
             </p>
             <HolderDistributionChart />
             <p className="text-xs leading-relaxed text-fg-faint">
@@ -2662,6 +2661,98 @@ export function ReportView({
             evidence here, because nothing was retrieved for them.
           </p>
         </div>
+      </SpineSection>
+
+      {/* G — Risk-relevant facts (Route 4, report §10): the facts
+          that bear on risk, each with its value, evidence,
+          observation time and classification, plus what it means
+          and what it does not establish. Facts only — the section
+          draws no risk conclusion. Rendered from
+          report.risk_facts in both modes: the same facts, the
+          same classifications, the same verdict. Only an
+          authority address is mode-aware (shortened in
+          Understand, full + Solscan link in Evidence), as in §C.
+          Older records predate the section and render the
+          explicit not-recorded state. */}
+      <SpineSection
+        id="risk-facts"
+        letter="G"
+        title="Risk-relevant facts"
+        question="What do the facts say?"
+        description="The risk-relevant facts with their evidence — what each fact means, and what it does not establish."
+        soWhat={soWhatForSection("G", report)}
+        state={
+          report.risk_facts ? (
+            <Badge variant="muted">Facts only — no verdict</Badge>
+          ) : (
+            <Badge variant="muted">Not recorded</Badge>
+          )
+        }
+      >
+        {report.risk_facts ? (
+          <ol className="space-y-5">
+            {report.risk_facts.map((fact) => (
+              <li key={fact.id}>
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-relaxed">
+                  <FindingLevelTag level={fact.classification} />
+                  <span className="font-medium text-fg">
+                    {fact.subject}
+                  </span>
+                </p>
+                <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+                  {fact.value}
+                  {fact.address ? (
+                    <>
+                      {" "}
+                      {mode === "verify" ? (
+                        <a
+                          href={solscanAccountUrl(fact.address)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-mono text-xs break-all text-accent underline-offset-4 hover:underline"
+                        >
+                          {fact.address}
+                        </a>
+                      ) : (
+                        <span className="font-mono text-xs">
+                          {shortAddress(fact.address)}
+                        </span>
+                      )}
+                    </>
+                  ) : null}
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+                  Evidence: {fact.evidence} — observed{" "}
+                  {formatGeneratedAt(fact.observed_at_utc)}.
+                </p>
+                <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+                  What this means: {fact.means}
+                </p>
+                <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+                  What this does not establish:{" "}
+                  {fact.does_not_establish}
+                </p>
+                {fact.id === "liquidity_lock" ? (
+                  <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+                    Liquidity lock: {plainLine("Liquidity lock")}
+                  </p>
+                ) : null}
+                {fact.id === "deployer_share" ? (
+                  <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+                    Deployer share: {plainLine("Deployer share")}
+                  </p>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="text-sm leading-relaxed text-fg-muted">
+            This investigation predates the risk-relevant facts
+            section (§10 of the report); no risk facts were recorded
+            for it. Nothing here says whether the token is safe or
+            risky — that conclusion is not drawn.
+          </p>
+        )}
       </SpineSection>
     </div>
   );

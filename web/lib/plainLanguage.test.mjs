@@ -19,6 +19,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   GLOSSARY,
   deriveIntro,
@@ -157,13 +158,14 @@ function jobReport() {
 }
 
 describe("glossary", () => {
-  it("has 52 entries, each at most 25 words", () => {
+  it("has 54 entries, each at most 25 words", () => {
     // 40 from the plan §2 audit + 8 audit-named terms the §2 list
     // missed (slice 3: venue, migration relationship, seniority
     // breakdown, exclusions, snapshot time, SOL-quote, insider
     // labels, write-once) + 4 Route 1 terms (largest token
-    // accounts, mint authority, freeze authority, share of supply).
-    assert.equal(GLOSSARY.length, 52);
+    // accounts, mint authority, freeze authority, share of supply)
+    // + 2 Route 4 terms (liquidity lock, deployer share).
+    assert.equal(GLOSSARY.length, 54);
     const terms = new Set();
     for (const entry of GLOSSARY) {
       assert.ok(entry.term.length > 0, "term must not be empty");
@@ -578,6 +580,10 @@ describe("section so-what lines", () => {
       "So what: this is where you check a claim yourself. Start with E4 — the one measured figure — and its stored files.",
     );
     assert.equal(
+      soWhatForSection("G", report),
+      "So what: each fact here carries its evidence and its limit. Read the fact and its evidence — the section does not add a conclusion of its own.",
+    );
+    assert.equal(
       priceHistorySoWhat(),
       "So what: you cannot see whether the price went up or down. The trading total is not a price chart.",
     );
@@ -757,5 +763,54 @@ describe("Route 1 — largest token accounts", () => {
     assert.doesNotMatch(intro.lines[2], /who holds this token/);
     const plain = deriveIntro(jobReport());
     assert.match(plain.lines[2], /who holds this token/);
+  });
+});
+
+describe("Route 4 — risk-relevant facts", () => {
+  it("the new glossary terms resolve to plain lines", () => {
+    assert.equal(
+      plainLine("Liquidity lock"),
+      "Whether a pool's LP tokens are burned or locked, so the liquidity cannot be removed. This check does not establish it.",
+    );
+    assert.equal(
+      plainLine("Deployer share"),
+      "The part of the supply held by the wallet that created the token. This check does not identify the deployer, so it stays unknown.",
+    );
+  });
+
+  it("section G so-what states facts with evidence and no added conclusion", () => {
+    assert.equal(
+      soWhatForSection("G", jobReport()),
+      "So what: each fact here carries its evidence and its limit. Read the fact and its evidence — the section does not add a conclusion of its own.",
+    );
+    assert.doesNotMatch(soWhatForSection("G", jobReport()), /safe|scam|score|tier/);
+  });
+
+  it("the stale 'no holder method exists' copy is reworded in both unpopulated spots", () => {
+    // Route 1 follow-up: the method exists now; the honest
+    // statement for a record with no read is that no retrieval
+    // ran for this investigation. Asserted on file text because
+    // the copy lives in TSX, not in the plain-language module.
+    for (const file of [
+      "../components/PoolCharts.tsx",
+      "../components/ReportView.tsx",
+    ]) {
+      const text = readFileSync(new URL(file, import.meta.url), "utf8");
+      assert.doesNotMatch(
+        text,
+        /no holder method exists in the data source/,
+        `${file}: stale holder-method copy must be gone`,
+      );
+      assert.doesNotMatch(
+        text,
+        /no holder retrieval runs in the current engine/,
+        `${file}: stale no-retrieval-runs copy must be gone`,
+      );
+      assert.match(
+        text,
+        /no holder retrieval ran for this investigation/i,
+        `${file}: reworded copy must be present`,
+      );
+    }
   });
 });
