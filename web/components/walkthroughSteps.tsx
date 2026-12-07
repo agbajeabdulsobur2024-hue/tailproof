@@ -48,7 +48,7 @@ import { asUtcIso, COVERAGE_CAPTION } from "@/components/UnderstandVerify";
  */
 
 /** Seeded JOB report timestamp (API_CONTRACT §1). */
-export const JOB_GENERATED_AT = "2026-12-03T08:29:11Z";
+export const JOB_GENERATED_AT = "2026-12-03T11:06:37Z";
 
 export type WalkthroughStageId = "identify" | "explore" | "interpret" | "verify";
 
