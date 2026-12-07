@@ -119,8 +119,11 @@ def _stub_run(monkeypatch, outcome, client):
     )
 
     def _fake_check_mint(mint, *, coingecko, rpc, store, pool, progress,
-                         market_checkpoint_dir=None):
+                         market_checkpoint_dir=None, geckoterminal=None):
         assert market_checkpoint_dir is not None
+        # Route 3: the engine passes a real GeckoTerminal client on
+        # the non-blocked path (zero CoinGecko cost cross-check).
+        assert geckoterminal is not None
         coingecko.calls = 25  # 15 calls during the run
         return outcome
 
