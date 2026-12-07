@@ -15,6 +15,7 @@ scripted fake collector from the WS5/G55 test helpers, and the
 from __future__ import annotations
 
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -299,8 +300,19 @@ def test_staleness_note_both_slots_plural():
 
 
 def test_staleness_note_single_slot_singular():
-    fresh = _record("aaa", MINT_A, created_at="2026-12-06T09:00:00Z")
-    old = _record("bbb", MINT_B, created_at="2026-12-01T09:00:00Z")
+    # Time-robust: build the two records relative to real "now".
+    # compute_field_comparisons reads the wall clock and takes no
+    # `now` argument, so a fixed "fresh" timestamp goes stale once
+    # the calendar passes it (that is how this test broke on
+    # 2026-12-07). The fresh slot is 1h old and the old slot 25h
+    # old, so each sits 23h from the 24h staleness boundary and the
+    # slot states can never flip with the date. The assertions
+    # below are unchanged: singular wording, never plural.
+    now = datetime.now(timezone.utc)
+    fresh_at = (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    old_at = (now - timedelta(hours=25)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    fresh = _record("aaa", MINT_A, created_at=fresh_at)
+    old = _record("bbb", MINT_B, created_at=old_at)
     note_a = compute_field_comparisons(old, fresh)["staleness"]["note"]
     assert "Slot A is stale (older than 24h)" in note_a
     assert "are stale" not in note_a
