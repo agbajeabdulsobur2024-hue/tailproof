@@ -246,7 +246,10 @@ is set on both the Worker and API services (6 Dec ~02:11 WAT). Full detail:
   (live `/health` 6 Dec ~15:00 WAT: `worker.status: "unknown"`,
   `tick_count: 0`); the Telegram worker IS deployed as a separate
   Railway service, but live `/investigate` has never run and the
-  `/link` round-trip has never run (see "Telegram" below).
+  `/link` round-trip has never run (see "Telegram" below). **Update
+  7 Dec 2026:** the monitor worker is deployed and running (live
+  `/health`: `worker.status: healthy`); live `/investigate` ran 6 Dec
+  22:47 WAT; the `/link` round-trip has still never run.
 
 ## What was built from 1 Dec onwards
 
@@ -336,7 +339,7 @@ product work.
   D-INT-2/3/4, M-13 docs, and a real investigation through the frontend
   build are all still outstanding).
 
-- **7 Dec 2026:** Public API enabled on the deployment (founder approval; `TAILPROOF_PUBLIC_API_ENABLED=1`, `TAILPROOF_API_KEYS` set; live `/health`: `public_api_enabled: true`, `keys_configured: 1`, `oidc_configured: true`, deployed SHA `409caf8`). Full web login deployed (F3 closed — OIDC client secret set and proven; sign-in verified live twice). Monitor worker deployed and running (live `/health`: `worker.status: healthy`, `tick_count: 502`); live subscription observation proven (baseline + worker-run, 7 Dec). External-key PAPI tests PASS (invalid key 401; full task/subscription lifecycle). Telegram `/investigate` run live (6 Dec 22:47 WAT). Settings copy corrected (sign-in/session storage; the "no account" wording is superseded).
+- **7 Dec 2026:** Public API enabled on the deployment (founder approval; `TAILPROOF_PUBLIC_API_ENABLED=1`, `TAILPROOF_API_KEYS` set; live `/health`: `public_api_enabled: true`, `keys_configured: 1`, `oidc_configured: true`, deployed SHA `409caf8`). Full web login deployed (F3 closed — OIDC client secret set and proven; sign-in verified live twice). Monitor worker deployed and running (live `/health`: `worker.status: healthy`, `tick_count: 502`); live subscription observation proven (baseline + worker-run, 7 Dec). External-key PAPI tests PASS (invalid key 401; full task/subscription lifecycle). Telegram `/investigate` run live (6 Dec 22:47 WAT). Proper frontend merged (`600d688`) and deployed, spec rework also merged (`d0cde4a`) and deployed; the deployed app serves the current frontend. A real investigation through the frontend build ran live 6 Dec 2026 (JOB, investigation `af7b9525fb434d489f5137c180ee1427`). Settings copy corrected (sign-in/session storage; the "no account" wording is superseded).
 
 ## In progress — not yet shipped
 
@@ -363,12 +366,6 @@ as shipped anywhere above.
   `public_api_enabled: true`, `keys_configured: 1`, `oidc_configured:
   true`); the tasks/subscriptions lifecycle is proven live
   (external-key PAPI tests PASS, 7 Dec). MCP is not exposed.
-- **Proper frontend (`feat/proper-frontend`, `979eafa`):** implemented
-  and independently verified in code/dev-server, NOT merged, NOT
-  deployed, NOT pushed. The deployed app serves the OLD frontend.
-  Merge + deploy need separate founder approval; a real investigation
-  through the frontend build has never run (needs a fresh founder
-  authorisation, ~16 CoinGecko calls).
 - **Open backend items (implementable now, no founder decision):**
   D-INT-3 (fallback generic dump for out-of-scope questions), D-INT-4
   (`tool_calls: []` recording gap), D-V-1/D-V-2, D-WS5V-1/D-WS5V-2,

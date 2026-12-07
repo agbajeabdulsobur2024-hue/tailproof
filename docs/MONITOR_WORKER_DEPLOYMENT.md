@@ -11,6 +11,14 @@ and reports honestly — there is simply no worker process heartbeat.
 PASS was bounded, code-level). Do not claim monitoring is
 production-operational because the subscription endpoints exist.
 
+**Status update — 7 Dec 2026 (HEAD `409caf8`):** the monitor worker is
+deployed and running (Railway worker service; live `/health`:
+`worker.status: healthy`, ticking every 60 s). A live subscription
+observation cycle is proven (baseline + worker-run, 7 Dec 2026), so WS5
+is production-verified as a running loop at the observation level. No
+event has fired live yet — no observed change has crossed a threshold —
+and no notification has been delivered by the loop.
+
 Sources: `backend/monitor_worker.py`, `backend/monitor_service.py`
 (1,202 lines), `backend/monitoring.py`, `docs/WS5_AUTONOMOUS_MONITORING_2026-12-05.md`,
 the WS5 verification report, and the remaining-work register §7.
@@ -81,8 +89,8 @@ is a production deployment change).
 
 **Do not confuse this worker with the Telegram worker.** The Telegram
 worker is a separate service and IS deployed; the monitor worker is a
-separate service and is NOT deployed. The two workers are not the same
-thing.
+separate service and IS deployed (Railway worker service, running since
+6 Dec 2026). The two workers are not the same thing.
 
 ## 3. How to tell it is running (health)
 

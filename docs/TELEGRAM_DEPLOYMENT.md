@@ -73,7 +73,7 @@ founder's OIDC session id).
   returns 503 "Telegram linking is not configured on this deployment".
 - The worker does NOT run its own engine and never steals agent tasks;
   event follow-ups are left `awaiting_investigation` for the shared
-  monitor worker (which is not deployed — see
+  monitor worker (which is deployed and running — see
   `docs/MONITOR_WORKER_DEPLOYMENT.md`).
 
 ## 5. What "Telegram live" does NOT mean yet
