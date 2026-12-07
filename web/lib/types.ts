@@ -87,6 +87,37 @@ export interface MarketSummary {
   skipped_missing_volume: number | null;
 }
 
+/** Route 2 narrow: the CURRENT liquidity for the measured pool
+ *  (report.py `LiquidityObservation.current_liquidity`) — the two
+ *  vault balances now, priced with the pool's current prices.
+ *  Classification is always OBSERVED; `liquidity_usd` is null
+ *  when a side could not be priced (native balances still
+ *  reported, never an invented USD figure). Null `current_liquidity`
+ *  on the observation means no read ran. */
+export interface CurrentLiquidity {
+  pool: string;
+  classification: "OBSERVED";
+  sol_vault: string;
+  token_vault: string;
+  sol_amount: number;
+  sol_decimals: number;
+  sol_ui_amount: string;
+  token_amount: number;
+  token_decimals: number;
+  token_ui_amount: string;
+  token_symbol: string | null;
+  sol_price_usd: string | null;
+  token_price_usd: string | null;
+  sol_usd: string | null;
+  token_usd: string | null;
+  liquidity_usd: string | null;
+  unpriced_reason: string | null;
+  sol_slot: number | null;
+  token_slot: number | null;
+  observed_at_utc: string;
+  error?: string;
+}
+
 export interface LiquidityObservation {
   pool: string;
   token_mint: string;
@@ -113,6 +144,10 @@ export interface LiquidityObservation {
   boundary_block_time?: number | null;
   sol_vault?: string | null;
   token_vault?: string | null;
+  /** Route 2 narrow: current liquidity for this pool, or null
+   *  when no current vault-balance read ran (e.g. records
+   *  predating Route 2). Carries `error` when the read failed. */
+  current_liquidity?: CurrentLiquidity | { error: string } | null;
 }
 
 export interface EvidenceEntry {

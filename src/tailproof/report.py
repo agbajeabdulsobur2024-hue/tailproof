@@ -236,6 +236,73 @@ def _risk_fact(
     }
 
 
+def _current_balances_text(current: dict) -> str:
+    """The two vault balances in native units (Route 2).
+
+    "12.5 SOL and 1,234,567 JOB" — exact strings from the
+    vault reads, never a USD figure and never a zero when a
+    balance is missing (a missing key renders as UNKNOWN).
+    """
+    sol = current.get("sol_ui_amount")
+    token = current.get("token_ui_amount")
+    symbol = current.get("token_symbol") or "token units"
+    sol_text = str(sol) if sol is not None else "UNKNOWN"
+    token_text = str(token) if token is not None else "UNKNOWN"
+    return f"{sol_text} SOL and {token_text} {symbol}"
+
+
+def _format_current_liquidity(current: dict | None) -> str:
+    """The §4 current-liquidity bullet for one observation
+    (Route 2 narrow).
+
+    Always labelled CURRENT / point-in-time and OBSERVED, and
+    always distinguished from the boundary liquidity: a single
+    point-in-time vault read is not a boundary measurement and
+    is never EXACT under Route C rules. A failed or unrun read
+    is UNKNOWN with the reason; an unpriced read still reports
+    the native balances and says the USD total is UNKNOWN.
+    """
+    if current is None:
+        return (
+            "- Current liquidity (USD): UNKNOWN — no current "
+            "vault-balance read ran in this check, so there is no "
+            "current figure to report."
+        )
+    if current.get("error"):
+        return (
+            "- Current liquidity (USD): UNKNOWN — "
+            f"{current['error']}. No partial figure is reported."
+        )
+    observed_at = current.get("observed_at_utc") or "UNKNOWN"
+    evidence = (
+        "Solana RPC `getTokenAccountBalance` on "
+        f"`{current.get('sol_vault')}` and "
+        f"`{current.get('token_vault')}`"
+    )
+    total = current.get("liquidity_usd")
+    if total is not None:
+        return (
+            "- Current liquidity (USD): "
+            f"{_fmt_usd(total) or 'UNKNOWN'} — OBSERVED, a "
+            "point-in-time read (observed "
+            f"{_fmt_iso_seconds(observed_at)}): the measured pool's "
+            f"vaults held {_current_balances_text(current)}, priced "
+            "at the pool's current prices. Evidence: "
+            f"{evidence}. This is the liquidity now, not the "
+            "boundary liquidity above; it is a single point-in-time "
+            "read, not EXACT under Route C rules."
+        )
+    return (
+        "- Current liquidity (USD): UNKNOWN — "
+        f"{current.get('unpriced_reason') or 'a price was not available'}"
+        f", so no USD total is computed. The measured pool's vaults "
+        f"held {_current_balances_text(current)} at the point-in-time "
+        f"read (observed {_fmt_iso_seconds(observed_at)}). Evidence: "
+        f"{evidence}. Native balances only — never presented as a "
+        "USD figure."
+    )
+
+
 def _build_risk_facts(
     *,
     mint: str,
@@ -480,6 +547,69 @@ def _build_risk_facts(
                 f"hours after the pool was created — the measured pool "
                 f"held {boundary_fig} of liquidity."
             )
+        # Route 2 narrow: the current liquidity for this same pool
+        # joins the concentration fact — the boundary figure and
+        # the current figure are two different claims, so the
+        # "not the liquidity now" line is rewritten once a current
+        # figure exists instead of contradicting it.
+        current = obs.current_liquidity
+        if current is None:
+            current_suffix = (
+                "; current liquidity UNKNOWN — no current "
+                "vault-balance read ran in this check"
+            )
+            current_means = ""
+            current_not_established = (
+                "This is the liquidity at the boundary, not the "
+                "liquidity now"
+            )
+        elif current.get("error"):
+            current_suffix = (
+                "; current liquidity UNKNOWN — the vault-balance "
+                f"lookup failed ({current['error']})"
+            )
+            current_means = ""
+            current_not_established = (
+                "This is the liquidity at the boundary, not the "
+                "liquidity now"
+            )
+        elif current.get("liquidity_usd") is not None:
+            current_suffix = (
+                "; current liquidity "
+                f"{_fmt_usd(current['liquidity_usd'])} (OBSERVED, "
+                "point-in-time, "
+                f"{_fmt_iso_seconds(current.get('observed_at_utc'))})"
+            )
+            current_means = (
+                " The vaults now hold "
+                f"{_current_balances_text(current)}."
+            )
+            current_not_established = (
+                "The boundary figure is the liquidity at the "
+                "boundary, not the liquidity now; the current "
+                "figure is a single point-in-time read, not a "
+                "boundary measurement and not EXACT under Route C "
+                "rules"
+            )
+        else:
+            current_suffix = (
+                "; current liquidity USD UNKNOWN — "
+                f"{current.get('unpriced_reason') or 'a price was not available'}"
+                f"; vaults now hold {_current_balances_text(current)} "
+                "(OBSERVED, point-in-time)"
+            )
+            current_means = (
+                " The vaults now hold "
+                f"{_current_balances_text(current)}, reported in "
+                "native units because no USD total could be computed."
+            )
+            current_not_established = (
+                "The boundary figure is the liquidity at the "
+                "boundary, not the liquidity now; the current "
+                "figure is a single point-in-time read, not a "
+                "boundary measurement and not EXACT under Route C "
+                "rules"
+            )
         facts.append(_risk_fact(
             fact_id="pool_concentration",
             subject="Pool concentration (measured pool)",
@@ -490,16 +620,22 @@ def _build_risk_facts(
                 f"measured pool `{obs.pool}` at T "
                 f"({obs.horizon_iso or 'UNKNOWN'}); market: "
                 f"{market_value}"
+                f"{current_suffix}"
             ),
             evidence=(
                 f"Boundary transaction `{obs.boundary_tx_hash}`; "
                 "market summary in §3"
+                + (
+                    "; Solana RPC `getTokenAccountBalance` on the "
+                    "measured pool's vaults"
+                    if current is not None
+                    and not current.get("error") else ""
+                )
             ),
             observed_at=generated_at,
-            means=market_means,
+            means=market_means + current_means,
             does_not_establish=(
-                "This is the liquidity at the boundary, not the "
-                "liquidity now"
+                current_not_established
                 + (
                     f"; the other {unmeasured_n} discovered pool(s) "
                     "were not measured, so this says nothing about "
@@ -800,6 +936,15 @@ class LiquidityObservation:
     boundary_block_time: int | None = None
     sol_vault: str | None = None
     token_vault: str | None = None
+    # Route 2 narrow: the CURRENT liquidity for this same pool
+    # (``{"pool", "classification": "OBSERVED", "sol_ui_amount",
+    # "token_ui_amount", "liquidity_usd", ...}`` from
+    # ``service._collect_current_liquidity``, or ``{"error": ...}``
+    # when the vault-balance read failed, or None when no read
+    # ran — e.g. a failed measurement, or a record predating
+    # Route 2). A point-in-time OBSERVED read, never EXACT under
+    # Route C rules and never a substitute for the boundary figure.
+    current_liquidity: dict | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -825,6 +970,7 @@ class LiquidityObservation:
             "boundary_block_time": self.boundary_block_time,
             "sol_vault": self.sol_vault,
             "token_vault": self.token_vault,
+            "current_liquidity": self.current_liquidity,
         }
 
 
@@ -1185,6 +1331,12 @@ def build_report(
         "risk, each with its value, evidence, observation time and "
         "classification. It states facts only and draws no risk "
         "conclusion."
+    )
+    lines.append(
+        "- **Current liquidity** is a point-in-time OBSERVED read of "
+        "the measured pool's vault balances now, priced with the "
+        "pool's current prices. It is not the boundary liquidity "
+        "and is never EXACT under Route C rules."
     )
     lines.append(
         "- Figures shown are rounded for reading (USD to 2 decimals, "
@@ -1660,6 +1812,11 @@ def build_report(
                     "- This measurement is NOT presented as EXACT. "
                     "APPROXIMATE is never presented as EXACT."
                 )
+        # Route 2 narrow: the CURRENT liquidity for this same pool
+        # sits beside the boundary figure, never merged into it —
+        # one is the liquidity at the boundary, the other is the
+        # liquidity now.
+        lines.append(_format_current_liquidity(obs.current_liquidity))
         if obs.evidence_refs:
             # F10: the boundary transaction hash is already the §4
             # boundary line and §5's evidence item — drop it from the
@@ -2357,6 +2514,33 @@ def build_report(
             "token accounts, not how many holders exist. No "
             "holder-count source is wired into this check."
         )
+    # Route 2 narrow: the current-liquidity read is a gap of its
+    # own when it did not run, failed, or could not be priced.
+    for obs in observations:
+        if obs.error is not None:
+            continue
+        current = obs.current_liquidity
+        if current is None:
+            specifics.append(
+                "- Current liquidity for the measured pool was not "
+                "read in this check: no current vault-balance read "
+                "ran, so the liquidity now is UNKNOWN."
+            )
+        elif current.get("error"):
+            specifics.append(
+                "- Current liquidity for the measured pool is "
+                f"UNKNOWN: the vault-balance lookup failed "
+                f"({current['error']}). No partial figure is "
+                "reported."
+            )
+        elif current.get("liquidity_usd") is None:
+            specifics.append(
+                "- Current liquidity for the measured pool has no "
+                "USD total: "
+                f"{current.get('unpriced_reason') or 'a price was not available'}"
+                ". The vault balances are reported in native units "
+                "in §4."
+            )
     if any(
         not s.volume_complete and s.trade_count is not None
         for s in market_summaries
@@ -2499,6 +2683,23 @@ def build_report(
             "no holder-count source is wired into this check; the "
             "largest-accounts read lists the largest accounts, "
             "not how many holders exist."
+        )
+    # Route 2 narrow: a missing, failed or unpriced current
+    # read is a gap with a named next step, like the other gaps.
+    if any(
+        o.error is None
+        and (
+            o.current_liquidity is None
+            or o.current_liquidity.get("error")
+            or o.current_liquidity.get("liquidity_usd") is None
+        )
+        for o in observations
+    ):
+        next_steps.append(
+            "- Read the measured pool's current vault balances to "
+            "establish its current liquidity. Blocker: the "
+            "current-liquidity read did not run, failed, or could "
+            "not be priced in this check (see §4/§7)."
         )
     # Route 4 fix (verifier note): the old `elif largest is not
     # None:` was always true here, so the identity step below it

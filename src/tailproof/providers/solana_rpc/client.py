@@ -39,6 +39,7 @@ import struct
 import time
 import urllib.error
 import urllib.request
+from decimal import Decimal
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -398,6 +399,71 @@ class SolanaRpcClient:
             if isinstance(context, dict) else None
         )
         return {"slot": slot, "accounts": accounts}
+
+    def get_token_account_balance(self, address: str) -> dict | None:
+        """``getTokenAccountBalance`` for one token account (Route 2).
+
+        Returns ``{"slot": int | None, "amount": int, "decimals":
+        int, "ui_amount": str}`` where ``amount`` is the raw
+        balance in base units and ``decimals`` is read from the
+        account itself — decimals are never hardcoded. ``ui_amount``
+        is the exact decimal string derived from those two values
+        (``amount / 10**decimals``), not the RPC's float
+        ``uiAmount``, so no precision is lost to float rounding.
+        Returns None when the RPC returns a null result. Transport
+        failures retry through :meth:`call`; RPC errors and
+        unparseable values propagate, and the caller records the
+        failure (current liquidity UNKNOWN, never a partial or
+        invented figure).
+        """
+        result = self.call("getTokenAccountBalance", [
+            address, {"commitment": "confirmed"},
+        ])
+        if result is None:
+            return None
+        if not isinstance(result, dict):
+            raise SolanaRpcError(
+                "getTokenAccountBalance returned a non-object result"
+            )
+        value = result.get("value")
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise SolanaRpcError(
+                "getTokenAccountBalance returned a non-object value"
+            )
+        try:
+            amount = int(value["amount"])
+            decimals = int(value["decimals"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SolanaRpcError(
+                "getTokenAccountBalance returned an unparseable "
+                f"value for {address}"
+            ) from exc
+        if amount < 0 or decimals < 0:
+            raise SolanaRpcError(
+                "getTokenAccountBalance returned a negative "
+                f"amount/decimals for {address}"
+            )
+        context = result.get("context")
+        slot = (
+            context.get("slot")
+            if isinstance(context, dict) else None
+        )
+        # Exact decimal string from raw + decimals, with trailing
+        # zeros stripped (``500.000000000`` reads as ``500``) —
+        # never the RPC's float ``uiAmount``.
+        ui_amount = Decimal(amount).scaleb(-decimals)
+        ui_text = (
+            format(ui_amount.normalize(), "f")
+            if ui_amount != 0 else "0"
+        )
+        return {
+            "slot": slot,
+            "amount": amount,
+            "decimals": decimals,
+            "ui_amount": ui_text,
+        }
 
     def get_mint_info(self, address: str) -> dict | None:
         """SPL Token / Token-2022 mint facts for an address, or None.

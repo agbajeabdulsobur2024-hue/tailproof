@@ -33,6 +33,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from .experiments.eligibility import save_boundary_trade
@@ -48,6 +49,7 @@ from .liquidity.classifications import attach_classification
 from .liquidity.route_c import (
     PUMPSWAP_PROGRAM_ID,
     RAYDIUM_AMM_V4_PROGRAM_ID,
+    WSOL_MINT,
     measure_boundary_liquidity,
 )
 from .liquidity.walk import walk_pool_vaults
@@ -190,6 +192,128 @@ def _collect_largest_accounts(rpc, mint: str) -> dict | None:
     if result is None:
         return {"error": "Largest token accounts were not returned"}
     return dict(result)
+
+
+def _parse_price(value) -> Decimal | None:
+    """A current price as a Decimal, or None when it is missing
+    or unparseable — a bad price is missing data, never a zero
+    and never a crash."""
+    if value is None:
+        return None
+    try:
+        price = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+    if price <= 0:
+        return None
+    return price
+
+
+def _collect_current_liquidity(
+    rpc, *, pool: str, sol_vault, token_vault,
+    token_price_usd, sol_price_usd, token_symbol: str | None = None,
+) -> dict | None:
+    """Current liquidity for the already-measured pool (Route 2
+    narrow): the two vault balances now, priced in USD.
+
+    Route C already identified the pool's two vault addresses
+    (verified against the boundary transaction's
+    ``postTokenBalances``); this reads their CURRENT balances
+    with ``getTokenAccountBalance`` (2 RPC calls, zero
+    CoinGecko cost) and prices them with the pool's CURRENT
+    prices from the market summary — the token price for the
+    token vault, the quote price for the SOL vault, and only
+    when the SOL vault's mint is WSOL (the D-19 SOL-quote
+    scope). Decimals come from the vault accounts themselves,
+    never hardcoded. Never raises: an RPC failure is returned
+    as ``{"error": <plain-language reason>}``, a client without
+    the lookup returns None, and a failed or half-finished read
+    reports no figure at all — never a one-sided balance as a
+    total. When a side cannot be priced from existing data the
+    balances are still reported in native units and the USD
+    total is None with the reason stated, never invented.
+    """
+    get_balance = getattr(rpc, "get_token_account_balance", None)
+    if not callable(get_balance):
+        return None
+    observed_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        sol = get_balance(sol_vault.address)
+        token = get_balance(token_vault.address)
+        if sol is None or token is None:
+            missing = (
+                "vaults" if sol is None and token is None
+                else "SOL vault" if sol is None else "token vault"
+            )
+            logger.warning(
+                "Current vault-balance lookup returned no balance "
+                "for pool %s (%s)", pool, missing,
+            )
+            return {
+                "error": (
+                    "Current vault-balance lookup did not return "
+                    f"a balance for the {missing}"
+                )
+            }
+        sol_ui = Decimal(sol["ui_amount"])
+        token_ui = Decimal(token["ui_amount"])
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "Current vault-balance lookup failed for pool %s: %s",
+            pool, exc,
+        )
+        return {"error": "Current vault-balance lookup failed"}
+    token_price = _parse_price(token_price_usd)
+    # The quote price prices the quote token. It is the SOL price
+    # only when the SOL vault actually holds WSOL; any other mint
+    # leaves the SOL side unpriced rather than mispriced.
+    sol_price = (
+        _parse_price(sol_price_usd)
+        if sol_vault.mint == WSOL_MINT else None
+    )
+    unpriced: list[str] = []
+    if token_price is None:
+        unpriced.append("token price was not available")
+    if sol_price is None:
+        unpriced.append(
+            "SOL price was not available"
+            if sol_vault.mint == WSOL_MINT
+            else "the SOL vault does not hold WSOL, so the pool's "
+            "quote price does not price it"
+        )
+    sol_usd = sol_ui * sol_price if sol_price is not None else None
+    token_usd = token_ui * token_price if token_price is not None else None
+    total = (
+        sol_usd + token_usd
+        if sol_usd is not None and token_usd is not None
+        else None
+    )
+    return {
+        "pool": pool,
+        "classification": "OBSERVED",
+        "sol_vault": sol_vault.address,
+        "token_vault": token_vault.address,
+        "sol_amount": sol["amount"],
+        "sol_decimals": sol["decimals"],
+        "sol_ui_amount": sol["ui_amount"],
+        "token_amount": token["amount"],
+        "token_decimals": token["decimals"],
+        "token_ui_amount": token["ui_amount"],
+        "token_symbol": token_symbol,
+        "sol_price_usd": str(sol_price) if sol_price is not None else None,
+        "token_price_usd": (
+            str(token_price) if token_price is not None else None
+        ),
+        "sol_usd": str(sol_usd) if sol_usd is not None else None,
+        "token_usd": str(token_usd) if token_usd is not None else None,
+        "liquidity_usd": str(total) if total is not None else None,
+        "unpriced_reason": (
+            "; ".join(unpriced) if unpriced else None
+        ),
+        "sol_slot": sol.get("slot"),
+        "token_slot": token.get("slot"),
+        "observed_at_utc": observed_at,
+    }
 
 
 def _store_identity_artifact(
@@ -908,6 +1032,19 @@ def check_mint(
                 *(f"evidence {e['filename']} sha256 {e['sha256']}"
                   for e in evidence_entries),
             ],
+            # Route 2 narrow: the CURRENT vault balances for this
+            # same pool, read now and priced with the pool's
+            # current prices. Runs only on a successful
+            # measurement — a failed measurement identifies no
+            # vaults, so there is nothing to read.
+            current_liquidity=_collect_current_liquidity(
+                rpc, pool=selected.address,
+                sol_vault=result.sol_vault,
+                token_vault=result.token_vault,
+                token_price_usd=market.current_price_usd,
+                sol_price_usd=market.current_quote_price_usd,
+                token_symbol=resolution.symbol,
+            ),
         ))
         _say(f"classification: {classified.get('classification')} "
              f"(rules {classified.get('classification_version')})")

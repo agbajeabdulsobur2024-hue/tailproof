@@ -288,6 +288,14 @@ class MarketSummary:
     current_price_usd: str | None = None
     current_fdv_usd: str | None = None
     current_reserve_in_usd: str | None = None
+    # Route 2: the CURRENT price of the pool's quote token (SOL
+    # for the SOL-quote pools in the D-19 scope), from the same
+    # already-fetched get_pool response as current_price_usd —
+    # zero new CoinGecko calls. It prices the SOL vault in the
+    # current-liquidity figure; None when the response carries
+    # no quote price (then the USD total is UNKNOWN, never
+    # invented).
+    current_quote_price_usd: str | None = None
     current_as_of: str | None = None  # "CURRENT" label: pool state now, not history
     ohlcv_status: str = OHLCV_NOT_AVAILABLE
     # Hourly OHLCV series (Raydium only). ``ohlcv_candles`` is a list
@@ -319,6 +327,7 @@ class MarketSummary:
             "current_price_usd": self.current_price_usd,
             "current_fdv_usd": self.current_fdv_usd,
             "current_reserve_in_usd": self.current_reserve_in_usd,
+            "current_quote_price_usd": self.current_quote_price_usd,
             "current_as_of": self.current_as_of,
             "ohlcv_status": self.ohlcv_status,
             "ohlcv_candles": self.ohlcv_candles,
@@ -684,5 +693,13 @@ def _attach_current_state(
     summary.current_fdv_usd = str(fdv) if fdv is not None else None
     reserve = attrs.get("reserve_in_usd")
     summary.current_reserve_in_usd = str(reserve) if reserve is not None else None
+    # Route 2: the quote token's current price, from this same
+    # response — it is the SOL price for SOL-quote pools and
+    # prices the SOL vault. Never the reserve figure (unreliable
+    # on long-tail pools) and never a second call.
+    quote_price = attrs.get("quote_token_price_usd")
+    summary.current_quote_price_usd = (
+        str(quote_price) if quote_price is not None else None
+    )
     summary.current_as_of = "CURRENT (pool state at check time, not history)"
     return summary
