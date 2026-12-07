@@ -19,9 +19,10 @@ deployed, the AI-layer Stage 2 + autonomous-agent gaps are merged
 (`316ed92`), and the D-A4 mint-less-follow-up fix (`9653283`), the D-A6
 "What about X" guard (`a59559d`), the Groq 413 prompt-budget fix
 (`22c1b44`) and the live-test-subset-isolation cleanup merge (`8554a5b`)
-are all on `main`. The proper frontend rework lives on branch
-`feat/proper-frontend` (`979eafa`) — unmerged, undeployed, unpushed —
-so the deployed app still serves the OLD frontend.
+are all on `main`. The proper frontend rework is merged (`600d688`,
+6 Dec 2026) and deployed, and the Precision spec rework is merged
+(`d0cde4a`) and deployed — the deployed app serves the current
+frontend.
 No safety score, no trading, no signal. Signal A is UNVALIDATED; the
 experiment verdict is INCONCLUSIVE — see `docs/RESEARCH_STATUS.md`.
 
@@ -208,9 +209,9 @@ is set on both the Worker and API services (6 Dec ~02:11 WAT). Full detail:
   passes on re-run. Frontend: `tsc` / `eslint` / `next build` clean on the
   proper-frontend branch (verified in the integration closure, 6 Dec 2026,
   14/14 pages, all 14 routes 200 via dev server); no frontend test suite.
-  The deployed app serves `main` `8554a5b` with the OLD frontend — the
-  proper frontend (`feat/proper-frontend`, `979eafa`) is unmerged,
-  undeployed and unpushed.
+  The proper frontend is merged (`600d688`) and deployed, and the
+  Precision spec rework is merged (`d0cde4a`) and deployed — the
+  deployed app serves the current frontend.
 - **Live verification (6 Dec 2026, acceptance run 3, deployed SHA
   `9653283`):** a fresh end-to-end investigation ran on the deployed
   app — ABR, boundary liquidity **$3,802,282.52 EXACT**, completed in
@@ -227,11 +228,9 @@ is set on both the Worker and API services (6 Dec ~02:11 WAT). Full detail:
   breaker verified live; Groq-through-app verified live; restart
   persistence verified (all records survive an API restart).
 - **Not yet verified:** live persistence failure-injection (code-verified
-  only); a real investigation through the proper frontend build
-  (never run — needs a fresh founder authorisation, ~16 CoinGecko
-  calls, once the frontend is merged and deployed); the D-A6 live
-  re-proof ("What about BONK" guard — zero CoinGecko calls, dispatch
-  only); a replan/continuation for a closable gap (never demonstrated);
+  only); the D-A6 live re-proof ("What about BONK" guard — zero CoinGecko
+  calls, dispatch only); a replan/continuation for a closable gap (never
+  demonstrated);
   LLMPlanner producing a valid plan live (wired to Groq in production,
   never observed). The CoinGecko identity-artifact gap is CLOSED: WS3 (merged
   5 Dec 2026, `596040c`) stores the CoinGecko token→pools response as an
@@ -242,14 +241,13 @@ is set on both the Worker and API services (6 Dec ~02:11 WAT). Full detail:
   `tool_calls: []` while citing tool facts), M-01 ("Explain the
   differences" answers from slot A only — needs a founder product
   decision), M-10 residual (backend creates a session on a bare
-  availability probe). The monitor worker is **NOT deployed** anywhere
-  (live `/health` 6 Dec ~15:00 WAT: `worker.status: "unknown"`,
-  `tick_count: 0`); the Telegram worker IS deployed as a separate
-  Railway service, but live `/investigate` has never run and the
-  `/link` round-trip has never run (see "Telegram" below). **Update
-  7 Dec 2026:** the monitor worker is deployed and running (live
-  `/health`: `worker.status: healthy`); live `/investigate` ran 6 Dec
-  22:47 WAT; the `/link` round-trip has still never run.
+  availability probe). The monitor worker is deployed and running
+  (live `/health` 7 Dec ~10:07 WAT: `worker.status: healthy`,
+  `tick_count: 859` — on 6 Dec ~15:00 WAT it was not yet deployed:
+  `worker.status: "unknown"`, `tick_count: 0`); the Telegram worker
+  IS deployed as a separate Railway service; live `/investigate`
+  ran 6 Dec 22:47 WAT; the `/link` round-trip has still never run
+  (see "Telegram" below).
 
 ## What was built from 1 Dec onwards
 
