@@ -138,7 +138,7 @@ export default function Home() {
             This screen replays the seeded JOB record from 2026-12-03
             (investigation{" "}
             <span className="font-mono text-xs">aa440eb7…af3f9</span>,
-            generated 2026-12-03T08:29:11Z). Nothing here is current
+            generated 2026-12-03T11:06:37Z). Nothing here is current
             market activity.
           </p>
         </div>
