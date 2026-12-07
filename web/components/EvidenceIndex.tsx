@@ -440,6 +440,12 @@ export function EvidenceIndex({
             unreliable).
           </li>
         </ul>
+        {/* Beginner readability (glossary render coverage):
+            "Reserve" needs its plain line beside the row that
+            mentions it. */}
+        <p className="mt-2 text-xs leading-relaxed text-fg-muted">
+          Reserve: {plainLine("Reserve")}
+        </p>
       </div>
 
       <div className="border-t border-line pt-4">

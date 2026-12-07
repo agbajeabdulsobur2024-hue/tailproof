@@ -183,6 +183,32 @@ describe("glossary", () => {
     );
     assert.equal(plainLine("No such term"), null);
   });
+
+  it("plainLine resolves every term wired to a render site (glossary render coverage)", () => {
+    // A typo in a term string makes plainLine return null and the
+    // line silently renders nothing. These 11 are the material
+    // terms the final verifier found visible on the page with no
+    // plain line beside them; each now has a render site.
+    for (const term of [
+      "Mint",
+      "Pool",
+      "Vaults",
+      "LP event",
+      "EXACT",
+      "Lower bound",
+      "Reserve",
+      "On-chain evidence",
+      "Side gap",
+      "Snapshot time",
+      "SOL-quote",
+    ]) {
+      const line = plainLine(term);
+      assert.ok(
+        typeof line === "string" && line.length > 0,
+        `${term}: plainLine must resolve to a plain line`,
+      );
+    }
+  });
 });
 
 describe("report derivation", () => {
