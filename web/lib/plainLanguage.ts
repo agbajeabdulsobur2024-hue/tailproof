@@ -601,6 +601,119 @@ export function firstQuestionChip(
   return questions.length > 0 ? questions[0].chip : null;
 }
 
+/* ------------------------------------------------------------------ */
+/* Proactive assistant intro (plan §5) — the top 3 things about      */
+/* THIS token, in plain English, derived from the actual report      */
+/* data before the user asks anything. Deterministic and frontend-   */
+/* only: it never calls /api/assistant or the LLM, costs zero       */
+/* CoinGecko calls and zero LLM calls, and renders identically      */
+/* whether Groq is live or the assistant is in deterministic        */
+/* fallback. It is rendered as a labelled view, NOT stored as a     */
+/* server turn — it re-derives identically on reload and never      */
+/* pollutes the durable transcript. Every number is slotted from    */
+/* the report; a line that cannot be sourced renders its no-data    */
+/* template, never an invented figure.                               */
+/* ------------------------------------------------------------------ */
+
+export interface Intro {
+  /** "Summary of this investigation — DogWifJob (JOB)" */
+  heading: string;
+  /** Exactly three lines, in order: what was measured; what
+   *  trading was measured; what is unknown. */
+  lines: [string, string, string];
+}
+
+function joinUnknownClauses(clauses: string[]): string {
+  if (clauses.length === 1) return clauses[0];
+  if (clauses.length === 2) return `${clauses[0]} or ${clauses[1]}`;
+  return `${clauses.slice(0, -1).join(", ")}, or ${clauses[clauses.length - 1]}`;
+}
+
+/** The proactive intro for a completed investigation (plan §5).
+ *  Null when there is no report — the panel then keeps its
+ *  current empty state (running/failed investigations). */
+export function deriveIntro(report: CheckReport | null): Intro | null {
+  if (!report) return null;
+  const name = tokenLabel(report);
+  const symbol = report.identity.symbol ?? report.identity.name ?? null;
+  const heading =
+    symbol && symbol !== name
+      ? `Summary of this investigation — ${name} (${symbol})`
+      : `Summary of this investigation — ${name}`;
+
+  const pools = report.identity.pools ?? [];
+  const pair = measuredPair(report);
+  const count = measuredCount(report);
+  const market = marketForMeasuredPool(report);
+  const places =
+    pools.length === 1 ? "1 place" : `${pools.length} places`;
+
+  // Line 1 — what it is and what was measured.
+  let line1: string;
+  if (!pair) {
+    line1 =
+      pools.length === 0
+        ? `This is ${name}. We found no places it trades, so there is no liquidity figure in this report.`
+        : `This is ${name}. We found ${places} it trades, but we could not measure any of them — there is no liquidity figure in this report.`;
+  } else {
+    const venue = venueDisplayName(pair.pool.program);
+    const figure = formatMoney(pair.observation.boundary_liquidity_usd);
+    const check =
+      pair.observation.classification === "EXACT"
+        ? "That figure passed every check."
+        : `That figure carries the ${pair.observation.classification} label — see §B for what that means.`;
+    // The plan's template names one figure; with several measured
+    // pools the figure shown is one of them (the first usable
+    // measurement — the same one the KPI card shows), so the
+    // plural form says so rather than attributing one figure to
+    // every measured pool.
+    line1 =
+      count === 1
+        ? `This is ${name}. We found ${places} it trades, but we could only measure one pool — a ${venue} pool that held ${figure} when we measured it, 24 hours after it was created. ${check}`
+        : `This is ${name}. We found ${places} it trades, but we could only measure ${count} pools — one of them, a ${venue} pool, held ${figure} when we measured it, 24 hours after it was created. ${check}`;
+  }
+
+  // Line 2 — what trading was measured.
+  let line2: string;
+  const prefix = pair
+    ? "In that pool's first 24 hours, "
+    : "In the first 24 hours, ";
+  if (!market || market.volume_usd === null) {
+    line2 =
+      "No trading was measured for this token in its first 24 hours — that is unknown, not zero.";
+  } else if (market.trade_count === null) {
+    line2 = market.volume_complete
+      ? `${prefix}${formatMoney(market.volume_usd)} changed hands, and the count is complete.`
+      : `${prefix}at least ${formatMoney(market.volume_usd)} changed hands — but our count stopped at a page limit, so the real total is higher. We don't know by how much.`;
+  } else {
+    const trades = market.trade_count.toLocaleString("en-US");
+    line2 = market.volume_complete
+      ? `${prefix}${formatMoney(market.volume_usd)} changed hands across ${trades} trades, and the count is complete.`
+      : `${prefix}at least ${formatMoney(market.volume_usd)} changed hands across ${trades} trades — but our count stopped at a page limit, so the real total is higher. We don't know by how much.`;
+  }
+
+  // Line 3 — what is unknown. Line 3 lists exactly the areas the
+  // report marks UNKNOWN: holders (never populated today),
+  // originality (UNKNOWN on every current report), and the pools
+  // that were found but not measured. If a future engine populates
+  // an area, its clause drops out.
+  const unknownClauses: string[] = ["who holds this token"];
+  unknownClauses.push(
+    symbol
+      ? `whether this is the original ${symbol} or a copy`
+      : "whether this is the original token or a copy",
+  );
+  const unmeasured = pools.length - count;
+  if (unmeasured > 0) {
+    unknownClauses.push(
+      `what happened in the ${unmeasured} pool${unmeasured === 1 ? "" : "s"} we couldn't measure`,
+    );
+  }
+  const line3 = `We don't know ${joinUnknownClauses(unknownClauses)}. Nothing here says whether the token is safe or risky.`;
+
+  return { heading, lines: [line1, line2, line3] };
+}
+
 /** Word count helper, used by the tests (plan §9.2: every plain
  *  line is ≤ 25 words). */
 export function wordCount(text: string): number {
