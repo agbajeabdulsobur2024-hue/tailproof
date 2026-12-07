@@ -366,12 +366,17 @@ as shipped anywhere above.
   `public_api_enabled: true`, `keys_configured: 1`, `oidc_configured:
   true`); the tasks/subscriptions lifecycle is proven live
   (external-key PAPI tests PASS, 7 Dec). MCP is not exposed.
-- **Open backend items (implementable now, no founder decision):**
-  D-INT-3 (fallback generic dump for out-of-scope questions), D-INT-4
+- **Backend items formerly listed as open — RESOLVED (implemented and
+  deployed, master-closure merge `5ca9541`, 6 Dec 2026):** D-INT-3
+  (fallback generic dump for out-of-scope questions), D-INT-4
   (`tool_calls: []` recording gap), D-V-1/D-V-2, D-WS5V-1/D-WS5V-2,
-  M-10 residual (session created on a bare probe), the step-B
-  mistargeted call, and populating `solana_mint` / `solana_pools` in
-  the report record. **Open, needs a founder decision:** M-01
+  the step-B mistargeted call, and populating `solana_mint` in the
+  report record. M-10 residual (session created on a bare probe):
+  backend in `5ca9541`; the frontend one-liner merged separately as
+  `921d1c8` (6 Dec 2026). `solana_pools` stays `[]` BY DESIGN — the
+  founder confirmed 6 Dec 2026 that the empty list is the honest
+  current state (a coverage gap, not a defect); no discovery run was
+  scoped. **Open, needs a founder decision:** M-01
   ("Explain the differences" — backend seam or stop claiming two-report
   answers), D-INT-2 (async/polling architecture for slow assistant
   turns — design + build). **Open, needs a founder action:**
