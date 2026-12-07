@@ -261,8 +261,11 @@ def _stub_engine_with_real_client(monkeypatch, tmp_path, ping_calls=2):
 
     def _fake_check_mint(
         mint, *, coingecko, rpc, store, pool, progress,
-        market_checkpoint_dir=None,
+        market_checkpoint_dir=None, geckoterminal=None,
     ):
+        # Route 3: the engine passes a real GeckoTerminal client on
+        # the non-blocked path (zero CoinGecko cost cross-check).
+        assert geckoterminal is not None
         for _ in range(ping_calls):
             coingecko.ping()
         return SimpleNamespace(

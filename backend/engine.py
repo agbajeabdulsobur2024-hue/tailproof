@@ -42,6 +42,7 @@ from pathlib import Path
 from tailproof.config.client import load_config
 from tailproof.experiments.evidence import EvidenceStore
 from tailproof.providers.coingecko.client import build_client
+from tailproof.providers.geckoterminal.client import GeckoTerminalClient
 from tailproof.providers.solana_rpc.client import SolanaRpcClient
 from tailproof.service import check_mint
 
@@ -557,6 +558,11 @@ def run_investigation(
         request_records = []
     else:
         cg = build_client(accounting_path=config.accounting_path)
+        # Route 3: the GeckoTerminal pool-list cross-check — a
+        # keyless client against a separate free endpoint, zero
+        # CoinGecko cost. Built only on the non-blocked path: in
+        # degraded mode there is no CoinGecko list to cross-check.
+        gt = GeckoTerminalClient()
         # Per-request accounting (WS7 GAP 52): attribute this run's
         # CoinGecko requests to the investigation.
         inv_id = investigation_id or current_investigation_id()
@@ -569,6 +575,7 @@ def run_investigation(
             mint, coingecko=cg, rpc=rpc, store=store, pool=pool,
             market_checkpoint_dir=config.evidence_dir.parent / "checkpoints",
             progress=_progress,
+            geckoterminal=gt,
         )
         calls_this_run = cg.usage_summary()["total_calls"] - before
         request_records = _client_request_records(

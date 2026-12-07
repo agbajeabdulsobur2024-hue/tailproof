@@ -1080,6 +1080,75 @@ def _verdict(
     )
 
 
+# Route 3 — the one honest sentence about the GeckoTerminal
+# cross-check, shared by §2, §5 and §7 so the three sections
+# cannot disagree: it is a second source for the CoinGecko list,
+# not a more complete discovery, and it cannot surface inactive
+# pools.
+_GECKOTERMINAL_CROSS_CHECK_NOTE = (
+    "a second source / cross-check of the CoinGecko pool list, "
+    "not a more complete discovery — both read the same "
+    "underlying data, and GeckoTerminal lists never surface "
+    "inactive pools. It does not close the identified-only "
+    "measurement gap (D-19 scope, not discovery)."
+)
+
+
+def _geckoterminal_summary_lines(gt_result: dict | None) -> list[str]:
+    """Plain-language lines for the GeckoTerminal cross-check.
+
+    Empty when no cross-check ran. An ``ok`` result reports the
+    comparison counts; a ``failed`` / ``empty_after_retries``
+    result reports the attempt outcome as inconclusive — never
+    as an empty pool list. Every line carries the note that the
+    check is a cross-check, not a more complete discovery.
+    """
+    if not isinstance(gt_result, dict):
+        return []
+    status = gt_result.get("status")
+    observed = gt_result.get("observed_at_utc") or "UNKNOWN"
+    if status == "ok":
+        comparison = gt_result.get("comparison") or {}
+        lines = [
+            "Pool list cross-check (GeckoTerminal, free keyless "
+            f"endpoint, observed {observed}): "
+            f"{gt_result.get('pool_count', 0)} pool(s) listed; "
+            f"{comparison.get('in_both_count', 0)} also in the "
+            "CoinGecko list; "
+            f"{comparison.get('only_in_coingecko_count', 0)} only in "
+            "CoinGecko; "
+            f"{comparison.get('only_in_geckoterminal_count', 0)} only "
+            "in GeckoTerminal. This is "
+            + _GECKOTERMINAL_CROSS_CHECK_NOTE,
+        ]
+        only_gt = comparison.get("only_in_geckoterminal") or []
+        if only_gt:
+            lines.append(
+                "Pools listed by GeckoTerminal but not by CoinGecko "
+                "in this check (listed for completeness; the "
+                "CoinGecko list above is unchanged): "
+                + ", ".join(f"`{address}`" for address in only_gt)
+                + "."
+            )
+        if gt_result.get("truncated"):
+            lines.append(
+                "The GeckoTerminal list was truncated at the page "
+                "cap; the cross-check covers only the first "
+                f"{gt_result.get('pool_count', 0)} pool(s)."
+            )
+        return lines
+    reason = gt_result.get("error") or (
+        "the GeckoTerminal lookup did not complete"
+    )
+    return [
+        "Pool list cross-check (GeckoTerminal, free keyless "
+        f"endpoint, observed {observed}): INCONCLUSIVE — {reason} "
+        "The CoinGecko list above stands on its own; no pool was "
+        "added or removed on the basis of this check. This check is "
+        + _GECKOTERMINAL_CROSS_CHECK_NOTE,
+    ]
+
+
 def build_report(
     *,
     resolution: TokenResolution,
@@ -1094,6 +1163,7 @@ def build_report(
     solana_pool_facts: list[dict] | None = None,
     degraded_mode: bool = False,
     coingecko_coverage: dict | None = None,
+    geckoterminal_pools: dict | None = None,
 ) -> CheckReport:
     """Render the Markdown + JSON report for one mint check.
 
@@ -1135,10 +1205,51 @@ def build_report(
     never presents CoinGecko data, never presents current vault
     balances as a liquidity measurement, and its verdict stays
     INSUFFICIENT EVIDENCE.
+
+    ``geckoterminal_pools`` (Route 3) carries the GeckoTerminal
+    pool-list cross-check result dict from
+    ``tailproof.providers.geckoterminal.client`` (``source`` /
+    ``status`` / ``pools`` / ``comparison`` / attempt outcome),
+    or None when no cross-check ran. On the normal path its
+    ``pools`` entries populate the report record's
+    ``solana_pools`` field, each labelled
+    ``source: "geckoterminal"`` — they are a second source for
+    the CoinGecko pool list, not a more complete discovery, and
+    they carry no vault addresses, so they are never rendered as
+    vault observations. A failed or inconclusive fetch
+    (``status`` ``failed`` / ``empty_after_retries``) leaves
+    ``solana_pools`` empty and is recorded as such; an empty
+    GeckoTerminal response is never presented as proof no pools
+    exist. The full result dict is also stored verbatim as
+    ``geckoterminal_pools`` in the report data.
     """
     errors = list(errors or [])
     identity_evidence_refs = list(identity_evidence_refs or [])
     solana_pool_facts = list(solana_pool_facts or [])
+    # Route 3: the GeckoTerminal cross-check list populates
+    # `solana_pools` on the normal path. The entries are a second
+    # source for the CoinGecko list — each carries source
+    # "geckoterminal" and no vault fields — so every renderer
+    # below partitions on `source` and never renders them as
+    # vault observations. A failed / inconclusive fetch
+    # contributes no entries: `solana_pools` stays empty and the
+    # attempt outcome is recorded in `geckoterminal_pools`.
+    gt_result = geckoterminal_pools if isinstance(
+        geckoterminal_pools, dict
+    ) else None
+    gt_pools: list[dict] = []
+    if gt_result is not None and gt_result.get("status") == "ok":
+        gt_pools = [
+            dict(p) for p in (gt_result.get("pools") or [])
+            if isinstance(p, dict) and p.get("address")
+        ]
+        for pool in gt_pools:
+            pool.setdefault("source", "geckoterminal")
+        solana_pool_facts = solana_pool_facts + gt_pools
+    rpc_pool_facts = [
+        p for p in solana_pool_facts
+        if p.get("source") != "geckoterminal"
+    ]
     generated_at = generated_at or datetime.now(timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
@@ -1572,6 +1683,9 @@ def build_report(
                 f"program/launchpad: {pool.program} — "
                 f"created: {pool.pool_created_at or 'UNKNOWN'} — {status}"
             )
+        # Route 3: the GeckoTerminal cross-check of this list.
+        for gt_line in _geckoterminal_summary_lines(gt_result):
+            lines.append(f"- {gt_line}")
     lines.append("")
 
     # 3. Market activity
@@ -1918,12 +2032,12 @@ def build_report(
                     f"accounts hold {total_share:.2f}% of supply."
                 )
             lines.append(f"- {LARGEST_ACCOUNTS_CAVEAT}")
-    if solana_pool_facts:
+    if rpc_pool_facts:
         lines.append(
             "- Pools discovered on-chain (Solana RPC "
             "`getProgramAccounts`, Raydium AMM V4 + PumpSwap):"
         )
-        for pool_fact in solana_pool_facts:
+        for pool_fact in rpc_pool_facts:
             address = pool_fact.get("address") or "UNKNOWN"
             dex = pool_fact.get("dex") or "unknown dex"
             if pool_fact.get("vault_balances_verified"):
@@ -1963,12 +2077,20 @@ def build_report(
                     f"- Pool `{address}` ({dex}): vault balances "
                     "not read (bounded reads in this check)."
                 )
+    # Route 3: the GeckoTerminal cross-check list. These entries
+    # carry no vault addresses and are never rendered as vault
+    # observations — the summary below is the whole §5 rendering
+    # for them; the full list is in the JSON record's
+    # `solana_pools` / `geckoterminal_pools`.
+    if gt_result is not None:
+        for gt_line in _geckoterminal_summary_lines(gt_result):
+            lines.append(f"- {gt_line}")
     if (
         not any(o.boundary_tx_hash for o in observations)
         and not walk_files
         and solana_mint is None
         and largest is None
-        and not solana_pool_facts
+        and not rpc_pool_facts
     ):
         lines.append("No on-chain transaction evidence was produced.")
     lines.append("")
@@ -2514,6 +2636,28 @@ def build_report(
             "token accounts, not how many holders exist. No "
             "holder-count source is wired into this check."
         )
+    # Route 3: the GeckoTerminal cross-check is a limitation of
+    # its own when it ran — it cannot surface inactive pools and
+    # does not close the identified-only measurement gap — and an
+    # inconclusive outcome when it failed. When no cross-check
+    # ran (gt_result None) there is nothing to record here.
+    if gt_result is not None:
+        if gt_result.get("status") == "ok":
+            specifics.append(
+                "- Pool-list cross-check: the GeckoTerminal list is "
+                "a second source for the CoinGecko pool list, not a "
+                "more complete discovery — it cannot surface "
+                "inactive pools, and it does not close the "
+                "identified-only measurement gap (D-19 scope, not "
+                "discovery)."
+            )
+        else:
+            specifics.append(
+                "- Pool-list cross-check is INCONCLUSIVE: "
+                f"{gt_result.get('error') or 'the GeckoTerminal lookup did not complete'} "
+                "The CoinGecko list stands on its own; no pool was "
+                "added or removed on the basis of this check."
+            )
     # Route 2 narrow: the current-liquidity read is a gap of its
     # own when it did not run, failed, or could not be priced.
     for obs in observations:
@@ -2772,7 +2916,7 @@ def build_report(
     has_solana_evidence = (
         bool(observations)
         or bool(evidence_entries)
-        or bool(solana_pool_facts)
+        or bool(rpc_pool_facts)
         or bool(solana_mint and not solana_mint.get("error"))
         or bool(largest and not largest.get("error"))
     )
@@ -2791,6 +2935,14 @@ def build_report(
     if has_solana_evidence:
         lines.append(
             "On-chain evidence: independent Solana RPC observations."
+        )
+    if gt_result is not None:
+        # Route 3: the GeckoTerminal list is a second API source,
+        # not Solana RPC evidence — it gets its own attribution
+        # line and never counts toward has_solana_evidence above.
+        lines.append(
+            "Pool list cross-check: GeckoTerminal (free endpoint, "
+            "second source for the CoinGecko pool list)."
         )
     lines.append("")
 
@@ -2822,6 +2974,7 @@ def build_report(
         "degraded_mode": degraded_mode,
         "coingecko_coverage": coingecko_coverage,
         "solana_pools": solana_pool_facts,
+        "geckoterminal_pools": gt_result,
         "sections": [
             "1. Token identity",
             "2. Pool overview",

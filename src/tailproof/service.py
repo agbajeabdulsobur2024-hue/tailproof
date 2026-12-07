@@ -56,6 +56,7 @@ from .liquidity.walk import walk_pool_vaults
 from .market import MarketSummary, summarize_pool_market
 from .providers.coingecko.client import CoinGeckoClient
 from .providers.coingecko.errors import CoinGeckoError
+from .providers.geckoterminal.client import GeckoTerminalClient
 from .providers.solana_rpc.client import SolanaRpcClient
 from .providers.solana_rpc.pools import (
     MAX_VAULT_BALANCE_POOLS,
@@ -192,6 +193,82 @@ def _collect_largest_accounts(rpc, mint: str) -> dict | None:
     if result is None:
         return {"error": "Largest token accounts were not returned"}
     return dict(result)
+
+
+def _collect_geckoterminal_pools(
+    geckoterminal, mint: str, coingecko_addresses: set[str] | None = None,
+) -> dict | None:
+    """Pool-list cross-check via free keyless GeckoTerminal (Route 3).
+
+    Runs after identity resolution, alongside the on-chain mint
+    facts: 1-2 calls to a separate free endpoint, zero CoinGecko
+    cost. The result is a SECOND SOURCE for the CoinGecko pool
+    list, not a more complete discovery — both read the same
+    underlying data, and GeckoTerminal lists never surface
+    inactive pools. It does not close the identified-only
+    measurement gap (D-19 scope, not discovery).
+
+    Never raises: a client without the lookup returns None (no
+    cross-check ran); a client-level failure is returned as a
+    ``status="failed"`` result dict so the report can record the
+    attempt honestly. Missing data is never an empty pool list
+    presented as a complete discovery — see the client's
+    ``empty_after_retries`` status.
+    """
+    get_token_pools = getattr(geckoterminal, "get_token_pools", None)
+    if not callable(get_token_pools):
+        return None
+    try:
+        result = get_token_pools(
+            mint, coingecko_addresses=coingecko_addresses,
+        )
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "GeckoTerminal pool lookup failed for mint %s: %s", mint, exc,
+        )
+        return {
+            "source": "geckoterminal",
+            "mint": mint,
+            "status": "failed",
+            "pools": [],
+            "pool_count": 0,
+            "pages_fetched": 0,
+            "attempts": 0,
+            "empty_responses": 0,
+            "retries": 0,
+            "truncated": False,
+            "observed_at_utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "error": "GeckoTerminal pool lookup failed",
+            "comparison": None,
+        }
+    to_dict = getattr(result, "to_dict", None)
+    if callable(to_dict):
+        return dict(to_dict())
+    if isinstance(result, dict):
+        return dict(result)
+    logger.warning(
+        "GeckoTerminal pool lookup returned an unusable result for "
+        "mint %s: %r", mint, type(result),
+    )
+    return {
+        "source": "geckoterminal",
+        "mint": mint,
+        "status": "failed",
+        "pools": [],
+        "pool_count": 0,
+        "pages_fetched": 0,
+        "attempts": 0,
+        "empty_responses": 0,
+        "retries": 0,
+        "truncated": False,
+        "observed_at_utc": datetime.now(timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        ),
+        "error": "GeckoTerminal pool lookup returned an unusable result",
+        "comparison": None,
+    }
 
 
 def _parse_price(value) -> Decimal | None:
@@ -666,6 +743,7 @@ def check_mint(
     progress: object = None,
     market_checkpoint_dir: str | Path | None = None,
     coingecko_block_reason: str | None = None,
+    geckoterminal: GeckoTerminalClient | None = None,
 ) -> CheckOutcome:
     """Run one full mint check through the shared engine.
 
@@ -690,6 +768,19 @@ def check_mint(
     the coverage reason. The same degraded path runs when a
     provided CoinGecko client fails pool discovery (outage,
     rate limit, timeout, auth/plan error).
+
+    ``geckoterminal`` may be None (the default): no GeckoTerminal
+    cross-check runs and the report's ``solana_pools`` stays []
+    on the normal path, as before. When provided (Route 3), the
+    free keyless GeckoTerminal token->pools endpoint is called
+    once per investigation (1-2 calls, zero CoinGecko cost) as a
+    second source / cross-check of the CoinGecko pool list, and
+    the report carries it as ``solana_pools`` with each entry
+    labelled ``source: "geckoterminal"`` plus the full attempt
+    outcome in ``geckoterminal_pools``. It runs on the normal
+    path only: in degraded mode there is no CoinGecko list to
+    cross-check, and ``solana_pools`` there already carries the
+    RPC-discovered pools.
     """
     mint = validate_mint_address(mint)
 
@@ -766,11 +857,17 @@ def check_mint(
     # below. When the RPC has no get_mint_info this returns
     # None (unchanged behaviour); on failure it returns
     # {"error": ...}, the same semantics as the degraded path.
-    # solana_pools stays [] here by design: no Solana pool
-    # discovery runs in the normal path, and the boundary vault
-    # balances Route C records are post-boundary-tx balances,
-    # not current getProgramAccounts discoveries — shaping them
-    # into SolanaPool entries would mislabel them.
+    # solana_pools stays [] on the normal path when no
+    # GeckoTerminal client is provided: no Solana pool discovery
+    # runs, and the boundary vault balances Route C records are
+    # post-boundary-tx balances, not current getProgramAccounts
+    # discoveries — shaping them into SolanaPool entries would
+    # mislabel them. With a GeckoTerminal client (Route 3), the
+    # free keyless token->pools list populates solana_pools as a
+    # second source / cross-check of the CoinGecko list, each
+    # entry labelled source "geckoterminal" — those entries carry
+    # no vault addresses and are never shaped into SolanaPool
+    # entries either (see _collect_geckoterminal_pools).
     solana_mint = _collect_solana_mint_evidence(rpc, mint)
     # Route 1: the top-20 token accounts, one RPC call, zero
     # CoinGecko cost. Collected here — after identity
@@ -779,6 +876,24 @@ def check_mint(
     # The measured pool's vaults are labelled at report time
     # (Route C identifies them later in this run).
     largest_accounts = _collect_largest_accounts(rpc, mint)
+    # Route 3: the GeckoTerminal pool-list cross-check, 1-2 calls
+    # to a separate free endpoint, zero CoinGecko cost. Collected
+    # here — after identity resolution, so the CoinGecko pool
+    # addresses are available for the comparison — and carried
+    # into every normal-path report below. A missing client means
+    # no cross-check ran (None); a failed or inconclusive fetch
+    # is recorded as such in the result, never as an empty list.
+    geckoterminal_pools = _collect_geckoterminal_pools(
+        geckoterminal, mint,
+        coingecko_addresses={p.address for p in resolution.pools},
+    )
+    if geckoterminal_pools is not None:
+        _say(
+            "GeckoTerminal cross-check: "
+            f"{geckoterminal_pools.get('status')} "
+            f"({geckoterminal_pools.get('pool_count', 0)} pools, "
+            f"{geckoterminal_pools.get('attempts', 0)} attempt(s))"
+        )
 
     # -- pool selection ---------------------------------------------------
     if pool is not None:
@@ -830,6 +945,7 @@ def check_mint(
             identity_evidence_refs=identity_evidence_refs,
             solana_mint=solana_mint,
             largest_accounts=largest_accounts,
+            geckoterminal_pools=geckoterminal_pools,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -852,6 +968,7 @@ def check_mint(
             identity_evidence_refs=identity_evidence_refs,
             solana_mint=solana_mint,
             largest_accounts=largest_accounts,
+            geckoterminal_pools=geckoterminal_pools,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -1059,6 +1176,7 @@ def check_mint(
         identity_evidence_refs=identity_evidence_refs,
         solana_mint=solana_mint,
         largest_accounts=largest_accounts,
+        geckoterminal_pools=geckoterminal_pools,
     )
     entries = store_report(store, mint, report)
     return CheckOutcome(
