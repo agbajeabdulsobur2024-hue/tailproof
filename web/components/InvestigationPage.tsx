@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowLeft, Loader2, MessageSquareText, X } from "lucide-react";
@@ -30,6 +30,14 @@ import type { WorkspaceMode } from "@/components/ReportView";
 import { fetchInvestigation, isStoreUnavailableError, startInvestigation } from "@/lib/api";
 import { setCurrentInvestigationId } from "@/lib/persistence";
 import type { EvidenceEntry, Investigation } from "@/lib/types";
+/* Beginner readability (slice 1): the guided questions are
+   derived from this investigation's own report, so a beginner
+   taps a question about what was actually found. */
+import {
+  firstQuestionChip,
+  guidedQuestions,
+  type GuidedQuestion,
+} from "@/lib/plainLanguage";
 import { formatUtc, shortAddress } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -64,7 +72,9 @@ const RUNNING_NOTE =
 
 /** The example question carried by the ASK strip (terminal.html
  *  §6). A real question about this investigation's own figures, not
- *  a generic prompt. */
+ *  a generic prompt. Fallback only: once the report has loaded,
+ *  the strip shows Q1's chip text instead (see exampleQuestion
+ *  in InvestigationPageInner). */
 const EXAMPLE_QUESTION =
   "Why is the boundary liquidity EXACT but the volume only PARTIAL?";
 
@@ -87,7 +97,9 @@ function useIsXl() {
 }
 
 /** Prompt suggestion chips above the assistant input bar
- *  (spec §6.1.5) — the panel's own follow-up questions, as chips. */
+ *  (spec §6.1.5) — the panel's own follow-up questions, as chips.
+ *  Fallback only: once the report has loaded, the guided
+ *  questions (derived from that report) replace these. */
 const PROMPT_CHIPS = [
   "What remains unverified?",
   "What should we investigate next?",
@@ -116,6 +128,12 @@ const CITATION_TARGETS: { ref: string; targetId: string }[] = [
  * panel in the rail — on desktop above the docked panel, in the
  * Dialog above the panel below xl.
  *
+ * Beginner readability (slice 1): when `guided` is provided, the
+ * chips are the guided questions — the chip shows the short label
+ * and sends the FULL question, so the backend's deterministic
+ * guided answers can match it. When no report has loaded yet,
+ * the static PROMPT_CHIPS are the fallback.
+ *
  * NOTE (cross-file): parsing field references *inside* assistant
  * replies into pills needs AssistantPanel's message rendering,
  * which this file does not own. These pills are the rail-level
@@ -127,23 +145,29 @@ function AssistantRailExtras({
   disabled,
   onAsk,
   onCite,
+  guided,
 }: {
   disabled: boolean;
   onAsk: (question: string) => void;
   onCite: (targetId: string) => void;
+  guided?: GuidedQuestion[];
 }) {
+  const chips: { label: string; question: string }[] =
+    guided && guided.length > 0
+      ? guided.map((g) => ({ label: g.chip, question: g.question }))
+      : PROMPT_CHIPS.map((q) => ({ label: q, question: q }));
   return (
     <div className="space-y-2 border-b border-border pb-3">
       <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-        {PROMPT_CHIPS.map((q) => (
+        {chips.map((c) => (
           <button
-            key={q}
+            key={c.label}
             type="button"
-            onClick={() => onAsk(q)}
+            onClick={() => onAsk(c.question)}
             disabled={disabled}
             className="shrink-0 rounded-[var(--radius-chip)] border border-border bg-ground px-3 py-1 text-xs whitespace-nowrap text-muted hover:border-accent hover:text-accent disabled:opacity-50 cursor-pointer"
           >
-            {q}
+            {c.label}
           </button>
         ))}
       </div>
@@ -255,6 +279,17 @@ function InvestigationPageInner({
   const searchParams = useSearchParams();
   const initialQuestion = searchParams.get("q");
   const [inv, setInv] = useState<Investigation | null>(null);
+  /* Beginner readability (slice 1): the guided questions are
+     derived from this investigation's own report — a beginner
+     taps a question about what was actually found. Until the
+     report loads, the guided list is empty and the static
+     PROMPT_CHIPS / EXAMPLE_QUESTION are the fallback. */
+  const guided = useMemo(
+    () => guidedQuestions(inv?.report ?? null),
+    [inv?.report],
+  );
+  const exampleQuestion =
+    firstQuestionChip(inv?.report ?? null) ?? EXAMPLE_QUESTION;
   const [error, setError] = useState<string | null>(null);
   // Dismissed at lg+: the close control in the panel header hides
   // the panel at desktop widths too. The resting state is panel
@@ -820,6 +855,7 @@ function InvestigationPageInner({
                   disabled={askDisabledReason !== null}
                   onAsk={askQuestion}
                   onCite={jumpToEvidence}
+                  guided={guided}
                 />
               </div>
               <div
@@ -841,6 +877,7 @@ function InvestigationPageInner({
                   externalAsk={isXl ? askRequest : null}
                   askDisabledReason={askDisabledReason}
                   onCite={jumpToEvidence}
+                  guidedQuestions={guided}
                   onClose={() => {
                     setPanelDismissed(true);
                   }}
@@ -901,6 +938,7 @@ function InvestigationPageInner({
                     disabled={askDisabledReason !== null}
                     onAsk={askQuestion}
                     onCite={jumpToEvidence}
+                    guided={guided}
                   />
                   <AssistantPanel
                     mint={inv.mint}
@@ -911,6 +949,7 @@ function InvestigationPageInner({
                     externalAsk={!isXl ? askRequest : null}
                     askDisabledReason={askDisabledReason}
                     onCite={jumpToEvidence}
+                    guidedQuestions={guided}
                     onClose={() => setAssistantOpen(false)}
                   />
                 </div>
@@ -939,7 +978,7 @@ function InvestigationPageInner({
                     ASK&gt;
                   </span>
                   <span className="min-w-0 flex-1 truncate">
-                    {EXAMPLE_QUESTION}
+                    {exampleQuestion}
                   </span>
                   <span className="shrink-0 font-mono text-xs text-fg-faint">
                     panel open — ask there
@@ -967,7 +1006,7 @@ function InvestigationPageInner({
               <Input
                 value={stripInput}
                 onChange={(e) => setStripInput(e.target.value)}
-                placeholder={EXAMPLE_QUESTION}
+                placeholder={exampleQuestion}
                 aria-label="Ask the investigation assistant"
                 autoComplete="off"
                 enterKeyHint="send"
@@ -986,11 +1025,11 @@ function InvestigationPageInner({
             <p className={cn("mt-2 text-xs text-fg-muted", !panelDismissed && !selection && "xl:hidden")}>
               <button
                 type="button"
-                onClick={() => setStripInput(EXAMPLE_QUESTION)}
+                onClick={() => setStripInput(exampleQuestion)}
                 disabled={askDisabledReason !== null}
                 className="text-left underline-offset-4 hover:underline disabled:opacity-50"
               >
-                Try: &ldquo;{EXAMPLE_QUESTION}&rdquo;
+                Try: &ldquo;{exampleQuestion}&rdquo;
               </button>
             </p>
             {askDisabledReason && (

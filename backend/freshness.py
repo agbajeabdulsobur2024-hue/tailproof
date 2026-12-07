@@ -88,8 +88,26 @@ def asks_about_current_state(message: str) -> bool:
 
     The classifier's ``recent-change`` category is the primary
     signal; the current-state patterns catch the bare forms.
+
+    A guided question (beginner readability, slice 1, D1) is
+    never a current-state question: the four guided questions
+    are, by construction, questions about what the STORED report
+    established — Q2 asks what the report left unknown, and the
+    word "still" in it is about the report's unknowns, not about
+    what is true now. Answering one from the stored report is
+    the correct behaviour at any age, so it must not trigger a
+    fresh investigation. The matcher is imported locally (the
+    same pattern as classify_question below) to avoid a
+    top-level import cycle.
     """
     text = (message or "").lower()
+    try:
+        from backend.assistant import _match_guided_question
+
+        if _match_guided_question(message) is not None:
+            return False
+    except Exception:  # noqa: BLE001 - matcher failure is not stale
+        pass
     if any(re.search(p, text) for p in _CURRENT_STATE_PATTERNS):
         return True
     try:

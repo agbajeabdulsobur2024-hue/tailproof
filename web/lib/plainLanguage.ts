@@ -1,0 +1,608 @@
+/**
+ * Plain-language layer for the investigation report (beginner
+ * readability, slice 1).
+ *
+ * One shared module owns every plain line: the glossary (plan §2),
+ * the KPI / verdict "so what" lines (plan §3.1–§3.2), and the
+ * guided questions (plan §4). Every function is pure and derives
+ * its figures from the report record it is given — nothing is
+ * hardcoded to JOB, and no line rewords a classification, a
+ * figure, or the verdict. The plain layer explains the SAME
+ * findings; it never changes them.
+ *
+ * Rendering rule (plan §2): a plain line sits directly beneath
+ * the term it explains, in the same card/section, in
+ * `text-xs text-fg-muted` — never in a tooltip, never behind a
+ * hover, never on a separate glossary page.
+ *
+ * Glossary entries are at most 25 words and contain no undefined
+ * technical term. Where the plan's draft used a JOB-specific value
+ * (a page count, a token name, a decimals example) the entry here
+ * is generic, so the same glossary is correct on every report.
+ */
+
+import type {
+  CheckReport,
+  DiscoveredPool,
+  LiquidityObservation,
+  MarketSummary,
+} from "./types";
+
+/**
+ * Money formatting, mirroring web/lib/format.ts (formatUsd)
+ * exactly. Inlined here rather than imported so this module has
+ * no runtime dependency on another local file: the node:test
+ * runner (web/lib/*.test.mjs) imports .ts files directly through
+ * Node's type stripping, which cannot resolve the bundler-style
+ * extensionless imports ("./format"). The canonical formatting
+ * lives in format.ts; this helper must stay identical to it.
+ */
+function formatMoney(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "Unknown";
+  const n = typeof value === "string" ? Number(value) : value;
+  if (!Number.isFinite(n)) return "Unknown";
+  return n.toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 2,
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Glossary (plan §2: 40 entries)                                      */
+/* ------------------------------------------------------------------ */
+
+export interface GlossaryEntry {
+  /** The term exactly as the beginner meets it in the report. */
+  term: string;
+  /** One plain line, at most 25 words, no undefined technical term. */
+  plain: string;
+  /** The engine code or report field the definition was checked against. */
+  source: string;
+}
+
+export const GLOSSARY: readonly GlossaryEntry[] = [
+  {
+    term: "Mint",
+    plain: "The token's unique address on Solana — the one string that names this token and no other.",
+    source: "walkthroughSteps.tsx stage 1; report.identity.mint",
+  },
+  {
+    term: "Pool",
+    plain: "A shared pot of two tokens that buyers and sellers trade against.",
+    source: "walkthroughSteps.tsx stage 2",
+  },
+  {
+    term: "Boundary liquidity",
+    plain: "The money in ONE pool at ONE moment — 24 hours after that pool was created. Not the token's total, not live, not a price.",
+    source: "classifications.py docstring; route_c.py",
+  },
+  {
+    term: "T (horizon)",
+    plain: "The moment 24 hours after the pool was created. Everything is measured as of this moment.",
+    source: "route_c.py: to = T; ReportView renders 'T = … (creation+24h)'",
+  },
+  {
+    term: "Boundary transaction / boundary trade",
+    plain: "The last trade that touched the pool's money at or before the moment we measured it. Its record is the evidence for the figure.",
+    source: "route_c.py: 'the newest trade ≤ T on page 1 — the boundary trade; its tx_hash is the boundary transaction'",
+  },
+  {
+    term: "Vaults",
+    plain: "The pool's own accounts on Solana that hold the two tokens being traded. The pool's money lives in its vaults.",
+    source: "route_c.py vault identification; classifications.py",
+  },
+  {
+    term: "Vault walk (walk)",
+    plain: "Checking every transaction that touched the pool's vaults between the boundary trade and the measurement moment, to confirm nothing changed the money.",
+    source: "classifications.py walk-completeness gate; JOB limitation text",
+  },
+  {
+    term: "LP event",
+    plain: "A liquidity provider adding money to, or taking money out of, a pool.",
+    source: "classifications.py: LP event (deposit/withdrawal) in (boundary, T] → UNAVAILABLE",
+  },
+  {
+    term: "EXACT",
+    plain: "Every check passed — vaults identified, boundary trade confirmed as the last one, walk found nothing in between, both sides agree within 2%.",
+    source: "classifications.py EXACT rules (v2026-12-03.3)",
+  },
+  {
+    term: "APPROXIMATE",
+    plain: "A defensible estimate with a known limitation — the two sides disagree by more than 2%, or part of the check could not be completed.",
+    source: "classifications.py APPROXIMATE rules",
+  },
+  {
+    term: "UNAVAILABLE",
+    plain: "Required evidence is missing or contradictory, so no figure can be trusted — nothing is reported as a measurement.",
+    source: "classifications.py UNAVAILABLE rules",
+  },
+  {
+    term: "PARTIAL (volume)",
+    plain: "The trade list stopped at a page limit, so the volume is a lower bound: the real total is at least this much, possibly more.",
+    source: "ReportView trading finding; market.volume_complete === false",
+  },
+  {
+    term: "Page-capped / page cap",
+    plain: "The provider returns trades 100 at a time. Tailproof fetched a fixed number of pages and stopped; trades beyond that were not retrieved.",
+    source: "ReportView trading finding ('10 pages × 100 trades'); market.pages_fetched",
+  },
+  {
+    term: "Lower bound",
+    plain: "A floor, not a total. The true figure is this much or more — never less.",
+    source: "COVERAGE_CAPTION ('Coverage beyond the cap is unknown, not zero')",
+  },
+  {
+    term: "FDV (fully diluted valuation)",
+    plain: "What all the tokens would be worth together at the current price. A snapshot at check time, not history.",
+    source: "MarketSummaryView 'Current FDV' (OBSERVED snapshot); price × total supply",
+  },
+  {
+    term: "Reserve",
+    plain: "The money in a pool's vaults right now. On small pools this number is proven wrong, so it is never used as the liquidity figure.",
+    source: "market.reserve_warning ('current reserve_in_usd is unreliable on long-tail pools… never used as historical liquidity')",
+  },
+  {
+    term: "Measurable candidate / measurable",
+    plain: "A pool our measurement method can measure. Only certain pool types qualify.",
+    source: "identity.pools[].measurable_candidate; D-19 Route C scope",
+  },
+  {
+    term: "Identified-only",
+    plain: "A pool we found and named, but did not measure. No liquidity figure was retrieved for it.",
+    source: "ReportView §B; pool.not_measured_reason",
+  },
+  {
+    term: "Base-side / quote-side",
+    plain: "In a trading pair, the base is the token being priced and the quote is what it is priced in.",
+    source: "pool.is_base_side, pool.quote_is_wsol; E2 detail",
+  },
+  {
+    term: "Route C",
+    plain: "The name of the measurement method: find the last trade before the measurement moment, then read the pool's vault balances from that trade's on-chain record.",
+    source: "route_c.py module docstring",
+  },
+  {
+    term: "CoinGecko / market observation",
+    plain: "Figures from the CoinGecko data provider, saved when the investigation ran. Cached, not live — and not on-chain evidence.",
+    source: "ReportView header comment (source separation); assistant.py tool labels",
+  },
+  {
+    term: "On-chain evidence",
+    plain: "Facts read directly from the Solana blockchain — vault balances and transactions — checked independently, not from a data provider.",
+    source: "ReportView header comment; E4 storage",
+  },
+  {
+    term: "VERIFIED / OBSERVED / INFERRED / UNKNOWN (finding labels)",
+    plain: "How solid a finding is. VERIFIED: checked against its source. OBSERVED: seen in the data. INFERRED: concluded, not seen. UNKNOWN: not established.",
+    source: "ReportView findings footer (defines VERIFIED only); assistant.py _SYSTEM_PROMPT",
+  },
+  {
+    term: "MEDIUM confidence (identity)",
+    plain: "Fairly sure this mint is the named token — but we could not check its creation record, so we cannot be more sure than this.",
+    source: "identity.confidence === 'MEDIUM' + 'no creation signature was available'",
+  },
+  {
+    term: "Creation signature",
+    plain: "The on-chain record of the token being created — the proof of which wallet created it and when.",
+    source: "Finding 04/05 ('no creation signature was available')",
+  },
+  {
+    term: "Original vs copycat",
+    plain: "Whether this mint is the original token or a copy someone else made with the same name.",
+    source: "Finding 05; E1 doesNotEstablish",
+  },
+  {
+    term: "Deployer / creator / authority",
+    plain: "The wallet or wallets that created the token and that control it.",
+    source: "Finding 05 ('Deployer, creator and authority are not established')",
+  },
+  {
+    term: "LaunchLab lineage",
+    plain: "Whether the token was launched through LaunchLab (Pump.fun's launch platform) or came from somewhere else.",
+    source: "§A row 'LaunchLab lineage — Unknown'",
+  },
+  {
+    term: "Decimals",
+    plain: "How finely the token can be split — how small the smallest unit is.",
+    source: "identity.decimals",
+  },
+  {
+    term: "OHLCV / price history",
+    plain: "The price over time (open, high, low, close, volume per hour). Not available for this pool.",
+    source: "market.ohlcv_status (verified for Raydium pools only)",
+  },
+  {
+    term: "Signal A",
+    plain: "The research experiment (volume divided by liquidity) — unproven, with no validated outcome. It is not a finding about this token.",
+    source: "'What was checked' ('Signal A: INCONCLUSIVE — no validated outcome')",
+  },
+  {
+    term: "Degraded mode",
+    plain: "CoinGecko was unavailable for this check, so pools were found through Solana itself instead.",
+    source: "report.degraded_mode (renders only when the record carries it)",
+  },
+  {
+    term: "Evidence E1–E5",
+    plain: "The five evidence groups behind the report: E1 identity, E2 pools found, E3 pool measured, E4 the measured figure, E5 the trading count.",
+    source: "EvidenceIndex.tsx buildEvidenceRefs",
+  },
+  {
+    term: "sha256",
+    plain: "A fingerprint of a stored file. If the fingerprint matches, the file has not been changed.",
+    source: "EvidenceIndex.tsx stored-file rows; report.evidence_entries[].sha256",
+  },
+  {
+    term: "Side gap",
+    plain: "How far apart the two sides of the value are. Under 2% is required for EXACT.",
+    source: "classifications.py SIDE_GAP_EXACT_MAX_PCT = 2%; JOB side_gap_pct: 1.45%",
+  },
+  {
+    term: "Buy/sell split",
+    plain: "How much of the trading was buys and how much was sells. This report does not show it.",
+    source: "§D unknowns ('No buy/sell split is surfaced in this report')",
+  },
+  {
+    term: "Holder census",
+    plain: "A list of who holds the token and how much each holds. Not retrieved in this investigation.",
+    source: "§C ('No holder census was retrieved')",
+  },
+  {
+    term: "Funding graph / clustering rule",
+    plain: "A map of which wallets funded or relate to each other, and the stated rule for grouping them. Neither exists for this investigation.",
+    source: "§E ('No funding graph exists, no clustering rule is specified')",
+  },
+  {
+    term: "Counterparty",
+    plain: "The other wallet in a transaction. Sharing one does not make two wallets related.",
+    source: "§E ('a shared counterparty establishes interaction, nothing more')",
+  },
+  {
+    term: "Aggregates / time buckets",
+    plain: "Totals for a whole window, not a breakdown over time. This report has one 24-hour total, not hour-by-hour figures.",
+    source: "§D 'Aggregate measurement only'",
+  },
+];
+
+/** The plain line for a glossary term, or null when the term has none. */
+export function plainLine(term: string): string | null {
+  const entry = GLOSSARY.find((g) => g.term === term);
+  return entry ? entry.plain : null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Report derivation — mirrors deriveWalkthroughData                   */
+/* (walkthroughSteps.tsx) and ReportView's KPI derivations, so the    */
+/* plain layer and the walkthrough can never disagree about the       */
+/* figures. A missing figure renders "Unknown", never zero, never     */
+/* invented.                                                           */
+/* ------------------------------------------------------------------ */
+
+/** A pool's venue, as a readable name. Unknown programs pass through. */
+const VENUE_NAMES: Record<string, string> = {
+  pumpswap: "PumpSwap",
+  raydium: "Raydium",
+  "pump.fun": "Pump.fun",
+  "pump-fun": "Pump.fun",
+  "pump.fun bonding curve": "Pump.fun",
+  "meteora-damm-v2": "Meteora",
+  meteora: "Meteora",
+  orca: "Orca",
+  jupiter: "Jupiter",
+};
+
+export function venueDisplayName(
+  program: string | null | undefined,
+): string {
+  if (!program) return "Unknown venue";
+  return VENUE_NAMES[program.trim().toLowerCase()] ?? program;
+}
+
+export interface MeasuredPair {
+  observation: LiquidityObservation;
+  pool: DiscoveredPool;
+}
+
+/**
+ * The usable boundary-liquidity measurement: the pool is a
+ * measurable candidate, the observation has no error, its
+ * classification is present and not UNAVAILABLE, and a figure
+ * exists. Null when no pool was measured.
+ */
+export function measuredPair(
+  report: CheckReport | null,
+): MeasuredPair | null {
+  if (!report) return null;
+  const pools = report.identity.pools ?? [];
+  const found = report.liquidity_observations
+    .map((observation) => ({
+      observation,
+      pool:
+        pools.find(
+          (pool) =>
+            pool.address === observation.pool &&
+            pool.measurable_candidate,
+        ) ?? null,
+    }))
+    .find(
+      ({ observation, pool }) =>
+        pool !== null &&
+        !observation.error &&
+        Boolean(observation.classification) &&
+        observation.classification !== "UNAVAILABLE" &&
+        observation.boundary_liquidity_usd !== null,
+    );
+  if (!found || !found.pool) return null;
+  return { observation: found.observation, pool: found.pool };
+}
+
+/** How many pools carry a usable measurement. */
+export function measuredCount(report: CheckReport | null): number {
+  if (!report) return 0;
+  const pools = report.identity.pools ?? [];
+  return new Set(
+    report.liquidity_observations
+      .filter(
+        (observation) =>
+          !observation.error &&
+          Boolean(observation.classification) &&
+          observation.classification !== "UNAVAILABLE" &&
+          observation.boundary_liquidity_usd !== null &&
+          pools.some(
+            (pool) =>
+              pool.address === observation.pool &&
+              pool.measurable_candidate,
+          ),
+      )
+      .map((observation) => observation.pool),
+  ).size;
+}
+
+/**
+ * The market summary for the measured pool (falling back to the
+ * selected measurable candidate, as ReportView does). Null when
+ * there is no market summary for it.
+ */
+export function marketForMeasuredPool(
+  report: CheckReport | null,
+): MarketSummary | null {
+  if (!report) return null;
+  const pools = report.identity.pools ?? [];
+  const pair = measuredPair(report);
+  const selectedPool =
+    pair?.pool ?? pools.find((pool) => pool.measurable_candidate) ?? null;
+  if (!selectedPool) return null;
+  return (
+    report.market.find((item) => item.pool === selectedPool.address) ??
+    null
+  );
+}
+
+function tokenLabel(report: CheckReport): string {
+  return (
+    report.identity.name ?? report.identity.symbol ?? "this token"
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* "So what" lines (plan §3) — templates filled from the report.      */
+/* Each states what the finding MEANS for the reader — never a        */
+/* recommendation, never a safety claim, never a trade call.          */
+/* ------------------------------------------------------------------ */
+
+export interface KpiSoWhats {
+  identity: string;
+  liquidity: string;
+  volume: string;
+  coverage: string;
+}
+
+/** The four KPI "so what" lines (plan §3.1). */
+export function soWhatForKpi(report: CheckReport): KpiSoWhats {
+  const name = tokenLabel(report);
+  const confidence = report.identity.confidence ?? null;
+  const pools = report.identity.pools ?? [];
+  const measured = measuredPair(report);
+  const count = measuredCount(report);
+  const market = marketForMeasuredPool(report);
+
+  let identity: string;
+  if (confidence === "MEDIUM") {
+    identity = `So what: we are fairly sure this mint is ${name}, but we could not check the token's creation record, so this is as sure as we can be from the evidence we have.`;
+  } else if (confidence === "HIGH") {
+    identity = `So what: we checked the token's creation record, so we are as sure as this report can be that this mint is ${name}.`;
+  } else {
+    identity = `So what: we could not establish that this mint is ${name} — treat the name as unproven, and check the mint address itself.`;
+  }
+
+  let liquidity: string;
+  if (!measured) {
+    liquidity =
+      "So what: no liquidity figure could be measured for this token, so nothing here can be used as a liquidity number — the absence is itself the finding.";
+  } else if (count > 1) {
+    liquidity = `So what: ${count} pools were measured. The one shown here held ${formatMoney(measured.observation.boundary_liquidity_usd)} at the moment we measured it (24 hours after it was created). That is not the token's total liquidity, and it is not what the pool holds now.`;
+  } else if (measured.observation.classification === "EXACT") {
+    liquidity = `So what: one pool held ${formatMoney(measured.observation.boundary_liquidity_usd)} at the moment we measured it (24 hours after it was created). That is the only pool we could measure — it is not the token's total liquidity, and it is not what the pool holds now.`;
+  } else {
+    liquidity = `So what: one pool held about ${formatMoney(measured.observation.boundary_liquidity_usd)} at the moment we measured it, but the figure is an estimate, not an exact measurement — and it is not the token's total liquidity, and not what the pool holds now.`;
+  }
+
+  let volume: string;
+  if (!market || market.volume_usd === null) {
+    volume =
+      "So what: no trading was measured for this token, so there is no volume figure here — that is unknown, not zero.";
+  } else if (market.volume_complete) {
+    volume = `So what: ${formatMoney(market.volume_usd)} changed hands in the first 24 hours, and the count is complete — the page limit was not reached.`;
+  } else {
+    volume = `So what: at least ${formatMoney(market.volume_usd)} changed hands in the first 24 hours. The real total is higher — our count stopped at a page limit, so this is a floor, not the full amount.`;
+  }
+
+  let coverage: string;
+  if (pools.length === 0) {
+    coverage =
+      "So what: no pools were found for this token, so there is nothing to measure.";
+  } else if (count >= pools.length) {
+    coverage = "So what: every pool we found was measured.";
+  } else {
+    coverage = `So what: we found ${pools.length} places this token trades, but we could measure only ${count}. Most of this token's trading is not visible in this report — treat every conclusion as partial.`;
+  }
+
+  return { identity, liquidity, volume, coverage };
+}
+
+/** The Verdict "so what" line (plan §3.2). */
+export function soWhatForVerdict(report: CheckReport): string {
+  if (/insufficient/i.test(report.verdict)) {
+    return "So what: there is not enough evidence to draw even the plain summary above. Nothing in this report supports a conclusion about this token — the gaps listed below are the finding.";
+  }
+  return "So what: Tailproof checked what it could and is not saying whether this token is safe or risky. Use this report to understand what is known and what is not — not as a buy or sell signal.";
+}
+
+/* ------------------------------------------------------------------ */
+/* KPI plain lines — the definition beside each card's term/pill.     */
+/* The Boundary Liquidity line is the glossary entry G3 (the term    */
+/* itself); the other three explain the card's pill, which varies     */
+/* with the report, so they are derived here. Null means the card     */
+/* carries no plain line (its value is already "Unknown").            */
+/* ------------------------------------------------------------------ */
+
+export interface KpiPlainLines {
+  identity: string | null;
+  liquidity: string | null;
+  volume: string | null;
+  coverage: string | null;
+}
+
+export function kpiPlainLines(report: CheckReport): KpiPlainLines {
+  const confidence = report.identity.confidence ?? null;
+  const market = marketForMeasuredPool(report);
+
+  let identity: string | null;
+  if (confidence === "MEDIUM") {
+    identity = plainLine("MEDIUM confidence (identity)");
+  } else if (confidence === "HIGH") {
+    identity =
+      "We checked the token's creation record, so we are as sure as this report can be.";
+  } else if (confidence) {
+    identity =
+      "We could not establish that this mint is the named token — the name is unproven.";
+  } else {
+    identity = null;
+  }
+
+  const liquidity = plainLine("Boundary liquidity");
+
+  let volume: string | null;
+  if (!market || market.volume_usd === null) {
+    volume = null;
+  } else if (market.volume_complete) {
+    volume =
+      "The count is complete — every trade in the first 24 hours was retrieved.";
+  } else {
+    volume = plainLine("PARTIAL (volume)");
+  }
+
+  let coverage: string | null;
+  if (!market || market.trade_count === null) {
+    coverage = null;
+  } else if (market.volume_complete) {
+    coverage =
+      "The trade count is complete — every trade in the first 24 hours was retrieved.";
+  } else {
+    coverage = plainLine("Page-capped / page cap");
+  }
+
+  return { identity, liquidity, volume, coverage };
+}
+
+/* ------------------------------------------------------------------ */
+/* Guided questions (plan §4) — the 3–4 questions a beginner taps    */
+/* (never types) after reading the report. Each is derived from THIS  */
+/* report (it names the actual figures and terms in it), is sent      */
+/* through the existing /api/assistant path unchanged, and is         */
+/* answerable from the stored report. The chip text is what the       */
+/* beginner taps; `question` is the text sent to /api/assistant.      */
+/* ------------------------------------------------------------------ */
+
+export interface GuidedQuestion {
+  /** What the beginner taps. */
+  chip: string;
+  /** The full question sent to /api/assistant. */
+  question: string;
+}
+
+export function guidedQuestions(
+  report: CheckReport | null,
+): GuidedQuestion[] {
+  if (!report) return [];
+  const questions: GuidedQuestion[] = [];
+  const measured = measuredPair(report);
+  const market = marketForMeasuredPool(report);
+  const symbol = report.identity.symbol ?? report.identity.name;
+
+  // Q1 — boundary liquidity: what it means, or why none could be
+  // measured. The chip names the term; the question is the full
+  // form the backend's deterministic guided answers match on.
+  if (measured) {
+    questions.push({
+      chip: "What does 'boundary liquidity' mean here?",
+      question: "What does boundary liquidity mean in this investigation?",
+    });
+  } else {
+    questions.push({
+      chip: "Why could no liquidity be measured here?",
+      question: "Why could no liquidity be measured in this investigation?",
+    });
+  }
+
+  // Q2 — unknowns: always present; every report has unknowns.
+  questions.push({
+    chip: "What is still unknown about this token?",
+    question: "What is still unknown about this token?",
+  });
+
+  // Q3 — volume: only when a market summary exists. PARTIAL when
+  // the count stopped at a page limit, otherwise the complete form.
+  if (market) {
+    if (market.volume_complete) {
+      questions.push({
+        chip: "How much trading was measured in the first 24 hours?",
+        question: "How much trading was measured in the first 24 hours?",
+      });
+    } else {
+      questions.push({
+        chip: "Why is the volume only PARTIAL?",
+        question: "Why is the first-24h volume only PARTIAL?",
+      });
+    }
+  }
+
+  // Q4 — originality: always present (originality is UNKNOWN on
+  // every current report; if a future engine establishes it, this
+  // chip drops out — see the plan §4 derivation rules).
+  questions.push({
+    chip: symbol
+      ? `Is this the original ${symbol} or a copy?`
+      : "Is this the original token or a copy?",
+    question: symbol
+      ? `Is this mint the original ${symbol} token or a copycat?`
+      : "Is this mint the original token or a copycat?",
+  });
+
+  return questions;
+}
+
+/** The beginner's first question (Q1's chip text) — the ASK strip
+ *  example. Null when there is no report. */
+export function firstQuestionChip(
+  report: CheckReport | null,
+): string | null {
+  const questions = guidedQuestions(report);
+  return questions.length > 0 ? questions[0].chip : null;
+}
+
+/** Word count helper, used by the tests (plan §9.2: every plain
+ *  line is ≤ 25 words). */
+export function wordCount(text: string): number {
+  return text.split(/\s+/).filter(Boolean).length;
+}

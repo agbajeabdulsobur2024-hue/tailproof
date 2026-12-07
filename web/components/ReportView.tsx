@@ -104,6 +104,14 @@ import {
   solscanTxUrl,
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
+/* Beginner readability (slice 1): the plain-language layer —
+   glossary definitions and "so what" lines derived from this
+   report. It explains the SAME findings; it never changes them. */
+import {
+  kpiPlainLines,
+  soWhatForKpi,
+  soWhatForVerdict,
+} from "@/lib/plainLanguage";
 
 export type WorkspaceMode = "understand" | "verify";
 
@@ -890,6 +898,13 @@ export function ReportHeader({
           tone: "neutral" as const,
         }
       : { label: "TRADES UNKNOWN", tone: "neutral" as const };
+  /* Beginner readability (slice 1): the plain line beside each
+     KPI term/pill and the "so what" line under each card — both
+     derived from this report, never hardcoded. The cards keep
+     their exact labels, figures, and pills. */
+  const kpiPlain = kpiPlainLines(report);
+  const kpiSoWhat = soWhatForKpi(report);
+  const verdictSoWhat = soWhatForVerdict(report);
 
   return (
     <div className="space-y-6">
@@ -1000,6 +1015,14 @@ export function ReportHeader({
               tone={identityPill.tone}
               className="mt-2.5"
             />
+            {kpiPlain.identity && (
+              <p className="text-xs leading-relaxed text-fg-muted mt-2">
+                {kpiPlain.identity}
+              </p>
+            )}
+            <p className="text-xs leading-relaxed text-fg-muted mt-1">
+              {kpiSoWhat.identity}
+            </p>
           </SurfaceCard>
           <SurfaceCard>
             <EyebrowLabel>Boundary Liquidity</EyebrowLabel>
@@ -1016,6 +1039,14 @@ export function ReportHeader({
               tone={liquidityPill.tone}
               className="mt-2.5"
             />
+            {kpiPlain.liquidity && (
+              <p className="text-xs leading-relaxed text-fg-muted mt-2">
+                {kpiPlain.liquidity}
+              </p>
+            )}
+            <p className="text-xs leading-relaxed text-fg-muted mt-1">
+              {kpiSoWhat.liquidity}
+            </p>
           </SurfaceCard>
           <SurfaceCard>
             <EyebrowLabel>First-24h Volume</EyebrowLabel>
@@ -1029,6 +1060,14 @@ export function ReportHeader({
               tone={volumePill.tone}
               className="mt-2.5"
             />
+            {kpiPlain.volume && (
+              <p className="text-xs leading-relaxed text-fg-muted mt-2">
+                {kpiPlain.volume}
+              </p>
+            )}
+            <p className="text-xs leading-relaxed text-fg-muted mt-1">
+              {kpiSoWhat.volume}
+            </p>
           </SurfaceCard>
           <SurfaceCard>
             <EyebrowLabel>Pool Coverage</EyebrowLabel>
@@ -1040,6 +1079,14 @@ export function ReportHeader({
               tone={coveragePill.tone}
               className="mt-2.5"
             />
+            {kpiPlain.coverage && (
+              <p className="text-xs leading-relaxed text-fg-muted mt-2">
+                {kpiPlain.coverage}
+              </p>
+            )}
+            <p className="text-xs leading-relaxed text-fg-muted mt-1">
+              {kpiSoWhat.coverage}
+            </p>
           </SurfaceCard>
         </div>
 
@@ -1068,6 +1115,12 @@ export function ReportHeader({
           <EyebrowLabel>Reason</EyebrowLabel>
           <p className="text-sm leading-relaxed text-muted">
             <ReasonWithPills text={report.verdict_reason} />
+          </p>
+          {/* Beginner readability (slice 1): what the verdict does
+              and does not mean, in plain language. The verdict and
+              its reason are unchanged. */}
+          <p className="text-xs leading-relaxed text-fg-muted">
+            {verdictSoWhat}
           </p>
         </SurfaceCard>
       </div>
