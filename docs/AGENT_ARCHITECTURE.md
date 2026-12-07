@@ -152,7 +152,7 @@ restart); live failure-injection is code-verified only.
 | Step-B mistargeted call | **OPEN — small backend fix.** Run 3 step B's first retrieval call used the task id as `investigation_id`. A call addressed to a non-investigation id should not be issued. |
 | D-INT-2 (slow turns) / D-INT-3 (fallback dump) / D-INT-4 (`tool_calls: []` gap) | **OPEN.** See `docs/ASSISTANT_ASYNC_TURNS.md` (D-INT-2) and `docs/AI_INVESTIGATOR.md`. |
 | D-V-1 (G1 budget truncation not disclosed on the reply), D-V-2 (G2 plan-gap branch not a distinct check) | **OPEN (Low).** No fix record, no fix branch. |
-| `solana_mint` / `solana_pools` null in the report record | **OPEN — small backend fix.** Populate the mint-account lookup in the report record. |
+| `solana_mint` / `solana_pools` in the report record | **RESOLVED.** `solana_mint` populated in the report record (master closure, 6 Dec 2026); `solana_pools` populated on the normal path by the GeckoTerminal cross-check (Route 3, 7 Dec 2026 — each entry `source: "geckoterminal"`, no vault fields) and carries RPC-discovered pool facts in degraded mode. |
 | Assistant turns: async/polling | **NOT BUILT.** See `docs/ASSISTANT_ASYNC_TURNS.md` — PENDING the A1 async-turn contract. |
 
 ## 6. Boundaries the agent never crosses

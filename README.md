@@ -371,10 +371,10 @@ as shipped anywhere above.
   the step-B mistargeted call, and populating `solana_mint` in the
   report record. M-10 residual (session created on a bare probe):
   backend in `5ca9541`; the frontend one-liner merged separately as
-  `921d1c8` (6 Dec 2026). `solana_pools` stays `[]` BY DESIGN — the
-  founder confirmed 6 Dec 2026 that the empty list is the honest
-  current state (a coverage gap, not a defect); no discovery run was
-  scoped. **Open, needs a founder decision:** M-01
+  `921d1c8` (6 Dec 2026). `solana_pools` is populated on the normal path by the GeckoTerminal
+  cross-check (Route 3, 7 Dec 2026 — each entry `source:
+  "geckoterminal"`, no vault fields); in degraded mode it still
+  carries RPC-discovered pool facts. **Open, needs a founder decision:** M-01
   ("Explain the differences" — backend seam or stop claiming two-report
   answers), D-INT-2 (async/polling architecture for slow assistant
   turns — design + build). **Open, needs a founder action:**
