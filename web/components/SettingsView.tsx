@@ -10,15 +10,18 @@ import { FEATURE_WALKTHROUGH_KEY_PREFIX, WALKTHROUGH_SEEN_KEY } from "@/componen
  * connected interfaces, data controls. Everything here is real
  * and honest about what does not exist yet:
  *
- * - There is no account on the web today — anonymous sessions,
- *   one per investigation, stored only in this browser. Sign-in
- *   (Auth0 login) has a real entry point at /signin; that page
- *   says whether the deployment has sign-in set up. No login
- *   button is faked anywhere.
+ * - Signed out, sessions are anonymous — one per investigation,
+ *   with the session id kept only in this browser. No account,
+ *   no password, nothing to recover. Signed in (Auth0), the
+ *   session is stored server-side and tied to your account; the
+ *   browser holds only the session id. Sign-in has a real entry
+ *   point at /signin; that page says whether the deployment has
+ *   sign-in set up. No login button is faked anywhere.
  * - There is no backend preferences store — web notification
  *   preferences are stated as unavailable, not invented.
- * - The public API / MCP are disabled by default (decision 6);
- *   public exposure is not authorised.
+ * - The public API is enabled on this deployment, bearer-key
+ *   authenticated (decision 6, founder-approved); MCP is not
+ *   exposed. Nothing here holds a key.
  * - Data controls act on this browser's localStorage only — the
  *   keys the app itself writes (assistant sessions/transcripts,
  *   walkthrough seen-state). Stored investigations live on the
@@ -93,19 +96,23 @@ export function SettingsView() {
           Access
         </h2>
         <p className="mt-3 text-sm leading-relaxed text-fg-muted">
-          This browser uses anonymous sessions — one per investigation,
-          stored only in this browser. There is no account, no
-          password, and nothing to recover.{" "}
+          Signed out, this browser uses anonymous sessions — one per
+          investigation, with the session id kept only in this
+          browser. There is no account, no password, and nothing to
+          recover.{" "}
           <Link
             href="/signin"
             className="text-accent underline-offset-4 hover:underline"
           >
             Sign in
           </Link>{" "}
-          is available only when the deployment has it set up — the
-          sign-in page says whether it is. Until then, your
-          investigations are reachable from History, and your
-          assistant conversations are restored per investigation.
+          creates a session stored on the server, tied to your
+          account; the browser holds only the session id. Signed in,
+          your tasks, subscriptions, investigations, and Telegram
+          link belong to your account, and only your account can read
+          or change them. Your investigations are reachable from
+          History, and your assistant conversations are restored per
+          investigation.
         </p>
         <p className="mt-2 text-sm leading-relaxed text-fg-muted">
           {counts.sessions === 0
@@ -147,7 +154,8 @@ export function SettingsView() {
         <ul className="mt-3 divide-y divide-line border-y border-line text-sm text-fg-muted">
           <li className="py-3">
             <span className="font-medium text-fg">Web</span> — this
-            browser. Anonymous sessions; investigations, comparisons
+            browser. Signed out, anonymous sessions; signed in, use
+            is tied to your account. Investigations, comparisons
             and evidence are read from the stored backend records.
           </li>
           <li className="py-3">
@@ -165,9 +173,9 @@ export function SettingsView() {
           </li>
           <li className="py-3">
             <span className="font-medium text-fg">Public API &amp; MCP</span>{" "}
-            — disabled by default. The public API and MCP need a
-            bearer key and explicit enabling; public exposure is not
-            authorised. Nothing here holds a key.
+            — the public API is enabled on this deployment, bearer-key
+            authenticated. MCP is not exposed. Nothing here holds a
+            key.
           </li>
         </ul>
       </section>
