@@ -358,11 +358,31 @@ function EvidenceAnchor({
 /** M-08: one evidence ref from an engine structured finding. A
  *  bare pool address links to its Solscan account; anything else
  *  (e.g. an "evidence … sha256 …" artifact ref) renders as plain
- *  mono text — the ref is the engine's, never reworded. */
-function StructuredFindingRef({ text }: { text: string }) {
+ *  mono text — the ref is the engine's, never reworded.
+ *  Beginner readability (slice 3, plan §6.2): the sha256 hash is
+ *  Evidence-only detail, like the §F file list and the §D detail
+ *  panel. In Understand mode an artifact ref renders as
+ *  "evidence <filename>" with the hash value withheld; in
+ *  Evidence mode the ref renders verbatim, hash included. The
+ *  finding's label, subject, text, and limitation are identical
+ *  in both modes — only the hash value is gated. */
+const ARTIFACT_HASH = /\s+sha256\s+[0-9a-fA-F]{64}\b/;
+
+function StructuredFindingRef({
+  text,
+  mode,
+}: {
+  text: string;
+  mode: WorkspaceMode;
+}) {
   const isAddress = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(text);
   if (!isAddress) {
-    return <span className="font-mono text-xs break-all">{text}</span>;
+    // Evidence-only detail: withhold the stored-file hash in
+    // Understand mode. The filename stays, so the artifact is
+    // still identifiable; the hash itself is shown in Evidence.
+    const shown =
+      mode === "understand" ? text.replace(ARTIFACT_HASH, "") : text;
+    return <span className="font-mono text-xs break-all">{shown}</span>;
   }
   return (
     <EvidenceAnchor href={solscanAccountUrl(text)}>
@@ -375,8 +395,13 @@ function StructuredFindingRef({ text }: { text: string }) {
  *  The label is the engine's classification; anything outside the
  *  four known labels renders UNKNOWN rather than inventing a level.
  *  The limitation rides on the body, since it qualifies the
- *  finding. */
-function structuredFindingToRow(f: StructuredFinding): Finding {
+ *  finding. `mode` gates the evidence refs only (see
+ *  StructuredFindingRef): the finding itself is verbatim in both
+ *  modes. */
+function structuredFindingToRow(
+  f: StructuredFinding,
+  mode: WorkspaceMode,
+): Finding {
   const level: FindingLevel =
     f.label === "VERIFIED" ||
     f.label === "OBSERVED" ||
@@ -391,7 +416,7 @@ function structuredFindingToRow(f: StructuredFinding): Finding {
     evidence: (
       <>
         {f.evidence_refs.map((ref, i) => (
-          <StructuredFindingRef key={i} text={ref} />
+          <StructuredFindingRef key={i} text={ref} mode={mode} />
         ))}
       </>
     ),
@@ -1916,7 +1941,7 @@ export function ReportView({
                 <FindingRow
                   key={`${f.subject ?? "finding"}-${i}`}
                   index={i + 1}
-                  {...structuredFindingToRow(f)}
+                  {...structuredFindingToRow(f, mode)}
                 />
               ))}
             </ol>
