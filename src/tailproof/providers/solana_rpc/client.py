@@ -431,6 +431,51 @@ class SolanaRpcClient:
             )
         return result
 
+    def get_multiple_accounts(self, addresses: list[str]) -> list:
+        """``getMultipleAccounts`` for up to 100 addresses, base64.
+
+        Returns the ``value`` list positionally aligned with the
+        requested addresses: each entry is an account dict
+        (``data``, ``owner``, ``lamports``, ...) or None when no
+        account exists at that address. A null account is a real
+        answer (no account), never an error — a pool PDA must
+        exist on-chain, so a null cannot hide a pool. The result
+        must be a list of the same length as ``addresses``;
+        anything else raises :class:`SolanaRpcError` (a
+        misaligned result must never be read as owners). Transport
+        failures retry through :meth:`call`; RPC errors propagate,
+        and the caller records the failure. Used by the owner scan
+        (``tailproof.identity.owner_scan``): one call per 100
+        census owners, 1 Helius credit each.
+        """
+        result = self.call("getMultipleAccounts", [
+            list(addresses), {"encoding": "base64"},
+        ])
+        if result is None:
+            raise SolanaRpcError(
+                "getMultipleAccounts returned a null result"
+            )
+        if not isinstance(result, dict):
+            raise SolanaRpcError(
+                "getMultipleAccounts returned a non-object result"
+            )
+        value = result.get("value")
+        if value is None:
+            raise SolanaRpcError(
+                "getMultipleAccounts returned a null value"
+            )
+        if not isinstance(value, list):
+            raise SolanaRpcError(
+                "getMultipleAccounts returned a non-list value"
+            )
+        if len(value) != len(addresses):
+            raise SolanaRpcError(
+                "getMultipleAccounts returned "
+                f"{len(value)} accounts for {len(addresses)} "
+                "requested addresses"
+            )
+        return value
+
     def get_account_info(self, address: str) -> dict | None:
         """``getAccountInfo`` with base64 data, or None.
 

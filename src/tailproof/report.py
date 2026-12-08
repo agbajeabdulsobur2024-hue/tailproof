@@ -39,6 +39,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 from .identity.lineage import Confidence
+from .identity.owner_scan import OWNER_SCAN_COVERAGE
 from .identity.resolve import TokenResolution
 from .market import DEFAULT_TRADES_PAGE_BUDGET, MarketSummary, TRADES_PER_PAGE
 
@@ -428,6 +429,121 @@ HOLDER_CENSUS_CAVEAT = (
 )
 
 
+def _normalize_owner_scan(owner_scan, *, observed_at) -> dict | None:
+    """Normalize the raw owner-scan record for the report.
+
+    Returns None when no scan ran, else a record with
+    ``{"status", "mint", "observed_at_utc", "source", "pools",
+    "pool_count", "on_chain_only_count",
+    "in_provider_lists_count", "provider_lists_complete",
+    "owners_scanned", "batches", "census_observed_at_utc",
+    "retrieved_from", "coverage", "error"}``. Only a "complete"
+    record carries a pool list; an incomplete, failed, or
+    unattempted record carries its status and reason and no
+    pools — never a partial pool list presented as complete.
+    Each pool carries its address, program, mints, vaults,
+    ``in_provider_lists`` mark, and vault balances as read
+    (never a boundary-liquidity figure: an on-chain-only pool
+    has no boundary trade, so its boundary liquidity is
+    UNAVAILABLE, not a number — see §2/§10). The coverage
+    statement is carried verbatim from the record (falling back
+    to the module constant) so the report states the 2-program
+    limit, never implies it.
+    """
+    if owner_scan is None:
+        return None
+    if not isinstance(owner_scan, dict):
+        return {
+            "status": "failed",
+            "mint": None,
+            "observed_at_utc": observed_at,
+            "source": "Solana RPC getMultipleAccounts",
+            "pools": [],
+            "pool_count": 0,
+            "on_chain_only_count": 0,
+            "in_provider_lists_count": 0,
+            "provider_lists_complete": None,
+            "owners_scanned": 0,
+            "batches": 0,
+            "census_observed_at_utc": None,
+            "retrieved_from": None,
+            "coverage": OWNER_SCAN_COVERAGE,
+            "error": "owner-scan record is not an object",
+        }
+    status = owner_scan.get("status")
+    error = owner_scan.get("error")
+    if status not in ("complete", "incomplete", "failed",
+                      "not_attempted"):
+        status = "failed"
+        error = error or "owner-scan record has no status"
+    observed = owner_scan.get("observed_at_utc") or observed_at
+    base = {
+        "status": status,
+        "mint": owner_scan.get("mint"),
+        "observed_at_utc": observed,
+        "source": "Solana RPC getMultipleAccounts",
+        "pools": [],
+        "pool_count": 0,
+        "on_chain_only_count": 0,
+        "in_provider_lists_count": 0,
+        "provider_lists_complete": None,
+        "owners_scanned": owner_scan.get("owners_scanned") or 0,
+        "batches": owner_scan.get("batches") or 0,
+        "census_observed_at_utc": owner_scan.get(
+            "census_observed_at_utc"
+        ),
+        "retrieved_from": owner_scan.get("retrieved_from"),
+        "coverage": (
+            owner_scan.get("coverage") or OWNER_SCAN_COVERAGE
+        ),
+        "error": error,
+    }
+    if status != "complete":
+        return base
+    pools: list[dict] = []
+    for entry in owner_scan.get("pools") or []:
+        if not isinstance(entry, dict):
+            continue
+        address = entry.get("address")
+        if not isinstance(address, str) or not address:
+            continue
+        pools.append({
+            "address": address,
+            "dex": entry.get("dex"),
+            "base_mint": entry.get("base_mint"),
+            "quote_mint": entry.get("quote_mint"),
+            "base_vault": entry.get("base_vault"),
+            "quote_vault": entry.get("quote_vault"),
+            "lp_mint": entry.get("lp_mint"),
+            "pool_open_time": entry.get("pool_open_time"),
+            "pool_created_at": entry.get("pool_created_at"),
+            "in_provider_lists": bool(entry.get("in_provider_lists")),
+            "base_vault_amount_raw": entry.get("base_vault_amount_raw"),
+            "quote_vault_amount_raw": entry.get(
+                "quote_vault_amount_raw"
+            ),
+            "vault_balances_observed_at": entry.get(
+                "vault_balances_observed_at"
+            ),
+            "vault_balances_verified": entry.get(
+                "vault_balances_verified"
+            ),
+            "vault_balance_error": entry.get("vault_balance_error"),
+        })
+    base["pools"] = pools
+    base["pool_count"] = len(pools)
+    base["in_provider_lists_count"] = sum(
+        1 for p in pools if p["in_provider_lists"]
+    )
+    base["on_chain_only_count"] = (
+        len(pools) - base["in_provider_lists_count"]
+    )
+    base["provider_lists_complete"] = (
+        base["on_chain_only_count"] == 0
+    )
+    return base
+
+
 def _risk_fact(
     *,
     fact_id: str,
@@ -538,6 +654,7 @@ def _build_risk_facts(
     generated_at: str,
     creator: dict | None = None,
     holder_census: dict | None = None,
+    owner_scan: dict | None = None,
 ) -> list[dict]:
     """Build the §10 risk-relevant facts from data the report
     already holds — no new data path, no new inference.
@@ -569,6 +686,11 @@ def _build_risk_facts(
     when it is complete, and the largest-accounts fact gains
     the full-distribution shares. An incomplete or failed
     census leaves the holder count UNKNOWN with its reason.
+
+    ``owner_scan`` is the NORMALIZED owner-scan record from
+    :func:`_normalize_owner_scan` (or None when no scan ran):
+    the pool-list-completeness fact is OBSERVED from it when it
+    is complete, and UNKNOWN with its reason otherwise.
     """
     mint_evidence = f"Solana RPC `getAccountInfo` for `{mint}`"
     facts: list[dict] = []
@@ -1524,6 +1646,101 @@ def _build_risk_facts(
             ),
         ))
 
+    # 11a. Pool-list completeness (owner scan) — OBSERVED when a
+    # completed scan exists: the on-chain owner scan found every
+    # in-scope pool whose vaults exist, and each is marked in
+    # provider lists or on-chain-only. UNKNOWN with the reason
+    # otherwise. The scan covers Raydium AMM V4 + PumpSwap only,
+    # and pools whose vaults were closed are invisible to it —
+    # both limits are stated in the does-not-establish line, and
+    # an on-chain-only pool carries NO boundary-liquidity verdict
+    # (UNAVAILABLE, not a number): it has no boundary trade.
+    scan_complete = (
+        isinstance(owner_scan, dict)
+        and owner_scan.get("status") == "complete"
+    )
+    if scan_complete:
+        pool_count = owner_scan.get("pool_count") or 0
+        on_chain_only = owner_scan.get("on_chain_only_count") or 0
+        complete_word = (
+            "complete" if owner_scan.get("provider_lists_complete")
+            else "incomplete"
+        )
+        facts.append(_risk_fact(
+            fact_id="pool_list_completeness",
+            subject="Pool-list completeness (on-chain scan)",
+            classification="OBSERVED",
+            value=(
+                f"{pool_count} in-scope pool(s) found on-chain; "
+                f"{on_chain_only} on-chain-only; provider lists "
+                f"{complete_word}"
+            ),
+            evidence=(
+                "Solana RPC `getMultipleAccounts` over "
+                f"{owner_scan.get('owners_scanned') or 0:,} census "
+                "owners "
+                f"({owner_scan.get('batches') or 0} batches), "
+                "owner program checked before parsing, base mint "
+                "and SOL quote verified per pool (observed "
+                f"{owner_scan.get('observed_at_utc')}; census "
+                "snapshot "
+                f"{owner_scan.get('census_observed_at_utc')})"
+            ),
+            observed_at=generated_at,
+            means=(
+                f"The on-chain scan found {pool_count} in-scope "
+                f"pool(s) for this token, of which {on_chain_only} "
+                f"{'is' if on_chain_only == 1 else 'are'} in no "
+                f"provider list; the provider lists are "
+                f"{complete_word} for this token's in-scope pools."
+            ),
+            does_not_establish=(
+                "This scan covers Raydium AMM V4 and PumpSwap "
+                "pools only — a pool on any other program is not "
+                "found by it, so absence from the list is not "
+                "proof no other pools exist. Pools whose vaults "
+                "were closed leave no trace in the census and are "
+                "invisible to this scan. An on-chain-only pool "
+                "carries no boundary-liquidity verdict "
+                "(UNAVAILABLE, not a number): it has no boundary "
+                "trade."
+            ),
+        ))
+    else:
+        if isinstance(owner_scan, dict):
+            scan_reason = (
+                owner_scan.get("error")
+                or f"the owner scan did not complete "
+                     f"({owner_scan.get('status')})"
+            )
+            scan_evidence = (
+                "Solana RPC `getMultipleAccounts` over the census "
+                f"owners — the scan did not complete ({scan_reason})."
+            )
+        else:
+            scan_reason = "no owner scan ran in this check"
+            scan_evidence = (
+                "None — no owner scan ran in this check."
+            )
+        facts.append(_risk_fact(
+            fact_id="pool_list_completeness",
+            subject="Pool-list completeness (on-chain scan)",
+            classification="UNKNOWN",
+            value=f"UNKNOWN — {scan_reason}.",
+            evidence=scan_evidence,
+            observed_at=generated_at,
+            means=(
+                "Nothing is established about whether the provider "
+                "pool lists are complete for this token."
+            ),
+            does_not_establish=(
+                "An unrun, incomplete, or failed scan is not "
+                "evidence that the provider lists are complete, "
+                "and not evidence that they are incomplete; "
+                f"{scan_reason}."
+            ),
+        ))
+
     # 12. Copycat / originality — NO verdict. A clean authority
     # audit does not distinguish originals from copycats; the
     # identity section already states what can and cannot be
@@ -1901,6 +2118,7 @@ def build_report(
     geckoterminal_pools: dict | None = None,
     creator: dict | None = None,
     holder_census: dict | None = None,
+    owner_scan: dict | None = None,
 ) -> CheckReport:
     """Render the Markdown + JSON report for one mint check.
 
@@ -1985,6 +2203,22 @@ def build_report(
     re-walking the mint's accounts. The §10 holder-count fact
     is OBSERVED from it when complete, and the §10
     largest-accounts fact gains the full-distribution shares.
+
+    ``owner_scan`` carries the owner-scan record from
+    ``tailproof.identity.owner_scan`` (or None when no scan
+    ran): the in-scope pools found on-chain by scanning the
+    census owners, each marked in provider lists or
+    on-chain-only, with vault balances as read. It is
+    normalized once here and stored normalized as
+    ``owner_scan`` in the report data — that stored record is
+    the durable completed-scan cache: a later investigation
+    reuses a completed record observed within 24 hours and
+    computed from the same census snapshot instead of
+    re-scanning the owners. The §10 pool-list-completeness
+    fact is OBSERVED from it when complete. Its pools'
+    vaults join the known-vault set (so the census top owners
+    can label them); ``solana_pools`` semantics are untouched
+    (GeckoTerminal second source / degraded RPC discovery).
     """
     errors = list(errors or [])
     identity_evidence_refs = list(identity_evidence_refs or [])
@@ -2049,6 +2283,23 @@ def build_report(
                 known_vaults[vault] = (
                     f"pool vault of pool `{pool_address}`"
                 )
+    # Owner scan: its pools' vaults join the known-vault set
+    # (so the census top owners can label them) — from the
+    # owner_scan record, NOT by merging into `solana_pools`
+    # (whose semantics — GeckoTerminal second source / degraded
+    # RPC discovery — are left alone).
+    if isinstance(owner_scan, dict):
+        for pool in owner_scan.get("pools") or []:
+            if not isinstance(pool, dict):
+                continue
+            pool_address = pool.get("address") or "UNKNOWN"
+            for vault_key in ("base_vault", "quote_vault"):
+                vault = pool.get(vault_key)
+                if isinstance(vault, str) and vault:
+                    known_vaults.setdefault(
+                        vault,
+                        f"pool vault of on-chain pool `{pool_address}`",
+                    )
     supply_for_shares = (
         solana_mint.get("supply")
         if isinstance(solana_mint, dict) else None
@@ -2071,6 +2322,14 @@ def build_report(
         known_vaults=known_vaults,
         observed_at=generated_at,
     )
+    # Owner scan: normalize the scan record once; the §2 pool
+    # list, §7 unknowns, the §10 pool-list-completeness fact
+    # and the JSON record all render from this one value, so
+    # they cannot disagree.
+    scan = _normalize_owner_scan(
+        owner_scan,
+        observed_at=generated_at,
+    )
     # Route 4: the §10 risk-relevant facts, built once from the
     # same inputs as the sections above — the Markdown §10 and
     # the JSON ``risk_facts`` record render from this one list,
@@ -2085,6 +2344,7 @@ def build_report(
         generated_at=generated_at,
         creator=creator,
         holder_census=census,
+        owner_scan=scan,
     )
     for forbidden in FORBIDDEN_VERDICTS:
         assert forbidden not in "\n".join(
@@ -2463,6 +2723,94 @@ def build_report(
         # Route 3: the GeckoTerminal cross-check of this list.
         for gt_line in _geckoterminal_summary_lines(gt_result):
             lines.append(f"- {gt_line}")
+        # Owner scan: every in-scope pool that exists on-chain,
+        # each marked "in provider lists" / "on-chain-only", with
+        # vault balances when read and the 2-program coverage
+        # limit stated verbatim. An on-chain-only pool gets NO
+        # Route C boundary-liquidity number — its boundary
+        # liquidity is UNAVAILABLE (it has no boundary trade),
+        # never a number.
+        if scan is None:
+            lines.append("- No owner scan ran in this check.")
+        elif scan.get("status") == "complete":
+            lines.append(
+                "- On-chain owner scan (Solana RPC "
+                "`getMultipleAccounts` over "
+                f"{scan.get('owners_scanned') or 0:,} census owners, "
+                f"observed {scan.get('observed_at_utc')}; census "
+                f"snapshot {scan.get('census_observed_at_utc')}): "
+                f"{scan.get('pool_count') or 0} in-scope pool(s) "
+                "found on-chain; "
+                f"{scan.get('on_chain_only_count') or 0} "
+                "on-chain-only; provider lists "
+                + (
+                    "complete"
+                    if scan.get("provider_lists_complete")
+                    else "incomplete"
+                )
+                + "."
+            )
+            lines.append(f"- {scan.get('coverage')}")
+            for pool in scan.get("pools") or []:
+                address = pool.get("address") or "UNKNOWN"
+                mark = (
+                    "in provider lists"
+                    if pool.get("in_provider_lists")
+                    else "on-chain-only"
+                )
+                if pool.get("vault_balances_verified"):
+                    base_amount = pool.get("base_vault_amount_raw")
+                    quote_amount = pool.get("quote_vault_amount_raw")
+                    vault_text = (
+                        "current vault balances (Solana RPC, "
+                        "observed "
+                        f"{pool.get('vault_balances_observed_at') or 'UNKNOWN'}"
+                        ") — base vault "
+                        f"`{pool.get('base_vault')}`: "
+                        + (
+                            f"{base_amount:,} raw units"
+                            if isinstance(base_amount, int)
+                            else "UNKNOWN"
+                        )
+                        + "; quote vault "
+                        f"`{pool.get('quote_vault')}`: "
+                        + (
+                            f"{quote_amount:,} raw units"
+                            if isinstance(quote_amount, int)
+                            else "UNKNOWN"
+                        )
+                        + ". Vault mints verified against the "
+                        "pool account."
+                    )
+                elif pool.get("vault_balance_error"):
+                    vault_text = (
+                        "current vault balances UNKNOWN — "
+                        f"{pool['vault_balance_error']}."
+                    )
+                else:
+                    vault_text = (
+                        "vault balances not read (bounded reads in "
+                        "this check)."
+                    )
+                boundary_text = (
+                    " Boundary liquidity: UNAVAILABLE — this pool "
+                    "has no boundary trade, so no "
+                    "boundary-liquidity figure is reported."
+                    if not pool.get("in_provider_lists")
+                    else ""
+                )
+                lines.append(
+                    f"- Pool `{address}` ({pool.get('dex') or 'unknown dex'})"
+                    f" — {mark} — {vault_text}{boundary_text} "
+                    f"https://solscan.io/account/{address}"
+                )
+        else:
+            lines.append(
+                "- Owner scan: "
+                f"{str(scan.get('status') or 'failed').upper()} — "
+                f"{scan.get('error') or 'the scan did not complete'}. "
+                "No on-chain pool list is reported."
+            )
     lines.append("")
 
     # 3. Market activity
@@ -3522,6 +3870,28 @@ def build_report(
             "token accounts, not how many holders exist. No "
             "holder-census lookup ran in this check."
         )
+    # Owner scan: established by a completed scan, else UNKNOWN
+    # with the reason — the provider lists then stand on their
+    # own, unverified against the chain. In degraded mode no
+    # scan runs by design (no provider pool list to cross-check)
+    # and the degraded path's own pool discovery stands, so
+    # nothing is recorded here.
+    if not degraded_mode:
+        if scan is not None and scan.get("status") == "complete":
+            pass
+        elif scan is not None:
+            specifics.append(
+                "- Pool-list completeness is UNKNOWN: the owner "
+                "scan did not complete "
+                f"({scan.get('error') or scan.get('status')}). "
+                "No on-chain pool list is reported."
+            )
+        else:
+            specifics.append(
+                "- Pool-list completeness is UNKNOWN: no owner "
+                "scan ran in this check, so the provider pool "
+                "lists were not checked against the chain."
+            )
     # Route 3: the GeckoTerminal cross-check is a limitation of
     # its own when it ran — it cannot surface inactive pools and
     # does not close the identified-only measurement gap — and an
@@ -3898,6 +4268,7 @@ def build_report(
         "solana_mint": solana_mint,
         "largest_accounts": largest,
         "holder_census": census,
+        "owner_scan": scan,
         "creator": creator,
         "degraded_mode": degraded_mode,
         "coingecko_coverage": coingecko_coverage,

@@ -463,6 +463,23 @@ export function hasHolderCensus(report: CheckReport | null): boolean {
 }
 
 /**
+ * Owner scan: the report carries a completed scan — an on-chain
+ * pool list with each pool marked in provider lists or
+ * on-chain-only. Old records (no scan ran) and failed/incomplete
+ * scans do not — pool-list completeness renders as unknown for
+ * those.
+ */
+export function hasOwnerScan(report: CheckReport | null): boolean {
+  if (!report) return false;
+  const scan = report.owner_scan;
+  return Boolean(
+    scan &&
+      scan.status === "complete" &&
+      Array.isArray(scan.pools),
+  );
+}
+
+/**
  * The market summary for the measured pool (falling back to the
  * selected measurable candidate, as ReportView does). Null when
  * there is no market summary for it.
