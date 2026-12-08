@@ -245,7 +245,19 @@ def _normalize_holder_census(
     known vault — the same known-vault source as
     :func:`_normalize_largest_accounts`). The raw amounts stay
     in the record; shares are presentation figures derived
-    from them.
+    from them. The owner list arrives under two names: the raw
+    walk record names it ``top_owners`` and the NORMALIZED
+    record stored in Postgres names it ``distribution`` — both
+    are accepted, so a reused stored record carries its full
+    distribution through (DEFECT-1, 8 Dec 2026: the old code
+    read only ``top_owners``, so a reused normalized record
+    lost its distribution and the shares silently defaulted to
+    0.0). The same holds for the supply: the raw form's
+    ``supply`` and the normalized form's ``supply_raw``. Top
+    shares are computed only when the owner list is non-empty:
+    a complete record with holders and no owner list leaves
+    the shares None (UNKNOWN), never a 0.0 defaulted from an
+    empty sum.
     """
     if holder_census is None:
         return None
@@ -282,6 +294,17 @@ def _normalize_holder_census(
         status = "failed"
         error = error or "holder-census record has no status"
     observed = holder_census.get("observed_at_utc") or observed_at
+    # Supply under either name: the raw walk record carries
+    # ``supply``; the normalized record stored in Postgres
+    # carries ``supply_raw`` (DEFECT-1). Prefer a valid int
+    # under either name; otherwise the supply is unknown here.
+    supply_raw = holder_census.get("supply")
+    if not isinstance(supply_raw, int) or isinstance(supply_raw, bool) \
+            or supply_raw <= 0:
+        supply_raw = holder_census.get("supply_raw")
+    if not isinstance(supply_raw, int) or isinstance(supply_raw, bool) \
+            or supply_raw <= 0:
+        supply_raw = None
     base = {
         "status": status,
         "mint": holder_census.get("mint"),
@@ -306,7 +329,7 @@ def _normalize_holder_census(
         "non_zero_supply_sum_raw": (
             holder_census.get("non_zero_supply_sum_raw") or 0
         ),
-        "supply_raw": holder_census.get("supply"),
+        "supply_raw": supply_raw,
         "distribution": [],
         "pages_walked": holder_census.get("pages_walked") or 0,
         "walk_attempts": holder_census.get("walk_attempts") or 0,
@@ -317,7 +340,16 @@ def _normalize_holder_census(
         return base
     supply_known = isinstance(supply, int) and supply > 0
     base["supply_known"] = supply_known
-    top_owners = holder_census.get("top_owners") or []
+    # The owner list under either name (see the docstring):
+    # ``top_owners`` on a raw walk record, ``distribution`` on
+    # a normalized stored record. Both entries carry the same
+    # owner / amount_raw / account_addresses shape, and the
+    # shares below are recomputed from the amounts either way.
+    top_owners = (
+        holder_census.get("top_owners")
+        or holder_census.get("distribution")
+        or []
+    )
     distribution: list[dict] = []
     amounts: list[int] = []
     for entry in top_owners:
@@ -352,24 +384,29 @@ def _normalize_holder_census(
         base["total_share_of_supply_pct"] = _share_of_supply_pct(
             non_zero_sum, supply
         )
-        top_shares = {}
-        for n, key in ((10, "top_10_share_pct"),
-                       (25, "top_25_share_pct"),
-                       (50, "top_50_share_pct"),
-                       (100, "top_100_share_pct")):
-            top_shares[key] = _share_of_supply_pct(
-                sum(amounts[:n]), supply
-            )
-        base.update(top_shares)
-        if (
-            base["total_share_of_supply_pct"] is not None
-            and base["top_100_share_pct"] is not None
-        ):
-            base["long_tail_share_pct"] = round(
-                base["total_share_of_supply_pct"]
-                - base["top_100_share_pct"],
-                4,
-            )
+        # Top shares are derived from the owner list: with no
+        # owners there is nothing to share out, so the shares
+        # stay None (UNKNOWN) — never a 0.0 defaulted from an
+        # empty sum (DEFECT-1).
+        if amounts:
+            top_shares = {}
+            for n, key in ((10, "top_10_share_pct"),
+                           (25, "top_25_share_pct"),
+                           (50, "top_50_share_pct"),
+                           (100, "top_100_share_pct")):
+                top_shares[key] = _share_of_supply_pct(
+                    sum(amounts[:n]), supply
+                )
+            base.update(top_shares)
+            if (
+                base["total_share_of_supply_pct"] is not None
+                and base["top_100_share_pct"] is not None
+            ):
+                base["long_tail_share_pct"] = round(
+                    base["total_share_of_supply_pct"]
+                    - base["top_100_share_pct"],
+                    4,
+                )
     return base
 
 
@@ -722,12 +759,23 @@ def _build_risk_facts(
                     f"{long_tail:.2f}%."
                 )
             else:
-                largest_value += (
-                    f"; full distribution (holder census, observed "
-                    f"{census_observed}): {holder_count:,} holders in "
-                    "total; supply is unknown, so shares of supply "
-                    "are not shown"
-                )
+                # Shares are None either because supply is unknown
+                # or because the distribution itself was not
+                # available: say which, never the wrong reason.
+                if holder_census.get("supply_known"):
+                    largest_value += (
+                        f"; full distribution (holder census, observed "
+                        f"{census_observed}): {holder_count:,} holders "
+                        "in total; the holder distribution is not "
+                        "available, so shares of supply are not shown"
+                    )
+                else:
+                    largest_value += (
+                        f"; full distribution (holder census, observed "
+                        f"{census_observed}): {holder_count:,} holders in "
+                        "total; supply is unknown, so shares of supply "
+                        "are not shown"
+                    )
                 largest_means += (
                     f" The full distribution counts {holder_count:,} "
                     "holders in total."
@@ -2795,11 +2843,22 @@ def build_report(
                     f"{long_tail:.2f}% (the long tail)."
                 )
             else:
-                lines.append(
-                    "- Distribution of supply (holder census): "
-                    "supply is unknown, so shares of supply are "
-                    "not shown."
-                )
+                # Shares are None either because supply is unknown
+                # or because the distribution itself was not
+                # available: say which, never the wrong reason.
+                if census.get("supply_known"):
+                    lines.append(
+                        "- Distribution of supply (holder census): "
+                        "the holder distribution is not available "
+                        "for this census, so shares of supply are "
+                        "not shown."
+                    )
+                else:
+                    lines.append(
+                        "- Distribution of supply (holder census): "
+                        "supply is unknown, so shares of supply are "
+                        "not shown."
+                    )
             for rank, owner in enumerate(
                 census["distribution"][:10], 1
             ):

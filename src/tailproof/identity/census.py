@@ -42,9 +42,15 @@ in-flight partial progress is lost on a deploy.
 REUSE RULE (coordinator decision, 8 Dec 2026): a completed
 census record observed within 24 hours is reused with zero DAS
 calls; a record older than 24 hours, absent, or invalid is
-re-fetched. A census is a SNAPSHOT — it is never presented as
-current without its observation time, and it is NOT the
-historical snapshot at t that Signal C needs. It does not solve
+re-fetched. The stored record is the NORMALIZED report form
+(``distribution`` / ``supply_raw``); the reuse path accepts
+both it and the raw walk form (``top_owners`` / ``supply``),
+and a complete record naming holders that carries neither list
+is never reused — it is re-walked instead of rendering a
+0.00% distribution (DEFECT-1, 8 Dec 2026). A census is a
+SNAPSHOT — it is never presented as current without its
+observation time, and it is NOT the historical snapshot at t
+that Signal C needs. It does not solve
 the bundler problem: the census is the raw distribution;
 entity-level concentration remains unknown. Known vaults are
 labelled at report time from the known-vault addresses the
@@ -239,18 +245,55 @@ def _save_census_checkpoint_file(path: Path, record: dict) -> None:
         }))
 
 
+def _carries_distribution(record: dict) -> bool:
+    """True when a completed record carries its top-owner list.
+
+    A complete record naming holders must carry either the raw
+    walk form's ``top_owners`` list or the normalized report
+    form's ``distribution`` list (the two names for the same
+    top-100 owner list). A record with holders and neither list
+    is a distribution-less copy: reusing it as-is would render
+    the distribution as 0.00% shares (DEFECT-1, 8 Dec 2026 —
+    the Postgres round-trip stores the NORMALIZED record, whose
+    list is ``distribution``, and the old reuse path read only
+    ``top_owners``). Such a record is never reusable; the walk
+    runs instead (or, in the backend lookup, an older
+    distribution-carrying record is returned). A record with
+    zero holders has nothing to distribute, so an empty list
+    is not a loss there.
+    """
+    if not isinstance(record, dict):
+        return False
+    holder_count = record.get("holder_count")
+    if (
+        not isinstance(holder_count, int)
+        or isinstance(holder_count, bool)
+        or holder_count <= 0
+    ):
+        return True
+    for key in ("top_owners", "distribution"):
+        entries = record.get(key)
+        if isinstance(entries, list) and entries:
+            return True
+    return False
+
+
 def validate_completed_census_record(record, mint: str) -> bool:
     """True when ``record`` is a completed census record for ``mint``.
 
     A completed record names the mint, carries status
     "complete", a holder count (a non-negative integer — the
     distinct-owner non-zero count), and an observation time.
-    Anything else — wrong mint, wrong status, missing fields —
-    is not reusable and must be ignored, never trusted. This
-    validates both the raw walk record and the normalized
-    report form (``report["holder_census"]``): both carry the
-    same four fields. Freshness (the 24-hour reuse rule) is NOT
-    checked here — it is the reuse decision in
+    It must also carry its top-owner list — ``top_owners`` on
+    a raw walk record, ``distribution`` on a normalized stored
+    record — whenever it names holders (see
+    :func:`_carries_distribution`): a distribution-less copy
+    is not reusable, never trusted. Anything else — wrong
+    mint, wrong status, missing fields — is not reusable and
+    must be ignored, never trusted. This validates both the raw
+    walk record and the normalized report form
+    (``report["holder_census"]``). Freshness (the 24-hour reuse
+    rule) is NOT checked here — it is the reuse decision in
     :func:`resolve_holder_census` and the backend lookup.
     """
     if not isinstance(record, dict):
@@ -267,7 +310,9 @@ def validate_completed_census_record(record, mint: str) -> bool:
     ):
         return False
     observed_at = record.get("observed_at_utc")
-    return isinstance(observed_at, str) and bool(observed_at)
+    if not (isinstance(observed_at, str) and bool(observed_at)):
+        return False
+    return _carries_distribution(record)
 
 
 def _blank_record(mint: str, *, status: str) -> dict:
@@ -346,6 +391,14 @@ def resolve_holder_census(
     investigation (the durable path — Postgres); when valid AND
     observed within 24 hours it is reused with zero DAS calls.
     An older, absent, or invalid prior record is re-fetched.
+    The stored record is the NORMALIZED report form, whose
+    top-owner list is named ``distribution`` (and whose supply
+    is ``supply_raw``); the raw walk form names them
+    ``top_owners`` / ``supply``. Both forms are accepted on
+    reuse, and a complete record naming holders that carries
+    neither list is never reused — it is re-walked instead of
+    rendering a 0.00% distribution (see
+    :func:`_carries_distribution`).
     Otherwise the walk pages ``getTokenAccounts`` (limit 1000)
     under ``max_pages`` per run, resuming from the checkpoint
     file when one exists, and stops at the first short page

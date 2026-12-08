@@ -95,7 +95,14 @@ def _fresh_record(**overrides):
         "supply": SUPPLY,
         "supply_match": True,
         "supply_known": True,
-        "top_owners": [],
+        "top_owners": [
+            {"owner": OWNER_A, "amount_raw": 500_000,
+             "account_addresses": ["acct-a1", "acct-a2"]},
+            {"owner": OWNER_B, "amount_raw": 300_000,
+             "account_addresses": ["acct-b1"]},
+            {"owner": OWNER_C, "amount_raw": 200_000,
+             "account_addresses": ["acct-c1"]},
+        ],
         "pages_walked": 2,
         "pages_walked_this_run": 0,
         "walk_complete": True,
@@ -373,6 +380,129 @@ def test_fresh_prior_record_is_reused_with_zero_calls():
     assert record["retrieved_from"] == "prior_investigation_record"
     assert record["pages_walked_this_run"] == 0
     assert das.calls == []
+    # The distribution the prior record carried survives reuse.
+    assert [o["owner"] for o in record["top_owners"]] == [
+        OWNER_A, OWNER_B, OWNER_C,
+    ]
+
+
+def _normalized_prior_record(**overrides):
+    """A prior record in the NORMALIZED form Postgres stores:
+    the top-owner list is ``distribution`` and the supply is
+    ``supply_raw`` — there is no ``top_owners`` / ``supply``
+    key. This is the exact shape of the stored record for
+    investigation 5342e838… whose reuse lost the distribution
+    (DEFECT-1, 8 Dec 2026)."""
+    record = {
+        "status": "complete",
+        "mint": JOB_MINT,
+        "holder_count": 3,
+        "account_count": 5,
+        "zero_balance_account_count": 1,
+        "distinct_owners_all": 4,
+        "non_zero_supply_sum_raw": SUPPLY,
+        "supply_raw": SUPPLY,
+        "supply_match": True,
+        "supply_known": True,
+        "distribution": [
+            {"owner": OWNER_A, "amount_raw": 500_000,
+             "share_of_supply_pct": 50.0,
+             "account_addresses": ["acct-a1", "acct-a2"],
+             "is_pool_vault": False, "vault_label": None},
+            {"owner": OWNER_B, "amount_raw": 300_000,
+             "share_of_supply_pct": 30.0,
+             "account_addresses": ["acct-b1"],
+             "is_pool_vault": False, "vault_label": None},
+            {"owner": OWNER_C, "amount_raw": 200_000,
+             "share_of_supply_pct": 20.0,
+             "account_addresses": ["acct-c1"],
+             "is_pool_vault": False, "vault_label": None},
+        ],
+        "total_share_of_supply_pct": 100.0,
+        "top_10_share_pct": 100.0,
+        "top_25_share_pct": 100.0,
+        "top_50_share_pct": 100.0,
+        "top_100_share_pct": 100.0,
+        "long_tail_share_pct": 0.0,
+        "pages_walked": 2,
+        "pages_walked_this_run": 0,
+        "walk_attempts": 1,
+        "retrieved_from": "live_walk",
+        "observed_at_utc": datetime.now(timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        ),
+        "error": None,
+    }
+    record.update(overrides)
+    return record
+
+
+def test_reused_normalized_prior_record_keeps_distribution():
+    """DEFECT-1: a stored (normalized) prior record is reused
+    with its distribution and supply intact — no live walk,
+    and the record the report re-normalizes still carries the
+    top owners and supply_raw."""
+    class NoDas:
+        def get_token_accounts(self, *args, **kwargs):
+            raise AssertionError("reuse must not walk")
+
+    record = resolve_holder_census(
+        NoDas(), JOB_MINT, pace_s=0,
+        prior_census_record=_normalized_prior_record(),
+        supply=SUPPLY,
+    )
+    assert record["status"] == "complete"
+    assert record["holder_count"] == 3
+    assert record["retrieved_from"] == "prior_investigation_record"
+    assert record["pages_walked_this_run"] == 0
+    assert [o["owner"] for o in record["distribution"]] == [
+        OWNER_A, OWNER_B, OWNER_C,
+    ]
+    assert [o["amount_raw"] for o in record["distribution"]] == [
+        500_000, 300_000, 200_000,
+    ]
+    assert record["supply_raw"] == SUPPLY
+    assert record["top_10_share_pct"] == 100.0
+    assert record["long_tail_share_pct"] == 0.0
+
+
+def test_distribution_less_prior_record_is_rewalked_not_reused():
+    """DEFECT-1 fallback: a cached copy that names holders but
+    carries no owner list (neither ``top_owners`` nor
+    ``distribution``) is NEVER reused as-is — the walk runs
+    instead, so no report can render its distribution as
+    0.00% shares."""
+    das = FakeDas({1: _page1(), 2: _page2()})
+    # The distribution-less cached copy: holders named, but
+    # neither ``top_owners`` nor ``distribution`` carried.
+    prior = _fresh_record(top_owners=[])
+    prior.pop("distribution", None)
+    record = resolve_holder_census(
+        das, JOB_MINT, pace_s=0, prior_census_record=prior,
+        supply=SUPPLY, limit=3,
+    )
+    assert record["retrieved_from"] == "live_walk"
+    assert len(das.calls) == 2
+    assert record["status"] == "complete"
+    assert record["holder_count"] == 3
+    assert [o["owner"] for o in record["top_owners"]] == [
+        OWNER_A, OWNER_B, OWNER_C,
+    ]
+
+
+def test_carries_distribution_gate():
+    from tailproof.identity.census import _carries_distribution
+
+    assert _carries_distribution(_fresh_record()) is True
+    assert _carries_distribution(_normalized_prior_record()) is True
+    assert _carries_distribution(
+        _fresh_record(top_owners=[], distribution=None)) is False
+    # Zero holders: nothing to distribute, so an empty list is
+    # not a loss and the record stays reusable.
+    assert _carries_distribution(
+        _fresh_record(holder_count=0, top_owners=[])) is True
+    assert _carries_distribution(None) is False
+    assert _carries_distribution("not-a-record") is False
 
 
 def test_stale_prior_record_is_refetched():
