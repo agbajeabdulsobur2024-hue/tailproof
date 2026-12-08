@@ -186,7 +186,7 @@ def test_f2_identity_finding_distinguishes_mint_from_originality():
     assert len(unknown) == 1
     assert verified[0] != unknown[0]
     assert "confidence MEDIUM" in unknown[0]
-    assert "no creation signature was available" in unknown[0]
+    assert "the pools have no creation signature of their own" in unknown[0]
     assert "No originality claim is made" in unknown[0]
 
 

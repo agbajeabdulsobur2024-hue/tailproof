@@ -208,6 +208,77 @@ def test_guided_q4_original_or_copycat(client, monkeypatch):
     assert JOB_MINT in reply
 
 
+def test_guided_q2_creator_complete_says_record_checked(client, monkeypatch):
+    """Q2 on a creator-complete record says the creation record
+    was checked, and keeps the MEDIUM cap as the pools' lack of
+    creation signatures."""
+    monkeypatch.setattr("backend.assistant._load_provider", lambda: None)
+    record = _completed_investigation(client)
+    stored = client.store.get_investigation(record["investigation_id"])
+    stored["report"]["creator"] = {
+        "status": "complete",
+        "creator": "BjRpXg6AFH2MKF6GH8iT7aTSC21UNuaJhEtCc96FeHuo",
+        "creation_signature": "eijpZFAXyeMJvgVoJGBv8x3jcb9h2gRAeZRmPb4CcLiFgN5nsfFNaEeNqedLkXAKmFwAJrHXf9snN8NBFmqCQY7",
+        "creation_slot": 462184814,
+        "creation_block_time": "2026-10-27T19:13:28Z",
+    }
+    client.store.save_investigation(stored)
+    body = _ask(client, record, Q2)
+    assert body["fallback_reason"] == "guided_question"
+    reply = body["reply"]
+    _assert_teaching_structure(reply)
+    assert "MEDIUM" in reply
+    assert "We checked the token's creation record" in reply
+    assert "creator is identified in §10" in reply
+    assert "pools have no creation signature of their own" in reply
+    assert "could not check" not in reply
+
+
+def test_guided_q4_creator_complete_names_creation_transaction(
+    client, monkeypatch
+):
+    """Q4 on a creator-complete record names the creation
+    transaction instead of saying the report carries no
+    creation link."""
+    monkeypatch.setattr("backend.assistant._load_provider", lambda: None)
+    record = _completed_investigation(client)
+    stored = client.store.get_investigation(record["investigation_id"])
+    stored["report"]["creator"] = {
+        "status": "complete",
+        "creator": "BjRpXg6AFH2MKF6GH8iT7aTSC21UNuaJhEtCc96FeHuo",
+        "creation_signature": "eijpZFAXyeMJvgVoJGBv8x3jcb9h2gRAeZRmPb4CcLiFgN5nsfFNaEeNqedLkXAKmFwAJrHXf9snN8NBFmqCQY7",
+        "creation_slot": 462184814,
+        "creation_block_time": "2026-10-27T19:13:28Z",
+    }
+    client.store.save_investigation(stored)
+    body = _ask(client, record, Q4)
+    assert body["fallback_reason"] == "guided_question"
+    reply = body["reply"]
+    _assert_teaching_structure(reply)
+    assert (
+        "the report carries the token's creation transaction (see §10)"
+        in reply
+    )
+    assert "no attested creation/lineage link" not in reply
+    assert "cannot say whether this mint is the original" in reply
+
+
+def test_guided_q2_complete_volume_closing(client, monkeypatch):
+    """Q2 on a complete-volume record no longer says the full
+    first-24h volume is unknown."""
+    monkeypatch.setattr("backend.assistant._load_provider", lambda: None)
+    record = _completed_investigation(client)
+    stored = client.store.get_investigation(record["investigation_id"])
+    stored["report"]["market"][0]["volume_complete"] = True
+    client.store.save_investigation(stored)
+    body = _ask(client, record, Q2)
+    assert body["fallback_reason"] == "guided_question"
+    reply = body["reply"]
+    _assert_teaching_structure(reply)
+    assert "what its full first-24h volume was" not in reply
+    assert "what trading happened after the first 24 hours" in reply
+
+
 def test_guided_non_guided_question_falls_through(client, monkeypatch):
     """Anything else takes the normal path, unchanged."""
     monkeypatch.setattr("backend.assistant._load_provider", lambda: None)

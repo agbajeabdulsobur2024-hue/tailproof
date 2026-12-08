@@ -1196,7 +1196,7 @@ def _build_risk_facts(
         value="UNKNOWN",
         evidence=(
             "Identity finding in §6 (confidence capped at MEDIUM: "
-            "no creation signature was available for the pools)."
+            "the pools have no creation signature of their own)."
         ),
         observed_at=generated_at,
         means=(
@@ -2594,8 +2594,8 @@ def build_report(
         findings.append(
             "- UNKNOWN — whether this mint is the original token or a "
             f"copycat: confidence {confidence}; it is capped at MEDIUM "
-            "because no creation signature was available for the "
-            "pools, so originality cannot be verified from the "
+            "because the pools have no creation signature of their "
+            "own, so originality cannot be verified from the "
             "available evidence. No originality claim is made."
             f"{creator_sentence}"
         )
@@ -2801,8 +2801,8 @@ def build_report(
             ),
             "text": (
                 f"confidence {confidence}; it is capped at MEDIUM "
-                "because no creation signature was available for the "
-                "pools, so originality cannot be verified from the "
+                "because the pools have no creation signature of their "
+                "own, so originality cannot be verified from the "
                 "available evidence. No originality claim is made."
                 f"{creator_sentence}"
             ),
@@ -3129,8 +3129,8 @@ def build_report(
         specifics.append("- OHLCV was not available in this check (see §3).")
     if resolution.confidence is Confidence.MEDIUM:
         specifics.append(
-            "- Identity confidence is capped at MEDIUM: no creation "
-            "signature was available for the pools."
+            "- Identity confidence is capped at MEDIUM: the pools have "
+            "no creation signature of their own."
         )
     if specifics:
         lines.extend(specifics)
