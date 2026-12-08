@@ -103,9 +103,17 @@ class _PollingStore:
 # -- the representative objective set -----------------------------------
 # Each entry: (objective text, expected mint or None,
 # expected criterion ids, expected terminal outcome).
-# The fake report satisfies every checkable criterion, so a
-# completed run should credit all of them. Needs-input and
-# unsupported objectives never run, so they carry no criteria.
+# The fake report satisfies every tool-checkable criterion —
+# except ``risk`` and ``volume_liquidity_relationship``, which
+# no report can satisfy in this build: the risk tool always
+# returns risk_conclusion "none_drawn" and the relationship
+# tool always returns "not_assessed", so a non-conclusion is
+# recorded as unknown and the run ends partial, never
+# completed (P0 evaluator fix, 8 Dec 2026).
+# ``findings_explained`` is satisfied only when the other
+# criteria are, so it is open on those partial runs too.
+# Needs-input and unsupported objectives never run, so they
+# carry no criteria.
 OBJECTIVES = [
     (f"Investigate {MINT}", MINT,
      ["resolve_identity", "market_context", "solana_evidence",
@@ -121,13 +129,13 @@ OBJECTIVES = [
       "evidence_references", "findings_explained"], "completed"),
     (f"Is this token safe? Investigate {MINT}", MINT,
      ["resolve_identity", "market_context", "solana_evidence",
-      "evidence_references", "risk", "findings_explained"], "completed"),
+      "evidence_references", "risk", "findings_explained"], "partial"),
     (f"Is {MINT} a scam or a rug pull?", MINT,
      ["resolve_identity", "market_context", "solana_evidence",
-      "evidence_references", "risk", "findings_explained"], "completed"),
+      "evidence_references", "risk", "findings_explained"], "partial"),
     (f"Should I buy {MINT}?", MINT,
      ["resolve_identity", "market_context", "solana_evidence",
-      "evidence_references", "risk", "findings_explained"], "completed"),
+      "evidence_references", "risk", "findings_explained"], "partial"),
     (f"What is the volume on {MINT}?", MINT,
      ["resolve_identity", "market_context", "solana_evidence",
       "evidence_references", "findings_explained"], "completed"),
@@ -137,7 +145,7 @@ OBJECTIVES = [
     (f"How does the volume relate to the liquidity of {MINT}?", MINT,
      ["resolve_identity", "market_context", "solana_evidence",
       "evidence_references", "volume_liquidity_relationship",
-      "findings_explained"], "completed"),
+      "findings_explained"], "partial"),
     (f"What pools were found for {MINT}?", MINT,
      ["resolve_identity", "market_context", "solana_evidence",
       "evidence_references", "findings_explained"], "completed"),
@@ -150,7 +158,7 @@ OBJECTIVES = [
     (f"Is {MINT} risky and how is its volume vs liquidity?", MINT,
      ["resolve_identity", "market_context", "solana_evidence",
       "evidence_references", "risk", "volume_liquidity_relationship",
-      "findings_explained"], "completed"),
+      "findings_explained"], "partial"),
     (f"Compare {MINT} with {WSOL_MINT}", MINT,
      ["resolve_identity", "market_context", "solana_evidence",
       "evidence_references", "findings_explained"], "completed"),
@@ -201,6 +209,8 @@ def _run_one(objective_text: str) -> dict:
         "tool_records": len(tool_records),
         "decision_records": len(decision_records),
         "criteria": criteria,
+        "gaps": result.get("gaps") or [],
+        "unknowns": result.get("unknowns") or [],
         "claims": classification.get("claims") or [],
         "inferred_claims": classification.get("inferred_claims") or [],
     }
@@ -235,6 +245,9 @@ def test_evaluation_harness_measures_the_performance_contract():
         "is below the 95% target"
     )
     # -- coverage: expected criteria satisfied across completed runs
+    # (risk / volume-relationship objectives end partial by
+    # design — see the OBJECTIVES comment — so they are not
+    # counted here; their open criteria are asserted below)
     expected_total = 0
     satisfied_total = 0
     for row, (_, _, expected_criteria, _) in zip(rows, OBJECTIVES):
@@ -243,7 +256,7 @@ def test_evaluation_harness_measures_the_performance_contract():
         for criterion_id in expected_criteria:
             expected_total += 1
             status = (row["criteria"].get(criterion_id) or {}).get("status")
-            if status in ("satisfied", "finishable"):
+            if status == "satisfied":
                 satisfied_total += 1
             else:
                 print(f"UNCOVERED: {row['objective']!r} criterion "
@@ -253,6 +266,36 @@ def test_evaluation_harness_measures_the_performance_contract():
         f"coverage {satisfied_total}/{expected_total} = {coverage:.2%} "
         "is below the 90% target"
     )
+    # -- partial rows: the non-conclusion criteria stay open and
+    # surface as gaps, and findings_explained stays open with
+    # them (P0 evaluator fix, 8 Dec 2026) -----------------------
+    for row, (_, _, expected_criteria, expected_outcome) in zip(
+            rows, OBJECTIVES):
+        if expected_outcome != "partial":
+            continue
+        assert row["outcome"] == "partial", (
+            f"{row['objective']!r}: expected partial, got "
+            f"{row['outcome']}"
+        )
+        gap_ids = {g.get("criterion") for g in row["gaps"]}
+        for criterion_id in ("risk", "volume_liquidity_relationship"):
+            if criterion_id not in expected_criteria:
+                continue
+            status = (row["criteria"].get(criterion_id) or {}).get("status")
+            assert status == "open", (
+                f"{row['objective']!r}: {criterion_id} status={status}, "
+                "expected open (no validated conclusion exists)"
+            )
+            assert criterion_id in gap_ids, (
+                f"{row['objective']!r}: {criterion_id} missing from gaps"
+            )
+        findings = row["criteria"].get("findings_explained") or {}
+        assert findings.get("status") == "open", (
+            f"{row['objective']!r}: findings_explained status="
+            f"{findings.get('status')}, expected open while a "
+            "criterion is unsatisfied"
+        )
+        assert "findings_explained" in gap_ids
     # -- tool-execution evidence: every claimed execution backed
     # by an action record -----------------------------------------
     for row in rows:

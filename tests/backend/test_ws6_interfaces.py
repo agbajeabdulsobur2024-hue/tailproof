@@ -731,7 +731,17 @@ def test_assistant_mint_field_creates_task_with_subject(client):
         client.store, data["task_id"],
         ("completed", "partial", "failed"),
     )
-    assert done["state"] == "completed"
+    # P0 evaluator fix (8 Dec 2026): the message asks about
+    # market position AND liquidity, so the objective carries
+    # a volume_liquidity_relationship criterion — and the
+    # relationship is never assessed in this build, so the run
+    # ends partial, not completed. What this test proves (D-A1)
+    # is unchanged: the task ran with the supplied mint as its
+    # subject instead of parking at needs_user_input.
+    assert done["state"] == "partial"
+    rel = (done.get("result") or {}).get("criteria", {}).get(
+        "volume_liquidity_relationship", {})
+    assert rel.get("status") == "open"
 
 
 def test_assistant_supplying_mint_resumes_parked_task(client):
