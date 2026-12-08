@@ -215,7 +215,13 @@ def _census_record(*, observed=None, status="complete"):
         "supply": SUPPLY,
         "supply_match": True,
         "supply_known": True,
-        "top_owners": [],
+        # Non-empty: DEFECT-1 (8 Dec 2026) made a complete record
+        # naming holders unreusable unless it carries its top-owner
+        # list, so a distribution-less fixture is re-walked live.
+        "top_owners": [
+            {"owner": OWNER_A, "amount_raw": 500_000,
+             "account_addresses": ["acct-a1"]},
+        ],
         "pages_walked": 2,
         "pages_walked_this_run": 0,
         "walk_complete": True,
