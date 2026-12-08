@@ -41,7 +41,7 @@ import {
 } from "@/components/SpineRail";
 import type { EvidenceRefId } from "@/components/EvidenceIndex";
 import type { WorkspaceSelection } from "@/components/DetailPanel";
-import { hasLargestAccounts } from "@/lib/plainLanguage";
+import { hasLargestAccounts, hasTransferTrace } from "@/lib/plainLanguage";
 import type { EvidenceEntry, Investigation } from "@/lib/types";
 
 export type { WorkspaceSelection };
@@ -111,6 +111,17 @@ export function InvestigationWorkspace({
           ...s,
           label: hasLargestAccounts(report)
             ? "C · Holders and distribution — Largest accounts"
+            : s.label,
+        };
+      /* E — the static label ("— Not yet established") is the
+         no-trace fallback only. A walked transfer trace means
+         wallet transfer records were retrieved, so the label
+         names the trace instead. */
+      if (s.id === "relationships")
+        return {
+          ...s,
+          label: hasTransferTrace(report)
+            ? "E · Wallet relationships — Transfer trace"
             : s.label,
         };
       if (s.id === "trading")

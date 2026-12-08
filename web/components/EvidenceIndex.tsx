@@ -319,7 +319,9 @@ export function EvidenceIndex({
      removes "no full holder census", while records with no census
      keep it. The wallet-relationship part stays hardcoded — no
      relationship retrieval exists in the engine, so it is true
-     for every record. */
+     for every record. The transfer trace does not change this:
+     it retrieves transfers, not relationships, so a walked trace
+     never produces a relationship record to report. */
   const hasPriceSeries = (report.market ?? []).some(
     (item) => (item.ohlcv_candles_received ?? 0) > 0,
   );
