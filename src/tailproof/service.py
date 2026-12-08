@@ -40,6 +40,7 @@ from urllib.parse import urlparse
 from .experiments.eligibility import save_boundary_trade
 from .experiments.evidence import EvidenceStore
 from .identity.census import resolve_holder_census
+from .identity.owner_scan import resolve_owner_scan
 from .identity.creator import (
     resolve_creator,
     resolve_creator_holding,
@@ -380,6 +381,76 @@ def _collect_holder_census(
     if record.get("status") == "not_attempted":
         return None
     return record
+
+
+def _collect_owner_scan(
+    rpc,
+    das,
+    mint: str,
+    *,
+    census_record: dict | None = None,
+    prior_scan_record: dict | None = None,
+    checkpoint_dir: str | Path | None = None,
+    supply: int | None = None,
+    provider_addresses=None,
+) -> tuple[dict | None, dict | None]:
+    """On-chain owner scan: enumerate the mint's in-scope pools.
+
+    Runs after the holder-census collection (and the
+    GeckoTerminal cross-check, so the provider-address union is
+    available): batched ``getMultipleAccounts`` over the census
+    owners, program-before-parse, base/quote verification, vault
+    balances via the existing bounded read. Returns
+    ``(scan_record, census_to_use)`` — the scan record (None when
+    no scan ran: the RPC client has no ``getMultipleAccounts``),
+    and the census record the report should carry: the input
+    census record normally, or the fresh census record when the
+    scan forced a live re-walk (the scan was computed from the
+    fresh snapshot; using the reused census with a scan from a
+    different snapshot would be inconsistent). Never raises: a
+    scan failure is returned as a record with the status and
+    reason stated (the report renders UNKNOWN, never a crash).
+    """
+    get_multiple_accounts = getattr(rpc, "get_multiple_accounts", None)
+    if rpc is None or not callable(get_multiple_accounts):
+        return None, census_record
+    try:
+        scan_record, fresh_census = resolve_owner_scan(
+            rpc, das, mint,
+            checkpoint_dir=checkpoint_dir,
+            prior_scan_record=prior_scan_record,
+            census_record=census_record,
+            supply=supply,
+            provider_addresses=provider_addresses,
+        )
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "Owner-scan lookup failed for mint %s: %s", mint, exc,
+        )
+        return {
+            "status": "failed",
+            "mint": mint,
+            "pools": [],
+            "pool_count": 0,
+            "on_chain_only_count": 0,
+            "in_provider_lists_count": 0,
+            "provider_lists_complete": None,
+            "owners_scanned": 0,
+            "batches": 0,
+            "census_observed_at_utc": (
+                census_record.get("observed_at_utc")
+                if isinstance(census_record, dict) else None
+            ),
+            "observed_at_utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "retrieved_from": None,
+            "error": "owner-scan lookup failed",
+            "coverage": None,
+        }, census_record
+    return scan_record, (
+        fresh_census if fresh_census is not None else census_record
+    )
 
 
 def _collect_geckoterminal_pools(
@@ -973,6 +1044,7 @@ def check_mint(
     creator_checkpoint_dir: str | Path | None = None,
     prior_creator_record: dict | None = None,
     prior_census_record: dict | None = None,
+    prior_owner_scan_record: dict | None = None,
     das=None,
 ) -> CheckOutcome:
     """Run one full mint check through the shared engine.
@@ -1032,12 +1104,11 @@ def check_mint(
     (the durable path — Postgres); when valid it is reused with
     zero RPC calls, and only the holding is re-read fresh.
 
-    ``prior_census_record`` is a completed holder-census record
+    ``prior_owner_scan_record`` is a completed owner-scan record
     from a stored investigation (the durable path — Postgres);
-    when valid AND observed within 24 hours it is reused with
-    zero DAS calls, otherwise the census is re-fetched. A census
-    is a snapshot: the reused record carries its observation
-    time, and the report states it. ``das`` is an injected DAS
+    when valid AND observed within 24 hours AND computed from
+    this investigation's census snapshot it is reused with zero
+    RPC calls, otherwise the scan runs. ``das`` is an injected DAS
     client (a test seam, like ``coingecko`` / ``geckoterminal``);
     when None the client is built from the RPC URL — the DAS
     endpoint is the same Helius host — and when the RPC URL is
@@ -1221,6 +1292,42 @@ def check_mint(
             f"({geckoterminal_pools.get('pool_count', 0)} pools, "
             f"{geckoterminal_pools.get('attempts', 0)} attempt(s))"
         )
+    # Owner scan (DAS census + vault-owner scan): enumerate the
+    # mint's in-scope pools on-chain and cross-check them against
+    # the provider lists. Runs here — after the census and the
+    # GeckoTerminal cross-check, so the provider-address union
+    # (CoinGecko pool list + GeckoTerminal pool list when it ran)
+    # is available — and on the normal path only: in degraded
+    # mode there is no provider pool list to cross-check, and
+    # the degraded path's own pool discovery stands. When the
+    # scan forced a live census re-walk (bootstrap path), the
+    # fresh census replaces the reused one below: the scan was
+    # computed from the fresh snapshot.
+    provider_addresses = {p.address for p in resolution.pools}
+    if isinstance(geckoterminal_pools, dict):
+        for gt_pool in geckoterminal_pools.get("pools") or []:
+            if isinstance(gt_pool, dict) and gt_pool.get("address"):
+                provider_addresses.add(gt_pool["address"])
+    owner_scan, holder_census = _collect_owner_scan(
+        rpc, das_client, mint,
+        census_record=holder_census,
+        prior_scan_record=prior_owner_scan_record,
+        checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
+        supply=_census_supply(solana_mint),
+        provider_addresses=provider_addresses,
+    )
+    if owner_scan is not None:
+        _say(
+            "owner scan: "
+            f"{owner_scan.get('status')}"
+            + (
+                f" ({owner_scan.get('pool_count', 0)} in-scope "
+                f"pool(s), {owner_scan.get('on_chain_only_count', 0)} "
+                "on-chain-only)"
+                if owner_scan.get("status") == "complete"
+                else ""
+            )
+        )
 
     # -- pool selection ---------------------------------------------------
     if pool is not None:
@@ -1275,6 +1382,7 @@ def check_mint(
             geckoterminal_pools=geckoterminal_pools,
             creator=creator,
             holder_census=holder_census,
+            owner_scan=owner_scan,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -1300,6 +1408,7 @@ def check_mint(
             geckoterminal_pools=geckoterminal_pools,
             creator=creator,
             holder_census=holder_census,
+            owner_scan=owner_scan,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -1511,6 +1620,7 @@ def check_mint(
         geckoterminal_pools=geckoterminal_pools,
         creator=creator,
         holder_census=holder_census,
+        owner_scan=owner_scan,
     )
     entries = store_report(store, mint, report)
     return CheckOutcome(

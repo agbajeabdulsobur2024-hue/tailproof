@@ -110,6 +110,7 @@ import { cn } from "@/lib/utils";
 import {
   findingLabelDefinitions,
   hasHolderCensus,
+  hasOwnerScan,
   hasLargestAccounts,
   kpiPlainLines,
   limitationPlainLine,
@@ -1556,6 +1557,11 @@ export function ReportView({
      exists. Absent on records completed before the census. */
   const holderCensus = report.holder_census ?? null;
   const hasCensus = hasHolderCensus(report);
+  /* Owner scan (report.owner_scan): the in-scope pools found
+     on-chain, each marked in provider lists or on-chain-only.
+     Absent on records completed before the owner scan. */
+  const ownerScan = report.owner_scan ?? null;
+  const hasScan = hasOwnerScan(report);
   const mintFacts = report.solana_mint ?? null;
   const decimalsRaw = mintFacts?.decimals ?? identity.decimals ?? null;
   const decimals =
@@ -2277,6 +2283,125 @@ export function ReportView({
               : "No pool was selected for a liquidity measurement in this check."}
           </p>
         )}
+
+        {/* Owner scan (report.owner_scan): every in-scope pool
+            found on-chain, each marked "in provider lists" or
+            "on-chain-only", with vault balances when read and the
+            coverage limit stated verbatim. An on-chain-only pool
+            carries NO boundary-liquidity figure — its boundary
+            liquidity is UNAVAILABLE, never a number. Renders in
+            both modes; older records keep the explicit fallback. */}
+        <div>
+          <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+            On-chain owner scan
+          </h3>
+          {hasScan ? (
+            <>
+              <p className="text-sm leading-relaxed text-fg-muted">
+                {(ownerScan?.pool_count ?? 0).toLocaleString("en-US")}{" "}
+                in-scope pool(s) found on-chain;{" "}
+                {(ownerScan?.on_chain_only_count ?? 0).toLocaleString(
+                  "en-US",
+                )}{" "}
+                on-chain-only; provider lists{" "}
+                {ownerScan?.provider_lists_complete
+                  ? "complete"
+                  : "incomplete"}
+                . Scanned{" "}
+                {(ownerScan?.owners_scanned ?? 0).toLocaleString("en-US")}{" "}
+                census owners, as of{" "}
+                {formatGeneratedAt(
+                  ownerScan?.observed_at_utc ?? generatedAt,
+                )}
+                .
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+                {ownerScan?.coverage}
+              </p>
+              <ul className="mt-3 space-y-2">
+                {(ownerScan?.pools ?? []).map((pool) => (
+                  <li
+                    key={pool.address}
+                    className="text-sm leading-relaxed text-fg-muted"
+                  >
+                    {mode === "verify" ? (
+                      <a
+                        href={solscanAccountUrl(pool.address)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-mono text-xs break-all text-accent underline-offset-4 hover:underline"
+                      >
+                        {pool.address}
+                      </a>
+                    ) : (
+                      <span className="font-mono text-xs">
+                        {shortAddress(pool.address)}
+                      </span>
+                    )}{" "}
+                    <Badge
+                      variant={
+                        pool.in_provider_lists ? "default" : "warn"
+                      }
+                    >
+                      {pool.in_provider_lists
+                        ? "in provider lists"
+                        : "on-chain-only"}
+                    </Badge>{" "}
+                    {pool.dex ? `(${pool.dex})` : null}
+                    {pool.vault_balances_verified ? (
+                      <>
+                        {" "}
+                        — base vault{" "}
+                        {pool.base_vault_amount_raw != null
+                          ? `${formatInt(pool.base_vault_amount_raw)} raw units`
+                          : "UNKNOWN"}
+                        ; quote vault{" "}
+                        {pool.quote_vault_amount_raw != null
+                          ? `${formatInt(pool.quote_vault_amount_raw)} raw units`
+                          : "UNKNOWN"}{" "}
+                        (observed{" "}
+                        {formatGeneratedAt(
+                          pool.vault_balances_observed_at ??
+                            generatedAt,
+                        )}
+                        ; vault mints verified).
+                      </>
+                    ) : pool.vault_balance_error ? (
+                      <>
+                        {" "}
+                        — current vault balances UNKNOWN:{" "}
+                        {pool.vault_balance_error}
+                      </>
+                    ) : (
+                      <>
+                        {" "}
+                        — vault balances not read (bounded reads in
+                        this check).
+                      </>
+                    )}
+                    {pool.in_provider_lists ? null : (
+                      <span className="text-fg">
+                        {" "}
+                        Boundary liquidity: UNAVAILABLE — this pool
+                        has no boundary trade, so no
+                        boundary-liquidity figure is reported.
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : ownerScan ? (
+            <p className="text-sm leading-relaxed text-fg-muted">
+              No owner scan ran for this investigation
+              {ownerScan.error ? `: ${ownerScan.error}` : "."}
+            </p>
+          ) : (
+            <p className="text-sm leading-relaxed text-fg-muted">
+              No owner scan ran for this investigation.
+            </p>
+          )}
+        </div>
 
         <div>
           <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">

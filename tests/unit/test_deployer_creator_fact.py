@@ -8,7 +8,7 @@ accounts, deployer share and originality stay UNKNOWN, and
 failure paths degrade to UNKNOWN, never a crash; they are NOT
 historical validation.
 
-Covered: twelve facts in order, each with value + evidence +
+Covered: thirteen facts in order, each with value + evidence +
 observation time + classification + both plain-language lines,
 in Markdown and in JSON from the same list; creator VERIFIED
 with the three-confirmation evidence; holding OBSERVED with
@@ -84,6 +84,7 @@ EXPECTED_FACT_IDS = (
     "deployer_creator",
     "creator_holding",
     "holder_count",
+    "pool_list_completeness",
     "originality",
 )
 
@@ -297,10 +298,11 @@ def _finding_05_structured(report):
 
 # -- section shape ----------------------------------------------------------
 
-def test_section_now_has_twelve_facts_in_order():
-    """§10 exists with all twelve facts (the ten Route 4 facts
+def test_section_now_has_thirteen_facts_in_order():
+    """§10 exists with all thirteen facts (the ten Route 4 facts
     plus deployer / creator and creator holding, after deployer
-    share), each carrying value + evidence + observation time +
+    share, plus pool-list completeness from the owner scan),
+    each carrying value + evidence + observation time +
     classification + both plain-language lines, in Markdown and
     in JSON from the same list."""
     report = _full_report()

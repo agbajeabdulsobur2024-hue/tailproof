@@ -347,6 +347,55 @@ export interface HolderCensus {
   error?: string | null;
 }
 
+/** One in-scope pool found by the owner scan (report.py:
+ *  `owner_scan.pools[]` — pool address, program, mints, vaults,
+ *  whether it is in the provider lists, and vault balances as
+ *  read). An on-chain-only pool carries no boundary-liquidity
+ *  figure: its boundary liquidity is UNAVAILABLE, not a number. */
+export interface OwnerScanPool {
+  address: string;
+  dex?: string | null;
+  base_mint?: string | null;
+  quote_mint?: string | null;
+  base_vault?: string | null;
+  quote_vault?: string | null;
+  lp_mint?: string | null;
+  pool_open_time?: number | null;
+  pool_created_at?: string | null;
+  in_provider_lists: boolean;
+  base_vault_amount_raw?: number | null;
+  quote_vault_amount_raw?: number | null;
+  vault_balances_observed_at?: string | null;
+  vault_balances_verified?: boolean | null;
+  vault_balance_error?: string | null;
+}
+
+/** The on-chain owner scan (report.py: `owner_scan` — batched
+ *  `getMultipleAccounts` over the census owners, program checked
+ *  before parsing). Only "complete" names a pool list: every
+ *  in-scope pool that exists on-chain, each marked in provider
+ *  lists or on-chain-only. The scan covers Raydium AMM V4 and
+ *  PumpSwap only, and pools whose vaults were closed are
+ *  invisible to it — the `coverage` statement says so verbatim.
+ *  Absent on records completed before the owner scan. */
+export interface OwnerScan {
+  status: "complete" | "incomplete" | "failed" | "not_attempted";
+  mint?: string | null;
+  observed_at_utc?: string | null;
+  source?: string | null;
+  pools?: OwnerScanPool[];
+  pool_count?: number | null;
+  on_chain_only_count?: number | null;
+  in_provider_lists_count?: number | null;
+  provider_lists_complete?: boolean | null;
+  owners_scanned?: number | null;
+  batches?: number | null;
+  census_observed_at_utc?: string | null;
+  retrieved_from?: string | null;
+  coverage?: string | null;
+  error?: string | null;
+}
+
 /** The engine's JSON report (src/tailproof/report.py::build_report). */
 export interface CheckReport {
   mint: string;
@@ -376,6 +425,9 @@ export interface CheckReport {
   /** Holder census (report.py: `holder_census`, §10). Absent
    *  on records completed before the census. */
   holder_census?: HolderCensus | null;
+  /** Owner scan (report.py: `owner_scan`, §B/§10). Absent on
+   *  records completed before the owner scan. */
+  owner_scan?: OwnerScan | null;
   /** Route 4 risk-relevant facts (report.py: `risk_facts`,
    *  §10). Absent on records completed before Route 4. */
   risk_facts?: RiskFact[] | null;

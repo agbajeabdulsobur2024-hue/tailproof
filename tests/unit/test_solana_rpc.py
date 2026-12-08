@@ -300,3 +300,55 @@ def test_get_token_accounts_by_owner_null_result_is_none():
                lambda req, timeout=None: _Resp({"result": None})):
         assert _client().get_token_accounts_by_owner(
             "Owner1111111111111111111111111111111", JOB_MINT) is None
+
+
+def test_get_multiple_accounts_returns_positionally_aligned_list():
+    acct_a = {"data": ["AAAA", "base64"], "owner": "Prog11111111111111111111111111111111", "lamports": 1}
+    payload = {"result": {"context": {"slot": 9}, "value": [acct_a, None]}}
+    seen = {}
+
+    def _capture(req, timeout=None):
+        seen["body"] = json.loads(req.data.decode())
+        return _Resp(payload)
+
+    with patch("urllib.request.urlopen", _capture):
+        result = _client().get_multiple_accounts(["AddrA11111111111111111111111111111111", "AddrB11111111111111111111111111111111"])
+    assert result == [acct_a, None]
+    assert seen["body"]["method"] == "getMultipleAccounts"
+    assert seen["body"]["params"][0] == ["AddrA11111111111111111111111111111111", "AddrB11111111111111111111111111111111"]
+    assert seen["body"]["params"][1] == {"encoding": "base64"}
+
+
+def test_get_multiple_accounts_null_result_raises():
+    with patch("urllib.request.urlopen",
+               lambda req, timeout=None: _Resp({"result": None})):
+        with pytest.raises(SolanaRpcError):
+            _client().get_multiple_accounts(["AddrA11111111111111111111111111111111"])
+
+
+def test_get_multiple_accounts_non_list_value_raises():
+    with patch("urllib.request.urlopen",
+               lambda req, timeout=None: _Resp({"result": {"value": "x"}})):
+        with pytest.raises(SolanaRpcError):
+            _client().get_multiple_accounts(["AddrA11111111111111111111111111111111"])
+
+
+def test_get_multiple_accounts_length_mismatch_raises():
+    # A misaligned result must never be read as owners: 1 account
+    # for 2 requested addresses is an error, not a short list.
+    payload = {"result": {"context": {"slot": 9}, "value": [None]}}
+    with patch("urllib.request.urlopen",
+               lambda req, timeout=None: _Resp(payload)):
+        with pytest.raises(SolanaRpcError):
+            _client().get_multiple_accounts([
+                "AddrA11111111111111111111111111111111",
+                "AddrB11111111111111111111111111111111",
+            ])
+
+
+def test_get_multiple_accounts_rpc_error_propagates():
+    payload = {"error": {"code": -32603, "message": "boom"}}
+    with patch("urllib.request.urlopen",
+               lambda req, timeout=None: _Resp(payload)):
+        with pytest.raises(SolanaRpcError):
+            _client().get_multiple_accounts(["AddrA11111111111111111111111111111111"])

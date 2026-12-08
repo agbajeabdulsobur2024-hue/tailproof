@@ -191,6 +191,9 @@ from backend.config import BackendConfig, load_backend_config
 from backend.deployment import build_deployment_info
 from backend.response_contract import envelope
 from tailproof.identity.census import validate_completed_census_record
+from tailproof.identity.owner_scan import (
+    validate_completed_owner_scan_record,
+)
 from tailproof.identity.creator import validate_completed_creator_record
 from backend.engine import (
     coingecko_usage_status,
@@ -543,6 +546,53 @@ def _latest_completed_census_record(store, mint: str) -> dict | None:
     return None
 
 
+def _latest_completed_owner_scan_record(store, mint: str) -> dict | None:
+    """Latest completed owner-scan record for ``mint``, or None.
+
+    The durable path for the owner scan: a completed scan is
+    stored in the investigation report data
+    (``report["owner_scan"]``, normalized) and therefore
+    persists in Postgres with the investigation record. The
+    next investigation for the same mint reuses it with zero
+    RPC calls when it was observed within 24 hours AND was
+    computed from the same census snapshot — the freshness and
+    snapshot decisions themselves live in
+    ``tailproof.identity.owner_scan.resolve_owner_scan``; this
+    lookup returns the latest validated completed record
+    regardless of age, mirroring
+    :func:`_latest_completed_census_record`, and the reuse
+    decision re-scans when it is stale or snapshot-mismatched.
+    The in-flight ``checkpoints/`` file is ephemeral container
+    storage (wiped on every deploy); this lookup is what
+    survives a deploy. Best-effort: a store failure or an
+    invalid record is the same as no record (the scan runs
+    instead). Never raises. ``list_investigations`` is
+    newest-first, so the first match for the mint is the latest.
+    """
+    if not mint:
+        return None
+    try:
+        records = store.list_investigations(limit=1000)
+    except Exception as exc:  # noqa: BLE001 - lookup is best-effort
+        logger.warning(json.dumps({
+            "event": "owner_scan_prior_record_list_failed",
+            "error": str(exc) or exc.__class__.__name__,
+        }))
+        return None
+    for record in records or []:
+        if not isinstance(record, dict):
+            continue
+        if record.get("mint") != mint:
+            continue
+        report = record.get("report")
+        if not isinstance(report, dict):
+            continue
+        scan = report.get("owner_scan")
+        if validate_completed_owner_scan_record(scan, mint):
+            return dict(scan)
+    return None
+
+
 def _record_direct_memory(store, record: dict) -> dict:
     """WS6 (item 3): record a direct POST /api/investigate run in
     WS3 memory.
@@ -776,6 +826,8 @@ def create_app(
             store, mint),
         prior_census_record=_latest_completed_census_record(
             store, mint),
+        prior_owner_scan_record=_latest_completed_owner_scan_record(
+            store, mint),
     ))
     # Degraded mode (WS7 gap 46): the production default runs a
     # budget-refused investigation on Solana evidence. An injected
@@ -790,6 +842,8 @@ def create_app(
                 prior_creator_record=_latest_completed_creator_record(
                     store, mint),
                 prior_census_record=_latest_completed_census_record(
+                    store, mint),
+                prior_owner_scan_record=_latest_completed_owner_scan_record(
                     store, mint),
             )
         )

@@ -28,6 +28,7 @@ import {
   guidedQuestions,
   hasHolderCensus,
   hasLargestAccounts,
+  hasOwnerScan,
   kpiPlainLines,
   limitationPlainLine,
   measuredCount,
@@ -891,6 +892,56 @@ describe("Holder census", () => {
       error: "holder-census walk incomplete",
     };
     assert.equal(hasHolderCensus(incomplete), false);
+  });
+
+  it("hasOwnerScan is true only for a completed scan with a pool list", () => {
+    const withScan = jobReportWithCensus();
+    withScan.owner_scan = {
+      status: "complete",
+      mint: JOB_MINT,
+      pools: [
+        {
+          address: "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8",
+          dex: "pumpswap",
+          in_provider_lists: true,
+        },
+      ],
+      pool_count: 1,
+      on_chain_only_count: 0,
+      in_provider_lists_count: 1,
+      provider_lists_complete: true,
+      owners_scanned: 10070,
+      batches: 101,
+      census_observed_at_utc: "2026-12-08T10:00:00Z",
+      observed_at_utc: "2026-12-08T10:05:00Z",
+      error: null,
+    };
+    assert.equal(hasOwnerScan(withScan), true);
+    assert.equal(hasOwnerScan(jobReport()), false);
+    const failed = jobReportWithCensus();
+    failed.owner_scan = {
+      status: "failed",
+      mint: JOB_MINT,
+      pools: [],
+      pool_count: 0,
+      owners_scanned: 0,
+      batches: 0,
+      observed_at_utc: "2026-12-08T10:05:00Z",
+      error: "owner scan failed",
+    };
+    assert.equal(hasOwnerScan(failed), false);
+    const incomplete = jobReportWithCensus();
+    incomplete.owner_scan = {
+      status: "incomplete",
+      mint: JOB_MINT,
+      pools: [],
+      pool_count: 0,
+      owners_scanned: 0,
+      batches: 0,
+      observed_at_utc: "2026-12-08T10:05:00Z",
+      error: "owner scan is not complete",
+    };
+    assert.equal(hasOwnerScan(incomplete), false);
   });
 
   it("section C so-what names the holder count and top-10 share when populated", () => {

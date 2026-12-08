@@ -488,6 +488,7 @@ def run_investigation(
     coingecko_block_reason: str | None = None,
     prior_creator_record: dict | None = None,
     prior_census_record: dict | None = None,
+    prior_owner_scan_record: dict | None = None,
 ) -> dict:
     """Run one investigation through the shared engine.
 
@@ -575,6 +576,7 @@ def run_investigation(
             ),
             prior_creator_record=prior_creator_record,
             prior_census_record=prior_census_record,
+            prior_owner_scan_record=prior_owner_scan_record,
             progress=_progress,
             coingecko_block_reason=coingecko_block_reason,
         )
@@ -603,6 +605,7 @@ def run_investigation(
             creator_checkpoint_dir=config.evidence_dir.parent / "checkpoints",
             prior_creator_record=prior_creator_record,
             prior_census_record=prior_census_record,
+            prior_owner_scan_record=prior_owner_scan_record,
             progress=_progress,
             geckoterminal=gt,
         )
