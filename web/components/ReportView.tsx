@@ -2327,13 +2327,29 @@ export function ReportView({
               </li>
             )}
             <li>How wallets relate.</li>
-            <li>
-              {hasCensus
-                ? "No wallet-relationship records were retrieved for this investigation."
-                : hasPriceSeries
-                  ? "No full holder census or wallet-relationship records were retrieved for this investigation."
-                  : "No price series, full holder census, or wallet-relationship records were retrieved for this investigation."}
-            </li>
+            {/* The wallet-relationship clause is conditional on the
+                record's own transfer trace (hasTransferTrace): a
+                walked trace means wallet transfer records were
+                retrieved, so the clause drops — and the whole line
+                drops when census and price series were retrieved
+                too. The no-trace branch is byte-identical to the
+                old rendering. "How wallets relate." above stays:
+                the trace observes transfers, not relationships. */}
+            {hasTrace && hasCensus && hasPriceSeries ? null : (
+              <li>
+                {hasTrace
+                  ? hasCensus
+                    ? "No price series was retrieved for this investigation."
+                    : hasPriceSeries
+                      ? "No full holder census was retrieved for this investigation."
+                      : "No price series or full holder census were retrieved for this investigation."
+                  : hasCensus
+                    ? "No wallet-relationship records were retrieved for this investigation."
+                    : hasPriceSeries
+                      ? "No full holder census or wallet-relationship records were retrieved for this investigation."
+                      : "No price series, full holder census, or wallet-relationship records were retrieved for this investigation."}
+              </li>
+            )}
             <li>
               Whether {identity.symbol ?? "this token"} is safe or
               risky — that conclusion is not drawn.
@@ -2385,9 +2401,10 @@ export function ReportView({
             >
               §F Evidence and verification
             </a>
-            . Wallet relationships (§E) cannot be investigated
-            further from this record — nothing was retrieved for
-            them.{" "}
+            .{" "}
+            {hasTrace
+              ? "Wallet relationships (§E) show the transfer trace observed for this record."
+              : "Wallet relationships (§E) cannot be investigated further from this record — nothing was retrieved for them."}{" "}
             {hasCensus
               ? "Holders (§C) show the holder census and the largest accounts where retrieved; beyond them, nothing further can be established from this record."
               : "Holders (§C) show the largest accounts where retrieved; beyond them, nothing further can be established from this record."}
@@ -3176,7 +3193,11 @@ export function ReportView({
                 {transferTrace.error ??
                   "no trace record was produced for this investigation."}
               </p>
-            ) : null}
+            ) : (
+              <p className="text-sm leading-relaxed text-fg-muted">
+                No transfer trace ran for this investigation.
+              </p>
+            )}
             <p className="text-sm leading-relaxed text-fg-muted">
               Interaction alone is not a relationship — two wallets in one
               transaction, a shared pool, or a shared counterparty

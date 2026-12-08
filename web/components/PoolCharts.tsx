@@ -1213,8 +1213,8 @@ export function WalletFlowsDemo() {
             demo chrome, so a beginner does not read it as a working
             feature. */}
         <p className="text-xs leading-relaxed text-fg-muted">
-          This is a preview of a future feature. It shows no data from
-          this investigation.
+          This is a preview of a future feature — the wallet-flows
+          graph. It shows no data from this investigation.
         </p>
         <p className="mt-2 border border-warn/50 bg-surface px-3 py-2 text-xs font-medium leading-relaxed text-fg">
           Demonstration — no investigation data. Future capability ·
