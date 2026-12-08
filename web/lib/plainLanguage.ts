@@ -179,8 +179,8 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     term: "MEDIUM confidence (identity)",
-    plain: "Fairly sure this mint is the named token — but we could not check its creation record, so we cannot be more sure than this.",
-    source: "identity.confidence === 'MEDIUM' + 'no creation signature was available for the pools'",
+    plain: "Fairly sure this mint is the named token — but the pools have no creation signature of their own, so we cannot be more sure.",
+    source: "identity.confidence === 'MEDIUM' + 'the pools have no creation signature of their own'",
   },
   {
     term: "Creation signature",
@@ -491,7 +491,10 @@ export function soWhatForKpi(report: CheckReport): KpiSoWhats {
 
   let identity: string;
   if (confidence === "MEDIUM") {
-    identity = `So what: we are fairly sure this mint is ${name}, but we could not check the token's creation record, so this is as sure as we can be from the evidence we have.`;
+    identity =
+      report.creator?.status === "complete"
+        ? `So what: we are fairly sure this mint is ${name}. We checked the token's creation record — the creator is identified in §10 — but the pools have no creation signature of their own, so this is as sure as we can be from the evidence we have.`
+        : `So what: we are fairly sure this mint is ${name}, but we could not check the token's creation record, so this is as sure as we can be from the evidence we have.`;
   } else if (confidence === "HIGH") {
     identity = `So what: we checked the token's creation record, so we are as sure as this report can be that this mint is ${name}.`;
   } else {

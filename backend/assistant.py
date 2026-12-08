@@ -2015,6 +2015,9 @@ def _guided_report_facts(record: dict) -> dict | None:
         "name": identity.get("name") or identity.get("symbol") or "this token",
         "mint": report.get("mint") or record.get("mint") or "unknown mint",
         "confidence": identity.get("confidence"),
+        "creator_complete": bool(
+            (report.get("creator") or {}).get("status") == "complete"
+        ),
         "pools_total": len(pools),
         "pools_measured": measured_count,
         "pools_identified_only": len(pools) - measured_count,
@@ -2166,12 +2169,21 @@ def _guided_answer_q2(facts: dict) -> str:
     confidence = facts["confidence"]
     if confidence != "HIGH":
         if confidence == "MEDIUM":
-            unknowns.append(
-                f"Identity: we are fairly sure this mint is "
-                f"{facts['name']}, but we could not check the "
-                "token's creation record, so the identity is "
-                "MEDIUM, not HIGH."
-            )
+            if facts.get("creator_complete"):
+                unknowns.append(
+                    f"Identity: we are fairly sure this mint is "
+                    f"{facts['name']}. We checked the token's creation "
+                    f"record — the creator is identified in §10 — but "
+                    f"the pools have no creation signature of their own, "
+                    f"so the identity is MEDIUM, not HIGH."
+                )
+            else:
+                unknowns.append(
+                    f"Identity: we are fairly sure this mint is "
+                    f"{facts['name']}, but we could not check the "
+                    "token's creation record, so the identity is "
+                    "MEDIUM, not HIGH."
+                )
         else:
             unknowns.append(
                 "Identity: it is not established that this mint is "
@@ -2210,13 +2222,22 @@ def _guided_answer_q2(facts: dict) -> str:
     )
     parts.append("\n".join(f"- {u}" for u in unknowns))
     parts.append("")
-    parts.append(
-        "What this report cannot establish, taken together: "
-        "whether the token is safe or risky, what its total "
-        "liquidity is, or what its full first-24h volume was. "
-        "Nothing here supports a conclusion about the token — "
-        "only about what was found and what was not."
-    )
+    if market is not None and market["volume_complete"]:
+        parts.append(
+            "What this report cannot establish, taken together: "
+            "whether the token is safe or risky, what its total "
+            "liquidity is, or what trading happened after the first "
+            "24 hours. Nothing here supports a conclusion about the "
+            "token — only about what was found and what was not."
+        )
+    else:
+        parts.append(
+            "What this report cannot establish, taken together: "
+            "whether the token is safe or risky, what its total "
+            "liquidity is, or what its full first-24h volume was. "
+            "Nothing here supports a conclusion about the token — "
+            "only about what was found and what was not."
+        )
     parts.append("")
     parts.append(
         "What to inspect next: check the token's creation record "
@@ -2306,6 +2327,13 @@ def _guided_answer_q3(facts: dict) -> str:
 def _guided_answer_q4(facts: dict) -> str:
     """Is this mint the original token or a copycat?"""
     confidence = facts["confidence"] or "UNKNOWN"
+    if facts.get("creator_complete"):
+        link_clause = (
+            "the report carries the token's creation transaction "
+            "(see §10), but no attested lineage link."
+        )
+    else:
+        link_clause = "the report carries no attested creation/lineage link."
     parts = [
         f"This investigation cannot say whether this mint is the "
         f"original {facts['name']} token or a copycat. That is an "
@@ -2314,8 +2342,8 @@ def _guided_answer_q4(facts: dict) -> str:
         f"What the report does establish: the identity is "
         f"{confidence} — {facts['name']} / {facts['symbol']}, mint "
         f"{facts['mint']}. Identity confidence caps at MEDIUM "
-        "without a creation signature, and lineage is UNKNOWN — "
-        "the report carries no attested creation/lineage link.",
+        f"because the pools have no creation signature of their own, "
+        f"and lineage is UNKNOWN — {link_clause}",
         "",
         "What this report cannot establish: a copycat verdict. "
         "No copycat verdict is drawn — nothing in this report "

@@ -281,6 +281,29 @@ describe("KPI so-what lines", () => {
     assert.doesNotMatch(so.volume, /floor, not the full amount/);
   });
 
+  it("creator-complete MEDIUM identity says the creation record was checked", () => {
+    const report = jobReport();
+    report.creator = {
+      status: "complete",
+      creator: "BjRpXg6AFH2MKF6GH8iT7aTSC21UNuaJhEtCc96FeHuo",
+      creation_signature:
+        "eijpZFAXyeMJvgVoJGBv8x3jcb9h2gRAeZRmPb4CcLiFgN5nsfFNaEeNqedLkXAKmFwAJrHXf9snN8NBFmqCQY7",
+      creation_slot: 462184814,
+      creation_block_time: "2026-10-27T19:13:28Z",
+    };
+    const so = soWhatForKpi(report);
+    assert.match(so.identity, /We checked the token's creation record/);
+    assert.match(so.identity, /creator is identified in §10/);
+    assert.match(
+      so.identity,
+      /pools have no creation signature of their own/,
+    );
+    assert.doesNotMatch(
+      so.identity,
+      /could not check the token's creation record/,
+    );
+  });
+
   it("HIGH confidence and no-market variants are honest", () => {
     const report = jobReport();
     report.identity.confidence = "HIGH";
@@ -295,10 +318,21 @@ describe("KPI so-what lines", () => {
 describe("KPI plain lines", () => {
   it("JOB explains each card's term or pill", () => {
     const plain = kpiPlainLines(jobReport());
-    assert.match(plain.identity, /could not check its creation record/);
+    assert.match(plain.identity, /pools have no creation signature of their own/);
     assert.match(plain.liquidity, /The money in ONE pool at ONE moment/);
     assert.match(plain.volume, /lower bound/);
     assert.match(plain.coverage, /100 at a time/);
+  });
+
+  it("creator-complete MEDIUM identity never says the creation record was unchecked", () => {
+    const report = jobReport();
+    report.creator = { status: "complete" };
+    const plain = kpiPlainLines(report);
+    assert.match(
+      plain.identity,
+      /pools have no creation signature of their own/,
+    );
+    assert.doesNotMatch(plain.identity, /could not check its creation record/);
   });
 
   it("no market means no volume or coverage plain line", () => {

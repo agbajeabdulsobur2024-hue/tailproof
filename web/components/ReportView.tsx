@@ -1746,7 +1746,7 @@ export function ReportView({
       // practice, but the engine can return HIGH — so the finding
       // body must match the badge on the same page, never
       // hard-code "at most MEDIUM".
-      body: `The mint address is the token's identity, with ${pools.filter((p) => p.is_base_side).length} base-side pool(s) returned by CoinGecko. Name/symbol matching is not identity proof${identity.confidence === "MEDIUM" ? "; no creation signature was available for the pools, so confidence is at most MEDIUM" : identity.confidence ? `; confidence is ${identity.confidence}` : ""}.`,
+      body: `The mint address is the token's identity, with ${pools.filter((p) => p.is_base_side).length} base-side pool(s) returned by CoinGecko. Name/symbol matching is not identity proof${identity.confidence === "MEDIUM" ? "; the pools have no creation signature of their own, so confidence is at most MEDIUM" : identity.confidence ? `; confidence is ${identity.confidence}` : ""}.`,
       soWhat: soWhatForFinding("identity", report),
       evidence: (
         <>
@@ -1788,8 +1788,8 @@ export function ReportView({
     level: "UNKNOWN",
     title: "Whether this mint is the original token or a copycat",
     body: creatorComplete
-      ? `Whether this mint is the original token or a copycat is UNKNOWN. The token's creator is identified: ${creatorWallet} (creation transaction ${creatorSignature}, slot ${creatorComplete.creation_slot ?? "UNKNOWN"}, block time ${creatorComplete.creation_block_time ?? "UNKNOWN"}); see §10. LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because no creation signature was available for the pools, so originality cannot be verified from the available evidence.`
-      : "Whether this mint is the original token or a copycat is UNKNOWN. Deployer and creator are not established by this investigation — both are UNKNOWN — and LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because no creation signature was available for the pools, so originality cannot be verified from the available evidence.",
+      ? `Whether this mint is the original token or a copycat is UNKNOWN. The token's creator is identified: ${creatorWallet} (creation transaction ${creatorSignature}, slot ${creatorComplete.creation_slot ?? "UNKNOWN"}, block time ${creatorComplete.creation_block_time ?? "UNKNOWN"}); see §10. LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.`
+      : "Whether this mint is the original token or a copycat is UNKNOWN. Deployer and creator are not established by this investigation — both are UNKNOWN — and LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.",
     soWhat: soWhatForFinding("originality", report),
     evidence: (
       <>
@@ -1905,8 +1905,9 @@ export function ReportView({
           {identity.confidence === "MEDIUM" && (
             <>
               <p className="mt-3 text-sm leading-relaxed text-fg-muted">
-                Confidence is MEDIUM because no creation signature was
-                available — a resolver-only record caps at MEDIUM.
+                {creatorComplete
+                  ? "Confidence is MEDIUM because the pools have no creation signature of their own — the mint's creation transaction is identified in §10."
+                  : "Confidence is MEDIUM because the pools have no creation signature of their own — a resolver-only record caps at MEDIUM."}
               </p>
               {/* Audit 6.7: "creation signature" needs a plain line. */}
               <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
@@ -2112,9 +2113,11 @@ export function ReportView({
               The {identifiedOnlyCount} identified-only pools — no
               figures were retrieved for them.
             </li>
-            <li>
-              Trading beyond the page cap — {COVERAGE_CAPTION}
-            </li>
+            {!(market?.volume_complete ?? false) && (
+              <li>
+                Trading beyond the page cap — {COVERAGE_CAPTION}
+              </li>
+            )}
             <li>
               The full distribution of who holds{" "}
               {identity.symbol ?? "this token"} — no holder census
@@ -2162,7 +2165,8 @@ export function ReportView({
             >
               §B Liquidity and pools
             </a>
-            , check the capped trade record in{" "}
+            , check the{" "}
+            {market?.volume_complete ? "trade record" : "capped trade record"} in{" "}
             <a
               href="#trading"
               className="text-accent underline-offset-4 hover:underline"
@@ -2428,7 +2432,8 @@ export function ReportView({
                   {market.trade_count !== null
                     ? formatInt(market.trade_count)
                     : "Unknown"}{" "}
-                  trades (aggregate) — first-24h trade page, capped. No
+                  trades (aggregate) — first-24h trade page
+                  {market.volume_complete ? ", complete" : ", capped"}. No
                   individual trade is listed — the count is an aggregate,
                   not a list of records. (E5)
                 </li>
@@ -2460,13 +2465,15 @@ export function ReportView({
                 What remains unknown
               </h3>
               <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-fg-muted">
+                {!(market?.volume_complete ?? false) && (
+                  <li>
+                    Trading beyond the page cap — {COVERAGE_CAPTION}
+                  </li>
+                )}
                 <li>
-                  Trading beyond the page cap — {COVERAGE_CAPTION}
-                </li>
-                <li>
-                  No individual trade is listed — the count is an
-                  aggregate from the capped trade page, not a list of
-                  records.
+                  {market.volume_complete
+                    ? "No individual trade is listed — the count is an aggregate, not a list of records."
+                    : "No individual trade is listed — the count is an aggregate from the capped trade page, not a list of records."}
                 </li>
                 <li>
                   No buy/sell split is surfaced in this report,

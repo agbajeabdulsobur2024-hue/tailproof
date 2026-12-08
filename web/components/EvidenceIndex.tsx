@@ -131,7 +131,7 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
         // MEDIUM" must not be hard-coded when the badge says
         // otherwise. M-08: the source is the degraded-mode source
         // when the check ran degraded.
-        `The mint was presented as this token in ${degraded ? "independent Solana RPC observations" : "CoinGecko metadata"}.${identity.confidence === "MEDIUM" ? " Identity confidence is capped at MEDIUM: no creation signature was available for the pools, so originality cannot be verified from the available evidence." : identity.confidence ? ` Identity confidence is ${identity.confidence}.` : ""} A matching name/symbol is not identity proof — the mint address is the token's identity.`,
+        `The mint was presented as this token in ${degraded ? "independent Solana RPC observations" : "CoinGecko metadata"}.${identity.confidence === "MEDIUM" ? " Identity confidence is capped at MEDIUM: the pools have no creation signature of their own, so originality cannot be verified from the available evidence." : identity.confidence ? ` Identity confidence is ${identity.confidence}.` : ""} A matching name/symbol is not identity proof — the mint address is the token's identity.`,
       doesNotEstablish:
         report.creator?.status === "complete"
           ? "Does not establish that this mint is the original token or a copycat, and says nothing about the deployer's total share or authority — both are UNKNOWN. The token's creator is identified (see §10)."
@@ -242,7 +242,9 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
           ? `On the ${measuredPool ? "measured pool" : "selected pool candidate"}, in its first 24 hours (${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}): ${formatInt(market.trade_count)} trades, ${market.volume_usd !== null ? formatUsd(market.volume_usd) : "unknown volume"}. ${market.volume_complete ? "The window was fully retrieved." : `The trade page was capped at ${market.pages_fetched ?? 200} pages × 100 trades, so the figures are a lower bound. Coverage beyond the cap is unknown, not zero.`}`
           : "No trade figures were retrieved for the selected pool candidate's first 24 hours.",
       doesNotEstablish:
-        "Does not establish any individual trade — the count is an aggregate from the capped trade page, not a list of records — and no buy/sell split is surfaced in this report.",
+        market?.volume_complete
+          ? "Does not establish any individual trade — the count is an aggregate, not a list of records — and no buy/sell split is surfaced in this report."
+          : "Does not establish any individual trade — the count is an aggregate from the capped trade page, not a list of records — and no buy/sell split is surfaced in this report.",
     },
   ];
 }

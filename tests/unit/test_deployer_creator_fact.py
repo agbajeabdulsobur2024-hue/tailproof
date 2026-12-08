@@ -443,7 +443,8 @@ def test_deployer_share_and_originality_still_unknown():
 
     originality = _fact(report, "originality")
     assert originality["classification"] == "UNKNOWN"
-    assert "for the pools" in originality["evidence"]
+    assert "the pools have no creation signature of their own" in (
+        originality["evidence"])
     assert "do not establish whether this mint is the original" in (
         originality["means"])
     assert "does not distinguish originals from copycats" in (
@@ -559,12 +560,13 @@ def test_finding_05_names_creator_and_stays_unknown_on_originality():
     """Finding 05 names the creator wallet with the creation
     signature, slot and block time, in the Markdown line and in
     the structured finding — and stays UNKNOWN on originality,
-    with the cap now stated as 'for the pools'."""
+    with the cap now stated as the pools having no creation
+    signature of their own."""
     report = _full_report()
     line = _finding_05_markdown(report)
     assert "UNKNOWN — whether this mint is the original token" in line
     assert "confidence MEDIUM" in line
-    assert "no creation signature was available for the pools" in line
+    assert "the pools have no creation signature of their own" in line
     assert "No originality claim is made" in line
     assert CREATOR in line
     assert CREATION_SIG in line
@@ -574,7 +576,7 @@ def test_finding_05_names_creator_and_stays_unknown_on_originality():
 
     structured = _finding_05_structured(report)
     assert structured["label"] == "UNKNOWN"
-    assert "no creation signature was available for the pools" in (
+    assert "the pools have no creation signature of their own" in (
         structured["text"])
     assert CREATOR in structured["text"]
     assert CREATION_SIG in structured["text"]
@@ -583,17 +585,18 @@ def test_finding_05_names_creator_and_stays_unknown_on_originality():
     no_creator = _report(creator=None)
     line = _finding_05_markdown(no_creator)
     assert CREATOR not in line
-    assert "no creation signature was available for the pools" in line
+    assert "the pools have no creation signature of their own" in line
     assert "No originality claim is made" in line
     assert CREATOR not in _finding_05_structured(no_creator)["text"]
 
 
 def test_section_7_and_9_creator_copy():
-    """§7 states the MEDIUM cap as 'for the pools'; §9 gains
+    """§7 states the MEDIUM cap as the pools having no creation
+    signature of their own; §9 gains
     the creator step only while the walk is incomplete, and
     keeps the creation-signature step wording."""
     report = _full_report()
-    assert "no creation signature was available for the pools" in (
+    assert "the pools have no creation signature of their own" in (
         report.markdown)
     assert "Identify the token's creator" not in report.markdown
     assert "Obtain a creation signature to lift the identity " \
