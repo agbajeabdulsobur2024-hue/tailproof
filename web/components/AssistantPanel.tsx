@@ -227,10 +227,27 @@ const CITATION_TARGET_BY_REF: Record<string, string> = {
 };
 
 /** One citation alternative, longest first so "E4 evidence" wins
- *  over bare "E4". Matched case-insensitively; the pill label
- *  keeps the reply's own casing. */
+ *  over bare "E4". Matched case-insensitively. Snake_case field
+ *  references render a plain-language pill label (below) instead
+ *  of the code identifier; every other match keeps the reply's
+ *  own casing as its label. */
 const CITATION_RE =
   /\b(pools_discovered|pools_with_market|boundary_liquidity|total_volume_usd|total_trades|PumpSwap|first-24h volume|first 24h volume|E[45](?:\s+evidence)?)\b/gi;
+
+/** Plain-language pill label for each snake_case field reference,
+ *  keyed by the same normalised match as CITATION_TARGET_BY_REF.
+ *  Wording follows the plain language the report already uses
+ *  ("pools discovered" / "with market data" in the trading
+ *  summary; "first-24h volume" in the monitor and the E5 plain
+ *  line) — the pill says what the evidence is, not the field
+ *  name that stores it. */
+const CITATION_LABEL_BY_REF: Record<string, string> = {
+  pools_discovered: "pools discovered",
+  pools_with_market: "pools with market data",
+  boundary_liquidity: "boundary liquidity",
+  total_volume_usd: "first-24h volume",
+  total_trades: "trades",
+};
 
 /** Fenced code blocks (``` … ```) and inline `code` spans. */
 const CODE_REGION_RE = /```[\s\S]*?(?:```|$)|`[^`\n]+`/g;
@@ -254,13 +271,15 @@ function splitReplyIntoCitationParts(text: string): ReplyPart[] {
     CITATION_RE.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = CITATION_RE.exec(prose)) !== null) {
-      const targetId =
-        CITATION_TARGET_BY_REF[
-          m[1].toLowerCase().replace(/\s+/g, " ")
-        ];
+      const key = m[1].toLowerCase().replace(/\s+/g, " ");
+      const targetId = CITATION_TARGET_BY_REF[key];
       if (!targetId) continue;
       if (m.index > last) pushText(prose.slice(last, m.index));
-      parts.push({ kind: "cite", label: m[1], targetId });
+      parts.push({
+        kind: "cite",
+        label: CITATION_LABEL_BY_REF[key] ?? m[1],
+        targetId,
+      });
       last = m.index + m[0].length;
     }
     if (last < prose.length) pushText(prose.slice(last));
@@ -1334,13 +1353,6 @@ export function AssistantPanel({
               {m.fallback && m.fallbackReason === "guided_question" && (
                 <span className="font-mono">
                   Guided answer — written from the stored report
-                </span>
-              )}
-              {m.role === "assistant" && m.provider && (
-                <span className="font-mono">
-                  {!m.fallback && m.provider === "groq"
-                    ? "Live · Groq"
-                    : `Provider: ${m.provider}`}
                 </span>
               )}
               <span className="ml-auto tabular-nums">

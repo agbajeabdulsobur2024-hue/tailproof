@@ -113,13 +113,13 @@ const PROMPT_CHIPS = [
  * own, so the jump lands on the section (the EvidenceIndex
  * sectionAnchor values are these same ids).
  */
-const CITATION_TARGETS: { ref: string; targetId: string }[] = [
-  { ref: "pools_discovered", targetId: "liquidity" },
-  { ref: "PumpSwap", targetId: "liquidity" },
-  { ref: "boundary_liquidity", targetId: "liquidity" },
-  { ref: "first-24h volume", targetId: "trading" },
-  { ref: "E4 evidence", targetId: "evidence" },
-  { ref: "E5 evidence", targetId: "evidence" },
+const CITATION_TARGETS: { ref: string; label: string; targetId: string }[] = [
+  { ref: "pools_discovered", label: "pools discovered", targetId: "liquidity" },
+  { ref: "PumpSwap", label: "PumpSwap", targetId: "liquidity" },
+  { ref: "boundary_liquidity", label: "boundary liquidity", targetId: "liquidity" },
+  { ref: "first-24h volume", label: "first-24h volume", targetId: "trading" },
+  { ref: "E4 evidence", label: "E4 evidence", targetId: "evidence" },
+  { ref: "E5 evidence", label: "E5 evidence", targetId: "evidence" },
 ];
 
 /**
@@ -178,10 +178,10 @@ function AssistantRailExtras({
             key={c.ref}
             type="button"
             onClick={() => onCite(c.targetId)}
-            aria-label={`Jump to evidence for ${c.ref}`}
+            aria-label={`Jump to evidence for ${c.label}`}
             className="cursor-pointer rounded-[var(--radius-chip)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
-            <ClassificationPill tone="exact" label={c.ref} />
+            <ClassificationPill tone="exact" label={c.label} />
           </button>
         ))}
       </div>

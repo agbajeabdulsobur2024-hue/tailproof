@@ -392,12 +392,6 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
                 {progress.needs_input_reason}
               </p>
             )}
-            <p className="text-xs text-fg-faint">
-              Tool calls used: {progress.tool_calls} · actions completed:{" "}
-              {progress.actions_completed} · remaining budget:{" "}
-              {progress.remaining_budget.tool_calls} tool calls,{" "}
-              {progress.remaining_budget.actions} actions
-            </p>
           </div>
         )}
       </section>
