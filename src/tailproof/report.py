@@ -544,6 +544,175 @@ def _normalize_owner_scan(owner_scan, *, observed_at) -> dict | None:
     return base
 
 
+# The transfer-trace caveat: observed transfers are transfers
+# only. This wording is used verbatim in §5 and in substance in
+# the §10 transfer-trace fact, so the limitation is stated
+# wherever the trace is shown.
+TRANSFER_TRACE_CAVEAT = (
+    "Observed transfers are transfers only: they do not establish "
+    "a relationship, common control, or coordination between the "
+    "wallets involved. A transfer moves tokens between token "
+    "accounts; a counterparty is named as a wallet only when its "
+    "token-account owner is established — otherwise the "
+    "token-account address is reported and its owner is stated "
+    "as not established. A BOUNDED window covers only the walked "
+    "window: transfers outside it are not established."
+)
+
+
+def _normalize_transfer_trace(trace, *, observed_at) -> dict | None:
+    """Normalize the raw transfer-trace record for the report.
+
+    Returns None when no lookup ran, else a record with
+    ``{"status", "mint", "observed_at_utc", "source", "targets",
+    "transfers", "transfer_count", "wallets_traced",
+    "signatures_walked", "transactions_fetched",
+    "transactions_skipped_failed", "transactions_fetch_failed",
+    "transfers_skipped_unverified", "instructions_unparsed",
+    "derivation", "creation_signature", "retrieved_from",
+    "error"}``. Only a "complete" or "incomplete" record carries
+    a transfer list — and an incomplete record's list is exactly
+    its walked (bounded) windows' transfers, never a complete
+    history presented as one: each target carries its window
+    (newest/oldest) and whether the beginning of its history was
+    reached, so renderers state the bound. A failed or
+    unattempted record carries its status and reason and no
+    transfers. Each transfer carries its signature, instruction
+    index and type, slot and block time, raw amount, source and
+    destination token accounts, each side's owner as established
+    from the transaction's token balances (or None with the
+    established flag False), and ``traced`` — the involved
+    traced wallets with their direction (``"in"`` / ``"out"`` /
+    ``"self"``). Amounts stay raw here; renderers format them
+    in UI units from the mint's decimals.
+    """
+    if trace is None:
+        return None
+    if not isinstance(trace, dict):
+        return {
+            "status": "failed",
+            "mint": None,
+            "observed_at_utc": observed_at,
+            "source": "Solana RPC getSignaturesForAddress + getTransaction",
+            "targets": [],
+            "transfers": [],
+            "transfer_count": 0,
+            "wallets_traced": 0,
+            "signatures_walked": 0,
+            "transactions_fetched": 0,
+            "transactions_skipped_failed": 0,
+            "transactions_fetch_failed": 0,
+            "transfers_skipped_unverified": 0,
+            "instructions_unparsed": 0,
+            "derivation": None,
+            "creation_signature": None,
+            "retrieved_from": None,
+            "error": "transfer-trace record is not an object",
+        }
+    status = trace.get("status")
+    error = trace.get("error")
+    if status not in ("complete", "incomplete", "failed",
+                      "not_attempted"):
+        status = "failed"
+        error = error or "transfer-trace record has no status"
+    observed = trace.get("observed_at_utc") or observed_at
+    base = {
+        "status": status,
+        "mint": trace.get("mint"),
+        "observed_at_utc": observed,
+        "source": "Solana RPC getSignaturesForAddress + getTransaction",
+        "targets": [],
+        "transfers": [],
+        "transfer_count": 0,
+        "wallets_traced": 0,
+        "signatures_walked": trace.get("signatures_walked") or 0,
+        "transactions_fetched": trace.get("transactions_fetched") or 0,
+        "transactions_skipped_failed": (
+            trace.get("transactions_skipped_failed") or 0
+        ),
+        "transactions_fetch_failed": (
+            trace.get("transactions_fetch_failed") or 0
+        ),
+        "transfers_skipped_unverified": (
+            trace.get("transfers_skipped_unverified") or 0
+        ),
+        "instructions_unparsed": (
+            trace.get("instructions_unparsed") or 0
+        ),
+        "derivation": trace.get("derivation"),
+        "creation_signature": trace.get("creation_signature"),
+        "retrieved_from": trace.get("retrieved_from"),
+        "error": error,
+    }
+    for entry in trace.get("targets") or []:
+        if not isinstance(entry, dict):
+            continue
+        wallet = entry.get("wallet")
+        if not isinstance(wallet, str) or not wallet:
+            continue
+        base["targets"].append({
+            "wallet": wallet,
+            "role": entry.get("role"),
+            "status": entry.get("status"),
+            "transfers_found": entry.get("transfers_found") or 0,
+            "signatures_walked": entry.get("signatures_walked") or 0,
+            "transactions_fetched": (
+                entry.get("transactions_fetched") or 0
+            ),
+            "window_newest_signature": entry.get(
+                "window_newest_signature"
+            ),
+            "window_oldest_signature": entry.get(
+                "window_oldest_signature"
+            ),
+            "window_newest": entry.get("window_newest"),
+            "window_oldest": entry.get("window_oldest"),
+            "window_complete": bool(entry.get("window_complete")),
+            "error": entry.get("error"),
+        })
+    base["wallets_traced"] = len(base["targets"])
+    if status not in ("complete", "incomplete"):
+        return base
+    transfers: list[dict] = []
+    for entry in trace.get("transfers") or []:
+        if not isinstance(entry, dict):
+            continue
+        signature = entry.get("signature")
+        if not isinstance(signature, str) or not signature:
+            continue
+        amount_raw = entry.get("amount_raw")
+        if not isinstance(amount_raw, int) or isinstance(amount_raw, bool):
+            continue
+        traced = entry.get("traced")
+        if not isinstance(traced, dict) or not traced:
+            continue
+        transfers.append({
+            "signature": signature,
+            "instruction_index": entry.get("instruction_index"),
+            "instruction_type": entry.get("instruction_type"),
+            "slot": entry.get("slot"),
+            "block_time": entry.get("block_time"),
+            "block_time_unix": entry.get("block_time_unix"),
+            "amount_raw": amount_raw,
+            "source_token_account": entry.get("source_token_account"),
+            "destination_token_account": entry.get(
+                "destination_token_account"
+            ),
+            "source_owner": entry.get("source_owner"),
+            "source_owner_established": bool(
+                entry.get("source_owner_established")
+            ),
+            "destination_owner": entry.get("destination_owner"),
+            "destination_owner_established": bool(
+                entry.get("destination_owner_established")
+            ),
+            "traced": dict(traced),
+        })
+    base["transfers"] = transfers
+    base["transfer_count"] = len(transfers)
+    return base
+
+
 def _risk_fact(
     *,
     fact_id: str,
@@ -655,6 +824,7 @@ def _build_risk_facts(
     creator: dict | None = None,
     holder_census: dict | None = None,
     owner_scan: dict | None = None,
+    transfer_trace: dict | None = None,
 ) -> list[dict]:
     """Build the §10 risk-relevant facts from data the report
     already holds — no new data path, no new inference.
@@ -691,6 +861,16 @@ def _build_risk_facts(
     :func:`_normalize_owner_scan` (or None when no scan ran):
     the pool-list-completeness fact is OBSERVED from it when it
     is complete, and UNKNOWN with its reason otherwise.
+
+    ``transfer_trace`` is the NORMALIZED transfer-trace record
+    from :func:`_normalize_transfer_trace` (or None when no trace
+    lookup ran): the transfer-trace fact is OBSERVED from it when
+    it is complete or incomplete — an incomplete record's
+    transfers are OBSERVED facts about its stated (bounded)
+    windows, never a complete history — and UNKNOWN with its
+    reason otherwise. Every transfer fact states plainly that
+    observed transfers are transfers only: they do not establish
+    a relationship, common control, or coordination.
     """
     mint_evidence = f"Solana RPC `getAccountInfo` for `{mint}`"
     facts: list[dict] = []
@@ -1741,6 +1921,165 @@ def _build_risk_facts(
             ),
         ))
 
+    # 11b. Transfer trace (observed direct token transfers) —
+    # OBSERVED when a trace ran (complete or incomplete): the
+    # transfers found in each traced wallet's walked window, with
+    # the window stated. An incomplete (BOUNDED) window is still
+    # OBSERVED facts about that window — the value says which
+    # window, and that earlier history was not walked. UNKNOWN
+    # with the reason otherwise. Every shape states plainly that
+    # observed transfers are transfers only: they do not
+    # establish a relationship, common control, or coordination.
+    trace_ran = (
+        isinstance(transfer_trace, dict)
+        and transfer_trace.get("status") in ("complete", "incomplete")
+    )
+    if trace_ran:
+        trace_parts: list[str] = []
+        trace_means_parts: list[str] = []
+        window_limits: list[str] = []
+        for target in transfer_trace.get("targets") or []:
+            wallet = target.get("wallet")
+            role = target.get("role") or "traced wallet"
+            found = target.get("transfers_found") or 0
+            out_raw = sum(
+                event.get("amount_raw") or 0
+                for event in transfer_trace.get("transfers") or []
+                if (event.get("traced") or {}).get(wallet) == "out"
+            )
+            in_raw = sum(
+                event.get("amount_raw") or 0
+                for event in transfer_trace.get("transfers") or []
+                if (event.get("traced") or {}).get(wallet) == "in"
+            )
+            out_text = (
+                _fmt_token_amount(out_raw, decimals)
+                if decimals is not None else f"{out_raw:,} raw units"
+            )
+            in_text = (
+                _fmt_token_amount(in_raw, decimals)
+                if decimals is not None else f"{in_raw:,} raw units"
+            )
+            newest = target.get("window_newest") or "UNKNOWN"
+            oldest = target.get("window_oldest") or "UNKNOWN"
+            if target.get("window_complete"):
+                window_text = (
+                    f"full history walked ({oldest} → {newest})"
+                )
+            else:
+                window_text = (
+                    f"BOUNDED window ({oldest} → {newest}): the "
+                    "walk hit the per-run signature budget, so "
+                    "earlier history was not walked"
+                )
+                window_limits.append(
+                    f"the {role} wallet's window is BOUNDED "
+                    f"({oldest} → {newest}): transfers before "
+                    f"{oldest} are not established"
+                )
+            trace_parts.append(
+                f"{role} wallet `{wallet}`: {found} transfer(s) "
+                f"observed ({out_text} {symbol} out, {in_text} "
+                f"{symbol} in); {window_text}"
+            )
+            trace_means_parts.append(
+                f"the {role} wallet made {found} observed "
+                f"transfer(s) in its walked window"
+            )
+        facts.append(_risk_fact(
+            fact_id="transfer_trace",
+            subject="Observed token transfers (transfer trace)",
+            classification="OBSERVED",
+            value=(
+                f"{transfer_trace.get('transfer_count') or 0} direct "
+                f"transfer(s) observed for "
+                f"{transfer_trace.get('wallets_traced') or 0} traced "
+                "wallet(s): " + "; ".join(trace_parts)
+                if trace_parts
+                else (
+                    f"{transfer_trace.get('transfer_count') or 0} "
+                    "direct transfer(s) observed"
+                )
+            ),
+            evidence=(
+                "Solana RPC `getSignaturesForAddress` + "
+                "`getTransaction` per traced wallet; SPL "
+                "`transfer` / `transferChecked` / "
+                "`transferCheckedWithFee` decoded, filtered to "
+                "this mint"
+                + (
+                    "; creation transaction "
+                    f"`{transfer_trace.get('creation_signature')}`"
+                    if transfer_trace.get("creation_signature")
+                    else ""
+                )
+                + " (observed "
+                f"{transfer_trace.get('observed_at_utc')})"
+            ),
+            observed_at=generated_at,
+            means=(
+                "The traced wallets' direct transfers of this "
+                "token were observed in their walked windows: "
+                + "; ".join(trace_means_parts)
+                + ". Each transfer names its from/to token "
+                "accounts, value, and timestamp in §5."
+                if trace_means_parts
+                else (
+                    "The traced wallets' direct transfers of this "
+                    "token were observed in their walked windows."
+                )
+            ),
+            does_not_establish=(
+                "Observed transfers are transfers only: they do "
+                "not establish a relationship, common control, or "
+                "coordination between the wallets involved — two "
+                "wallets in one transaction, or a transfer between "
+                "them, establishes interaction, nothing more. "
+                + (
+                    "; ".join(window_limits) + ". "
+                    if window_limits else ""
+                )
+                + "A counterparty is named as a wallet only when "
+                "its token-account owner is established; "
+                "otherwise the token-account address is reported "
+                "and its owner is stated as not established."
+            ),
+        ))
+    else:
+        if isinstance(transfer_trace, dict):
+            trace_reason = (
+                transfer_trace.get("error")
+                or f"the transfer trace did not complete "
+                     f"({transfer_trace.get('status')})"
+            )
+            trace_evidence = (
+                "Solana RPC `getSignaturesForAddress` + "
+                "`getTransaction` — the trace did not complete "
+                f"({trace_reason})."
+            )
+        else:
+            trace_reason = "no transfer-trace lookup ran in this check"
+            trace_evidence = (
+                "None — no transfer-trace lookup ran in this check."
+            )
+        facts.append(_risk_fact(
+            fact_id="transfer_trace",
+            subject="Observed token transfers (transfer trace)",
+            classification="UNKNOWN",
+            value=f"UNKNOWN — {trace_reason}.",
+            evidence=trace_evidence,
+            observed_at=generated_at,
+            means=(
+                "Nothing is established about the traced wallets' "
+                "direct transfers of this token."
+            ),
+            does_not_establish=(
+                "An unrun, incomplete, or failed trace is not "
+                "evidence that no transfers happened; "
+                f"{trace_reason}."
+            ),
+        ))
+
     # 12. Copycat / originality — NO verdict. A clean authority
     # audit does not distinguish originals from copycats; the
     # identity section already states what can and cannot be
@@ -2119,6 +2458,7 @@ def build_report(
     creator: dict | None = None,
     holder_census: dict | None = None,
     owner_scan: dict | None = None,
+    transfer_trace: dict | None = None,
 ) -> CheckReport:
     """Render the Markdown + JSON report for one mint check.
 
@@ -2219,6 +2559,25 @@ def build_report(
     vaults join the known-vault set (so the census top owners
     can label them); ``solana_pools`` semantics are untouched
     (GeckoTerminal second source / degraded RPC discovery).
+
+    ``transfer_trace`` carries the transfer-trace record from
+    ``tailproof.identity.transfer_trace`` (or None when no trace
+    lookup ran): the observed direct transfers of this token for
+    the traced wallets (the creator wallet plus the other
+    signers of the creation transaction), each with from/to
+    token accounts, value, and timestamp, plus each wallet's
+    walked window. It is normalized once here and stored
+    normalized as ``transfer_trace`` in the report data — that
+    stored record is the durable trace cache: a later
+    investigation reuses a completed record observed within 24
+    hours, refreshes a stale complete record incrementally, or
+    resumes an incomplete record from its cursor, instead of
+    re-walking the wallets' histories. The §10 transfer-trace
+    fact is OBSERVED from it when complete or incomplete (an
+    incomplete record's transfers are OBSERVED facts about its
+    stated bounded windows). Observed transfers are transfers
+    only: they do not establish a relationship, common control,
+    or coordination.
     """
     errors = list(errors or [])
     identity_evidence_refs = list(identity_evidence_refs or [])
@@ -2330,6 +2689,14 @@ def build_report(
         owner_scan,
         observed_at=generated_at,
     )
+    # Transfer trace: normalize the trace record once; the §5
+    # transfer list, §7 unknowns, §9 next steps, the §10
+    # transfer-trace fact and the JSON record all render from
+    # this one value, so they cannot disagree.
+    trace = _normalize_transfer_trace(
+        transfer_trace,
+        observed_at=generated_at,
+    )
     # Route 4: the §10 risk-relevant facts, built once from the
     # same inputs as the sections above — the Markdown §10 and
     # the JSON ``risk_facts`` record render from this one list,
@@ -2345,6 +2712,7 @@ def build_report(
         creator=creator,
         holder_census=census,
         owner_scan=scan,
+        transfer_trace=trace,
     )
     for forbidden in FORBIDDEN_VERDICTS:
         assert forbidden not in "\n".join(
@@ -3233,6 +3601,103 @@ def build_report(
                 f"{census.get('error') or 'the lookup did not complete'}. "
                 "No holder count is reported."
             )
+    # Transfer trace: the observed direct transfers for the
+    # traced wallets, one line per transfer, each with its
+    # from/to token accounts, value, and timestamp — plus each
+    # wallet's walked window, so a BOUNDED window is never read
+    # as a complete history. The full transfer list is in the
+    # JSON record's `transfer_trace`.
+    if trace is not None:
+        if trace.get("status") in ("complete", "incomplete"):
+            lines.append(
+                "- Transfer trace (Solana RPC "
+                "`getSignaturesForAddress` + `getTransaction`, "
+                f"observed {trace['observed_at_utc']}): "
+                f"{trace['transfer_count']} direct transfer(s) "
+                "observed for "
+                f"{trace['wallets_traced']} traced wallet(s)."
+            )
+            for target in trace.get("targets") or []:
+                role_text = (
+                    "Creator"
+                    if target.get("role") == "creator"
+                    else "Creation-transaction signer"
+                )
+                if target.get("window_complete"):
+                    window_text = (
+                        "full history walked "
+                        f"({target.get('window_oldest') or 'UNKNOWN'} → "
+                        f"{target.get('window_newest') or 'UNKNOWN'})"
+                    )
+                else:
+                    window_text = (
+                        "BOUNDED window "
+                        f"({target.get('window_oldest') or 'UNKNOWN'} → "
+                        f"{target.get('window_newest') or 'UNKNOWN'}): "
+                        "the walk hit the per-run signature budget, "
+                        "so earlier history was not walked"
+                    )
+                lines.append(
+                    f"- {role_text} wallet "
+                    f"`{target.get('wallet')}`: "
+                    f"{target.get('transfers_found') or 0} "
+                    f"transfer(s) in the walked window "
+                    f"({window_text})."
+                )
+            trace_decimals = (
+                solana_mint.get("decimals")
+                if isinstance(solana_mint, dict) else None
+            )
+            trace_symbol = resolution.symbol or "token units"
+            for event in trace.get("transfers") or []:
+                amount_ui = _fmt_token_amount(
+                    event.get("amount_raw"), trace_decimals
+                )
+                amount_text = (
+                    f"{amount_ui} {trace_symbol}"
+                    if amount_ui is not None
+                    else (
+                        f"{event.get('amount_raw') or 0:,} raw units"
+                    )
+                )
+                source = event.get("source_token_account") or "UNKNOWN"
+                destination = (
+                    event.get("destination_token_account") or "UNKNOWN"
+                )
+                if event.get("source_owner_established"):
+                    source_text = (
+                        f"`{source}` (owner "
+                        f"`{event.get('source_owner')}`)"
+                    )
+                else:
+                    source_text = (
+                        f"`{source}` (owner not established)"
+                    )
+                if event.get("destination_owner_established"):
+                    dest_text = (
+                        f"`{destination}` (owner "
+                        f"`{event.get('destination_owner')}`)"
+                    )
+                else:
+                    dest_text = (
+                        f"`{destination}` (owner not established)"
+                    )
+                lines.append(
+                    f"  - `{event.get('block_time') or 'UNKNOWN'}` "
+                    f"{event.get('instruction_type') or 'transfer'}: "
+                    f"{amount_text} from {source_text} to "
+                    f"{dest_text} — "
+                    f"`{event.get('signature')}` "
+                    f"https://solscan.io/tx/{event.get('signature')}"
+                )
+            lines.append(f"- {TRANSFER_TRACE_CAVEAT}")
+        else:
+            lines.append(
+                "- Transfer trace: "
+                f"{str(trace.get('status') or 'failed').upper()} — "
+                f"{trace.get('error') or 'the lookup did not complete'}. "
+                "No transfers are reported."
+            )
     if rpc_pool_facts:
         lines.append(
             "- Pools discovered on-chain (Solana RPC "
@@ -3292,6 +3757,7 @@ def build_report(
         and solana_mint is None
         and largest is None
         and census is None
+        and trace is None
         and not rpc_pool_facts
     ):
         lines.append("No on-chain transaction evidence was produced.")
@@ -3892,6 +4358,40 @@ def build_report(
                 "scan ran in this check, so the provider pool "
                 "lists were not checked against the chain."
             )
+    # Transfer trace: established by a trace that ran (complete
+    # or incomplete — an incomplete trace's transfers are OBSERVED
+    # facts about its stated windows); a BOUNDED window is an
+    # unknown for the history outside it. Otherwise UNKNOWN with
+    # the reason. The trace runs on the normal and degraded
+    # paths alike (Helius RPC only), so this line is not
+    # degraded-gated.
+    if trace is not None and trace.get("status") in (
+        "complete", "incomplete"
+    ):
+        for target in trace.get("targets") or []:
+            if not target.get("window_complete"):
+                specifics.append(
+                    "- Transfer trace is BOUNDED for the "
+                    f"{target.get('role') or 'traced'} wallet "
+                    f"`{target.get('wallet')}`: the walked window "
+                    "is "
+                    f"{target.get('window_oldest') or 'UNKNOWN'} → "
+                    f"{target.get('window_newest') or 'UNKNOWN'}; "
+                    "transfers before "
+                    f"{target.get('window_oldest') or 'UNKNOWN'} "
+                    "are not established."
+                )
+    elif trace is not None:
+        specifics.append(
+            "- Transfer trace is UNKNOWN: "
+            f"{trace.get('error') or trace.get('status')}. "
+            "No transfers are reported."
+        )
+    else:
+        specifics.append(
+            "- Transfer trace is UNKNOWN: no transfer-trace lookup "
+            "ran in this check, so no transfers are reported."
+        )
     # Route 3: the GeckoTerminal cross-check is a limitation of
     # its own when it ran — it cannot surface inactive pools and
     # does not close the identified-only measurement gap — and an
@@ -4119,6 +4619,33 @@ def build_report(
             "- Establish the holder count for this token. Blocker: "
             f"{census_blocker} (see §10)."
         )
+    # The transfer-trace gap: a trace that ran but is incomplete
+    # names its blocker (the per-run signature budget; the walk
+    # resumes in a later investigation). When no trace lookup ran
+    # at all — and the creator IS identified, so targets exist —
+    # there is a step too. When the creator is not identified the
+    # creator step above already covers it.
+    if isinstance(creator, dict) and creator.get("status") == "complete":
+        if trace is not None and trace.get("status") == "incomplete":
+            next_steps.append(
+                "- Extend the transfer-trace window for this token. "
+                "Blocker: the per-wallet walk hit its per-run "
+                "signature budget; resume in a later investigation "
+                "(see §10)."
+            )
+        elif trace is None or trace.get("status") in (
+            "failed", "not_attempted"
+        ):
+            trace_blocker = (
+                trace.get("error")
+                if trace is not None and trace.get("error")
+                else "no transfer-trace lookup ran in this check"
+            )
+            next_steps.append(
+                "- Trace the observed direct transfers for the "
+                "creator wallet and the other creation-transaction "
+                f"participants. Blocker: {trace_blocker} (see §10)."
+            )
     # Route 2 narrow: a missing, failed or unpriced current
     # read is a gap with a named next step, like the other gaps.
     if any(
@@ -4211,6 +4738,8 @@ def build_report(
         or bool(solana_mint and not solana_mint.get("error"))
         or bool(largest and not largest.get("error"))
         or bool(census and census.get("status") == "complete")
+        or bool(trace and trace.get("status") in (
+            "complete", "incomplete"))
         or bool(
             isinstance(creator, dict)
             and creator.get("status") == "complete"
@@ -4269,6 +4798,7 @@ def build_report(
         "largest_accounts": largest,
         "holder_census": census,
         "owner_scan": scan,
+        "transfer_trace": trace,
         "creator": creator,
         "degraded_mode": degraded_mode,
         "coingecko_coverage": coingecko_coverage,

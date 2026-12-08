@@ -489,6 +489,7 @@ def run_investigation(
     prior_creator_record: dict | None = None,
     prior_census_record: dict | None = None,
     prior_owner_scan_record: dict | None = None,
+    prior_trace_record: dict | None = None,
 ) -> dict:
     """Run one investigation through the shared engine.
 
@@ -540,6 +541,20 @@ def run_investigation(
     before the run; see ``backend.main``). When valid AND
     observed within 24 hours it is reused with zero DAS calls;
     when older, absent, or invalid the census is re-fetched.
+
+    ``prior_trace_record`` is a transfer-trace record from a
+    stored investigation for this mint (the durable path — the
+    backend looks it up from the Postgres-backed store before
+    the run; see ``backend.main``). Unlike the creator/census/
+    owner-scan lookups, which return only completed records, this
+    lookup returns the latest structurally valid record whether
+    complete or incomplete: a creator-scale wallet cannot
+    complete its trace in one run, so the durable resume state
+    (cursor + transfers found so far) must survive a deploy.
+    When the record is complete AND observed within 24 hours it
+    is reused with zero RPC calls; when complete but stale it
+    refreshes incrementally; when incomplete it resumes from its
+    cursor.
     """
     cfg = load_config()
     rpc = SolanaRpcClient(cfg.solana_rpc_url)
@@ -577,6 +592,7 @@ def run_investigation(
             prior_creator_record=prior_creator_record,
             prior_census_record=prior_census_record,
             prior_owner_scan_record=prior_owner_scan_record,
+            prior_trace_record=prior_trace_record,
             progress=_progress,
             coingecko_block_reason=coingecko_block_reason,
         )
@@ -606,6 +622,7 @@ def run_investigation(
             prior_creator_record=prior_creator_record,
             prior_census_record=prior_census_record,
             prior_owner_scan_record=prior_owner_scan_record,
+            prior_trace_record=prior_trace_record,
             progress=_progress,
             geckoterminal=gt,
         )

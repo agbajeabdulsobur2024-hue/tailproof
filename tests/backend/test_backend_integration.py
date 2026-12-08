@@ -123,7 +123,8 @@ def _stub_run(monkeypatch, outcome, client):
                          creator_checkpoint_dir=None,
                          prior_creator_record=None,
                          prior_census_record=None,
-                         prior_owner_scan_record=None):
+                         prior_owner_scan_record=None,
+                         prior_trace_record=None):
         assert market_checkpoint_dir is not None
         assert creator_checkpoint_dir is not None
         # Route 3: the engine passes a real GeckoTerminal client on

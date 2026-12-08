@@ -396,6 +396,98 @@ export interface OwnerScan {
   error?: string | null;
 }
 
+/** One wallet in a transfer trace (report.py: `transfer_trace`
+ *  — the `targets[]` entry for one traced wallet). A target is
+ *  one wallet whose direct token transfers were walked; the
+ *  window fields say exactly which signature window was
+ *  walked. `window_complete` is false when the walk hit the
+ *  per-run signature budget — the window is then BOUNDED, not
+ *  the wallet's full history. */
+export interface TransferTraceTarget {
+  wallet: string;
+  role: "creator" | "creation_transaction_signer" | string;
+  status: "complete" | "incomplete" | "failed" | string;
+  token_accounts?: string[];
+  signatures_walked?: number | null;
+  signatures_walked_this_run?: number | null;
+  transactions_fetched?: number | null;
+  transactions_fetched_this_run?: number | null;
+  transfers_found?: number | null;
+  pages_walked?: number | null;
+  pages_walked_this_run?: number | null;
+  window_newest_signature?: string | null;
+  window_oldest_signature?: string | null;
+  /** Window bounds as ISO timestamps (module field names
+   *  `window_newest` / `window_oldest` — the report normalizer
+   *  keeps them verbatim). */
+  window_newest?: string | null;
+  window_oldest?: string | null;
+  window_complete?: boolean | null;
+  error?: string | null;
+}
+
+/** One observed direct token transfer (report.py:
+ *  `transfer_trace` — the `transfers[]` entry for one SPL
+ *  token-program instruction). `traced` says which side of the
+ *  transfer belongs to a traced wallet ("in" = received by it,
+ *  "out" = sent by it, "self" = between two traced wallets).
+ *  A counterparty is a wallet only when its token-account
+ *  owner was established (`*_owner_established` true); otherwise
+ *  the token-account address is reported and the owner is
+ *  explicitly not established — never presented as a wallet. */
+export interface TransferTraceEvent {
+  signature: string;
+  instruction_index: string;
+  instruction_type: "transfer" | "transferChecked" | "transferCheckedWithFee" | string;
+  slot?: number | null;
+  block_time?: string | null;
+  block_time_unix?: number | null;
+  amount_raw: number;
+  amount_ui?: number | null;
+  decimals?: number | null;
+  source_token_account: string;
+  source_owner?: string | null;
+  source_owner_established: boolean;
+  destination_token_account: string;
+  destination_owner?: string | null;
+  destination_owner_established: boolean;
+  traced: Record<string, "in" | "out" | "self" | string>;
+}
+
+/** The transfer trace (report.py: `transfer_trace` — the
+ *  bounded `getSignaturesForAddress` walk of the creator wallet
+ *  and the other creation-transaction signers, with each
+ *  transaction decoded for JOB token transfers). Only
+ *  "complete" or "incomplete" names observed transfers; an
+ *  incomplete trace is still a walked window with real
+ *  transfers, stated with its window. Observed transfers are
+ *  transfers only: they do not establish a relationship,
+ *  common control, or coordination between the wallets
+ *  involved. Absent on records completed before the trace. */
+export interface TransferTrace {
+  status: "complete" | "incomplete" | "failed" | "not_attempted" | string;
+  mint?: string | null;
+  observed_at_utc?: string | null;
+  targets?: TransferTraceTarget[];
+  transfers?: TransferTraceEvent[];
+  transfer_count?: number | null;
+  wallets_traced?: number | null;
+  signatures_walked?: number | null;
+  transactions_fetched?: number | null;
+  transactions_skipped_failed?: number | null;
+  transactions_fetch_failed?: number | null;
+  transfers_skipped_unverified?: number | null;
+  instructions_unparsed?: number | null;
+  derivation?: {
+    creator_wallet?: string | null;
+    creation_transaction_signers?: string[];
+    note?: string | null;
+  } | null;
+  creation_signature?: string | null;
+  retrieved_from?: string | null;
+  error?: string | null;
+}
+
 /** The engine's JSON report (src/tailproof/report.py::build_report). */
 export interface CheckReport {
   mint: string;
@@ -428,6 +520,9 @@ export interface CheckReport {
   /** Owner scan (report.py: `owner_scan`, §B/§10). Absent on
    *  records completed before the owner scan. */
   owner_scan?: OwnerScan | null;
+  /** Transfer trace (report.py: `transfer_trace`, §E/§10).
+   *  Absent on records completed before the trace. */
+  transfer_trace?: TransferTrace | null;
   /** Route 4 risk-relevant facts (report.py: `risk_facts`,
    *  §10). Absent on records completed before Route 4. */
   risk_facts?: RiskFact[] | null;

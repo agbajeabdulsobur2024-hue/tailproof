@@ -480,6 +480,23 @@ export function hasOwnerScan(report: CheckReport | null): boolean {
 }
 
 /**
+ * Transfer trace: the report carries a walked trace — complete
+ * or incomplete. A walked window with 0 transfers is still a
+ * populated trace (the wallets were walked and no direct
+ * transfers were observed in the window), so an incomplete
+ * record counts too. Old records (no trace ran) and
+ * failed/not-attempted traces do not.
+ */
+export function hasTransferTrace(report: CheckReport | null): boolean {
+  if (!report) return false;
+  const trace = report.transfer_trace;
+  return Boolean(
+    trace &&
+      (trace.status === "complete" || trace.status === "incomplete"),
+  );
+}
+
+/**
  * The market summary for the measured pool (falling back to the
  * selected measurable candidate, as ReportView does). Null when
  * there is no market summary for it.
@@ -723,8 +740,22 @@ export function soWhatForSection(
         ? `So what: the first 24 hours had ${trades} trades and ${volume}. That is the earliest day only — it says nothing about trading since.`
         : `So what: the first 24 hours had at least ${trades} trades and ${volume}. That is the earliest day only — it says nothing about trading since, and the total is a floor, not the full amount.`;
     }
-    case "E":
+    case "E": {
+      if (hasTransferTrace(report)) {
+        const trace = report.transfer_trace;
+        const count = trace?.transfer_count ?? 0;
+        const wallets = trace?.wallets_traced ?? 0;
+        const bounded =
+          trace?.targets?.some(
+            (target) => target.window_complete === false,
+          ) ?? false;
+        const windowText = bounded
+          ? " — and one or more of those windows is bounded, not the wallet's full history"
+          : "";
+        return `So what: ${count} direct transfer(s) were observed across ${wallets} traced wallet(s)${windowText}. A transfer is a transfer only: it does not show that the wallets are related, under common control, or coordinating.`;
+      }
       return "So what: nothing here shows whether any wallets are connected. Two wallets appearing in the same trade does not make them related.";
+    }
     case "F":
       return pair
         ? "So what: this is where you check a claim yourself. Start with E4 — the one measured figure — and its stored files."

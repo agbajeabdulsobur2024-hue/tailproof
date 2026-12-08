@@ -40,11 +40,12 @@ from urllib.parse import urlparse
 from .experiments.eligibility import save_boundary_trade
 from .experiments.evidence import EvidenceStore
 from .identity.census import resolve_holder_census
-from .identity.owner_scan import resolve_owner_scan
 from .identity.creator import (
     resolve_creator,
     resolve_creator_holding,
 )
+from .identity.owner_scan import resolve_owner_scan
+from .identity.transfer_trace import resolve_transfer_trace
 from .identity.lineage import (
     Confidence,
     TokenRecord,
@@ -453,6 +454,80 @@ def _collect_owner_scan(
     )
 
 
+def _collect_transfer_trace(
+    rpc,
+    mint: str,
+    *,
+    checkpoint_dir: str | Path | None = None,
+    prior_trace_record: dict | None = None,
+    creator_record: dict | None = None,
+) -> dict | None:
+    """Observed direct token transfers for the traced wallets.
+
+    Runs after the creator collection (the trace targets are
+    derived from the creator record: the creator wallet plus the
+    other signers of the creation transaction): a bounded,
+    checkpoint-resumed per-wallet walk of ``getSignaturesForAddress``
+    with each non-failed signature's transaction decoded for SPL
+    ``transfer`` / ``transferChecked`` / ``transferCheckedWithFee``
+    instructions filtered to this mint. A completed record
+    observed within 24 hours is reused with zero RPC calls; an
+    incomplete record resumes from its cursor (the durable path —
+    Postgres, via ``prior_trace_record``), and a complete but
+    stale record refreshes incrementally. Never raises: a lookup
+    failure is returned as a trace record with the status and
+    reason stated (the report renders UNKNOWN, never a crash),
+    and a client without the lookup returns None (no lookup ran).
+    Unlike the census collector, a "not_attempted" record is
+    returned rather than None: "the creator is not identified, so
+    no trace targets exist" is a reason the report must state,
+    not a silent "no lookup ran".
+    """
+    get_signatures = getattr(rpc, "get_signatures_for_address", None)
+    get_transaction = getattr(rpc, "get_transaction", None)
+    if (
+        rpc is None
+        or not callable(get_signatures)
+        or not callable(get_transaction)
+    ):
+        return None
+    try:
+        record = resolve_transfer_trace(
+            rpc, mint,
+            checkpoint_dir=checkpoint_dir,
+            prior_trace_record=prior_trace_record,
+            creator_record=creator_record,
+        )
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "Transfer-trace lookup failed for mint %s: %s", mint, exc,
+        )
+        return {
+            "status": "failed",
+            "mint": mint,
+            "targets": [],
+            "transfers": [],
+            "transfer_count": 0,
+            "wallets_traced": 0,
+            "signatures_walked": 0,
+            "signatures_walked_this_run": 0,
+            "transactions_fetched": 0,
+            "transactions_fetched_this_run": 0,
+            "transactions_skipped_failed": 0,
+            "transactions_fetch_failed": 0,
+            "transfers_skipped_unverified": 0,
+            "instructions_unparsed": 0,
+            "derivation": None,
+            "creation_signature": None,
+            "observed_at_utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "retrieved_from": None,
+            "error": "transfer-trace lookup failed",
+        }
+    return record
+
+
 def _collect_geckoterminal_pools(
     geckoterminal, mint: str, coingecko_addresses: set[str] | None = None,
 ) -> dict | None:
@@ -798,6 +873,7 @@ def _run_degraded_investigation(
     creator_checkpoint_dir: str | Path | None = None,
     prior_creator_record: dict | None = None,
     prior_census_record: dict | None = None,
+    prior_trace_record: dict | None = None,
     das=None,
 ) -> CheckOutcome:
     """Full degraded-mode investigation (WS7 gap 46).
@@ -872,6 +948,26 @@ def _run_degraded_investigation(
                 else ""
             )
         )
+    # Transfer trace is Helius-RPC-only, so it runs in degraded
+    # mode too: the walk needs no CoinGecko data. The targets
+    # come from the creator record collected above.
+    transfer_trace = _collect_transfer_trace(
+        rpc, mint,
+        checkpoint_dir=creator_checkpoint_dir,
+        prior_trace_record=prior_trace_record,
+        creator_record=creator,
+    )
+    if transfer_trace is not None:
+        _say(
+            "transfer trace: "
+            f"{transfer_trace.get('status')}"
+            + (
+                f" ({transfer_trace.get('transfer_count', 0)} "
+                "transfer(s))"
+                if transfer_trace.get("transfer_count") is not None
+                else ""
+            )
+        )
     if not callable(getattr(rpc, "get_program_accounts", None)):
         # Legacy WS4 path (founder decision 4): the RPC cannot
         # discover pools, so only the on-chain mint facts are
@@ -887,6 +983,7 @@ def _run_degraded_investigation(
             identity_evidence_refs=identity_evidence_refs,
             creator=creator,
             holder_census=holder_census,
+            transfer_trace=transfer_trace,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -954,6 +1051,7 @@ def _run_degraded_investigation(
         identity_evidence_refs=identity_evidence_refs,
         creator=creator,
         holder_census=holder_census,
+        transfer_trace=transfer_trace,
     )
     entries = store_report(store, mint, report)
     mint_verified = bool(
@@ -1045,6 +1143,7 @@ def check_mint(
     prior_creator_record: dict | None = None,
     prior_census_record: dict | None = None,
     prior_owner_scan_record: dict | None = None,
+    prior_trace_record: dict | None = None,
     das=None,
 ) -> CheckOutcome:
     """Run one full mint check through the shared engine.
@@ -1120,6 +1219,17 @@ def check_mint(
     when None the client is built from the RPC URL — the DAS
     endpoint is the same Helius host — and when the RPC URL is
     not a Helius host no census lookup runs.
+
+    ``prior_trace_record`` is a transfer-trace record from a
+    stored investigation (the durable path — Postgres); when
+    valid AND complete AND observed within 24 hours it is reused
+    with zero RPC calls. Otherwise the trace resumes: a
+    complete-but-stale record refreshes incrementally (only
+    signatures newer than its newest are walked) and an
+    incomplete record resumes from its cursor — a creator-scale
+    wallet cannot complete in one run, so the durable resume
+    state must survive a deploy in Postgres, not only in the
+    ephemeral checkpoint file.
     """
     mint = validate_mint_address(mint)
 
@@ -1169,6 +1279,7 @@ def check_mint(
             ),
             prior_creator_record=prior_creator_record,
             prior_census_record=prior_census_record,
+            prior_trace_record=prior_trace_record,
             das=das,
         )
     resolution = resolve_token(mint, coingecko)
@@ -1196,6 +1307,7 @@ def check_mint(
             ),
             prior_creator_record=prior_creator_record,
             prior_census_record=prior_census_record,
+            prior_trace_record=prior_trace_record,
             das=das,
         )
 
@@ -1335,6 +1447,33 @@ def check_mint(
                 else ""
             )
         )
+    # Transfer trace (observed direct token transfers): the
+    # traced wallets' transfers for this mint, decoded from
+    # their transactions. Runs here — after the creator
+    # collection, so the trace targets (the creator wallet plus
+    # the other signers of the creation transaction) are derived
+    # from the creator record — and is carried into every
+    # normal-path report below. A completed record observed
+    # within 24 hours is reused with zero RPC calls; otherwise
+    # the bounded per-wallet walk runs and resumes from its
+    # checkpoint (or the stored record) in a later investigation.
+    transfer_trace = _collect_transfer_trace(
+        rpc, mint,
+        checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
+        prior_trace_record=prior_trace_record,
+        creator_record=creator,
+    )
+    if transfer_trace is not None:
+        _say(
+            "transfer trace: "
+            f"{transfer_trace.get('status')}"
+            + (
+                f" ({transfer_trace.get('transfer_count', 0)} "
+                "transfer(s))"
+                if transfer_trace.get("transfer_count") is not None
+                else ""
+            )
+        )
 
     # -- pool selection ---------------------------------------------------
     if pool is not None:
@@ -1390,6 +1529,7 @@ def check_mint(
             creator=creator,
             holder_census=holder_census,
             owner_scan=owner_scan,
+            transfer_trace=transfer_trace,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -1416,6 +1556,7 @@ def check_mint(
             creator=creator,
             holder_census=holder_census,
             owner_scan=owner_scan,
+            transfer_trace=transfer_trace,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -1628,6 +1769,7 @@ def check_mint(
         creator=creator,
         holder_census=holder_census,
         owner_scan=owner_scan,
+        transfer_trace=transfer_trace,
     )
     entries = store_report(store, mint, report)
     return CheckOutcome(
