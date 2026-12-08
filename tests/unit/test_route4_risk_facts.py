@@ -380,7 +380,8 @@ def test_unknown_facts_stay_unknown_with_reasons():
     holders = _fact(report, "holder_count")
     assert holders["classification"] == "UNKNOWN"
     assert "not how many holders exist" in holders["does_not_establish"]
-    assert "no holder-count source is wired" in holders["does_not_establish"]
+    assert "no holder-census lookup ran in this check" in (
+        holders["does_not_establish"])
 
     originality = _fact(report, "originality")
     assert originality["classification"] == "UNKNOWN"

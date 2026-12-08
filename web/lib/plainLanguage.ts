@@ -323,6 +323,11 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     source: "report.py Route 1 (share_of_supply_pct); §C",
   },
   {
+    term: "Long tail",
+    plain: "All the smaller holders together — everyone outside the largest 100.",
+    source: "report.py holder census (long_tail_share_pct); §C",
+  },
+  {
     term: "Liquidity lock",
     plain: "Whether a pool's LP tokens are burned or locked, so the liquidity cannot be removed. This check does not establish it.",
     source: "report.py Route 4 (risk_facts); §G",
@@ -438,6 +443,22 @@ export function hasLargestAccounts(report: CheckReport | null): boolean {
   const largest = report.largest_accounts;
   return Boolean(
     largest && !largest.error && (largest.accounts?.length ?? 0) > 0,
+  );
+}
+
+/**
+ * Holder census: the report carries a completed census — a
+ * distinct-owner non-zero holder count. Old records (no lookup
+ * ran) and failed/incomplete lookups do not — the holder count
+ * renders as unknown for those.
+ */
+export function hasHolderCensus(report: CheckReport | null): boolean {
+  if (!report) return false;
+  const census = report.holder_census;
+  return Boolean(
+    census &&
+      census.status === "complete" &&
+      typeof census.holder_count === "number",
   );
 }
 
@@ -650,6 +671,18 @@ export function soWhatForSection(
       return `So what: the ${figure} is old — it is the pool's money at T, 24 hours after the pool was created, not what the pool holds now. And ${unmeasured} of ${pools.length} pools have no figure at all.`;
     }
     case "C": {
+      if (hasHolderCensus(report)) {
+        const census = report.holder_census;
+        const holders = (census?.holder_count ?? 0).toLocaleString(
+          "en-US",
+        );
+        const top10 = census?.top_10_share_pct;
+        const top10Text =
+          typeof top10 === "number"
+            ? `${top10.toFixed(2)}%`
+            : "an unknown share";
+        return `So what: ${holders} wallets hold this token, and the top 10 hold ${top10Text} of the supply between them — but one person can hold it in many wallets, so the real concentration could be higher.`;
+      }
       if (!hasLargestAccounts(report)) {
         return "So what: you cannot tell whether a few wallets own most of this token. That is the question beginners most want answered, and this report cannot answer it.";
       }
@@ -996,12 +1029,16 @@ export function deriveIntro(report: CheckReport | null): Intro | null {
   // that were found but not measured. If a future engine populates
   // an area, its clause drops out.
   const unknownClauses: string[] = [];
-  if (hasLargestAccounts(report)) {
-    // Route 1 populates the largest accounts, not the holder
-    // count: the unknown is now how many holders there are.
-    unknownClauses.push("how many holders there are in total");
-  } else {
-    unknownClauses.push("who holds this token");
+  // A completed census establishes the holder count, so no
+  // holder clause belongs in the unknowns at all.
+  if (!hasHolderCensus(report)) {
+    if (hasLargestAccounts(report)) {
+      // Route 1 populates the largest accounts, not the holder
+      // count: the unknown is now how many holders there are.
+      unknownClauses.push("how many holders there are in total");
+    } else {
+      unknownClauses.push("who holds this token");
+    }
   }
   unknownClauses.push(
     symbol

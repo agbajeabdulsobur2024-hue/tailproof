@@ -26,6 +26,7 @@ import {
   findingLabelDefinitions,
   firstQuestionChip,
   guidedQuestions,
+  hasHolderCensus,
   hasLargestAccounts,
   kpiPlainLines,
   limitationPlainLine,
@@ -158,14 +159,15 @@ function jobReport() {
 }
 
 describe("glossary", () => {
-  it("has 54 entries, each at most 25 words", () => {
+  it("has 55 entries, each at most 25 words", () => {
     // 40 from the plan §2 audit + 8 audit-named terms the §2 list
     // missed (slice 3: venue, migration relationship, seniority
     // breakdown, exclusions, snapshot time, SOL-quote, insider
     // labels, write-once) + 4 Route 1 terms (largest token
     // accounts, mint authority, freeze authority, share of supply)
-    // + 2 Route 4 terms (liquidity lock, deployer share).
-    assert.equal(GLOSSARY.length, 54);
+    // + 2 Route 4 terms (liquidity lock, deployer share)
+    // + 1 holder-census term (long tail).
+    assert.equal(GLOSSARY.length, 55);
     const terms = new Set();
     for (const entry of GLOSSARY) {
       assert.ok(entry.term.length > 0, "term must not be empty");
@@ -828,6 +830,82 @@ describe("Route 1 — largest token accounts", () => {
     assert.doesNotMatch(intro.lines[2], /who holds this token/);
     const plain = deriveIntro(jobReport());
     assert.match(plain.lines[2], /who holds this token/);
+  });
+});
+
+describe("Holder census", () => {
+  /** JOB-like report with a completed census attached. */
+  function jobReportWithCensus() {
+    const report = jobReport();
+    report.holder_census = {
+      status: "complete",
+      mint: JOB_MINT,
+      observed_at_utc: "2026-12-08T08:00:00Z",
+      source: "Helius DAS getTokenAccounts",
+      holder_count: 2819,
+      account_count: 10081,
+      zero_balance_account_count: 7257,
+      distinct_owners_all: 10070,
+      total_share_of_supply_pct: 100.0,
+      top_10_share_pct: 9.9044,
+      top_25_share_pct: 15.5,
+      top_50_share_pct: 20.25,
+      top_100_share_pct: 25.75,
+      long_tail_share_pct: 74.25,
+      supply_match: true,
+      supply_known: true,
+      non_zero_supply_sum_raw: 974087433448798,
+      distribution: [],
+      pages_walked: 11,
+      retrieved_from: "live_walk",
+      error: null,
+    };
+    return report;
+  }
+
+  it("the new glossary term resolves to a plain line", () => {
+    assert.equal(
+      plainLine("Long tail"),
+      "All the smaller holders together — everyone outside the largest 100.",
+    );
+  });
+
+  it("hasHolderCensus is true only for a completed census with a count", () => {
+    assert.equal(hasHolderCensus(jobReportWithCensus()), true);
+    assert.equal(hasHolderCensus(jobReport()), false);
+    const failed = jobReportWithCensus();
+    failed.holder_census = {
+      status: "failed",
+      mint: JOB_MINT,
+      holder_count: null,
+      observed_at_utc: "2026-12-08T08:00:00Z",
+      error: "holder-census walk failed",
+    };
+    assert.equal(hasHolderCensus(failed), false);
+    const incomplete = jobReportWithCensus();
+    incomplete.holder_census = {
+      status: "incomplete",
+      mint: JOB_MINT,
+      holder_count: null,
+      observed_at_utc: "2026-12-08T08:00:00Z",
+      error: "holder-census walk incomplete",
+    };
+    assert.equal(hasHolderCensus(incomplete), false);
+  });
+
+  it("section C so-what names the holder count and top-10 share when populated", () => {
+    const line = soWhatForSection("C", jobReportWithCensus());
+    assert.match(line, /2,819 wallets hold this token/);
+    assert.match(line, /top 10 hold 9\.90% of the supply/);
+    assert.match(line, /one person can hold it in many wallets/);
+    assert.doesNotMatch(line, /total number of holders is still unknown/);
+  });
+
+  it("the intro line 3 drops the holder clause when the census is complete", () => {
+    const intro = deriveIntro(jobReportWithCensus());
+    assert.ok(intro);
+    assert.doesNotMatch(intro.lines[2], /how many holders there are in total/);
+    assert.doesNotMatch(intro.lines[2], /who holds this token/);
   });
 });
 

@@ -297,6 +297,52 @@ export interface CreatorRecord {
   holding_error?: string | null;
 }
 
+/** One of the top owners in a holder census (report.py:
+ *  `holder_census.distribution[]` — owner, summed raw balance
+ *  across its accounts for this mint, share of supply, and
+ *  whether any of its accounts is a known pool vault). */
+export interface CensusTopOwner {
+  owner: string;
+  amount_raw: number;
+  share_of_supply_pct: number | null;
+  account_addresses?: string[];
+  is_pool_vault: boolean;
+  vault_label: string | null;
+}
+
+/** The holder census (report.py: `holder_census` — from
+ *  Helius DAS `getTokenAccounts`, normalized). Only "complete"
+ *  names a holder count: the distinct-owner non-zero count,
+ *  supply cross-checked when supply was known. Every other
+ *  status renders as UNKNOWN with its reason. The census is a
+ *  snapshot at `observed_at_utc` — never a historical count —
+ *  and it does not establish bundling or entity-level
+ *  concentration. Absent on records completed before the
+ *  census. */
+export interface HolderCensus {
+  status: "complete" | "incomplete" | "failed" | "not_attempted";
+  mint?: string | null;
+  observed_at_utc?: string | null;
+  source?: string | null;
+  holder_count?: number | null;
+  account_count?: number | null;
+  zero_balance_account_count?: number | null;
+  distinct_owners_all?: number | null;
+  total_share_of_supply_pct?: number | null;
+  top_10_share_pct?: number | null;
+  top_25_share_pct?: number | null;
+  top_50_share_pct?: number | null;
+  top_100_share_pct?: number | null;
+  long_tail_share_pct?: number | null;
+  supply_match?: boolean | null;
+  supply_known?: boolean | null;
+  non_zero_supply_sum_raw?: number | null;
+  distribution?: CensusTopOwner[];
+  pages_walked?: number | null;
+  retrieved_from?: string | null;
+  error?: string | null;
+}
+
 /** The engine's JSON report (src/tailproof/report.py::build_report). */
 export interface CheckReport {
   mint: string;
@@ -323,6 +369,9 @@ export interface CheckReport {
   coingecko_coverage?: string | null;
   solana_mint?: SolanaMintFacts | null;
   largest_accounts?: LargestAccounts | null;
+  /** Holder census (report.py: `holder_census`, §10). Absent
+   *  on records completed before the census. */
+  holder_census?: HolderCensus | null;
   /** Route 4 risk-relevant facts (report.py: `risk_facts`,
    *  §10). Absent on records completed before Route 4. */
   risk_facts?: RiskFact[] | null;

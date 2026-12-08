@@ -35,9 +35,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from urllib.parse import urlparse
 
 from .experiments.eligibility import save_boundary_trade
 from .experiments.evidence import EvidenceStore
+from .identity.census import resolve_holder_census
 from .identity.creator import (
     resolve_creator,
     resolve_creator_holding,
@@ -61,6 +63,7 @@ from .market import MarketSummary, summarize_pool_market
 from .providers.coingecko.client import CoinGeckoClient
 from .providers.coingecko.errors import CoinGeckoError
 from .providers.geckoterminal.client import GeckoTerminalClient
+from .providers.helius.das import HeliusDasClient
 from .providers.solana_rpc.client import SolanaRpcClient
 from .providers.solana_rpc.pools import (
     MAX_VAULT_BALANCE_POOLS,
@@ -272,6 +275,110 @@ def _collect_creator(
             holding, holding_error = None, "creator-holding lookup failed"
         record["holding"] = holding
         record["holding_error"] = holding_error
+    return record
+
+
+def _build_das_client(rpc) -> HeliusDasClient | None:
+    """A DAS client for this check, or None when there is none.
+
+    The DAS endpoint is the same Helius host the RPC client
+    already uses, so the client is built from the RPC URL
+    (which carries the api-key query param — it is never
+    logged). DAS is a Helius method: the public Solana endpoint
+    does not serve it, so when the RPC URL is not a Helius host
+    no lookup is attempted and this returns None (the census
+    is then "no lookup ran", never a slow doomed retry). A
+    client without a URL (stubs in tests) likewise returns None.
+    """
+    url = getattr(rpc, "rpc_url", None)
+    if not isinstance(url, str) or not url.strip():
+        return None
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except ValueError:
+        return None
+    if "helius" not in host:
+        return None
+    return HeliusDasClient(url)
+
+
+def _census_supply(solana_mint: dict | None) -> int | None:
+    """The mint's total supply for the census cross-check, or None.
+
+    Only a successful mint read supplies it: a failed or unrun
+    read means the cross-check cannot run, and the census then
+    completes without it (``supply_match`` None).
+    """
+    if not isinstance(solana_mint, dict) or solana_mint.get("error"):
+        return None
+    supply = solana_mint.get("supply")
+    if isinstance(supply, int) and not isinstance(supply, bool) \
+            and supply > 0:
+        return supply
+    return None
+
+
+def _collect_holder_census(
+    das,
+    mint: str,
+    *,
+    checkpoint_dir: str | Path | None = None,
+    prior_census_record: dict | None = None,
+    largest_accounts: dict | None = None,
+    supply: int | None = None,
+) -> dict | None:
+    """Full holder census via Helius DAS ``getTokenAccounts``.
+
+    Runs after the largest-accounts collection: a paginated walk
+    (11 pages, ~10 s for JOB) grouped by owner, with the holder
+    count as the distinct-owner non-zero count and the supply
+    cross-check run when ``supply`` is known. Never raises: a
+    DAS failure is returned as a census record with the status
+    and reason stated (the report renders UNKNOWN, never a
+    crash), and a client without the lookup returns None (no
+    lookup ran). ``largest_accounts`` is accepted for symmetry
+    with :func:`_collect_creator` — the census does not need it:
+    known vaults are labelled at report time from the
+    known-vault addresses the report already holds.
+    """
+    get_token_accounts = getattr(das, "get_token_accounts", None)
+    if das is None or not callable(get_token_accounts):
+        return None
+    try:
+        record = resolve_holder_census(
+            das, mint,
+            checkpoint_dir=checkpoint_dir,
+            prior_census_record=prior_census_record,
+            supply=supply,
+        )
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "Holder-census lookup failed for mint %s: %s", mint, exc,
+        )
+        return {
+            "status": "failed",
+            "mint": mint,
+            "holder_count": None,
+            "account_count": 0,
+            "zero_balance_account_count": 0,
+            "distinct_owners_all": 0,
+            "non_zero_supply_sum_raw": 0,
+            "supply": supply,
+            "supply_match": None,
+            "supply_known": supply is not None,
+            "top_owners": [],
+            "pages_walked": 0,
+            "pages_walked_this_run": 0,
+            "walk_complete": False,
+            "last_indexed_slot": None,
+            "observed_at_utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "retrieved_from": None,
+            "error": "holder-census lookup failed",
+        }
+    if record.get("status") == "not_attempted":
+        return None
     return record
 
 
@@ -619,6 +726,8 @@ def _run_degraded_investigation(
     progress=None,
     creator_checkpoint_dir: str | Path | None = None,
     prior_creator_record: dict | None = None,
+    prior_census_record: dict | None = None,
+    das=None,
 ) -> CheckOutcome:
     """Full degraded-mode investigation (WS7 gap 46).
 
@@ -669,6 +778,29 @@ def _run_degraded_investigation(
         prior_creator_record=prior_creator_record,
         largest_accounts=largest_accounts,
     )
+    # Holder census is DAS-only, so it runs in degraded mode
+    # too: the walk needs no CoinGecko data. The supply
+    # cross-check runs from the mint read above.
+    das_client = (
+        das if das is not None else _build_das_client(rpc)
+    )
+    holder_census = _collect_holder_census(
+        das_client, mint,
+        checkpoint_dir=creator_checkpoint_dir,
+        prior_census_record=prior_census_record,
+        largest_accounts=largest_accounts,
+        supply=_census_supply(solana_mint),
+    )
+    if holder_census is not None:
+        _say(
+            "holder census: "
+            f"{holder_census.get('status')}"
+            + (
+                f" ({holder_census.get('holder_count', 0):,} holders)"
+                if holder_census.get("holder_count") is not None
+                else ""
+            )
+        )
     if not callable(getattr(rpc, "get_program_accounts", None)):
         # Legacy WS4 path (founder decision 4): the RPC cannot
         # discover pools, so only the on-chain mint facts are
@@ -683,6 +815,7 @@ def _run_degraded_investigation(
             largest_accounts=largest_accounts,
             identity_evidence_refs=identity_evidence_refs,
             creator=creator,
+            holder_census=holder_census,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -749,6 +882,7 @@ def _run_degraded_investigation(
         coingecko_coverage=coverage,
         identity_evidence_refs=identity_evidence_refs,
         creator=creator,
+        holder_census=holder_census,
     )
     entries = store_report(store, mint, report)
     mint_verified = bool(
@@ -838,6 +972,8 @@ def check_mint(
     geckoterminal: GeckoTerminalClient | None = None,
     creator_checkpoint_dir: str | Path | None = None,
     prior_creator_record: dict | None = None,
+    prior_census_record: dict | None = None,
+    das=None,
 ) -> CheckOutcome:
     """Run one full mint check through the shared engine.
 
@@ -895,6 +1031,17 @@ def check_mint(
     a completed creator record from a stored investigation
     (the durable path — Postgres); when valid it is reused with
     zero RPC calls, and only the holding is re-read fresh.
+
+    ``prior_census_record`` is a completed holder-census record
+    from a stored investigation (the durable path — Postgres);
+    when valid AND observed within 24 hours it is reused with
+    zero DAS calls, otherwise the census is re-fetched. A census
+    is a snapshot: the reused record carries its observation
+    time, and the report states it. ``das`` is an injected DAS
+    client (a test seam, like ``coingecko`` / ``geckoterminal``);
+    when None the client is built from the RPC URL — the DAS
+    endpoint is the same Helius host — and when the RPC URL is
+    not a Helius host no census lookup runs.
     """
     mint = validate_mint_address(mint)
 
@@ -943,6 +1090,8 @@ def check_mint(
                 creator_checkpoint_dir or market_checkpoint_dir
             ),
             prior_creator_record=prior_creator_record,
+            prior_census_record=prior_census_record,
+            das=das,
         )
     resolution = resolve_token(mint, coingecko)
     _say(
@@ -968,6 +1117,8 @@ def check_mint(
                 creator_checkpoint_dir or market_checkpoint_dir
             ),
             prior_creator_record=prior_creator_record,
+            prior_census_record=prior_census_record,
+            das=das,
         )
 
     # B7 (master closure): the normal CoinGecko path never
@@ -1020,6 +1171,36 @@ def check_mint(
             + (
                 f" ({creator.get('creator', '')[:8]})"
                 if creator.get("creator") else ""
+            )
+        )
+    # Holder census (Helius DAS getTokenAccounts): the full
+    # holder census for this mint, grouped by owner. Collected
+    # here — after the largest-accounts read, so the supply for
+    # the cross-check is already in hand — and carried into
+    # every normal-path report below. A valid prior record from
+    # a stored investigation observed within 24 hours is reused
+    # with zero DAS calls; otherwise the walk runs (11 pages,
+    # ~10 s for JOB) and resumes from its checkpoint when the
+    # per-run budget is hit. ``das`` is an injected DAS client
+    # (a test seam, like ``coingecko`` / ``geckoterminal``);
+    # otherwise the client is built from the RPC URL — the DAS
+    # endpoint is the same Helius host.
+    das_client = das if das is not None else _build_das_client(rpc)
+    holder_census = _collect_holder_census(
+        das_client, mint,
+        checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
+        prior_census_record=prior_census_record,
+        largest_accounts=largest_accounts,
+        supply=_census_supply(solana_mint),
+    )
+    if holder_census is not None:
+        _say(
+            "holder census: "
+            f"{holder_census.get('status')}"
+            + (
+                f" ({holder_census.get('holder_count', 0):,} holders)"
+                if holder_census.get("holder_count") is not None
+                else ""
             )
         )
     # Route 3: the GeckoTerminal pool-list cross-check, 1-2 calls
@@ -1093,6 +1274,7 @@ def check_mint(
             largest_accounts=largest_accounts,
             geckoterminal_pools=geckoterminal_pools,
             creator=creator,
+            holder_census=holder_census,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -1117,6 +1299,7 @@ def check_mint(
             largest_accounts=largest_accounts,
             geckoterminal_pools=geckoterminal_pools,
             creator=creator,
+            holder_census=holder_census,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -1327,6 +1510,7 @@ def check_mint(
         largest_accounts=largest_accounts,
         geckoterminal_pools=geckoterminal_pools,
         creator=creator,
+        holder_census=holder_census,
     )
     entries = store_report(store, mint, report)
     return CheckOutcome(

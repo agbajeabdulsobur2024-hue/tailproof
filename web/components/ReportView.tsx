@@ -109,6 +109,7 @@ import { cn } from "@/lib/utils";
    report. It explains the SAME findings; it never changes them. */
 import {
   findingLabelDefinitions,
+  hasHolderCensus,
   hasLargestAccounts,
   kpiPlainLines,
   limitationPlainLine,
@@ -1550,6 +1551,11 @@ export function ReportView({
      absent on records completed before Route 1. */
   const largestAccounts = report.largest_accounts ?? null;
   const hasLargest = hasLargestAccounts(report);
+  /* Holder census (report.holder_census): the distinct-owner
+     holder count and full distribution, when a completed census
+     exists. Absent on records completed before the census. */
+  const holderCensus = report.holder_census ?? null;
+  const hasCensus = hasHolderCensus(report);
   const mintFacts = report.solana_mint ?? null;
   const decimalsRaw = mintFacts?.decimals ?? identity.decimals ?? null;
   const decimals =
@@ -2118,16 +2124,20 @@ export function ReportView({
                 Trading beyond the page cap — {COVERAGE_CAPTION}
               </li>
             )}
-            <li>
-              The full distribution of who holds{" "}
-              {identity.symbol ?? "this token"} — no holder census
-              exists.
-            </li>
+            {hasCensus ? null : (
+              <li>
+                The full distribution of who holds{" "}
+                {identity.symbol ?? "this token"} — no holder census
+                exists.
+              </li>
+            )}
             <li>How wallets relate.</li>
             <li>
-              {hasPriceSeries
-                ? "No full holder census or wallet-relationship records were retrieved for this investigation."
-                : "No price series, full holder census, or wallet-relationship records were retrieved for this investigation."}
+              {hasCensus
+                ? "No wallet-relationship records were retrieved for this investigation."
+                : hasPriceSeries
+                  ? "No full holder census or wallet-relationship records were retrieved for this investigation."
+                  : "No price series, full holder census, or wallet-relationship records were retrieved for this investigation."}
             </li>
             <li>
               Whether {identity.symbol ?? "this token"} is safe or
@@ -2182,9 +2192,10 @@ export function ReportView({
             </a>
             . Wallet relationships (§E) cannot be investigated
             further from this record — nothing was retrieved for
-            them. Holders (§C) show the largest accounts where
-            retrieved; beyond them, nothing further can be
-            established from this record.
+            them.{" "}
+            {hasCensus
+              ? "Holders (§C) show the holder census and the largest accounts where retrieved; beyond them, nothing further can be established from this record."
+              : "Holders (§C) show the largest accounts where retrieved; beyond them, nothing further can be established from this record."}
           </p>
         </div>
       </SpineSection>
@@ -2515,29 +2526,95 @@ export function ReportView({
         )}
       </SpineSection>
 
-      {/* C — Holders and distribution: Route 1 renders the largest
-          token accounts when the engine retrieved them; older
-          records keep the explicit unpopulated text state. No
-          empty chart, no zeros, no "coming soon". */}
+      {/* C — Holders and distribution: the holder census renders
+          when the engine retrieved one; Route 1 renders the
+          largest token accounts when the engine retrieved them;
+          older records keep the explicit unpopulated text state.
+          No empty chart, no zeros, no "coming soon". */}
       <SpineSection
         id="holders"
         letter="C"
         title="Holders and distribution"
         question="Who holds it?"
         description={
-          hasLargest
-            ? `The ${largestAccounts?.accounts_returned ?? largestAccounts?.accounts?.length ?? 0} largest token accounts, as of ${formatGeneratedAt(largestAccounts?.observed_at_utc ?? generatedAt)}.`
-            : "Who holds this token — not established by this investigation."
+          hasCensus
+            ? `${(holderCensus?.holder_count ?? 0).toLocaleString("en-US")} holders (distinct owners), as of ${formatGeneratedAt(holderCensus?.observed_at_utc ?? generatedAt)}.`
+            : hasLargest
+              ? `The ${largestAccounts?.accounts_returned ?? largestAccounts?.accounts?.length ?? 0} largest token accounts, as of ${formatGeneratedAt(largestAccounts?.observed_at_utc ?? generatedAt)}.`
+              : "Who holds this token — not established by this investigation."
         }
         soWhat={soWhatForSection("C", report)}
         state={
-          hasLargest ? (
+          hasCensus ? (
+            <Badge variant="default">OBSERVED — holder census</Badge>
+          ) : hasLargest ? (
             <Badge variant="default">OBSERVED — largest accounts</Badge>
           ) : (
             <Badge variant="muted">Not yet established</Badge>
           )
         }
       >
+        {hasCensus ? (
+          <>
+            <p className="text-sm leading-relaxed text-fg-muted">
+              Holder census: {plainLine("Holder census")}
+            </p>
+            <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+              {(holderCensus?.holder_count ?? 0).toLocaleString("en-US")}{" "}
+              holders — distinct wallets holding{" "}
+              {identity.symbol ?? "this token"}, counted once each
+              however many accounts they hold — as of{" "}
+              {formatGeneratedAt(
+                holderCensus?.observed_at_utc ?? generatedAt,
+              )}
+              .{" "}
+              {(holderCensus?.account_count ?? 0).toLocaleString("en-US")}{" "}
+              token accounts in total, of which{" "}
+              {(holderCensus?.zero_balance_account_count ?? 0).toLocaleString(
+                "en-US",
+              )}{" "}
+              hold nothing. This is a snapshot at that time, not
+              the holders at any earlier time.
+            </p>
+            <ul className="mt-3 space-y-1 text-sm leading-relaxed text-fg-muted">
+              <li>
+                Top 10 holders:{" "}
+                {formatPct(holderCensus?.top_10_share_pct)} of supply.
+              </li>
+              <li>
+                Top 25 holders:{" "}
+                {formatPct(holderCensus?.top_25_share_pct)} of supply.
+              </li>
+              <li>
+                Top 50 holders:{" "}
+                {formatPct(holderCensus?.top_50_share_pct)} of supply.
+              </li>
+              <li>
+                Top 100 holders:{" "}
+                {formatPct(holderCensus?.top_100_share_pct)} of supply.
+              </li>
+              <li>
+                The remaining{" "}
+                {Math.max(
+                  (holderCensus?.holder_count ?? 0) - 100,
+                  0,
+                ).toLocaleString("en-US")}{" "}
+                holders (the long tail):{" "}
+                {formatPct(holderCensus?.long_tail_share_pct)} of
+                supply.
+              </li>
+            </ul>
+            <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+              Long tail: {plainLine("Long tail")}
+            </p>
+            <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+              This is the raw distribution: one person can hold
+              this token in many wallets, so the real concentration
+              could be higher than these shares show. Known pool
+              vaults are included, not removed.
+            </p>
+          </>
+        ) : null}
         {hasLargest ? (
           <>
             <p className="text-sm leading-relaxed text-fg-muted">
@@ -2548,8 +2625,10 @@ export function ReportView({
               These are the largest token accounts, not verified human
               holders — pool vaults are included. Known vaults are
               labelled; unrecognised pool vaults may remain in this
-              list. No holder count is established by this list, and
-              no historical claim is made from it.
+              list.{" "}
+              {hasCensus
+                ? "The holder count comes from the census above, not from this list, and no historical claim is made from it."
+                : "No holder count is established by this list, and no historical claim is made from it."}
             </p>
             <ul className="mt-3 space-y-2">
               {largestAccounts?.accounts?.map((account, index) => (
@@ -2631,10 +2710,9 @@ export function ReportView({
                 What remains unknown
               </h3>
               <p className="text-sm leading-relaxed text-fg-muted">
-                How many holders there are in total, and how long each
-                account has held. No holder is labelled — an address
-                is never called an insider, team wallet, fund, or
-                whale, and no attribution is inferred.
+                {hasCensus
+                  ? "How long each account has held. No holder is labelled — an address is never called an insider, team wallet, fund, or whale, and no attribution is inferred."
+                  : "How many holders there are in total, and how long each account has held. No holder is labelled — an address is never called an insider, team wallet, fund, or whale, and no attribution is inferred."}
               </p>
               {/* Audit 9.3: the insider labels need a plain line. */}
               <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
@@ -2649,6 +2727,24 @@ export function ReportView({
             {largestAccounts.error}). No account list is reported for
             this investigation.
           </p>
+        ) : hasCensus ? (
+          <div>
+            <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+              What remains unknown
+            </h3>
+            <p className="text-sm leading-relaxed text-fg-muted">
+              The largest token accounts were not retrieved in this
+              check. How long each account has held is also unknown.
+              No holder is labelled — an address is never called an
+              insider, team wallet, fund, or whale, and no
+              attribution is inferred.
+            </p>
+            {/* Audit 9.3: the insider labels need a plain line. */}
+            <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
+              Insider / team wallet / fund / whale:{" "}
+              {plainLine("Insider / team wallet / fund / whale")}
+            </p>
+          </div>
         ) : (
           <>
             <p className="text-sm leading-relaxed text-fg-muted">

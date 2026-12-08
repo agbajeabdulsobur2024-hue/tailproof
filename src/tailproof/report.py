@@ -222,6 +222,173 @@ LARGEST_ACCOUNTS_CAVEAT = (
 )
 
 
+def _normalize_holder_census(
+    holder_census, *, supply, known_vaults, observed_at,
+) -> dict | None:
+    """Normalize the raw holder-census record for the report.
+
+    Returns None when no lookup ran, else a record with
+    ``{"status", "mint", "observed_at_utc", "source",
+    "holder_count", "account_count",
+    "zero_balance_account_count", "distinct_owners_all",
+    "total_share_of_supply_pct", "top_10_share_pct",
+    "top_25_share_pct", "top_50_share_pct", "top_100_share_pct",
+    "long_tail_share_pct", "supply_match", "supply_known",
+    "non_zero_supply_sum_raw", "distribution", "pages_walked",
+    "retrieved_from", "error"}``. Only a "complete" record
+    carries a holder count and distribution shares; an
+    incomplete or failed record carries its status and reason
+    and no count — never a partial count presented as complete.
+    The distribution is the record's top owners (at most 100),
+    each with its share of supply (None when supply is unknown)
+    and its vault label (None when none of its accounts is a
+    known vault — the same known-vault source as
+    :func:`_normalize_largest_accounts`). The raw amounts stay
+    in the record; shares are presentation figures derived
+    from them.
+    """
+    if holder_census is None:
+        return None
+    if not isinstance(holder_census, dict):
+        return {
+            "status": "failed",
+            "mint": None,
+            "observed_at_utc": observed_at,
+            "source": "Helius DAS getTokenAccounts",
+            "holder_count": None,
+            "account_count": 0,
+            "zero_balance_account_count": 0,
+            "distinct_owners_all": 0,
+            "total_share_of_supply_pct": None,
+            "top_10_share_pct": None,
+            "top_25_share_pct": None,
+            "top_50_share_pct": None,
+            "top_100_share_pct": None,
+            "long_tail_share_pct": None,
+            "supply_match": None,
+            "supply_known": False,
+            "non_zero_supply_sum_raw": 0,
+            "supply_raw": None,
+            "distribution": [],
+            "pages_walked": 0,
+            "retrieved_from": None,
+            "error": "holder-census record is not an object",
+        }
+    status = holder_census.get("status")
+    error = holder_census.get("error")
+    if status not in ("complete", "incomplete", "failed",
+                      "not_attempted"):
+        status = "failed"
+        error = error or "holder-census record has no status"
+    observed = holder_census.get("observed_at_utc") or observed_at
+    base = {
+        "status": status,
+        "mint": holder_census.get("mint"),
+        "observed_at_utc": observed,
+        "source": "Helius DAS getTokenAccounts",
+        "holder_count": None,
+        "account_count": holder_census.get("account_count") or 0,
+        "zero_balance_account_count": (
+            holder_census.get("zero_balance_account_count") or 0
+        ),
+        "distinct_owners_all": (
+            holder_census.get("distinct_owners_all") or 0
+        ),
+        "total_share_of_supply_pct": None,
+        "top_10_share_pct": None,
+        "top_25_share_pct": None,
+        "top_50_share_pct": None,
+        "top_100_share_pct": None,
+        "long_tail_share_pct": None,
+        "supply_match": holder_census.get("supply_match"),
+        "supply_known": bool(holder_census.get("supply_known")),
+        "non_zero_supply_sum_raw": (
+            holder_census.get("non_zero_supply_sum_raw") or 0
+        ),
+        "supply_raw": holder_census.get("supply"),
+        "distribution": [],
+        "pages_walked": holder_census.get("pages_walked") or 0,
+        "retrieved_from": holder_census.get("retrieved_from"),
+        "error": error,
+    }
+    if status != "complete":
+        return base
+    supply_known = isinstance(supply, int) and supply > 0
+    base["supply_known"] = supply_known
+    top_owners = holder_census.get("top_owners") or []
+    distribution: list[dict] = []
+    amounts: list[int] = []
+    for entry in top_owners:
+        if not isinstance(entry, dict):
+            continue
+        owner = entry.get("owner")
+        amount = entry.get("amount_raw")
+        if not isinstance(owner, str) or not isinstance(amount, int):
+            continue
+        addresses = entry.get("account_addresses") or []
+        vault_label = None
+        for address in addresses:
+            if isinstance(address, str) and address in known_vaults:
+                vault_label = known_vaults[address]
+                break
+        amounts.append(amount)
+        distribution.append({
+            "owner": owner,
+            "amount_raw": amount,
+            "share_of_supply_pct": _share_of_supply_pct(amount, supply),
+            "account_addresses": list(addresses),
+            "is_pool_vault": vault_label is not None,
+            "vault_label": vault_label,
+        })
+    base["distribution"] = distribution
+    holder_count = holder_census.get("holder_count")
+    base["holder_count"] = (
+        holder_count if isinstance(holder_count, int) else None
+    )
+    if supply_known:
+        non_zero_sum = base["non_zero_supply_sum_raw"]
+        base["total_share_of_supply_pct"] = _share_of_supply_pct(
+            non_zero_sum, supply
+        )
+        top_shares = {}
+        for n, key in ((10, "top_10_share_pct"),
+                       (25, "top_25_share_pct"),
+                       (50, "top_50_share_pct"),
+                       (100, "top_100_share_pct")):
+            top_shares[key] = _share_of_supply_pct(
+                sum(amounts[:n]), supply
+            )
+        base.update(top_shares)
+        if (
+            base["total_share_of_supply_pct"] is not None
+            and base["top_100_share_pct"] is not None
+        ):
+            base["long_tail_share_pct"] = round(
+                base["total_share_of_supply_pct"]
+                - base["top_100_share_pct"],
+                4,
+            )
+    return base
+
+
+# The holder-census caveat: a census is a current snapshot of
+# distinct owners, not a historical holder count and not an
+# entity-level concentration figure. This wording is used
+# verbatim in §5 and in substance in the §10 holder-count fact,
+# so the limitation is stated wherever the census is shown.
+HOLDER_CENSUS_CAVEAT = (
+    "Holder census (a current snapshot, not a historical one): "
+    "this count is the distinct owners holding a non-zero "
+    "balance at the observation time — it is not the holder "
+    "count at any earlier time, and it does not establish "
+    "bundling or entity-level concentration: one entity can "
+    "hold this token in many wallets, so the raw distribution "
+    "understates true concentration. Known pool vaults are "
+    "labelled, not removed. No holder-seniority claim is made "
+    "from this snapshot."
+)
+
+
 def _risk_fact(
     *,
     fact_id: str,
@@ -331,6 +498,7 @@ def _build_risk_facts(
     resolution: TokenResolution,
     generated_at: str,
     creator: dict | None = None,
+    holder_census: dict | None = None,
 ) -> list[dict]:
     """Build the §10 risk-relevant facts from data the report
     already holds — no new data path, no new inference.
@@ -343,20 +511,36 @@ def _build_risk_facts(
     per-program investigation), deployer share (one wallet's
     holding is not a share of everything the deployer
     controls, even once the creator wallet is identified) and
-    holder count (no source wired into this check), and
-    originality (a clean authority audit does not distinguish
-    originals from copycats — see §6). No fact is phrased as a
-    risk judgment: there is no score, tier, verdict, severity,
-    or trade recommendation anywhere in this section.
+    holder count (when no completed census exists — see below),
+    and originality (a clean authority audit does not
+    distinguish originals from copycats — see §6). No fact is
+    phrased as a risk judgment: there is no score, tier,
+    verdict, severity, or trade recommendation anywhere in
+    this section.
 
     ``creator`` is the creator record from
     ``tailproof.identity.creator`` (or None when no creator
     lookup ran): the deployer / creator and creator-holding
     facts render from it, and the deployer-share reason
     follows whether the creator is identified.
+
+    ``holder_census`` is the NORMALIZED census record from
+    :func:`_normalize_holder_census` (or None when no census
+    lookup ran): the holder-count fact is OBSERVED from it
+    when it is complete, and the largest-accounts fact gains
+    the full-distribution shares. An incomplete or failed
+    census leaves the holder count UNKNOWN with its reason.
     """
     mint_evidence = f"Solana RPC `getAccountInfo` for `{mint}`"
     facts: list[dict] = []
+    # A completed census (normalized): the distinct-owner
+    # non-zero holder count and the full distribution. Computed
+    # once for the largest-accounts and holder-count facts.
+    census_complete = (
+        isinstance(holder_census, dict)
+        and holder_census.get("status") == "complete"
+        and isinstance(holder_census.get("holder_count"), int)
+    )
 
     # 1–2. Mint / freeze authority — VERIFIED by the direct
     # on-chain mint-account read (Route 1's get_mint_info path).
@@ -501,6 +685,51 @@ def _build_risk_facts(
                 f"These are the {n_largest} largest token accounts "
                 "returned for this mint."
             )
+        # Holder census: when a completed census exists, the
+        # largest-accounts fact gains the full-distribution
+        # shares (top-10/25/50/100 and the long tail) — the
+        # top-20 list alone cannot show them. Unchanged when
+        # there is no census.
+        if census_complete:
+            holder_count = holder_census["holder_count"]
+            top_10 = holder_census.get("top_10_share_pct")
+            top_25 = holder_census.get("top_25_share_pct")
+            top_50 = holder_census.get("top_50_share_pct")
+            top_100 = holder_census.get("top_100_share_pct")
+            long_tail = holder_census.get("long_tail_share_pct")
+            census_observed = holder_census.get("observed_at_utc")
+            remaining = max(holder_count - 100, 0)
+            if (
+                top_10 is not None and top_25 is not None
+                and top_50 is not None and top_100 is not None
+                and long_tail is not None
+            ):
+                largest_value += (
+                    f"; full distribution (holder census, observed "
+                    f"{census_observed}): the top 10 holders hold "
+                    f"{top_10:.2f}% of supply, top 25 {top_25:.2f}%, "
+                    f"top 50 {top_50:.2f}%, top 100 {top_100:.2f}%, "
+                    f"and the remaining {remaining:,} holders hold "
+                    f"{long_tail:.2f}% (the long tail)"
+                )
+                largest_means += (
+                    f" The full distribution: the top 10 holders hold "
+                    f"{top_10:.2f}% of supply, top 25 {top_25:.2f}%, "
+                    f"top 50 {top_50:.2f}%, top 100 {top_100:.2f}%, "
+                    f"and the remaining {remaining:,} holders hold "
+                    f"{long_tail:.2f}%."
+                )
+            else:
+                largest_value += (
+                    f"; full distribution (holder census, observed "
+                    f"{census_observed}): {holder_count:,} holders in "
+                    "total; supply is unknown, so shares of supply "
+                    "are not shown"
+                )
+                largest_means += (
+                    f" The full distribution counts {holder_count:,} "
+                    "holders in total."
+                )
         facts.append(_risk_fact(
             fact_id="largest_accounts",
             subject="Largest token accounts",
@@ -1162,28 +1391,88 @@ def _build_risk_facts(
             does_not_establish=holding_not_established,
         ))
 
-    # 11. Holder count — UNKNOWN, always. The largest-accounts
-    # read lists the largest accounts, not how many holders
-    # exist; no holder-count source is wired into this check.
-    facts.append(_risk_fact(
-        fact_id="holder_count",
-        subject="Holder count",
-        classification="UNKNOWN",
-        value="UNKNOWN",
-        evidence=(
-            "Solana RPC `getTokenLargestAccounts` for this mint — "
-            "it lists the largest accounts, not a count."
-            if largest is not None and not largest.get("error")
-            else "None — no holder-count source is wired into this check."
-        ),
-        observed_at=generated_at,
-        means="Nothing is established about how many holders exist in total.",
-        does_not_establish=(
-            "The largest-accounts read lists the largest accounts, "
-            "not how many holders exist; no holder-count source is "
-            "wired into this check."
-        ),
-    ))
+    # 11. Holder count — OBSERVED when a completed census
+    # exists (the distinct-owner non-zero count, supply
+    # cross-checked when supply is known); UNKNOWN with the
+    # reason otherwise. A census is a snapshot at its
+    # observation time, never a historical count — the caveat
+    # says so wherever the count is shown.
+    if census_complete:
+        holder_count = holder_census["holder_count"]
+        pages = holder_census.get("pages_walked") or 0
+        non_zero_sum = holder_census.get("non_zero_supply_sum_raw") or 0
+        if holder_census.get("supply_match") is True:
+            cross_check = (
+                f"; non-zero balances sum to {non_zero_sum:,} raw "
+                "units (supply cross-check passed)"
+            )
+        elif holder_census.get("supply_match") is None:
+            cross_check = (
+                "; non-zero balances sum to "
+                f"{non_zero_sum:,} raw units (supply was unknown, so "
+                "no supply cross-check ran)"
+            )
+        else:
+            cross_check = (
+                "; non-zero balances sum to "
+                f"{non_zero_sum:,} raw units"
+            )
+        facts.append(_risk_fact(
+            fact_id="holder_count",
+            subject="Holder count",
+            classification="OBSERVED",
+            value=(
+                f"{holder_count:,} holders (distinct owners with a "
+                "non-zero balance)"
+            ),
+            evidence=(
+                "Helius DAS getTokenAccounts for this mint, "
+                f"{pages} page(s) walked"
+                f"{cross_check} (observed "
+                f"{holder_census.get('observed_at_utc')})"
+            ),
+            observed_at=generated_at,
+            means=(
+                f"There are {holder_count:,} distinct wallets "
+                "holding this token, counted once each however many "
+                "accounts they hold, as of the observation time. "
+                "This is a current snapshot."
+            ),
+            does_not_establish=HOLDER_CENSUS_CAVEAT,
+        ))
+    else:
+        if isinstance(holder_census, dict):
+            holder_reason = (
+                holder_census.get("error")
+                or f"the holder-census lookup did not complete "
+                     f"({holder_census.get('status')})"
+            )
+            holder_evidence = (
+                "Helius DAS getTokenAccounts for this mint — "
+                f"the lookup did not complete ({holder_reason})."
+            )
+        else:
+            holder_reason = "no holder-census lookup ran in this check"
+            holder_evidence = (
+                "None — no holder-census lookup ran in this check."
+            )
+        facts.append(_risk_fact(
+            fact_id="holder_count",
+            subject="Holder count",
+            classification="UNKNOWN",
+            value=f"UNKNOWN — {holder_reason}.",
+            evidence=holder_evidence,
+            observed_at=generated_at,
+            means=(
+                "Nothing is established about how many holders exist "
+                "in total."
+            ),
+            does_not_establish=(
+                "The largest-accounts read lists the largest "
+                "accounts, not how many holders exist; "
+                f"{holder_reason}."
+            ),
+        ))
 
     # 12. Copycat / originality — NO verdict. A clean authority
     # audit does not distinguish originals from copycats; the
@@ -1561,6 +1850,7 @@ def build_report(
     coingecko_coverage: dict | None = None,
     geckoterminal_pools: dict | None = None,
     creator: dict | None = None,
+    holder_census: dict | None = None,
 ) -> CheckReport:
     """Render the Markdown + JSON report for one mint check.
 
@@ -1629,6 +1919,22 @@ def build_report(
     durable completed-walk cache (see the creator module): a
     later investigation reuses a completed record instead of
     re-walking the mint's history.
+
+    ``holder_census`` carries the census record from
+    ``tailproof.identity.census`` (or None when no census
+    lookup ran): the full holder census — every token account
+    grouped by owner, the distinct-owner non-zero holder
+    count, and the distribution — via Helius DAS
+    ``getTokenAccounts``. It is normalized once here (shares
+    of supply from ``solana_mint`` supply, known pool vaults
+    labelled from the same known-vault source as the largest
+    accounts) and stored normalized as ``holder_census`` in
+    the report data — that stored record is the durable
+    completed-census cache: a later investigation reuses a
+    completed record observed within 24 hours instead of
+    re-walking the mint's accounts. The §10 holder-count fact
+    is OBSERVED from it when complete, and the §10
+    largest-accounts fact gains the full-distribution shares.
     """
     errors = list(errors or [])
     identity_evidence_refs = list(identity_evidence_refs or [])
@@ -1703,6 +2009,18 @@ def build_report(
         known_vaults=known_vaults,
         observed_at=generated_at,
     )
+    # Holder census: normalize the census record once; the §5
+    # block, §7 unknowns, §9 next steps, the §10 facts and the
+    # JSON record all render from this one value, so they cannot
+    # disagree. Shares are computed here from ``solana_mint``
+    # supply, and known pool vaults are labelled here from the
+    # same known-vault source as the largest accounts.
+    census = _normalize_holder_census(
+        holder_census,
+        supply=supply_for_shares,
+        known_vaults=known_vaults,
+        observed_at=generated_at,
+    )
     # Route 4: the §10 risk-relevant facts, built once from the
     # same inputs as the sections above — the Markdown §10 and
     # the JSON ``risk_facts`` record render from this one list,
@@ -1716,6 +2034,7 @@ def build_report(
         resolution=resolution,
         generated_at=generated_at,
         creator=creator,
+        holder_census=census,
     )
     for forbidden in FORBIDDEN_VERDICTS:
         assert forbidden not in "\n".join(
@@ -2441,6 +2760,70 @@ def build_report(
                     f"accounts hold {total_share:.2f}% of supply."
                 )
             lines.append(f"- {LARGEST_ACCOUNTS_CAVEAT}")
+    if census is not None:
+        if census.get("status") == "complete":
+            holder_count = census["holder_count"]
+            lines.append(
+                "- Holder census (Helius DAS `getTokenAccounts`, "
+                f"observed {census['observed_at_utc']}): "
+                f"{holder_count:,} holders (distinct owners with a "
+                "non-zero balance) across "
+                f"{census['account_count']:,} token accounts "
+                f"({census['zero_balance_account_count']:,} "
+                "zero-balance); "
+                f"{census['distinct_owners_all']:,} distinct owners "
+                "in total."
+            )
+            top_10 = census.get("top_10_share_pct")
+            top_25 = census.get("top_25_share_pct")
+            top_50 = census.get("top_50_share_pct")
+            top_100 = census.get("top_100_share_pct")
+            long_tail = census.get("long_tail_share_pct")
+            if (
+                top_10 is not None and top_25 is not None
+                and top_50 is not None and top_100 is not None
+                and long_tail is not None
+            ):
+                lines.append(
+                    "- Distribution of supply (holder census): the "
+                    f"top 10 holders hold {top_10:.2f}% of supply, "
+                    f"top 25 {top_25:.2f}%, top 50 {top_50:.2f}%, "
+                    f"top 100 {top_100:.2f}%, and the remaining "
+                    f"{max(holder_count - 100, 0):,} holders hold "
+                    f"{long_tail:.2f}% (the long tail)."
+                )
+            else:
+                lines.append(
+                    "- Distribution of supply (holder census): "
+                    "supply is unknown, so shares of supply are "
+                    "not shown."
+                )
+            for rank, owner in enumerate(
+                census["distribution"][:10], 1
+            ):
+                share = owner["share_of_supply_pct"]
+                share_text = (
+                    f"{share:.2f}% of supply"
+                    if share is not None
+                    else "share of supply UNKNOWN (supply unknown)"
+                )
+                vault_note = (
+                    f" — {owner['vault_label']}"
+                    if owner["vault_label"] else ""
+                )
+                lines.append(
+                    f"  - #{rank} `{owner['owner']}`: "
+                    f"{owner['amount_raw']:,} raw units "
+                    f"({share_text}){vault_note}"
+                )
+            lines.append(f"- {HOLDER_CENSUS_CAVEAT}")
+        else:
+            lines.append(
+                "- Holder census (Helius DAS `getTokenAccounts`): "
+                f"{str(census.get('status') or 'failed').upper()} — "
+                f"{census.get('error') or 'the lookup did not complete'}. "
+                "No holder count is reported."
+            )
     if rpc_pool_facts:
         lines.append(
             "- Pools discovered on-chain (Solana RPC "
@@ -2499,6 +2882,7 @@ def build_report(
         and not walk_files
         and solana_mint is None
         and largest is None
+        and census is None
         and not rpc_pool_facts
     ):
         lines.append("No on-chain transaction evidence was produced.")
@@ -3058,12 +3442,24 @@ def build_report(
             f"failed ({largest['error']}). No account list is "
             "reported."
         )
-    else:
+    # Holder count: established by a completed census, else
+    # UNKNOWN with the reason (a failed census, or no census
+    # lookup at all — the largest-accounts read lists the
+    # largest accounts, not how many holders exist).
+    if census is not None and census.get("status") == "complete":
+        pass
+    elif census is not None:
+        specifics.append(
+            "- Holder count is UNKNOWN: the holder-census lookup "
+            f"did not complete ({census.get('error') or census.get('status')}). "
+            "No holder count is reported."
+        )
+    elif largest is not None and not largest.get("error"):
         specifics.append(
             "- Holder count is UNKNOWN: the largest-accounts read "
             f"lists the {largest['accounts_returned']} largest "
             "token accounts, not how many holders exist. No "
-            "holder-count source is wired into this check."
+            "holder-census lookup ran in this check."
         )
     # Route 3: the GeckoTerminal cross-check is a limitation of
     # its own when it ran — it cannot surface inactive pools and
@@ -3279,12 +3675,18 @@ def build_report(
             "Blocker: the largest-accounts lookup did not run or "
             "failed in this check (see §7)."
         )
-    else:
+    elif census is None or census.get("status") != "complete":
+        # The holder count is still open: a failed census names
+        # its blocker; no census lookup ran at all otherwise.
+        # A completed census closes this step.
+        census_blocker = (
+            census.get("error")
+            if census is not None and census.get("error")
+            else "no holder-census lookup ran in this check"
+        )
         next_steps.append(
             "- Establish the holder count for this token. Blocker: "
-            "no holder-count source is wired into this check; the "
-            "largest-accounts read lists the largest accounts, "
-            "not how many holders exist."
+            f"{census_blocker} (see §10)."
         )
     # Route 2 narrow: a missing, failed or unpriced current
     # read is a gap with a named next step, like the other gaps.
@@ -3377,6 +3779,7 @@ def build_report(
         or bool(rpc_pool_facts)
         or bool(solana_mint and not solana_mint.get("error"))
         or bool(largest and not largest.get("error"))
+        or bool(census and census.get("status") == "complete")
         or bool(
             isinstance(creator, dict)
             and creator.get("status") == "complete"
@@ -3433,6 +3836,7 @@ def build_report(
         },
         "solana_mint": solana_mint,
         "largest_accounts": largest,
+        "holder_census": census,
         "creator": creator,
         "degraded_mode": degraded_mode,
         "coingecko_coverage": coingecko_coverage,

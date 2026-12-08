@@ -190,6 +190,7 @@ from backend.comparison import (
 from backend.config import BackendConfig, load_backend_config
 from backend.deployment import build_deployment_info
 from backend.response_contract import envelope
+from tailproof.identity.census import validate_completed_census_record
 from tailproof.identity.creator import validate_completed_creator_record
 from backend.engine import (
     coingecko_usage_status,
@@ -496,6 +497,52 @@ def _latest_completed_creator_record(store, mint: str) -> dict | None:
     return None
 
 
+def _latest_completed_census_record(store, mint: str) -> dict | None:
+    """Latest completed holder-census record for ``mint``, or None.
+
+    The durable path for the census: a completed census is
+    stored in the investigation report data
+    (``report["holder_census"]``, normalized) and therefore
+    persists in Postgres with the investigation record. The
+    next investigation for the same mint reuses it with zero
+    DAS calls when it was observed within 24 hours — the
+    freshness decision itself lives in
+    ``tailproof.identity.census.resolve_holder_census``; this
+    lookup returns the latest validated completed record
+    regardless of age, mirroring
+    :func:`_latest_completed_creator_record`, and the reuse
+    decision re-fetches when it is stale. The in-flight
+    ``checkpoints/`` file is ephemeral container storage
+    (wiped on every deploy); this lookup is what survives a
+    deploy. Best-effort: a store failure or an invalid record
+    is the same as no record (the walk runs instead). Never
+    raises. ``list_investigations`` is newest-first, so the
+    first match for the mint is the latest.
+    """
+    if not mint:
+        return None
+    try:
+        records = store.list_investigations(limit=1000)
+    except Exception as exc:  # noqa: BLE001 - lookup is best-effort
+        logger.warning(json.dumps({
+            "event": "census_prior_record_list_failed",
+            "error": str(exc) or exc.__class__.__name__,
+        }))
+        return None
+    for record in records or []:
+        if not isinstance(record, dict):
+            continue
+        if record.get("mint") != mint:
+            continue
+        report = record.get("report")
+        if not isinstance(report, dict):
+            continue
+        census = report.get("holder_census")
+        if validate_completed_census_record(census, mint):
+            return dict(census)
+    return None
+
+
 def _record_direct_memory(store, record: dict) -> dict:
     """WS6 (item 3): record a direct POST /api/investigate run in
     WS3 memory.
@@ -727,6 +774,8 @@ def create_app(
         mint, pool, config,
         prior_creator_record=_latest_completed_creator_record(
             store, mint),
+        prior_census_record=_latest_completed_census_record(
+            store, mint),
     ))
     # Degraded mode (WS7 gap 46): the production default runs a
     # budget-refused investigation on Solana evidence. An injected
@@ -739,6 +788,8 @@ def create_app(
                 coingecko_blocked=True,
                 coingecko_block_reason=reason,
                 prior_creator_record=_latest_completed_creator_record(
+                    store, mint),
+                prior_census_record=_latest_completed_census_record(
                     store, mint),
             )
         )

@@ -213,15 +213,15 @@ def test_largest_accounts_finding_agrees_markdown_and_structured():
 
 def test_holder_count_stays_unknown_with_reason():
     """The top-20 read lists accounts, not a holder count — §7
-    says so, and §9 names the blocker (no holder-count source
-    wired in). No holder count is ever invented."""
+    says so, and §9 names the blocker (no holder-census lookup
+    ran in this check). No holder count is ever invented."""
     report = _report(
         solana_mint=_mint_info(),
         largest_accounts=_largest_accounts(),
     )
     assert "Holder count is UNKNOWN" in report.markdown
     assert "not how many holders exist" in report.markdown
-    assert "no holder-count source is wired into this check" in (
+    assert "No holder-census lookup ran in this check" in (
         report.markdown
     )
     assert "holder_count" not in json.dumps(report.data["largest_accounts"])
