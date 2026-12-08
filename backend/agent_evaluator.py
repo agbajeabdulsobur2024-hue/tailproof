@@ -15,9 +15,12 @@ satisfies nothing; it becomes a gap). It does NOT emit
 report-level evidence classifications: founder decision 5
 reserves VERIFIED / OBSERVED / INFERRED / UNKNOWN as WS3
 report-level classes. The evaluator's vocabulary is coverage
-(``satisfied`` / ``open`` / ``blocked`` / ``finishable``),
-gaps, conflicts and unknowns — the report layer classifies
-claims later, from this record.
+(``satisfied`` / ``open`` / ``blocked``), gaps, conflicts and
+unknowns — the report layer classifies claims later, from this
+record. A non-conclusion is never satisfaction: a tool that
+returns "no conclusion drawn" leaves its criterion ``open``
+and the task ends ``partial``, never ``complete``, on it
+(P0 evaluator fix, 8 Dec 2026).
 
 Decisions: ``continue`` (a justified next tool exists),
 ``complete`` (all checkable criteria satisfied),
@@ -53,10 +56,17 @@ DECISIONS = (
 )
 
 # Criterion id -> the tool whose success can satisfy it.
-# G4: ``risk`` is satisfied by get_risk_findings (verdict +
-# none_drawn); ``volume_liquidity_relationship`` by
-# analyse_volume_liquidity_relationship (market + liquidity side
-# by side, relationship not_assessed).
+# G4 (corrected 8 Dec 2026, P0 evaluator fix): ``risk`` is
+# satisfied by get_risk_findings only when it returns a
+# validated risk conclusion — a verdict with
+# risk_conclusion == "none_drawn" is a non-conclusion and
+# leaves the criterion open. Likewise
+# ``volume_liquidity_relationship`` is satisfied by
+# analyse_volume_liquidity_relationship only when a
+# relationship is actually assessed — market + liquidity side
+# by side with relationship == "not_assessed" leaves it open.
+# ``findings_explained`` has no tool: evaluate() derives it
+# from the other criteria (satisfied only when they all are).
 _CRITERION_TOOL = {
     "resolve_identity": "get_market_overview",
     "market_context": "get_market_overview",
@@ -136,14 +146,25 @@ def _criterion_status(criterion: dict, observations: list[dict],
                       state) -> tuple[str, str]:
     """(status, note) for one criterion from observations.
 
-    Statuses: satisfied / open / blocked. ``finishable``
-    criteria are satisfied by the runtime composing the final
-    result, so they never block the loop.
+    Statuses: satisfied / open / blocked. There is no
+    ``finishable`` status: no criterion is satisfied by the
+    runtime merely composing the final result. In particular,
+    ``findings_explained`` is not decided here — evaluate()
+    derives it from the other criteria after this pass, so a
+    direct call for that kind reports it open. A
+    non-conclusion is never satisfaction: a verdict that draws
+    no conclusion (risk) or assesses no relationship
+    (volume/liquidity) leaves its criterion open and recorded
+    as unknown.
     """
     kind = criterion.get("id") if criterion.get("id") in _CRITERION_TOOL \
         else _criterion_kind(criterion.get("description", ""))
-    if criterion.get("finishable") or kind == "findings_explained":
-        return "finishable", "satisfied by the final result summary"
+    if kind == "findings_explained":
+        return "open", (
+            "findings_explained is derived by evaluate() from the "
+            "other criteria; it is never satisfied by a tool "
+            "observation on its own"
+        )
     if kind is None:
         return "blocked", (
             "criterion is not machine-checkable against tool "
@@ -191,16 +212,25 @@ def _criterion_status(criterion: dict, observations: list[dict],
             return "blocked", "no evidence references exist to retrieve"
         return "open", "evidence references not yet retrieved"
     if kind == "risk":
-        # The criterion is about the risk tool having been run and
-        # its (non-)conclusion recorded — the engine draws no risk
-        # conclusion, so the tool's verdict + none_drawn is the
-        # satisfaction, never a risk judgement.
+        # P0 evaluator fix (8 Dec 2026): a verdict with
+        # risk_conclusion == "none_drawn" is a non-conclusion,
+        # not an answer to the risk question — the criterion
+        # stays open and the task ends partial, never complete,
+        # on it. Only a validated risk conclusion satisfies it
+        # (the engine draws none in this build, so a risk
+        # objective ends partial until one exists).
         for env in succeeded:
             data = env.get("data") or {}
-            if data.get("verdict") and data.get("risk_conclusion") == "none_drawn":
+            if data.get("verdict") and data.get("risk_conclusion"):
+                if data["risk_conclusion"] == "none_drawn":
+                    return (
+                        "open",
+                        "no validated risk conclusion can be "
+                        "established; recorded as unknown",
+                    )
                 return (
                     "satisfied",
-                    "risk tool returned the verdict with no risk conclusion drawn",
+                    "risk tool returned a validated risk conclusion",
                 )
         if succeeded:
             return "open", "risk tool returned no verdict"
@@ -208,17 +238,27 @@ def _criterion_status(criterion: dict, observations: list[dict],
             return "blocked", "risk tool could not be read"
         return "open", "risk tool not yet run"
     if kind == "volume_liquidity_relationship":
+        # P0 evaluator fix (8 Dec 2026): market + liquidity
+        # returned side by side with relationship ==
+        # "not_assessed" answers nothing about how they relate
+        # — the criterion stays open. Only an assessed
+        # relationship satisfies it (the engine assesses none
+        # in this build).
         for env in succeeded:
             data = env.get("data") or {}
-            if (
-                "market" in data
-                and "liquidity_observations" in data
-                and data.get("relationship") == "not_assessed"
-            ):
-                return (
-                    "satisfied",
-                    "volume and liquidity returned side by side; no relationship assessed",
-                )
+            if "market" in data and "liquidity_observations" in data:
+                if data.get("relationship") == "not_assessed":
+                    return (
+                        "open",
+                        "volume and liquidity returned side by "
+                        "side; no relationship assessed — recorded "
+                        "as unknown",
+                    )
+                if data.get("relationship"):
+                    return (
+                        "satisfied",
+                        "volume/liquidity relationship assessed",
+                    )
         if succeeded:
             return "open", "relationship tool returned no market/liquidity data"
         if _failed(observations, tool):
@@ -293,7 +333,25 @@ def evaluate(objective, state, *, budgets_exhausted: bool = False,
     criteria: dict = {}
     gaps: list[dict] = []
     unknowns: list[str] = []
+    deferred: list[dict] = []
     for criterion in objective.success_criteria:
+        # findings_explained is derived, not tool-checked: it is
+        # satisfied only when at least one other criterion exists
+        # and every other criterion is satisfied (P0 evaluator
+        # fix, 8 Dec 2026 — it was previously "finishable" and
+        # exempt from the completion decision). A degenerate
+        # objective carrying only findings_explained can never
+        # complete on it alone (D1 fix, 8 Dec 2026).
+        # Defer it until the other criteria are decided below.
+        kind = criterion.get("id") \
+            if criterion.get("id") in _CRITERION_TOOL \
+            else _criterion_kind(criterion.get("description", ""))
+        if (
+            criterion.get("id") == "findings_explained"
+            or kind == "findings_explained"
+        ):
+            deferred.append(criterion)
+            continue
         status, note = _criterion_status(criterion, state.observations, state)
         criteria[criterion["id"]] = {
             "description": criterion.get("description", criterion["id"]),
@@ -301,6 +359,49 @@ def evaluate(objective, state, *, budgets_exhausted: bool = False,
             "note": note,
         }
         if status in ("open", "blocked"):
+            gaps.append({
+                "criterion": criterion["id"],
+                "what": criterion.get("description", criterion["id"]),
+                "why": note,
+            })
+            unknowns.append(
+                f"{criterion.get('description', criterion['id'])}: {note}"
+            )
+    for criterion in deferred:
+        unsatisfied = [
+            cid for cid, info in criteria.items()
+            if info["status"] != "satisfied"
+        ]
+        if unsatisfied:
+            status = "open"
+            note = (
+                "findings cannot be fully explained while these "
+                "criteria remain unsatisfied: "
+                + ", ".join(unsatisfied)
+            )
+        elif not criteria:
+            # Degenerate objective: findings_explained is the
+            # only criterion. It can never be the sole reason
+            # for completion (D1, 8 Dec 2026) — with no other
+            # checkable criterion there is nothing to explain,
+            # so it stays open instead of satisfying vacuously.
+            status = "open"
+            note = (
+                "findings cannot be explained: the objective "
+                "has no other checkable criteria"
+            )
+        else:
+            status = "satisfied"
+            note = (
+                "all checkable criteria are satisfied; findings "
+                "and unknowns are explained in the final result"
+            )
+        criteria[criterion["id"]] = {
+            "description": criterion.get("description", criterion["id"]),
+            "status": status,
+            "note": note,
+        }
+        if status == "open":
             gaps.append({
                 "criterion": criterion["id"],
                 "what": criterion.get("description", criterion["id"]),
@@ -385,10 +486,13 @@ def evaluate(objective, state, *, budgets_exhausted: bool = False,
                 unknowns=unknowns,
                 next_tool="investigate_token",
             )
-    checkable = {
-        cid: info for cid, info in criteria.items()
-        if info["status"] != "finishable"
-    }
+    # Every criterion now participates in the completion
+    # decision — there is no "finishable" exemption any more
+    # (P0 evaluator fix, 8 Dec 2026): findings_explained is
+    # satisfied exactly when at least one other criterion exists
+    # and all of them are satisfied, so it can never be the sole
+    # reason for completion (D1 guard, 8 Dec 2026).
+    checkable = dict(criteria)
     satisfied = [cid for cid, info in checkable.items()
                  if info["status"] == "satisfied"]
     open_criteria = [cid for cid, info in checkable.items()

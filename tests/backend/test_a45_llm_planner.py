@@ -303,7 +303,12 @@ def test_model_plan_drives_tool_selection_end_to_end():
         planner=LLMPlanner(provider))
     task, outcome = _run_objective(
         service, runtime, f"Is this token safe? Investigate {MINT}")
-    assert outcome.outcome == "completed"
+    # P0 evaluator fix (8 Dec 2026): the risk question has no
+    # validated conclusion in this build (risk_conclusion is
+    # always "none_drawn"), so the run ends partial — the
+    # model's tool order is what this test proves, and it is
+    # unchanged by the outcome.
+    assert outcome.outcome == "partial"
     assert provider.calls == 6, "one model plan per executed action"
     assert _tool_trace(service, task["task_id"]) == [
         "investigate_token", "await_investigation",
@@ -321,7 +326,14 @@ def test_model_plan_drives_tool_selection_end_to_end():
     checkpoint = (service.get_task(task["task_id"]).get("checkpoint")
                   or {}).get("data") or {}
     assert checkpoint["plan"]["planner"] == "llm"
-    assert outcome.result["criteria"]["risk"]["status"] == "satisfied"
+    # P0 evaluator fix (8 Dec 2026): a verdict with
+    # risk_conclusion "none_drawn" leaves the risk criterion
+    # open; evidence_references is still satisfied.
+    assert outcome.result["criteria"]["risk"]["status"] == "open"
+    assert outcome.result["criteria"]["risk"]["note"] == (
+        "no validated risk conclusion can be established; "
+        "recorded as unknown"
+    )
     assert outcome.result["criteria"]["evidence_references"]["status"] \
         == "satisfied"
 

@@ -406,9 +406,229 @@ def test_evaluator_complete_when_all_criteria_satisfied():
     evaluation = evaluate(objective, state)
     assert evaluation.decision == "complete"
     assert all(
-        info["status"] in ("satisfied", "finishable")
+        info["status"] == "satisfied"
         for info in evaluation.criteria.values()
     )
+    # findings_explained is satisfied exactly when the other
+    # criteria are (P0 evaluator fix, 8 Dec 2026) — it is no
+    # longer "finishable" and exempt from the decision.
+    assert evaluation.criteria["findings_explained"]["status"] == "satisfied"
+
+
+def test_evaluator_risk_non_conclusion_is_open_not_satisfied():
+    # A1 (P0 evaluator fix, 8 Dec 2026): get_risk_findings
+    # returning a verdict with risk_conclusion "none_drawn" is
+    # a non-conclusion — the risk question is unanswered.
+    objective = interpret_objective(
+        f"Is this token safe? Investigate {MINT}", "obj-1")
+    assert "risk" in [c["id"] for c in objective.success_criteria]
+    state = _state(objective, investigation_id="inv-1",
+                   investigation_status="completed")
+    state.record_observation(_envelope(
+        "get_market_overview", data=_market_data(
+            pools=[{"address": POOL}], market=[{"pool": POOL}])))
+    state.record_observation(_envelope(
+        "get_liquidity_observations",
+        data={"liquidity_observations": [{"pool": POOL}]}))
+    state.record_observation(_envelope(
+        "get_evidence", data={"found": True, "matches": ["ev1.json"]}))
+    state.record_observation(_envelope(
+        "get_risk_findings",
+        data={"verdict": "INSUFFICIENT EVIDENCE",
+              "risk_conclusion": "none_drawn",
+              "note": "No risk conclusion is drawn."}))
+    evaluation = evaluate(objective, state)
+    # The task ends partial, never complete, on this criterion.
+    assert evaluation.decision == "partial"
+    assert evaluation.criteria["risk"]["status"] == "open"
+    assert evaluation.criteria["risk"]["note"] == (
+        "no validated risk conclusion can be established; "
+        "recorded as unknown"
+    )
+    # The open criterion surfaces as a gap and an unknown (A4).
+    assert any(g["criterion"] == "risk" for g in evaluation.gaps)
+    assert any("risk" in u.lower() and "unknown" in u.lower()
+               for u in evaluation.unknowns)
+    # findings_explained is open too, naming risk as its gap.
+    assert evaluation.criteria["findings_explained"]["status"] == "open"
+    assert "risk" in evaluation.criteria["findings_explained"]["note"]
+    # The succeeded risk tool is not re-run (A6): no next tool.
+    assert evaluation.next_tool is None
+
+
+def test_evaluator_risk_validated_conclusion_satisfies():
+    # A1 boundary: only a validated risk conclusion satisfies
+    # the risk criterion. The engine draws none in this build,
+    # so this exercises the rule's boundary only — it is not a
+    # claim that any such conclusion exists today.
+    objective = interpret_objective(
+        f"Is this token safe? Investigate {MINT}", "obj-1")
+    state = _state(objective, investigation_id="inv-1",
+                   investigation_status="completed")
+    state.record_observation(_envelope(
+        "get_market_overview", data=_market_data(
+            pools=[{"address": POOL}], market=[{"pool": POOL}])))
+    state.record_observation(_envelope(
+        "get_liquidity_observations",
+        data={"liquidity_observations": [{"pool": POOL}]}))
+    state.record_observation(_envelope(
+        "get_evidence", data={"found": True, "matches": ["ev1.json"]}))
+    state.record_observation(_envelope(
+        "get_risk_findings",
+        data={"verdict": "INSUFFICIENT EVIDENCE",
+              "risk_conclusion": "low"}))
+    evaluation = evaluate(objective, state)
+    assert evaluation.criteria["risk"]["status"] == "satisfied"
+    assert evaluation.decision == "complete"
+
+
+def test_evaluator_volume_liquidity_not_assessed_is_open():
+    # A2 (P0 evaluator fix, 8 Dec 2026): market + liquidity
+    # returned side by side with relationship "not_assessed"
+    # answers nothing about how they relate.
+    objective = interpret_objective(
+        f"How does the volume relate to the liquidity? "
+        f"Investigate {MINT}", "obj-1")
+    assert "volume_liquidity_relationship" in [
+        c["id"] for c in objective.success_criteria]
+    state = _state(objective, investigation_id="inv-1",
+                   investigation_status="completed")
+    state.record_observation(_envelope(
+        "get_market_overview", data=_market_data(
+            pools=[{"address": POOL}], market=[{"pool": POOL}])))
+    state.record_observation(_envelope(
+        "get_liquidity_observations",
+        data={"liquidity_observations": [{"pool": POOL}]}))
+    state.record_observation(_envelope(
+        "get_evidence", data={"found": True, "matches": ["ev1.json"]}))
+    state.record_observation(_envelope(
+        "analyse_volume_liquidity_relationship",
+        data={"market": [{"pool": POOL}],
+              "liquidity_observations": [{"pool": POOL}],
+              "relationship": "not_assessed"}))
+    evaluation = evaluate(objective, state)
+    assert evaluation.decision == "partial"
+    rel = evaluation.criteria["volume_liquidity_relationship"]
+    assert rel["status"] == "open"
+    assert rel["note"] == (
+        "volume and liquidity returned side by side; "
+        "no relationship assessed — recorded as unknown"
+    )
+    assert any(g["criterion"] == "volume_liquidity_relationship"
+               for g in evaluation.gaps)
+    assert any("volume and liquidity" in u.lower()
+               for u in evaluation.unknowns)
+    assert evaluation.criteria["findings_explained"]["status"] == "open"
+    assert "volume_liquidity_relationship" in \
+        evaluation.criteria["findings_explained"]["note"]
+    assert evaluation.next_tool is None
+
+
+def test_evaluator_volume_liquidity_assessed_relationship_satisfies():
+    # A2 boundary: an actually assessed relationship satisfies
+    # the criterion. The engine assesses none in this build,
+    # so this exercises the rule's boundary only.
+    objective = interpret_objective(
+        f"How does the volume relate to the liquidity? "
+        f"Investigate {MINT}", "obj-1")
+    state = _state(objective, investigation_id="inv-1",
+                   investigation_status="completed")
+    state.record_observation(_envelope(
+        "get_market_overview", data=_market_data(
+            pools=[{"address": POOL}], market=[{"pool": POOL}])))
+    state.record_observation(_envelope(
+        "get_liquidity_observations",
+        data={"liquidity_observations": [{"pool": POOL}]}))
+    state.record_observation(_envelope(
+        "get_evidence", data={"found": True, "matches": ["ev1.json"]}))
+    state.record_observation(_envelope(
+        "analyse_volume_liquidity_relationship",
+        data={"market": [{"pool": POOL}],
+              "liquidity_observations": [{"pool": POOL}],
+              "relationship": "assessed_high_volume_low_liquidity"}))
+    evaluation = evaluate(objective, state)
+    assert evaluation.criteria["volume_liquidity_relationship"]["status"] \
+        == "satisfied"
+    assert evaluation.decision == "complete"
+
+
+def test_evaluator_findings_explained_open_while_criteria_open():
+    # A3 (P0 evaluator fix, 8 Dec 2026): findings_explained
+    # is satisfied only when every checkable criterion is
+    # satisfied; otherwise it is open and lists the open
+    # criteria as its gaps. It must never be the sole reason
+    # for completion — here evidence is still missing, so the
+    # task is partial, not complete.
+    objective = _objective()
+    state = _state(objective, investigation_id="inv-1",
+                   investigation_status="completed")
+    state.record_observation(_envelope(
+        "get_market_overview", data=_market_data(
+            pools=[{"address": POOL}], market=[{"pool": POOL}])))
+    state.record_observation(_envelope(
+        "get_liquidity_observations",
+        data={"liquidity_observations": [{"pool": POOL}]}))
+    evaluation = evaluate(objective, state)
+    assert evaluation.decision == "partial"
+    findings = evaluation.criteria["findings_explained"]
+    assert findings["status"] == "open"
+    assert "evidence_references" in findings["note"]
+    assert any(g["criterion"] == "findings_explained"
+               for g in evaluation.gaps)
+    assert any("evidence_references" in g["criterion"]
+               for g in evaluation.gaps)
+
+
+def test_evaluator_findings_explained_alone_never_completes():
+    # D1 (verifier FAIL, 8 Dec 2026): a degenerate objective
+    # whose only criterion is findings_explained — reachable
+    # via POST /api/tasks with success_criteria=["Explain
+    # findings"] — must never complete. Before this guard the
+    # deferred rule marked it "satisfied" vacuously (no other
+    # criteria to be unsatisfied), so the task completed with
+    # zero evidence checked. Now it stays open: with no
+    # observations the task fails, and even after a tool
+    # success it is at most partial, never complete.
+    objective = interpret_objective(
+        f"Investigate {MINT}", "obj-deg",
+        success_criteria=["Explain findings"])
+    assert [c["id"] for c in objective.success_criteria] == ["custom_0"]
+
+    state = _state(objective, investigation_id="inv-1",
+                   investigation_status="completed")
+    evaluation = evaluate(objective, state)
+    assert evaluation.criteria["custom_0"]["status"] == "open"
+    assert "no other checkable criteria" in \
+        evaluation.criteria["custom_0"]["note"]
+    assert any(g["criterion"] == "custom_0" for g in evaluation.gaps)
+    assert evaluation.decision == "failed"
+    assert evaluation.decision != "complete"
+
+    state.record_observation(_envelope(
+        "investigate_token", data={"investigation_id": "inv-1"}))
+    evaluation = evaluate(objective, state)
+    assert evaluation.criteria["custom_0"]["status"] == "open"
+    assert evaluation.decision == "partial"
+    assert evaluation.decision != "complete"
+
+
+def test_evaluator_succeeded_tool_is_never_re_run_for_an_open_criterion():
+    # A6: an open criterion whose tool already succeeded does
+    # not justify another call — the evaluator continues only
+    # for a tool that has not yet succeeded.
+    objective = interpret_objective(
+        f"Is this token safe? Investigate {MINT}", "obj-1")
+    state = _state(objective, investigation_id="inv-1",
+                   investigation_status="completed")
+    state.record_observation(_envelope(
+        "get_risk_findings",
+        data={"verdict": "INSUFFICIENT EVIDENCE",
+              "risk_conclusion": "none_drawn"}))
+    evaluation = evaluate(objective, state)
+    assert evaluation.criteria["risk"]["status"] == "open"
+    assert evaluation.decision == "continue"
+    assert evaluation.next_tool == "get_market_overview"
+    assert evaluation.next_tool != "get_risk_findings"
 
 
 def test_evaluator_partial_when_source_empty():

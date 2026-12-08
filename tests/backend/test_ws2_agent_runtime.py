@@ -345,8 +345,7 @@ def test_empty_report_is_partial_with_gaps_not_completed():
     assert not any(
         info["status"] == "satisfied"
         for info in outcome.result["criteria"].values()
-        if info["status"] != "finishable"
-    )
+    ), "no criterion is satisfied when its source is empty"
     assert "Gaps" in outcome.result["summary"]
 
 
@@ -593,36 +592,68 @@ def test_intent_checkpoint_carries_the_full_plan():
 
 # -- G4 (autonomous-agent spec, 6 Dec 2026): runtime coverage -------
 # for the Stage 2 tools. A risk objective plans get_risk_findings
-# and credits the risk criterion; a volume+liquidity objective
-# plans the relationship tool; a plain objective is unchanged.
+# and a volume+liquidity objective plans the relationship tool;
+# a plain objective is unchanged. P0 evaluator fix (8 Dec 2026):
+# neither tool draws a validated conclusion in this build
+# (risk_conclusion is always "none_drawn", the relationship is
+# always "not_assessed"), so those criteria stay "open" and the
+# run ends "partial", never "completed" — the tool is still run
+# exactly once, and is never re-run to chase a conclusion.
 
-def test_risk_objective_plans_and_credits_risk_tool():
+def test_risk_objective_plans_risk_tool_but_stays_partial():
     service, store, starter, runtime = _setup()
     task, outcome = _run_objective(
         service, runtime, f"Is this token safe? Investigate {MINT}")
-    assert outcome.outcome == "completed"
+    assert outcome.outcome == "partial"
     assert _tool_trace(service, task["task_id"]) == [
         "investigate_token", "await_investigation",
         "get_market_overview", "get_liquidity_observations",
         "get_risk_findings", "get_evidence",
     ]
     assert outcome.tool_calls == 6
-    assert outcome.result["criteria"]["risk"]["status"] == "satisfied"
+    assert _tool_trace(service, task["task_id"]).count(
+        "get_risk_findings") == 1, "no re-run of a succeeded tool"
+    risk = outcome.result["criteria"]["risk"]
+    assert risk["status"] == "open"
+    assert risk["note"] == (
+        "no validated risk conclusion can be established; "
+        "recorded as unknown"
+    )
+    assert any(g["criterion"] == "risk"
+               for g in outcome.result["gaps"])
+    assert any("risk" in u.lower() and "unknown" in u.lower()
+               for u in outcome.result["unknowns"])
+    findings = outcome.result["criteria"]["findings_explained"]
+    assert findings["status"] == "open"
+    assert "risk" in findings["note"]
 
 
-def test_volume_and_liquidity_objective_plans_relationship_tool():
+def test_volume_and_liquidity_objective_plans_relationship_tool_but_stays_partial():
     service, store, starter, runtime = _setup()
     task, outcome = _run_objective(
         service, runtime,
         f"How does the volume relate to the liquidity? Investigate {MINT}")
-    assert outcome.outcome == "completed"
+    assert outcome.outcome == "partial"
     assert _tool_trace(service, task["task_id"]) == [
         "investigate_token", "await_investigation",
         "get_market_overview", "get_liquidity_observations",
         "analyse_volume_liquidity_relationship", "get_evidence",
     ]
     assert outcome.tool_calls == 6
-    assert outcome.result["criteria"]["volume_liquidity_relationship"]["status"] == "satisfied"
+    assert _tool_trace(service, task["task_id"]).count(
+        "analyse_volume_liquidity_relationship") == 1, \
+        "no re-run of a succeeded tool"
+    rel = outcome.result["criteria"]["volume_liquidity_relationship"]
+    assert rel["status"] == "open"
+    assert rel["note"] == (
+        "volume and liquidity returned side by side; "
+        "no relationship assessed — recorded as unknown"
+    )
+    assert any(g["criterion"] == "volume_liquidity_relationship"
+               for g in outcome.result["gaps"])
+    findings = outcome.result["criteria"]["findings_explained"]
+    assert findings["status"] == "open"
+    assert "volume_liquidity_relationship" in findings["note"]
 
 
 def test_plain_objective_has_no_risk_or_relationship_step():
