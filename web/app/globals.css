@@ -275,6 +275,17 @@ button,
   -webkit-touch-callout: none;
 }
 
+/* Reduced motion (Emil): remove movement, keep colour. Smooth
+   scrolling and transform press/rotate feedback are movement, so
+   they go; 160–200ms colour and border transitions aid
+   comprehension and stay. The tour button and disclosure chevron
+   carry their own motion-reduce: overrides for the same reason. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
 /* Hover is a fine-pointer capability only — touch must never leave
    a stuck hover state behind (Tailwind v4 hover: already compiles
    to @media (hover: hover); this guards hand-written :hover). */

@@ -165,55 +165,54 @@ export default function Home() {
           </p>
         </SurfaceCard>
 
-        <div className="mt-[34px] grid gap-2 sm:grid-cols-2">
+        {/* Steps: a sequence, not four boxes. Plain list rows with a
+            hairline rule — the numbers do the work, so no card chrome
+            and no hover affordance on elements that are not
+            interactive. Body at the spec 14px/1.6 (was 11px). */}
+        <ol className="mt-[34px] grid gap-x-6 gap-y-5 sm:grid-cols-2">
           {[
             {
-              n: "1",
+              n: "01",
               title: "Paste a mint",
               id: undefined as string | undefined,
               body: "One address is the whole starting point.",
             },
             {
-              n: "2",
+              n: "02",
               title: "Read the identity",
               id: undefined as string | undefined,
               body: "What this token is, in plain words. Only the mint and its pools. Deployer and creator are not established by an investigation. They are UNKNOWN.",
             },
             {
-              n: "3",
+              n: "03",
               title: "Check the pools",
               id: undefined as string | undefined,
               body: "Measured pools and only-identified pools, kept apart.",
             },
             {
-              n: "4",
+              n: "04",
               title: "Ask the investigator",
               id: "tour-assistant",
               body: "Answers that cite their evidence. They say when the evidence is not stored.",
             },
           ].map((step) => (
-            <SurfaceCard
+            <li
               key={step.n}
               id={step.id}
-              className="flex items-start gap-2.5 transition-colors hover:border-border-strong"
+              className="border-t border-border pt-4"
             >
-              <span
-                aria-hidden
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[10px] bg-accent-tint text-sm font-extrabold text-accent"
-              >
+              <p className="tabular-data font-mono text-xs font-medium text-accent">
                 {step.n}
-              </span>
-              <div>
-                <p className="text-xs font-bold leading-[1.35] text-ink">
-                  {step.title}
-                </p>
-                <p className="mt-0.5 text-[11px] leading-[1.4] text-muted">
-                  {step.body}
-                </p>
-              </div>
-            </SurfaceCard>
+              </p>
+              <p className="mt-2 text-sm font-semibold leading-[1.35] text-ink">
+                {step.title}
+              </p>
+              <p className="mt-1 text-sm leading-[1.6] text-muted">
+                {step.body}
+              </p>
+            </li>
           ))}
-        </div>
+        </ol>
       </section>
 
       <section
@@ -225,7 +224,12 @@ export default function Home() {
           Understand the token. Investigate the participants. Verify the
           findings.
         </h2>
-        <div className="mt-6 grid gap-3 md:grid-cols-3">
+        {/* The three experiences are a statement, not three boxes:
+            plain editorial columns separated by hairlines, at the
+            spec 14px/1.6 body size (was 17px titles / 15px body in
+            uniform SurfaceCards with a hover border that implied
+            they were clickable — they are not). */}
+        <div className="mt-6 grid gap-6 md:grid-cols-3 md:gap-0 md:divide-x md:divide-border">
           {[
             {
               title: "Understand the token",
@@ -240,40 +244,19 @@ export default function Home() {
               body: "Every finding carries its evidence reference and classification. Open the record — the pool address, the measurement rule, the stored evidence file — and check it yourself.",
             },
           ].map((card) => (
-            <SurfaceCard
+            <div
               key={card.title}
-              className="transition-colors hover:border-border-strong"
+              className="border-t border-border pt-6 first:border-t-0 first:pt-0 md:border-t-0 md:px-6 md:pt-0 md:first:pl-0 md:last:pr-0"
             >
-              <h3 className="text-[17px] font-bold text-ink">
+              <h3 className="text-sm font-semibold leading-[1.35] text-ink">
                 {card.title}
               </h3>
-              <p className="mt-2 text-[15px] leading-relaxed text-muted">
+              <p className="mt-1 text-sm leading-[1.6] text-muted">
                 {card.body}
               </p>
-            </SurfaceCard>
+            </div>
           ))}
         </div>
-        <p className="mt-6 text-[15px] leading-relaxed text-muted">
-          One concrete thing it tells me, from the worked example (JOB,
-          investigated 2026-12-03). One pool was measured. Sixteen were
-          only identified. The measured pool recorded{" "}
-          <b className="tabular-data font-semibold text-ink">
-            999 trades worth $53,796.66
-          </b>{" "}
-          in its first 24 hours — a lower bound, not a complete total.{" "}
-          <ClassificationPill label="Partial" tone="partial" />{" "}
-          &ldquo;Coverage beyond the cap is unknown, not zero.&rdquo;
-        </p>
-        <p className="mt-3 text-sm text-muted">
-          Worked example — JOB, investigated 2026-12-03.{" "}
-          <Link
-            href={`/investigations/${JOB_INVESTIGATION_ID}`}
-            className="text-accent underline-offset-4 hover:underline"
-          >
-            See the worked example →
-          </Link>{" "}
-          It is an example. It never replaces your own investigation.
-        </p>
       </section>
 
       <section
@@ -286,17 +269,37 @@ export default function Home() {
         <p className="mt-1 font-mono text-xs text-faint">
           Worked example — JOB, investigated 2026-12-03.
         </p>
-        <SurfaceCard className="mt-4 transition-colors hover:border-border-strong">
-          <p className="text-sm leading-relaxed text-muted">
-            One pool was measured and sixteen were only identified. The
-            measured pool recorded{" "}
-            <strong className="tabular-data font-semibold text-ink">
-              999 trades worth $53,796.66
-            </strong>{" "}
-            in its first 24 hours — a lower bound, not a complete total.{" "}
+        {/* The worked example is the page's one figure-led card: the
+            dollar figure at the spec 22px mono KPI size, the pool
+            split as two hairline fact rows. Every fact here previously
+            appeared in two places (prose under the three
+            experiences + this card); the prose copy is deleted, so
+            each fact now appears exactly once. */}
+        <SurfaceCard className="mt-4 border-l-4 border-l-accent">
+          <EyebrowLabel>Measured pool — first 24 hours</EyebrowLabel>
+          <p className="tabular-data mt-2 text-[22px] font-semibold leading-[1.2] text-ink">
+            $53,796.66
+          </p>
+          <p className="mt-1 text-sm leading-[1.6] text-muted">
+            999 trades in the measured pool&apos;s first 24 hours — a
+            lower bound, not a complete total.{" "}
             <ClassificationPill label="Partial" tone="partial" />
           </p>
-          <p className="mt-2 font-mono text-xs leading-relaxed text-muted">
+          <dl className="mt-4 divide-y divide-border border-y border-border">
+            <div className="flex items-baseline justify-between gap-4 py-2.5">
+              <dt className="text-sm text-muted">Pools measured</dt>
+              <dd className="tabular-data text-sm font-medium text-ink">
+                1 of 17
+              </dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-4 py-2.5">
+              <dt className="text-sm text-muted">Pools only identified</dt>
+              <dd className="tabular-data text-sm font-medium text-ink">
+                16
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-3 font-mono text-xs leading-relaxed text-muted">
             Source: CoinGecko trade page at check time (not stored) —
             cached from the 2026-12-03 investigation, not live. Coverage
             beyond the cap is unknown, not zero.
@@ -453,38 +456,58 @@ export default function Home() {
         className="border-b border-border pb-8 md:pb-10"
       >
         <EyebrowLabel>Monitoring</EyebrowLabel>
+        {/* Monitoring, split into its two destinations: one row per
+            channel, each with its own one-line scope and its own
+            link. Was a single wall of text in a plain SurfaceCard. */}
         <SurfaceCard className="mt-3">
-          <p className="text-sm leading-relaxed text-muted">
-            Watch a token for changes: boundary liquidity, price,
-            first-24h volume, trade count, new pools. Web monitoring
-            needs sign-in, which arrives with the Auth0 login. It works
-            today in Telegram (
-            <a
-              href="https://t.me/tailproof_bot"
-              target="_blank"
-              rel="noreferrer"
-              className="text-accent underline-offset-4 hover:underline"
-            >
-              @tailproof_bot
-            </a>
-            , <span className="font-mono text-xs">/monitor</span>).
-          </p>
-          <p className="mt-2">
-            <a
-              href="https://t.me/tailproof_bot"
-              target="_blank"
-              rel="noreferrer"
-              className="text-sm text-accent underline-offset-4 hover:underline"
-            >
-              Open Telegram monitoring →
-            </a>{" "}
-            <Link
-              href="/monitoring"
-              className="ml-4 text-sm text-accent underline-offset-4 hover:underline"
-            >
-              Open web monitoring →
-            </Link>
-          </p>
+          <ul className="divide-y divide-border">
+            <li className="flex flex-col gap-1 pb-4 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6">
+              <div>
+                <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-faint">
+                  Web
+                </p>
+                <p className="mt-1 text-sm leading-[1.6] text-muted">
+                  Watch a token for changes: boundary liquidity, price,
+                  first-24h volume, trade count, new pools. Web
+                  monitoring needs sign-in, which arrives with the
+                  Auth0 login.
+                </p>
+              </div>
+              <Link
+                href="/monitoring"
+                className="shrink-0 text-sm font-medium text-accent underline-offset-4 hover:underline"
+              >
+                Open web monitoring →
+              </Link>
+            </li>
+            <li className="flex flex-col gap-1 pt-4 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6">
+              <div>
+                <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-faint">
+                  Telegram
+                </p>
+                <p className="mt-1 text-sm leading-[1.6] text-muted">
+                  It works today in Telegram (
+                  <a
+                    href="https://t.me/tailproof_bot"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-accent underline-offset-4 hover:underline"
+                  >
+                    @tailproof_bot
+                  </a>
+                  , <span className="font-mono text-xs">/monitor</span>).
+                </p>
+              </div>
+              <a
+                href="https://t.me/tailproof_bot"
+                target="_blank"
+                rel="noreferrer"
+                className="shrink-0 text-sm font-medium text-accent underline-offset-4 hover:underline"
+              >
+                Open Telegram monitoring →
+              </a>
+            </li>
+          </ul>
         </SurfaceCard>
       </section>
 
@@ -500,22 +523,22 @@ export default function Home() {
 
       <section id="about" aria-label="About Tailproof" className="scroll-mt-20">
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
-          <p className="text-base font-semibold tracking-tight text-ink">
+          <p className="text-lg font-semibold leading-[1.35] tracking-[-0.015em] text-ink">
             New here? Take the tour.
           </p>
           <TourLauncher
             tour="home"
             label="Take the tour"
-            className="inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] border border-border-strong bg-surface px-4 py-2 text-sm font-medium text-ink hover:bg-surface-hover"
+            className="inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] border border-border-strong bg-surface px-4 py-2 text-sm font-medium text-ink transition-[background-color,transform] duration-[160ms] ease-out-strong hover:bg-surface-hover active:scale-[0.97] motion-reduce:active:scale-100"
           />
         </div>
         <details className="group mt-5 border-t border-border pt-5">
-          <summary className="cursor-pointer list-none text-base font-semibold tracking-tight marker:hidden">
+          <summary className="cursor-pointer list-none text-lg font-semibold leading-[1.35] tracking-[-0.015em] marker:hidden">
             <span className="inline-flex items-center gap-2">
               How to read a Tailproof report
               <span
                 aria-hidden
-                className="text-faint transition-transform group-open:rotate-90"
+                className="text-faint transition-transform duration-[200ms] ease-out-strong group-open:rotate-90 motion-reduce:transition-none"
               >
                 ›
               </span>
