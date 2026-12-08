@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from tailproof.market import (
+    DEFAULT_TRADES_PAGE_BUDGET,
     MarketAggregate,
     _checkpoint_paths,
     summarize_pool_market,
@@ -386,3 +387,48 @@ def test_aggregate_round_trip_preserves_decimals(tmp_path):
     assert Decimal(loaded.volume_usd) == Decimal("123456.789012345678")
     assert loaded.trade_count == 17100
     assert loaded.pages_fetched == 171
+
+
+# -- Route 5: default page budget is 200 pages -------------------------------
+#
+# A 12-page window exceeds the old 10-page default (it would have
+# stopped PARTIAL at 10 pages) but fits the new 200-page default, so
+# these tests pin the new defaults on both paths without passing any
+# explicit page args. SYNTHETIC fixtures + mocked transport only.
+
+def _twelve_page_transport():
+    pages = [
+        (200, {}, _page(
+            [_trade(i, volume="10.00")],
+            next_cursor=f"c{i}" if i < 12 else None,
+        ))
+        for i in range(1, 13)
+    ]
+    return FakeTransport(pages + [(200, {}, _pool_body())])
+
+
+def test_default_budget_fetches_beyond_ten_pages_single_shot():
+    assert DEFAULT_TRADES_PAGE_BUDGET == 200
+    summary = summarize_pool_market(
+        _client(_twelve_page_transport()),
+        pool_address=POOL, token_mint=TOKEN,
+        from_iso=FROM, to_iso=TO,
+    )
+    assert summary.pages_fetched == 12
+    assert summary.trade_count == 12
+    assert summary.volume_usd == Decimal("120.00")
+    assert summary.volume_complete is True
+
+
+def test_default_budget_fetches_beyond_ten_pages_resume_path(tmp_path):
+    assert DEFAULT_TRADES_PAGE_BUDGET == 200
+    summary = summarize_pool_market(
+        _client(_twelve_page_transport()),
+        pool_address=POOL, token_mint=TOKEN,
+        from_iso=FROM, to_iso=TO,
+        checkpoint_dir=tmp_path / "checkpoints",
+    )
+    assert summary.pages_fetched == 12
+    assert summary.trade_count == 12
+    assert summary.volume_usd == Decimal("120.00")
+    assert summary.volume_complete is True

@@ -434,3 +434,21 @@ def test_report_json_data_matches_markdown_verdict():
     assert report.data["identity"]["confidence"] == "MEDIUM"
     assert len(report.data["market"]) == 1
     assert report.data["market"][0]["pool"] == JOB_POOL
+
+
+def test_partial_market_line_states_20000_trade_cap():
+    """Route 5: the rendered PARTIAL line states the new 200-page /
+    20,000-trade fetch cap (derived from market.py's shared budget),
+    never the old 1,000-trade cap — and still reports PARTIAL, never
+    complete."""
+    from decimal import Decimal
+    summary = _market(volume="53796.66", complete=False)
+    summary.trade_count = 20000
+    summary.pages_fetched = 200
+    report = build_report(resolution=_resolution(),
+                          market_summaries=[summary],
+                          observations=[], evidence_entries=[])
+    assert "20,000-trade fetch cap" in report.markdown
+    assert "1,000-trade" not in report.markdown
+    assert "PARTIAL" in report.markdown
+    assert "lower bound" in report.markdown

@@ -1130,7 +1130,7 @@ export function MeasuredPeriodChart({
               {mode === "verify" &&
               tradeCount !== null &&
               pagesFetched !== null
-                ? `${formatInt(tradeCount)} trades retrieved in ${pagesFetched} page${pagesFetched === 1 ? "" : "s"} (100 trades per page, 1,000-trade fetch cap); the true window total is unknown and is at least this figure.`
+                ? `${formatInt(tradeCount)} trades retrieved in ${pagesFetched} page${pagesFetched === 1 ? "" : "s"} (100 trades per page, 20,000-trade fetch cap); the true window total is unknown and is at least this figure.`
                 : "the trade page was capped, so the figures are a lower bound."}{" "}
               <span className="font-medium text-fg">
                 {COVERAGE_CAPTION}

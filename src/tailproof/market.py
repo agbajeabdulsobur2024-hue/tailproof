@@ -88,9 +88,18 @@ from .providers.coingecko.client import CoinGeckoClient
 from .providers.coingecko.errors import CoinGeckoError
 from .providers.geckoterminal.client import GeckoTerminalClient
 
-__all__ = ["MarketSummary", "RESERVE_WARNING", "summarize_pool_market"]
+__all__ = ["MarketSummary", "RESERVE_WARNING", "summarize_pool_market",
+           "DEFAULT_TRADES_PAGE_BUDGET", "TRADES_PER_PAGE"]
 
 logger = logging.getLogger("tailproof.engine")
+
+# Default per-check trades page budget (Route 5 volume completion,
+# 8 Dec 2026): 200 pages x 100 trades/page = 20,000 trades. JOB's
+# first-24h window needs ~171 pages, so this completes it in one
+# check; a fetch that still hits the cap is reported PARTIAL, never
+# complete.
+DEFAULT_TRADES_PAGE_BUDGET = 200
+TRADES_PER_PAGE = 100
 
 # Plain-language failure kinds (audit §3). ``summary.error`` carries
 # one of these — never a raw provider exception: the string reaches
@@ -381,17 +390,18 @@ def summarize_pool_market(
     to_iso: str,
     network: str = "solana",
     dex: str | None = None,
-    max_pages: int = 10,
+    max_pages: int = DEFAULT_TRADES_PAGE_BUDGET,
     checkpoint_dir: str | Path | None = None,
-    max_new_pages: int = 10,
+    max_new_pages: int = DEFAULT_TRADES_PAGE_BUDGET,
     geckoterminal: GeckoTerminalClient | None = None,
 ) -> MarketSummary:
     """Summarise one pool's market activity over [from_iso, to_iso).
 
-    ``max_pages`` caps the ``trades/range`` fetch (100 trades/page);
-    a capped fetch is reported partial, never complete. Provider
-    failures are recorded in ``error`` with the numeric fields left
-    ``None`` — missing data is never zero.
+    ``max_pages`` caps the ``trades/range`` fetch (100 trades/page;
+    default 200 pages, i.e. a 20,000-trade fetch cap); a capped fetch
+    is reported partial, never complete. Provider failures are recorded
+    in ``error`` with the numeric fields left ``None`` — missing data
+    is never zero.
 
     ``dex`` is the CoinGecko dex id of the pool (``"raydium"``,
     ``"pumpswap"``, ...). It routes the hourly OHLCV attempt:
@@ -406,10 +416,10 @@ def summarize_pool_market(
     call is made.
 
     With ``checkpoint_dir`` set, the fetch resumes across checks:
-    each check fetches at most ``max_new_pages`` new pages (the
-    per-check CoinGecko cost stays bounded exactly as before) and
-    the window completes over successive checks instead of
-    re-fetching the first pages every time. ``max_pages`` is ignored
+    each check fetches at most ``max_new_pages`` new pages (default
+    200, so a ~171-page window such as JOB's first 24h completes in
+    one check) and the window completes over successive checks instead
+    of re-fetching the first pages every time. ``max_pages`` is ignored
     on the resume path — it is a total cap, and a total cap would
     stop a resumed fetch from ever making progress. A completed
     window is reused with zero further ``trades/range`` calls.

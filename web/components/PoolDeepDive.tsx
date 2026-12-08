@@ -291,7 +291,7 @@ export function PoolDeepDive({
               The trade page was capped at{" "}
               {market.pages_fetched !== null
                 ? `${market.pages_fetched} pages × 100 trades`
-                : "10 pages × 100 trades"}
+                : "200 pages × 100 trades"}
               , so the figures are a lower bound. {COVERAGE_CAPTION}
             </p>
           ) : null}

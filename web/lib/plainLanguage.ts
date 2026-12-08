@@ -125,7 +125,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   {
     term: "Page-capped / page cap",
     plain: "The provider returns trades 100 at a time. Tailproof fetched a fixed number of pages and stopped; trades beyond that were not retrieved.",
-    source: "ReportView trading finding ('10 pages × 100 trades'); market.pages_fetched",
+    source: "ReportView trading finding ('200 pages × 100 trades'); market.pages_fetched",
   },
   {
     term: "Lower bound",

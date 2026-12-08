@@ -2320,7 +2320,7 @@ export function ReportView({
                   The trade page was capped at{" "}
                   {market.pages_fetched !== null
                     ? `${market.pages_fetched} pages × 100 trades`
-                    : "10 pages × 100 trades"}
+                    : "200 pages × 100 trades"}
                   , so the figures are a lower bound.{" "}
                   <span className="font-medium text-fg">
                     {COVERAGE_CAPTION}

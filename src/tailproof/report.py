@@ -40,7 +40,7 @@ from decimal import Decimal
 
 from .identity.lineage import Confidence
 from .identity.resolve import TokenResolution
-from .market import MarketSummary
+from .market import DEFAULT_TRADES_PAGE_BUDGET, MarketSummary, TRADES_PER_PAGE
 
 __all__ = ["CheckReport", "build_report"]
 
@@ -1716,7 +1716,8 @@ def build_report(
         else:
             # F7: one completeness line with the cap stated, then a plain
             # trade-count line without repeating PARTIAL. The fetch cap is
-            # 10 pages x 100 trades/page (market.py max_pages default).
+            # 200 pages x 100 trades/page (market.py
+            # DEFAULT_TRADES_PAGE_BUDGET), i.e. a 20,000-trade cap.
             if summary.volume_complete:
                 lines.append(
                     f"- Window volume (USD): "
@@ -1730,7 +1731,7 @@ def build_report(
                     "a lower bound, not the window total: "
                     f"{summary.trade_count} trades retrieved in "
                     f"{summary.pages_fetched} page(s) (100 trades per "
-                    "page, 1,000-trade fetch cap); the true window total "
+                    f"page, {DEFAULT_TRADES_PAGE_BUDGET * TRADES_PER_PAGE:,}-trade fetch cap); the true window total "
                     "is unknown and is at least this figure. Coverage "
                     "beyond the cap is unknown, not zero."
                 )
