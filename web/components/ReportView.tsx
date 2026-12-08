@@ -2335,7 +2335,7 @@ export function ReportView({
             </p>
             <p className="text-sm leading-relaxed text-fg-muted">
               {market.volume_complete ? (
-                "The window was fully retrieved — no page cap reached."
+                "The window was fully retrieved."
               ) : (
                 <>
                   The trade page was capped at{" "}
