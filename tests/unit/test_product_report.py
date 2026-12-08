@@ -299,6 +299,70 @@ def test_report_partial_volume_is_labelled_partial_not_total():
     assert "lower bound, not the window total" in report.markdown
 
 
+# -- D-PROD-1: §7 OHLCV line is conditional on candles -----------------------
+# The fresh production investigation 6014140f078c4a809615e8d5cb6c0d3c had
+# 25 hourly candles in §3 while §7 still claimed "OHLCV was not
+# available in this check". The standing §7 line is now emitted only
+# when no candles were retrieved in the check.
+
+OHLCV_UNAVAILABLE_LINE = "- OHLCV was not available in this check (see §3)."
+
+
+def _market_with_candles(*, n=25):
+    # Fresh-production shape: GeckoTerminal hourly candles for the
+    # PumpSwap pool, with the available status §3 reports verbatim.
+    summary = _market()
+    summary.ohlcv_candles = [
+        {"timestamp": "2026-10-27T19:00:00Z", "open": "0.00005017",
+         "high": "0.00020426", "low": "0.00005017",
+         "close": "0.00020426", "volume": "1000"}
+        for _ in range(n)
+    ]
+    summary.ohlcv_candles_received = n
+    summary.ohlcv_hours_expected = 24
+    summary.ohlcv_source = "geckoterminal"
+    summary.ohlcv_status = (
+        "OHLCV available: 25 hourly candles from GeckoTerminal "
+        "(OBSERVED — third-party provider data, not independently "
+        "verified by our own measurement), 24/24 whole hours covered "
+        "in the window.")
+    return summary
+
+
+def _section7(markdown):
+    start = markdown.index("## 7. Unknowns and limitations")
+    end = markdown.index("## 8. Evidence references")
+    return markdown[start:end]
+
+
+def test_report_section7_omits_ohlcv_unavailable_when_candles_present():
+    report = build_report(resolution=_resolution(),
+                          market_summaries=[_market_with_candles()],
+                          observations=[_observation()],
+                          evidence_entries=_entries())
+    assert "OHLCV available: 25 hourly candles from GeckoTerminal" \
+        in report.markdown
+    assert OHLCV_UNAVAILABLE_LINE not in _section7(report.markdown)
+    assert OHLCV_UNAVAILABLE_LINE not in report.markdown
+    # No other section changes: the §9 next step for missing OHLCV
+    # stays absent too, and the verdict is untouched.
+    assert "do not substitute another pool's candles" not in report.markdown
+    assert report.verdict == INSUFFICIENT_EVIDENCE
+
+
+def test_report_section7_keeps_ohlcv_unavailable_when_no_candles():
+    # The seeded record has no candles; §7 must keep the line exactly
+    # as before the fix — once in the check-specific list, once in the
+    # standing limitations.
+    report = build_report(resolution=_resolution(),
+                          market_summaries=[_market()],
+                          observations=[_observation()],
+                          evidence_entries=_entries())
+    assert _section7(report.markdown).count(OHLCV_UNAVAILABLE_LINE) == 2
+    assert "do not substitute another pool's candles" in report.markdown
+    assert report.verdict == INSUFFICIENT_EVIDENCE
+
+
 def test_report_missing_volume_is_unknown_never_zero():
     resolution = _resolution()
     summary = _market()

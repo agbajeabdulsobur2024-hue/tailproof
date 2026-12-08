@@ -2725,9 +2725,15 @@ def build_report(
         "and is never used as historical liquidity; historical "
         "liquidity must not be inferred from trading volume."
     )
-    lines.append(
-        "- OHLCV was not available in this check (see §3)."
-    )
+    # D-PROD-1: the standing OHLCV line is true only when no candles
+    # were retrieved in this check. When any pool's OHLCV series is
+    # present (§3 reports it as available), the blanket claim would
+    # contradict §3, so it is omitted. The signal is the retrieved
+    # candles themselves, the same signal the available state uses.
+    if not any(s.ohlcv_candles for s in market_summaries):
+        lines.append(
+            "- OHLCV was not available in this check (see §3)."
+        )
     lines.append(
         "- Verdict rule: when token identity is unresolved or LOW, "
         "required evidence is missing, a required retrieval fails, "
