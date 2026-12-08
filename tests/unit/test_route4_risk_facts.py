@@ -2,7 +2,7 @@
 report — SYNTHETIC fixtures only. These prove the section is facts
 with evidence, never a verdict; they are NOT historical validation.
 
-Covered: all thirteen facts present, each with value + evidence +
+Covered: all fourteen facts present, each with value + evidence +
 observation time + classification + a plain-language "means" line
 and a "does not establish" line, in Markdown and in JSON from the
 same list; authorities and supply VERIFIED from the existing mint
@@ -72,6 +72,7 @@ EXPECTED_FACT_IDS = (
     "creator_holding",
     "holder_count",
     "pool_list_completeness",
+    "transfer_trace",
     "originality",
 )
 
@@ -213,7 +214,7 @@ def _check_no_forbidden_in_section(report, *, where):
 # -- section shape ----------------------------------------------------------
 
 def test_section_present_with_all_ten_facts():
-    """§10 exists with all thirteen facts, each carrying value +
+    """§10 exists with all fourteen facts, each carrying value +
     evidence + observation time + classification + both
     plain-language lines, in Markdown and in JSON."""
     report = _full_report()

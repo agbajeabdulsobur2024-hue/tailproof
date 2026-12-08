@@ -85,6 +85,8 @@ import type {
   LiquidityObservation,
   MarketSummary,
   StructuredFinding,
+  TransferTrace,
+  TransferTraceEvent,
 } from "@/lib/types";
 import { isPlainLanguageSummary } from "@/lib/types";
 import {
@@ -111,6 +113,7 @@ import {
   findingLabelDefinitions,
   hasHolderCensus,
   hasOwnerScan,
+  hasTransferTrace,
   hasLargestAccounts,
   kpiPlainLines,
   limitationPlainLine,
@@ -1485,6 +1488,184 @@ function MarketSummaryView({
  * (The overview line + verdict status line live in ReportHeader,
  * rendered above this spine by the investigation workspace.)
  */
+/**
+ * §E populated state: the transfer trace. One block per traced
+ * wallet (its walked window + counts), then that wallet's
+ * observed direct transfers. The same findings render in
+ * Understand and Evidence modes — Verify mode shows full
+ * addresses with Solscan links; it never upgrades confidence.
+ * Observed transfers are transfers only: they do not establish
+ * a relationship, common control, or coordination.
+ */
+function TransferTraceList({
+  trace,
+  mode,
+  decimalsOk,
+  symbol,
+}: {
+  trace: TransferTrace;
+  mode: WorkspaceMode;
+  decimalsOk: number | null;
+  symbol: string;
+}) {
+  const targets = trace.targets ?? [];
+  const transfers = trace.transfers ?? [];
+  const roleLabel = (role: string) =>
+    role === "creator"
+      ? "Creator"
+      : role === "creation_transaction_signer"
+        ? "Creation-transaction signer"
+        : role;
+  const addressNode = (address: string) => (
+    <span className="font-mono text-xs break-all">
+      <a
+        href={solscanAccountUrl(address)}
+        target="_blank"
+        rel="noreferrer"
+        className="text-accent underline-offset-4 hover:underline"
+      >
+        {mode === "verify" ? address : shortAddress(address, 8, 8)}
+      </a>
+    </span>
+  );
+  const counterpartyNode = (
+    owner: string | null | undefined,
+    established: boolean,
+    tokenAccount: string,
+  ) =>
+    established && owner ? (
+      addressNode(owner)
+    ) : (
+      <>
+        {addressNode(tokenAccount)}{" "}
+        <span className="text-fg-faint">(owner not established)</span>
+      </>
+    );
+  const transferLine = (
+    event: TransferTraceEvent,
+    wallet: string,
+  ) => {
+    const direction = event.traced[wallet];
+    const amount = `${formatTokenAmount(event.amount_raw, decimalsOk)} ${symbol}`;
+    if (direction === "out") {
+      return (
+        <>
+          Sent {amount} to{" "}
+          {counterpartyNode(
+            event.destination_owner,
+            event.destination_owner_established,
+            event.destination_token_account,
+          )}
+        </>
+      );
+    }
+    if (direction === "in") {
+      return (
+        <>
+          Received {amount} from{" "}
+          {counterpartyNode(
+            event.source_owner,
+            event.source_owner_established,
+            event.source_token_account,
+          )}
+        </>
+      );
+    }
+    return (
+      <>
+        Transferred {amount} between two traced wallets — from{" "}
+        {counterpartyNode(
+          event.source_owner,
+          event.source_owner_established,
+          event.source_token_account,
+        )}{" "}
+        to{" "}
+        {counterpartyNode(
+          event.destination_owner,
+          event.destination_owner_established,
+          event.destination_token_account,
+        )}
+      </>
+    );
+  };
+  return (
+    <div className="space-y-5">
+      <p className="text-sm leading-relaxed text-fg-muted">
+        {trace.transfer_count ?? 0} direct transfer
+        {(trace.transfer_count ?? 0) === 1 ? "" : "s"} observed
+        across {trace.wallets_traced ?? targets.length} traced
+        wallet{(trace.wallets_traced ?? targets.length) === 1
+          ? ""
+          : "s"}
+        {trace.observed_at_utc
+          ? `, observed ${formatUtc(trace.observed_at_utc)}`
+          : ""}
+        . A transfer is a transfer only: observed transfers do not
+        establish a relationship, common control, or coordination
+        between the wallets involved.
+      </p>
+      {targets.map((target) => {
+        const walletTransfers = transfers.filter(
+          (event) => event.traced[target.wallet] !== undefined,
+        );
+        return (
+          <div key={target.wallet}>
+            <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+              {roleLabel(target.role)} — {addressNode(target.wallet)}
+            </h3>
+            <p className="text-sm leading-relaxed text-fg-muted">
+              {target.window_complete
+                ? "Full history walked"
+                : "BOUNDED window — the walk hit the per-run signature budget; earlier history was not walked"}
+              {target.window_newest &&
+              target.window_oldest
+                ? ` (${formatUtcShort(target.window_oldest)} to ${formatUtcShort(target.window_newest)})`
+                : ""}
+              . {target.signatures_walked ?? 0} signature
+              {(target.signatures_walked ?? 0) === 1 ? "" : "s"}{" "}
+              walked, {target.transactions_fetched ?? 0} transaction
+              {(target.transactions_fetched ?? 0) === 1 ? "" : "s"}{" "}
+              fetched, {target.transfers_found ?? 0} transfer
+              {(target.transfers_found ?? 0) === 1 ? "" : "s"} found.
+            </p>
+            {walletTransfers.length > 0 ? (
+              <ul className="mt-2 space-y-2">
+                {walletTransfers.map((event) => (
+                  <li
+                    key={`${event.signature}-${event.instruction_index}`}
+                    className="text-sm leading-relaxed text-fg-muted"
+                  >
+                    {transferLine(event, target.wallet)} ·{" "}
+                    {event.instruction_type}
+                    {event.block_time
+                      ? ` · ${formatUtcShort(event.block_time)}`
+                      : ""}{" "}
+                    ·{" "}
+                    <a
+                      href={solscanTxUrl(event.signature)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono text-xs text-accent underline-offset-4 hover:underline break-all"
+                    >
+                      {mode === "verify"
+                        ? event.signature
+                        : shortAddress(event.signature, 10, 10)}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+                No direct transfers observed in this window.
+              </p>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function ReportView({
   investigation,
   mode,
@@ -1562,6 +1743,14 @@ export function ReportView({
      Absent on records completed before the owner scan. */
   const ownerScan = report.owner_scan ?? null;
   const hasScan = hasOwnerScan(report);
+  /* Transfer trace (report.transfer_trace): the bounded walk of
+     the creator wallet and the other creation-transaction
+     signers, with each transaction decoded for direct token
+     transfers. Complete or incomplete both count as populated —
+     a walked window with 0 transfers is still a finding. Absent
+     on records completed before the trace. */
+  const transferTrace = report.transfer_trace ?? null;
+  const hasTrace = hasTransferTrace(report);
   const mintFacts = report.solana_mint ?? null;
   const decimalsRaw = mintFacts?.decimals ?? identity.decimals ?? null;
   const decimals =
@@ -2909,51 +3098,116 @@ export function ReportView({
         )}
       </SpineSection>
 
-      {/* E — Wallet relationships: explicit unpopulated state + the
-          clearly-marked future-capability demonstration (C7). */}
+      {/* E — Wallet relationships: the transfer trace when one
+          was walked (observed direct transfers, same findings
+          in both modes), otherwise the explicit unpopulated
+          state + the clearly-marked future-capability
+          demonstration (C7). */}
       <SpineSection
         id="relationships"
         letter="E"
         title="Wallet relationships"
         question="How do participants relate?"
-        description="Whether wallets are linked through this token — not established by this investigation."
+        description={
+          hasTrace
+            ? `${transferTrace?.transfer_count ?? 0} direct transfer${(transferTrace?.transfer_count ?? 0) === 1 ? "" : "s"} observed across ${transferTrace?.wallets_traced ?? 0} traced wallet${(transferTrace?.wallets_traced ?? 0) === 1 ? "" : "s"} — transfers only, not relationships.`
+            : "Whether wallets are linked through this token — not established by this investigation."
+        }
         soWhat={soWhatForSection("E", report)}
-        state={<Badge variant="muted">Not yet established</Badge>}
+        state={
+          hasTrace ? (
+            <Badge variant="info">OBSERVED — transfer trace</Badge>
+          ) : (
+            <Badge variant="muted">Not yet established</Badge>
+          )
+        }
       >
-        <p className="text-sm leading-relaxed text-fg-muted">
-          No wallet relationships are established by this
-          investigation. No funding graph exists, no clustering rule
-          is specified, and no provider supplies one.
-        </p>
-        <p className="text-sm leading-relaxed text-fg-muted">
-          Interaction alone is not a relationship — two wallets in one
-          transaction, a shared pool, or a shared counterparty
-          establishes interaction, nothing more.
-        </p>
-        {/* Audit 10.1: "funding graph", "clustering rule" and
-            "counterparty" need plain lines. */}
-        <p className="text-xs leading-relaxed text-fg-muted">
-          Funding graph / clustering rule:{" "}
-          {plainLine("Funding graph / clustering rule")}
-        </p>
-        <p className="mt-1 text-xs leading-relaxed text-fg-muted">
-          Counterparty: {plainLine("Counterparty")}
-        </p>
-        <WalletFlowsDemo />
-        <div>
-          <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
-            What remains unknown
-          </h3>
-          <p className="text-sm leading-relaxed text-fg-muted">
-            Everything in this section: which wallets transacted with
-            each other, shared counterparties, and common tokens. No
-            relationship is established for this investigation, and
-            none is inferred from co-occurrence — interaction alone is
-            not a relationship. What would populate this section: a
-            transfer set with from/to, value, and timestamp, plus a
-            stated clustering rule.
-          </p>
-        </div>
+        {hasTrace && transferTrace ? (
+          <>
+            <TransferTraceList
+              trace={transferTrace}
+              mode={mode}
+              decimalsOk={decimalsOk}
+              symbol={symbol}
+            />
+            <p className="text-sm leading-relaxed text-fg-muted">
+              Interaction alone is not a relationship — two wallets
+              in one transaction, a shared pool, or a shared
+              counterparty establishes interaction, nothing more.
+            </p>
+            {/* Audit 10.1: "funding graph", "clustering rule" and
+                "counterparty" need plain lines. */}
+            <p className="text-xs leading-relaxed text-fg-muted">
+              Funding graph / clustering rule:{" "}
+              {plainLine("Funding graph / clustering rule")}
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+              Counterparty: {plainLine("Counterparty")}
+            </p>
+            <div>
+              <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+                What remains unknown
+              </h3>
+              <p className="text-sm leading-relaxed text-fg-muted">
+                Whether any of these wallets are related, under
+                common control, or coordinating — observed transfers
+                do not establish that, and no relationship is
+                inferred from them. Transfers by wallets other than
+                the traced ones are not covered, and where a
+                window is BOUNDED the earlier history of that
+                wallet has not been walked yet. No holder is
+                labelled — an address is never called an insider,
+                team wallet, fund, or whale, and no attribution is
+                inferred.
+              </p>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-sm leading-relaxed text-fg-muted">
+              No wallet relationships are established by this
+              investigation. No funding graph exists, no clustering rule
+              is specified, and no provider supplies one.
+            </p>
+            {transferTrace ? (
+              <p className="text-sm leading-relaxed text-fg-muted">
+                A transfer trace was attempted but did not produce a
+                walked window:{" "}
+                {transferTrace.error ??
+                  "no trace record was produced for this investigation."}
+              </p>
+            ) : null}
+            <p className="text-sm leading-relaxed text-fg-muted">
+              Interaction alone is not a relationship — two wallets in one
+              transaction, a shared pool, or a shared counterparty
+              establishes interaction, nothing more.
+            </p>
+            {/* Audit 10.1: "funding graph", "clustering rule" and
+                "counterparty" need plain lines. */}
+            <p className="text-xs leading-relaxed text-fg-muted">
+              Funding graph / clustering rule:{" "}
+              {plainLine("Funding graph / clustering rule")}
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+              Counterparty: {plainLine("Counterparty")}
+            </p>
+            <WalletFlowsDemo />
+            <div>
+              <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+                What remains unknown
+              </h3>
+              <p className="text-sm leading-relaxed text-fg-muted">
+                Everything in this section: which wallets transacted with
+                each other, shared counterparties, and common tokens. No
+                relationship is established for this investigation, and
+                none is inferred from co-occurrence — interaction alone is
+                not a relationship. What would populate this section: a
+                transfer set with from/to, value, and timestamp, plus a
+                stated clustering rule.
+              </p>
+            </div>
+          </>
+        )}
       </SpineSection>
 
       {/* F — Evidence and verification: the persistent layer + index

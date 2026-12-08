@@ -29,6 +29,7 @@ import {
   hasHolderCensus,
   hasLargestAccounts,
   hasOwnerScan,
+  hasTransferTrace,
   kpiPlainLines,
   limitationPlainLine,
   measuredCount,
@@ -942,6 +943,89 @@ describe("Holder census", () => {
       error: "owner scan is not complete",
     };
     assert.equal(hasOwnerScan(incomplete), false);
+  });
+
+  it("hasTransferTrace is true for a complete or incomplete walked trace", () => {
+    const withTrace = jobReportWithCensus();
+    withTrace.transfer_trace = {
+      status: "complete",
+      mint: JOB_MINT,
+      targets: [
+        {
+          wallet: "BjRpXg6AFH2MKF6GH8iT7aTSC21UNuaJhEtCc96FeHuo",
+          role: "creator",
+          status: "complete",
+          token_accounts: [],
+          transfers_found: 2,
+          window_complete: true,
+        },
+      ],
+      transfers: [],
+      transfer_count: 2,
+      wallets_traced: 2,
+      observed_at_utc: "2026-12-08T10:05:00Z",
+      error: null,
+    };
+    assert.equal(hasTransferTrace(withTrace), true);
+    assert.equal(hasTransferTrace(jobReport()), false);
+    // A walked window with 0 transfers is still populated.
+    const empty = jobReportWithCensus();
+    empty.transfer_trace = {
+      status: "incomplete",
+      mint: JOB_MINT,
+      targets: [],
+      transfers: [],
+      transfer_count: 0,
+      wallets_traced: 2,
+      observed_at_utc: "2026-12-08T10:05:00Z",
+      error: "transfer-trace walk incomplete",
+    };
+    assert.equal(hasTransferTrace(empty), true);
+    const failed = jobReportWithCensus();
+    failed.transfer_trace = {
+      status: "failed",
+      mint: JOB_MINT,
+      targets: [],
+      transfers: [],
+      transfer_count: 0,
+      wallets_traced: 0,
+      observed_at_utc: "2026-12-08T10:05:00Z",
+      error: "transfer-trace walk failed",
+    };
+    assert.equal(hasTransferTrace(failed), false);
+    const notAttempted = jobReportWithCensus();
+    notAttempted.transfer_trace = {
+      status: "not_attempted",
+      mint: JOB_MINT,
+      targets: [],
+      transfers: [],
+      transfer_count: 0,
+      wallets_traced: 0,
+      observed_at_utc: "2026-12-08T10:05:00Z",
+      error: "no creator was identified",
+    };
+    assert.equal(hasTransferTrace(notAttempted), false);
+  });
+
+  it("section E so-what names the observed transfers and keeps the relationship limit", () => {
+    const withTrace = jobReportWithCensus();
+    withTrace.transfer_trace = {
+      status: "complete",
+      mint: JOB_MINT,
+      targets: [],
+      transfers: [],
+      transfer_count: 2,
+      wallets_traced: 2,
+      observed_at_utc: "2026-12-08T10:05:00Z",
+      error: null,
+    };
+    const line = soWhatForSection("E", withTrace);
+    assert.match(line, /2 direct transfer\(s\) were observed/);
+    assert.match(line, /does not show that the wallets are related/);
+    assert.equal(
+      soWhatForSection("E", jobReport()),
+      "So what: nothing here shows whether any wallets are connected. Two wallets appearing in the same trade does not make them related.",
+    );
   });
 
   it("section C so-what names the holder count and top-10 share when populated", () => {

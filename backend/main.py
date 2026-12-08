@@ -194,6 +194,9 @@ from tailproof.identity.census import validate_completed_census_record
 from tailproof.identity.owner_scan import (
     validate_completed_owner_scan_record,
 )
+from tailproof.identity.transfer_trace import (
+    validate_transfer_trace_record,
+)
 from tailproof.identity.creator import validate_completed_creator_record
 from backend.engine import (
     coingecko_usage_status,
@@ -593,6 +596,57 @@ def _latest_completed_owner_scan_record(store, mint: str) -> dict | None:
     return None
 
 
+def _latest_transfer_trace_record(store, mint: str) -> dict | None:
+    """Latest transfer-trace record for ``mint``, or None.
+
+    The durable path for the transfer trace: a trace record is
+    stored in the investigation report data
+    (``report["transfer_trace"]``, normalized) and therefore
+    persists in Postgres with the investigation record. Unlike
+    the creator/census/owner-scan lookups, which return only
+    completed records, this lookup returns the latest
+    structurally valid record whether complete or incomplete:
+    a creator-scale wallet cannot complete its trace in one
+    run, so the durable resume state (cursor + transfers found
+    so far) must survive a deploy — otherwise the walk would
+    restart at the newest 1,000 signatures after every deploy
+    and never progress. The reuse/refresh/resume decision
+    itself lives in
+    ``tailproof.identity.transfer_trace.resolve_transfer_trace``:
+    a complete record observed within 24 hours is reused with
+    zero RPC calls, a stale complete record refreshes
+    incrementally, and an incomplete record resumes from its
+    cursor. The in-flight ``checkpoints/`` file is ephemeral
+    container storage (wiped on every deploy); this lookup is
+    what survives a deploy. Best-effort: a store failure or an
+    invalid record is the same as no record (the trace runs
+    instead). Never raises. ``list_investigations`` is
+    newest-first, so the first match for the mint is the latest.
+    """
+    if not mint:
+        return None
+    try:
+        records = store.list_investigations(limit=1000)
+    except Exception as exc:  # noqa: BLE001 - lookup is best-effort
+        logger.warning(json.dumps({
+            "event": "transfer_trace_prior_record_list_failed",
+            "error": str(exc) or exc.__class__.__name__,
+        }))
+        return None
+    for record in records or []:
+        if not isinstance(record, dict):
+            continue
+        if record.get("mint") != mint:
+            continue
+        report = record.get("report")
+        if not isinstance(report, dict):
+            continue
+        trace = report.get("transfer_trace")
+        if validate_transfer_trace_record(trace, mint):
+            return dict(trace)
+    return None
+
+
 def _record_direct_memory(store, record: dict) -> dict:
     """WS6 (item 3): record a direct POST /api/investigate run in
     WS3 memory.
@@ -828,6 +882,8 @@ def create_app(
             store, mint),
         prior_owner_scan_record=_latest_completed_owner_scan_record(
             store, mint),
+        prior_trace_record=_latest_transfer_trace_record(
+            store, mint),
     ))
     # Degraded mode (WS7 gap 46): the production default runs a
     # budget-refused investigation on Solana evidence. An injected
@@ -844,6 +900,8 @@ def create_app(
                 prior_census_record=_latest_completed_census_record(
                     store, mint),
                 prior_owner_scan_record=_latest_completed_owner_scan_record(
+                    store, mint),
+                prior_trace_record=_latest_transfer_trace_record(
                     store, mint),
             )
         )
