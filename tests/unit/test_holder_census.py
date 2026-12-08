@@ -127,6 +127,7 @@ def test_complete_walk_groups_by_owner_and_excludes_zero_balances():
     assert record["walk_complete"] is True
     assert record["pages_walked"] == 2
     assert record["pages_walked_this_run"] == 2
+    assert record["walk_attempts"] == 1
     # Holder count is the distinct-owner NON-ZERO count (3), not
     # the raw account count (5) and not the all-owners count (4).
     assert record["holder_count"] == 3
@@ -147,6 +148,87 @@ def test_complete_walk_groups_by_owner_and_excludes_zero_balances():
     ]
     assert top[0]["account_addresses"] == ["acct-a1", "acct-a2"]
     assert record["retrieved_from"] == "live_walk"
+
+
+def test_supply_mismatch_checkpoint_is_not_resumed(tmp_path):
+    # DEFECT-1 (8 Dec 2026): a supply-mismatch record is
+    # "incomplete" AND walk_complete — resuming it as an
+    # unfinished walk certifies the stale run-1 totals as a
+    # fresh complete census. Run 2 must re-walk from page 1
+    # and certify the FRESH count, never the stale one.
+    das = FakeDas({1: _page1(), 2: _page2()})
+    ckpt = tmp_path / "checkpoints"
+    first = resolve_holder_census(
+        das, JOB_MINT, pace_s=0, supply=999_999, limit=3,
+        checkpoint_dir=ckpt,
+    )
+    assert first["status"] == "incomplete"
+    assert first["walk_complete"] is True
+    assert first["holder_count"] is None
+    # On-chain data changes between runs: OwnerB empties, so
+    # the true holder count drops from 3 to 2 (A and C only).
+    das.pages[1] = [
+        _account("acct-a1", OWNER_A, 300_000),
+        _account("acct-a2", OWNER_A, 200_000),
+        _account("acct-b1", OWNER_B, 0),
+    ]
+    das.pages[2] = [
+        _account("acct-c1", OWNER_C, 200_000),
+        _account("acct-d1", OWNER_D, 0),
+    ]
+    calls_before_second = len(das.calls)
+    second = resolve_holder_census(
+        das, JOB_MINT, pace_s=0, supply=700_000, limit=3,
+        checkpoint_dir=ckpt,
+    )
+    # Run 2 re-walked from page 1 — pages 1 and 2 were re-read,
+    # not just the next page after the run-1 checkpoint.
+    assert [call[1] for call in das.calls[calls_before_second:]] == [1, 2]
+    assert second["status"] == "complete"
+    assert second["retrieved_from"] == "live_walk"
+    assert second["walk_attempts"] == 1
+    # The FRESH count (2), never the stale run-1 count (3).
+    assert second["holder_count"] == 2
+    assert second["non_zero_supply_sum_raw"] == 700_000
+    assert second["supply_match"] is True
+
+
+class RetryingFakeDas(FakeDas):
+    """First walk sees a torn page 1 (OwnerB short by 1, as if
+    a transfer crossed a page boundary mid-walk); every later
+    walk sees the settled pages."""
+
+    def get_token_accounts(self, mint, *, page, limit):
+        torn = len(self.calls) < 2  # first walk only
+        result = super().get_token_accounts(
+            mint, page=page, limit=limit
+        )
+        if torn and page == 1:
+            result = {
+                **result,
+                "token_accounts": [
+                    _account("acct-a1", OWNER_A, 300_000),
+                    _account("acct-a2", OWNER_A, 200_000),
+                    _account("acct-b1", OWNER_B, 299_999),
+                ],
+            }
+        return result
+
+
+def test_supply_mismatch_retries_once_from_page_one():
+    das = RetryingFakeDas({1: _page1(), 2: _page2()})
+    record = resolve_holder_census(
+        das, JOB_MINT, pace_s=0, supply=SUPPLY, limit=3
+    )
+    assert record["status"] == "complete"
+    assert record["holder_count"] == 3
+    assert record["supply_match"] is True
+    assert record["walk_attempts"] == 2
+    # The retry re-walked from page 1, not from the next page
+    # after the mismatched walk.
+    assert [call[1] for call in das.calls] == [1, 2, 1, 2]
+    assert record["pages_walked"] == 2
+    assert record["pages_walked_this_run"] == 4
 
 
 def test_walk_stops_on_short_page_and_never_trusts_total():
@@ -262,6 +344,10 @@ def test_supply_mismatch_is_incomplete_with_no_holder_count():
     assert "supply cross-check failed" in (record["error"] or "")
     assert "1,000,000" in (record["error"] or "")
     assert "999,999" in (record["error"] or "")
+    # The retry also mismatched, so the census stays incomplete
+    # — honestly — and the retry is recorded in the record.
+    assert record["walk_attempts"] == 2
+    assert [call[1] for call in das.calls] == [1, 2, 1, 2]
 
 
 def test_supply_unknown_completes_without_a_cross_check():

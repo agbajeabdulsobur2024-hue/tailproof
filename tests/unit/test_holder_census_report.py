@@ -86,6 +86,7 @@ def _census_record(*, status="complete", holder_count=3, error=None,
         ],
         "pages_walked": 2,
         "pages_walked_this_run": 2,
+        "walk_attempts": 1,
         "walk_complete": status == "complete",
         "last_indexed_slot": 478914654,
         "observed_at_utc": "2026-12-08T08:00:00Z",
@@ -229,6 +230,7 @@ def test_normalized_census_carries_distribution_and_shares():
     assert census["supply_match"] is True
     assert census["supply_known"] is True
     assert census["non_zero_supply_sum_raw"] == SUPPLY
+    assert census["walk_attempts"] == 1
     dist = census["distribution"]
     assert [(d["owner"], d["amount_raw"]) for d in dist] == [
         (OWNER_A, 500_000), (OWNER_B, 300_000), (OWNER_C, 200_000),

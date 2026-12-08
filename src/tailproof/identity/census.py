@@ -286,6 +286,7 @@ def _blank_record(mint: str, *, status: str) -> dict:
         "top_owners": [],
         "pages_walked": 0,
         "pages_walked_this_run": 0,
+        "walk_attempts": 0,
         "walk_complete": False,
         "last_indexed_slot": None,
         "observed_at_utc": _now_iso(),
@@ -358,7 +359,11 @@ def resolve_holder_census(
     known (from the on-chain mint read): the sum of non-zero
     balances must equal it. A mismatch means the census is NOT
     complete — the record carries status "incomplete" with the
-    reason and no holder count. When supply is unknown the
+    reason and no holder count. A mismatched walk is re-walked
+    ONCE from page 1 within the same run (a live transfer can
+    cross a page boundary mid-walk, so the first walk's sum is
+    a torn snapshot); the gate stays exact equality, and a
+    second mismatch is incomplete. When supply is unknown the
     cross-check cannot run (``supply_match`` is None) and a
     completed walk still completes.
 
@@ -419,7 +424,22 @@ def resolve_holder_census(
     zero_balance_account_count = 0
     owner_totals: dict[str, dict] = {}
     last_indexed_slot = None
-    if checkpoint is not None and checkpoint.get("status") == "incomplete":
+    # Resume ONLY an unfinished walk: status "incomplete" AND
+    # walk_complete false (e.g. the per-run page budget was
+    # exhausted). A record whose walk FINISHED but whose supply
+    # cross-check failed is also "incomplete" — but its owner
+    # totals are a stale snapshot of a finished walk, not an
+    # unfinished one, and resuming them would certify stale
+    # totals as a fresh census (DEFECT-1, 8 Dec 2026: the
+    # resumed totals passed the sum cross-check while a holder
+    # had emptied, so a stale holder count was stamped with a
+    # fresh observation time). Such a record is discarded and
+    # the walk restarts from page 1.
+    if (
+        checkpoint is not None
+        and checkpoint.get("status") == "incomplete"
+        and not checkpoint.get("walk_complete")
+    ):
         pages_walked = int(checkpoint.get("pages_walked") or 0)
         account_count = int(checkpoint.get("account_count") or 0)
         zero_balance_account_count = int(
@@ -442,137 +462,183 @@ def resolve_holder_census(
                 checkpoint.get("top_owners")
             )
     record = _blank_record(mint, status="incomplete")
-    record["pages_walked"] = pages_walked
-    record["account_count"] = account_count
-    record["zero_balance_account_count"] = zero_balance_account_count
-    record["last_indexed_slot"] = last_indexed_slot
     record["retrieved_from"] = "live_walk"
-    walk_complete = False
-    pages_this_run = 0
-    try:
-        while pages_this_run < max_pages:
-            if pace_s > 0 and pages_this_run > 0:
-                time.sleep(pace_s)
-            page_number = pages_walked + 1
-            result = get_token_accounts(
-                mint, page=page_number, limit=limit,
-            )
-            if not isinstance(result, dict):
-                raise ValueError(
-                    "getTokenAccounts returned a non-object result"
+    # Attempts: the first walk, plus ONE retry when — and only
+    # when — the supply cross-check fails. A live transfer can
+    # cross a page boundary mid-walk, so the first walk's sum
+    # is a torn snapshot, not a wrong census; the retry gives
+    # the walk a second chance at a clean snapshot. The gate
+    # itself stays exact equality: a retry that also mismatches
+    # is incomplete, honestly. The retry re-walks from page 1
+    # (fresh) and never resumes from the mismatched walk's
+    # totals. Each attempt is bounded by max_pages, so one run
+    # walks at most 2 * max_pages pages.
+    walk_attempts = 0
+    pages_this_run_total = 0
+    while True:
+        walk_attempts += 1
+        if walk_attempts > 1:
+            # Retry: discard the mismatched walk entirely.
+            pages_walked = 0
+            account_count = 0
+            zero_balance_account_count = 0
+            owner_totals = {}
+            last_indexed_slot = None
+        record["pages_walked"] = pages_walked
+        record["account_count"] = account_count
+        record["zero_balance_account_count"] = (
+            zero_balance_account_count
+        )
+        record["last_indexed_slot"] = last_indexed_slot
+        walk_complete = False
+        pages_this_run = 0
+        try:
+            while pages_this_run < max_pages:
+                if pace_s > 0 and pages_this_run > 0:
+                    time.sleep(pace_s)
+                page_number = pages_walked + 1
+                result = get_token_accounts(
+                    mint, page=page_number, limit=limit,
                 )
-            page_accounts = result.get("token_accounts")
-            if page_accounts is None:
-                page_accounts = []
-            if not isinstance(page_accounts, list):
-                raise ValueError(
-                    "getTokenAccounts returned a non-list token_accounts"
-                )
-            pages_this_run += 1
-            pages_walked += 1
-            if last_indexed_slot is None:
-                slot = result.get("last_indexed_slot")
-                last_indexed_slot = slot if isinstance(slot, int) else None
-            for entry in page_accounts:
-                if not isinstance(entry, dict):
-                    continue
-                amount = entry.get("amount")
-                owner = entry.get("owner")
-                address = entry.get("address")
-                if not isinstance(amount, int) or isinstance(amount, bool):
-                    try:
-                        amount = int(amount)
-                    except (TypeError, ValueError):
+                if not isinstance(result, dict):
+                    raise ValueError(
+                        "getTokenAccounts returned a non-object result"
+                    )
+                page_accounts = result.get("token_accounts")
+                if page_accounts is None:
+                    page_accounts = []
+                if not isinstance(page_accounts, list):
+                    raise ValueError(
+                        "getTokenAccounts returned a non-list "
+                        "token_accounts"
+                    )
+                pages_this_run += 1
+                pages_walked += 1
+                if last_indexed_slot is None:
+                    slot = result.get("last_indexed_slot")
+                    last_indexed_slot = (
+                        slot if isinstance(slot, int) else None
+                    )
+                for entry in page_accounts:
+                    if not isinstance(entry, dict):
                         continue
-                account_count += 1
-                if amount == 0:
-                    zero_balance_account_count += 1
-                if not isinstance(owner, str) or not owner:
-                    continue
-                bucket = owner_totals.setdefault(
-                    owner, {"amount": 0, "accounts": set()}
+                    amount = entry.get("amount")
+                    owner = entry.get("owner")
+                    address = entry.get("address")
+                    if not isinstance(amount, int) or isinstance(amount, bool):
+                        try:
+                            amount = int(amount)
+                        except (TypeError, ValueError):
+                            continue
+                    account_count += 1
+                    if amount == 0:
+                        zero_balance_account_count += 1
+                    if not isinstance(owner, str) or not owner:
+                        continue
+                    bucket = owner_totals.setdefault(
+                        owner, {"amount": 0, "accounts": set()}
+                    )
+                    bucket["amount"] += amount
+                    if isinstance(address, str) and address:
+                        bucket["accounts"].add(address)
+                if not page_accounts:
+                    # Empty page: no more accounts — the Helius V2
+                    # lesson. A pagination key alone never
+                    # terminates; an empty page does.
+                    walk_complete = True
+                    break
+                if len(page_accounts) < limit:
+                    # Short page: the true end of the account set.
+                    # The `total` field is never consulted: it
+                    # reports the limit (1000), not the true total.
+                    walk_complete = True
+                    break
+            else:
+                # Budget exhausted without reaching a short page:
+                # incomplete; resume in a later investigation.
+                record["status"] = "incomplete"
+                record["error"] = (
+                    f"holder-census walk incomplete: {pages_walked} "
+                    f"page(s) walked at the {max_pages}-page per-run "
+                    "budget; the account set has not been fully walked"
                 )
-                bucket["amount"] += amount
-                if isinstance(address, str) and address:
-                    bucket["accounts"].add(address)
-            if not page_accounts:
-                # Empty page: no more accounts — the Helius V2
-                # lesson. A pagination key alone never
-                # terminates; an empty page does.
-                walk_complete = True
-                break
-            if len(page_accounts) < limit:
-                # Short page: the true end of the account set.
-                # The `total` field is never consulted: it
-                # reports the limit (1000), not the true total.
-                walk_complete = True
-                break
+        except Exception as exc:  # noqa: BLE001 - lookup failure, not a crash
+            record["status"] = "failed"
+            record["error"] = (
+                "holder-census walk failed: "
+                f"{str(exc) or exc.__class__.__name__}"
+            )
+        pages_this_run_total += pages_this_run
+        # The record always carries the walk so far. A later run
+        # resumes it ONLY when the walk is unfinished (status
+        # "incomplete" with walk_complete false — e.g. the page
+        # budget was exhausted). A finished walk — complete, or
+        # incomplete because the supply cross-check failed — is
+        # never resumed: the next run re-walks from page 1, and
+        # a failed walk restarts from scratch. Resuming a
+        # finished walk would certify stale totals as a fresh
+        # census.
+        record["pages_walked"] = pages_walked
+        record["pages_walked_this_run"] = pages_this_run_total
+        record["account_count"] = account_count
+        record["zero_balance_account_count"] = zero_balance_account_count
+        record["distinct_owners_all"] = len(owner_totals)
+        record["top_owners"] = _top_owners(owner_totals)
+        record["last_indexed_slot"] = last_indexed_slot
+        record["walk_complete"] = walk_complete
+        record["walk_attempts"] = walk_attempts
+        _save_census_checkpoint(checkpoint_path, record, owner_totals)
+        if record["status"] == "failed":
+            return record
+        if not walk_complete:
+            # Incomplete (budget exhausted): the record above already
+            # carries the reason; holder_count stays None.
+            return record
+        # Walk complete: the supply cross-check decides whether this
+        # is a complete census. The holder count is the distinct-owner
+        # NON-ZERO count — never the raw account count.
+        non_zero_sum = sum(
+            data["amount"] for data in owner_totals.values()
+        )
+        holder_count = sum(
+            1 for data in owner_totals.values() if data["amount"] > 0
+        )
+        record["non_zero_supply_sum_raw"] = non_zero_sum
+        supply_known = (
+            isinstance(supply, int)
+            and not isinstance(supply, bool)
+            and supply > 0
+        )
+        record["supply_known"] = supply_known
+        record["supply"] = supply if supply_known else None
+        if supply_known:
+            record["supply_match"] = non_zero_sum == supply
         else:
-            # Budget exhausted without reaching a short page:
-            # incomplete; resume in a later investigation.
+            record["supply_match"] = None
+        if supply_known and non_zero_sum != supply:
+            if walk_attempts == 1:
+                # First walk mismatched: retry once from page 1
+                # (see the attempts comment above). The gate
+                # stays exact equality — only the walk is
+                # repeated, never the threshold relaxed.
+                logger.warning(json.dumps({
+                    "event": "census_supply_mismatch_retry",
+                    "mint": mint,
+                    "non_zero_supply_sum_raw": non_zero_sum,
+                    "supply": supply,
+                }))
+                continue
             record["status"] = "incomplete"
             record["error"] = (
-                f"holder-census walk incomplete: {pages_walked} "
-                f"page(s) walked at the {max_pages}-page per-run "
-                "budget; the account set has not been fully walked"
+                "holder census is not complete: the supply cross-check "
+                f"failed — non-zero balances sum to "
+                f"{non_zero_sum:,} raw units but total supply is "
+                f"{supply:,} raw units (after {walk_attempts} walks)"
             )
-    except Exception as exc:  # noqa: BLE001 - lookup failure, not a crash
-        record["status"] = "failed"
-        record["error"] = (
-            "holder-census walk failed: "
-            f"{str(exc) or exc.__class__.__name__}"
-        )
-    # The record always carries the walk so far, so a later run
-    # can resume from it — including on failure (the next run
-    # re-attempts from the next page rather than from scratch).
-    record["pages_walked"] = pages_walked
-    record["pages_walked_this_run"] = pages_this_run
-    record["account_count"] = account_count
-    record["zero_balance_account_count"] = zero_balance_account_count
-    record["distinct_owners_all"] = len(owner_totals)
-    record["top_owners"] = _top_owners(owner_totals)
-    record["last_indexed_slot"] = last_indexed_slot
-    record["walk_complete"] = walk_complete
-    _save_census_checkpoint(checkpoint_path, record, owner_totals)
-    if record["status"] == "failed":
-        return record
-    if not walk_complete:
-        # Incomplete (budget exhausted): the record above already
-        # carries the reason; holder_count stays None.
-        return record
-    # Walk complete: the supply cross-check decides whether this
-    # is a complete census. The holder count is the distinct-owner
-    # NON-ZERO count — never the raw account count.
-    non_zero_sum = sum(
-        data["amount"] for data in owner_totals.values()
-    )
-    holder_count = sum(
-        1 for data in owner_totals.values() if data["amount"] > 0
-    )
-    record["non_zero_supply_sum_raw"] = non_zero_sum
-    supply_known = (
-        isinstance(supply, int)
-        and not isinstance(supply, bool)
-        and supply > 0
-    )
-    record["supply_known"] = supply_known
-    record["supply"] = supply if supply_known else None
-    if supply_known:
-        record["supply_match"] = non_zero_sum == supply
-    else:
-        record["supply_match"] = None
-    if supply_known and non_zero_sum != supply:
-        record["status"] = "incomplete"
-        record["error"] = (
-            "holder census is not complete: the supply cross-check "
-            f"failed — non-zero balances sum to "
-            f"{non_zero_sum:,} raw units but total supply is "
-            f"{supply:,} raw units"
-        )
+            _save_census_checkpoint(checkpoint_path, record, owner_totals)
+            return record
+        record["status"] = "complete"
+        record["holder_count"] = holder_count
+        record["observed_at_utc"] = _now_iso()
         _save_census_checkpoint(checkpoint_path, record, owner_totals)
         return record
-    record["status"] = "complete"
-    record["holder_count"] = holder_count
-    record["observed_at_utc"] = _now_iso()
-    _save_census_checkpoint(checkpoint_path, record, owner_totals)
-    return record

@@ -339,6 +339,10 @@ export interface HolderCensus {
   non_zero_supply_sum_raw?: number | null;
   distribution?: CensusTopOwner[];
   pages_walked?: number | null;
+  /** Full walks performed in the run that produced this record:
+   *  1 normally, 2 when the supply cross-check failed once and
+   *  the walk was re-walked from page 1. */
+  walk_attempts?: number | null;
   retrieved_from?: string | null;
   error?: string | null;
 }

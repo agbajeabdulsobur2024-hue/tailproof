@@ -235,7 +235,7 @@ def _normalize_holder_census(
     "top_25_share_pct", "top_50_share_pct", "top_100_share_pct",
     "long_tail_share_pct", "supply_match", "supply_known",
     "non_zero_supply_sum_raw", "distribution", "pages_walked",
-    "retrieved_from", "error"}``. Only a "complete" record
+    "walk_attempts", "retrieved_from", "error"}``. Only a "complete" record
     carries a holder count and distribution shares; an
     incomplete or failed record carries its status and reason
     and no count — never a partial count presented as complete.
@@ -271,6 +271,7 @@ def _normalize_holder_census(
             "supply_raw": None,
             "distribution": [],
             "pages_walked": 0,
+            "walk_attempts": 0,
             "retrieved_from": None,
             "error": "holder-census record is not an object",
         }
@@ -308,6 +309,7 @@ def _normalize_holder_census(
         "supply_raw": holder_census.get("supply"),
         "distribution": [],
         "pages_walked": holder_census.get("pages_walked") or 0,
+        "walk_attempts": holder_census.get("walk_attempts") or 0,
         "retrieved_from": holder_census.get("retrieved_from"),
         "error": error,
     }

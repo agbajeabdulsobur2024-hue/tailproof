@@ -2751,7 +2751,9 @@ export function ReportView({
               This question cannot be answered for this investigation. No
               holder census was retrieved — no distribution, no top
               holders, no seniority breakdown. The reason is stated
-              plainly: no holder retrieval ran for this investigation.
+              plainly:{" "}
+              {holderCensus?.error ??
+                "no holder retrieval ran for this investigation."}
             </p>
             <HolderDistributionChart />
             <p className="text-xs leading-relaxed text-fg-faint">
