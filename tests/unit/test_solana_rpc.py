@@ -198,3 +198,105 @@ def test_get_token_largest_accounts_transport_failure_retries():
         with pytest.raises(RpcTransportError):
             _client(max_retries=2).get_token_largest_accounts(JOB_MINT)
     assert calls["n"] == 3  # initial + 2 retries
+
+
+# -- getSignaturesForAddress (creator walk) ---------------------------------
+
+def test_get_signatures_for_address_sends_limit_and_cursors():
+    seen = {}
+
+    def fake_open(req, timeout=None):
+        seen["body"] = json.loads(req.data)
+        return _Resp({"jsonrpc": "2.0", "id": 1, "result": [
+            {"signature": "sig2", "slot": 2, "blockTime": 200,
+             "err": None},
+            {"signature": "sig1", "slot": 1, "blockTime": 100,
+             "err": None},
+        ]})
+
+    with patch("urllib.request.urlopen", fake_open):
+        rows = _client().get_signatures_for_address(
+            JOB_MINT, limit=1000, before="sig3")
+    assert [r["signature"] for r in rows] == ["sig2", "sig1"]
+    body = seen["body"]
+    assert body["method"] == "getSignaturesForAddress"
+    assert body["params"][0] == JOB_MINT
+    assert body["params"][1] == {"limit": 1000, "before": "sig3"}
+
+
+def test_get_signatures_for_address_null_result_is_empty():
+    with patch("urllib.request.urlopen",
+               lambda req, timeout=None: _Resp({"result": None})):
+        assert _client().get_signatures_for_address(JOB_MINT) == []
+
+
+def test_get_signatures_for_address_non_list_raises():
+    payload = {"result": {"a": 1}}
+    with patch("urllib.request.urlopen",
+               lambda req, timeout=None: _Resp(payload)):
+        with pytest.raises(SolanaRpcError, match="non-list"):
+            _client().get_signatures_for_address(JOB_MINT)
+
+
+# -- getTokenAccountsByOwner (creator-holding fallback) ---------------------
+
+def test_get_token_accounts_by_owner_parses_json_parsed():
+    seen = {}
+
+    def fake_open(req, timeout=None):
+        seen["body"] = json.loads(req.data)
+        return _Resp({"jsonrpc": "2.0", "id": 1, "result": {
+            "context": {"slot": 7},
+            "value": [{
+                "pubkey": "Ata11111111111111111111111111111111",
+                "account": {"data": {"parsed": {"info": {
+                    "mint": JOB_MINT,
+                    "owner": "Owner1111111111111111111111111111111",
+                    "tokenAmount": {
+                        "amount": "10159706835745",
+                        "decimals": 6,
+                        "uiAmountString": "10159706.835745",
+                    },
+                }}}},
+            }, {
+                # Unparseable amount: skipped, never invented.
+                "pubkey": "Ata22222222222222222222222222222222",
+                "account": {"data": {"parsed": {"info": {
+                    "mint": JOB_MINT,
+                    "owner": "Owner1111111111111111111111111111111",
+                    "tokenAmount": {"amount": "nope", "decimals": 6},
+                }}}},
+            }],
+        }})
+
+    with patch("urllib.request.urlopen", fake_open):
+        result = _client().get_token_accounts_by_owner(
+            "Owner1111111111111111111111111111111", JOB_MINT)
+    assert result["slot"] == 7
+    assert result["accounts"] == [{
+        "address": "Ata11111111111111111111111111111111",
+        "amount": 10_159_706_835_745,
+        "decimals": 6,
+        "ui_amount": "10159706.835745",
+    }]
+    body = seen["body"]
+    assert body["method"] == "getTokenAccountsByOwner"
+    assert body["params"][0] == "Owner1111111111111111111111111111111"
+    assert body["params"][1] == {"mint": JOB_MINT}
+    assert body["params"][2]["encoding"] == "jsonParsed"
+
+
+def test_get_token_accounts_by_owner_empty_is_zero_accounts():
+    payload = {"result": {"context": {"slot": 7}, "value": []}}
+    with patch("urllib.request.urlopen",
+               lambda req, timeout=None: _Resp(payload)):
+        result = _client().get_token_accounts_by_owner(
+            "Owner1111111111111111111111111111111", JOB_MINT)
+    assert result == {"slot": 7, "accounts": []}
+
+
+def test_get_token_accounts_by_owner_null_result_is_none():
+    with patch("urllib.request.urlopen",
+               lambda req, timeout=None: _Resp({"result": None})):
+        assert _client().get_token_accounts_by_owner(
+            "Owner1111111111111111111111111111111", JOB_MINT) is None

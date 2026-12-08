@@ -180,12 +180,12 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   {
     term: "MEDIUM confidence (identity)",
     plain: "Fairly sure this mint is the named token — but we could not check its creation record, so we cannot be more sure than this.",
-    source: "identity.confidence === 'MEDIUM' + 'no creation signature was available'",
+    source: "identity.confidence === 'MEDIUM' + 'no creation signature was available for the pools'",
   },
   {
     term: "Creation signature",
     plain: "The on-chain record of the token being created — the proof of which wallet created it and when.",
-    source: "Finding 04/05 ('no creation signature was available')",
+    source: "Finding 04/05 ('no creation signature was available for the pools')",
   },
   {
     term: "Original vs copycat",
@@ -195,7 +195,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   {
     term: "Deployer / creator / authority",
     plain: "The wallet or wallets that created the token and that control it.",
-    source: "Finding 05 ('Deployer and creator are not established')",
+    source: "Finding 05; §10 (deployer / creator fact)",
   },
   {
     term: "LaunchLab lineage",
@@ -329,7 +329,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     term: "Deployer share",
-    plain: "The part of the supply held by the wallet that created the token. This check does not identify the deployer, so it stays unknown.",
+    plain: "The part of the supply held by the wallet that created the token. One wallet's holding is not the total share.",
     source: "report.py Route 4 (risk_facts); §G",
   },
 ];

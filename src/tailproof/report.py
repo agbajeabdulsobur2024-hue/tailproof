@@ -101,6 +101,24 @@ def _fmt_pct(value) -> str | None:
     return f"{amount:.2f}"
 
 
+def _fmt_token_amount(raw, decimals) -> str | None:
+    """A raw token amount in UI units (exact decimal string).
+
+    ``raw / 10**decimals`` from the raw integer and the mint's
+    decimals — never the RPC's float ``uiAmount``, so no
+    precision is lost to float rounding. None when the amount
+    or the decimals are unusable.
+    """
+    if not isinstance(raw, int) or isinstance(raw, bool):
+        return None
+    if not isinstance(decimals, int) or isinstance(decimals, bool):
+        return None
+    if decimals < 0:
+        return None
+    amount = Decimal(raw).scaleb(-decimals)
+    return format(amount.normalize(), "f") if amount != 0 else "0"
+
+
 def _fmt_iso_seconds(value) -> str:
     """Normalise an ISO timestamp to seconds precision, UTC, with Z."""
     if not value:
@@ -312,6 +330,7 @@ def _build_risk_facts(
     market_summaries: list[MarketSummary],
     resolution: TokenResolution,
     generated_at: str,
+    creator: dict | None = None,
 ) -> list[dict]:
     """Build the §10 risk-relevant facts from data the report
     already holds — no new data path, no new inference.
@@ -321,12 +340,20 @@ def _build_risk_facts(
     "does not establish" lines. Facts that cannot be
     established stay UNKNOWN with the reason stated, never
     guessed: liquidity lock status (needs a separate
-    per-program investigation), deployer share and holder
-    count (no source wired into this check), and originality
-    (a clean authority audit does not distinguish originals
-    from copycats — see §6). No fact is phrased as a risk
-    judgment: there is no score, tier, verdict, severity, or
-    trade recommendation anywhere in this section.
+    per-program investigation), deployer share (one wallet's
+    holding is not a share of everything the deployer
+    controls, even once the creator wallet is identified) and
+    holder count (no source wired into this check), and
+    originality (a clean authority audit does not distinguish
+    originals from copycats — see §6). No fact is phrased as a
+    risk judgment: there is no score, tier, verdict, severity,
+    or trade recommendation anywhere in this section.
+
+    ``creator`` is the creator record from
+    ``tailproof.identity.creator`` (or None when no creator
+    lookup ran): the deployer / creator and creator-holding
+    facts render from it, and the deployer-share reason
+    follows whether the creator is identified.
     """
     mint_evidence = f"Solana RPC `getAccountInfo` for `{mint}`"
     facts: list[dict] = []
@@ -748,25 +775,394 @@ def _build_risk_facts(
         ),
     ))
 
-    # 8. Deployer share — UNKNOWN, always. The deployer wallet
-    # has not been identified in this check; no deployer-share
-    # source is wired into this check.
-    facts.append(_risk_fact(
-        fact_id="deployer_share",
-        subject="Deployer share",
-        classification="UNKNOWN",
-        value="UNKNOWN",
-        evidence="None — no deployer-share source is wired into this check.",
-        observed_at=generated_at,
-        means="Nothing is established about the deployer's share of supply.",
-        does_not_establish=(
-            "The deployer wallet has not been identified in this "
-            "check, so no share can be computed; this section does "
-            "not guess one."
-        ),
-    ))
+    # 8. Deployer share — UNKNOWN, always. One wallet's holding
+    # is not a share of everything the deployer controls, even
+    # once the creator wallet is identified: the creator could
+    # hold this token in other wallets, and no multi-wallet
+    # attribution source is wired into this check. The reason
+    # follows whether the creator is identified — the old
+    # wording ("wallet not identified") stands only while it
+    # is not.
+    creator_complete = (
+        isinstance(creator, dict) and creator.get("status") == "complete"
+    )
+    if creator_complete:
+        facts.append(_risk_fact(
+            fact_id="deployer_share",
+            subject="Deployer share",
+            classification="UNKNOWN",
+            value="UNKNOWN",
+            evidence=(
+                "Creator wallet identified (see the deployer / "
+                "creator fact below); no multi-wallet attribution "
+                "source is wired into this check."
+            ),
+            observed_at=generated_at,
+            means=(
+                "Nothing is established about the deployer's total "
+                "share of supply."
+            ),
+            does_not_establish=(
+                "The identified creator wallet's holding is one "
+                "wallet's balance (see the creator holding fact "
+                "below), not the deployer's total share — the "
+                "creator could hold this token in other wallets, "
+                "and no method in this check can rule that out."
+            ),
+        ))
+    else:
+        facts.append(_risk_fact(
+            fact_id="deployer_share",
+            subject="Deployer share",
+            classification="UNKNOWN",
+            value="UNKNOWN",
+            evidence=(
+                "None — no deployer-share source is wired into this check."
+            ),
+            observed_at=generated_at,
+            means=(
+                "Nothing is established about the deployer's share "
+                "of supply."
+            ),
+            does_not_establish=(
+                "The deployer wallet has not been identified in this "
+                "check, so no share can be computed; this section does "
+                "not guess one."
+            ),
+        ))
 
-    # 9. Holder count — UNKNOWN, always. The largest-accounts
+    # 9. Deployer / creator — VERIFIED when the creation
+    # transaction names one wallet three ways (fee payer and
+    # signer, named `creator` argument, first purchase in the
+    # same transaction); UNKNOWN with the reason otherwise.
+    # Never a guessed wallet, never a silent omission.
+    creator_status = (
+        creator.get("status") if isinstance(creator, dict) else None
+    )
+    decimals = solana_mint.get("decimals") if mint_ok else None
+    symbol = (
+        resolution.symbol
+        or (creator.get("token_symbol") if isinstance(creator, dict) else None)
+        or "token units"
+    )
+    if creator_complete:
+        first_ui = _fmt_token_amount(
+            creator.get("first_purchase_amount_raw"), decimals
+        )
+        first_text = (
+            f" ({first_ui} {symbol} into "
+            f"`{creator.get('first_purchase_token_account')}`)"
+            if first_ui is not None
+            and creator.get("first_purchase_token_account")
+            else ""
+        )
+        facts.append(_risk_fact(
+            fact_id="deployer_creator",
+            subject="Deployer / creator",
+            classification="VERIFIED",
+            value="identified",
+            address=creator.get("creator"),
+            evidence=(
+                f"Creation transaction "
+                f"`{creator.get('creation_signature')}` (slot "
+                f"{creator.get('creation_slot') or 'UNKNOWN'}, block "
+                f"time "
+                f"{creator.get('creation_block_time') or 'UNKNOWN'}): "
+                "pump.fun `create` instruction naming "
+                f"`{creator.get('token_name')}` / "
+                f"`{creator.get('token_symbol')}`; the creator wallet "
+                "is the fee payer and signer, the named `creator` "
+                "argument of the `create` instruction, and the first "
+                f"purchase in the same transaction{first_text}."
+            ),
+            observed_at=generated_at,
+            means=(
+                "The wallet that launched this token is identified: "
+                "it paid for and signed the creation transaction, "
+                "is named as the creator in the launch instruction, "
+                "and made the first purchase in the same transaction."
+            ),
+            does_not_establish=(
+                "This does not establish that this wallet controls "
+                "no other holdings, or that the token is original. "
+                "The pool that trades this token was created by a "
+                "separate migration step; this fact identifies the "
+                "token's creator, not the pool's recorded creator, "
+                "whose identity and role are not established by "
+                "this check."
+            ),
+        ))
+    else:
+        if creator_status == "incomplete":
+            creator_value = (
+                "UNKNOWN — the creation-signature walk is incomplete "
+                f"({creator.get('pages_walked', 0)} page(s) walked, "
+                f"{creator.get('signatures_walked', 0)} signatures; "
+                "resume in a later investigation)."
+            )
+            creator_evidence = (
+                "Solana RPC `getSignaturesForAddress` walk over this "
+                "mint, newest-first; incomplete at the per-run page "
+                "budget."
+            )
+            creator_means = (
+                "Nothing is established about the token's creator "
+                "yet — the walk has not reached the mint's earliest "
+                "signature."
+            )
+            creator_not_established = (
+                "An incomplete walk is not evidence that no creator "
+                "exists; it only means the earliest signature has "
+                "not been reached yet."
+            )
+        elif creator_status == "unsupported":
+            creator_value = (
+                "UNKNOWN — the earliest transaction is not a pump.fun "
+                "launch, so no creator argument is available."
+            )
+            creator_evidence = (
+                "Creation transaction "
+                f"`{creator.get('creation_signature')}` (slot "
+                f"{creator.get('creation_slot') or 'UNKNOWN'}, block "
+                f"time "
+                f"{creator.get('creation_block_time') or 'UNKNOWN'}): "
+                "no pump.fun `create` instruction."
+                if creator.get("creation_signature")
+                else "Solana RPC `getSignaturesForAddress` walk over "
+                     "this mint; the lookup did not complete."
+            )
+            creator_means = (
+                "Nothing is established about the token's creator — "
+                "this launch method carries no creator argument to "
+                "read."
+            )
+            creator_not_established = (
+                "A launch without a creator argument is not evidence "
+                "that no creator exists; it only means this method "
+                "cannot identify one."
+            )
+        elif creator_status in ("failed", "unconfirmed"):
+            creator_value = f"UNKNOWN — {creator.get('error') or 'the creator lookup did not complete'}."
+            creator_evidence = (
+                "Creation transaction "
+                f"`{creator.get('creation_signature')}` (slot "
+                f"{creator.get('creation_slot') or 'UNKNOWN'}, block "
+                f"time "
+                f"{creator.get('creation_block_time') or 'UNKNOWN'})"
+                if creator.get("creation_signature")
+                else "Solana RPC `getSignaturesForAddress` walk over "
+                     "this mint; the lookup did not complete."
+            )
+            creator_means = (
+                "Nothing is established about the token's creator."
+            )
+            creator_not_established = (
+                "A lookup that did not complete is not evidence "
+                "that no creator exists."
+            )
+        else:
+            creator_value = (
+                "UNKNOWN — no creator lookup ran in this check."
+            )
+            creator_evidence = (
+                "None — no creator lookup ran in this check."
+            )
+            creator_means = (
+                "Nothing is established about the token's creator."
+            )
+            creator_not_established = (
+                "A lookup that did not run is not evidence that no "
+                "creator exists."
+            )
+        facts.append(_risk_fact(
+            fact_id="deployer_creator",
+            subject="Deployer / creator",
+            classification="UNKNOWN",
+            value=creator_value,
+            evidence=creator_evidence,
+            observed_at=generated_at,
+            means=creator_means,
+            does_not_establish=creator_not_established,
+        ))
+
+    # 10. Creator current holding — OBSERVED when the creator
+    # wallet is identified and its holding could be read: matched
+    # against the largest-accounts read first (the creator's
+    # token account from the creation transaction), else a single
+    # token-accounts read for the creator wallet. One wallet's
+    # holding only — never the deployer share.
+    holding = (
+        creator.get("holding")
+        if creator_complete and isinstance(creator, dict) else None
+    )
+    holding_error = (
+        creator.get("holding_error")
+        if isinstance(creator, dict) else None
+    )
+    if holding is not None and isinstance(holding, dict):
+        balance_raw = holding.get("balance_raw")
+        balance_ui = _fmt_token_amount(balance_raw, decimals)
+        # Without decimals the UI amount cannot be computed; the
+        # raw units are still an exact figure, never a guess.
+        balance_text = (
+            f"{balance_ui} {symbol}"
+            if balance_ui is not None
+            else (
+                f"{balance_raw:,} raw units"
+                if isinstance(balance_raw, int) else "UNKNOWN"
+            )
+        )
+        supply = solana_mint.get("supply") if mint_ok else None
+        share = _share_of_supply_pct(balance_raw, supply)
+        token_account = holding.get("token_account")
+        if holding.get("source") == "largest_accounts":
+            rank = None
+            if largest is not None and not largest.get("error"):
+                for index, account in enumerate(
+                    largest["accounts"], 1
+                ):
+                    if account["address"] == token_account:
+                        rank = index
+                        break
+            if rank is not None:
+                holding_value = (
+                    f"{balance_text} in the creator's token "
+                    f"account, "
+                    + (
+                        f"{share:.2f}% of supply, #{rank} largest "
+                        "account"
+                        if share is not None
+                        else f"#{rank} largest account; supply "
+                             "unknown, so the share of supply is not "
+                             "shown"
+                    )
+                )
+            else:
+                holding_value = (
+                    f"{balance_text} in the creator's token "
+                    "account"
+                    + (
+                        f", {share:.2f}% of supply"
+                        if share is not None
+                        else "; supply unknown, so the share of "
+                             "supply is not shown"
+                    )
+                )
+            holding_evidence = (
+                "Solana RPC `getTokenLargestAccounts` for this mint"
+            )
+            holding_not_established = (
+                "This is the balance of the creator's token account "
+                "from the creation transaction. The creator could "
+                "hold this token in other accounts or wallets, so "
+                "this is not the creator's total holding and not "
+                "the deployer share."
+            )
+        else:
+            holding_value = (
+                f"{balance_text} across the creator's token "
+                "accounts"
+                + (
+                    f", {share:.2f}% of supply; outside the top 20 "
+                    "largest accounts"
+                    if share is not None
+                    else "; outside the top 20 largest accounts; "
+                         "supply unknown, so the share of supply is "
+                         "not shown"
+                )
+            )
+            holding_evidence = (
+                "Solana RPC `getTokenAccountsByOwner` for the "
+                "creator wallet, filtered to this mint"
+            )
+            holding_not_established = (
+                "This is the sum across the creator's token accounts "
+                "for this mint — one wallet's holding only, not the "
+                "deployer's total share of supply. The creator could "
+                "hold this token in other wallets."
+            )
+        first_raw = creator.get("first_purchase_amount_raw")
+        first_ui = _fmt_token_amount(first_raw, decimals)
+        if balance_raw == 0:
+            holding_means = (
+                f"The creator holds no {symbol} in this wallet."
+                + (
+                    f" The balance is zero, below the first purchase "
+                    f"of {first_ui} {symbol} in the creation "
+                    "transaction."
+                    if first_ui is not None else ""
+                )
+            )
+        elif share is not None:
+            holding_means = (
+                f"The creator holds {share:.2f}% of the supply in "
+                "this wallet."
+                + (
+                    f" That is {'at or above' if balance_raw >= first_raw else 'below'} "
+                    f"the first purchase of {first_ui} {symbol} in "
+                    "the creation transaction."
+                    if first_ui is not None
+                    and isinstance(first_raw, int) else ""
+                )
+            )
+        else:
+            holding_means = (
+                f"The creator holds {balance_text} in this "
+                "wallet."
+            )
+        facts.append(_risk_fact(
+            fact_id="creator_holding",
+            subject="Creator current holding",
+            classification="OBSERVED",
+            value=holding_value,
+            address=creator.get("creator"),
+            evidence=holding_evidence,
+            observed_at=generated_at,
+            means=holding_means,
+            does_not_establish=holding_not_established,
+        ))
+    else:
+        if not creator_complete:
+            holding_value = (
+                "UNKNOWN — the creator wallet is not identified, so "
+                "no holding can be matched."
+            )
+            holding_evidence = (
+                "None — the creator wallet is not identified in this "
+                "check."
+            )
+            holding_not_established = (
+                "Without an identified creator wallet, no holding "
+                "can be matched to it."
+            )
+        else:
+            holding_value = (
+                f"UNKNOWN — {holding_error or 'the creator holding could not be read'}."
+            )
+            holding_evidence = (
+                "Solana RPC `getTokenLargestAccounts` for this mint; "
+                "Solana RPC `getTokenAccountsByOwner` for the creator "
+                "wallet, filtered to this mint."
+            )
+            holding_not_established = (
+                "A holding that could not be read is not evidence "
+                "that the creator holds nothing."
+            )
+        facts.append(_risk_fact(
+            fact_id="creator_holding",
+            subject="Creator current holding",
+            classification="UNKNOWN",
+            value=holding_value,
+            evidence=holding_evidence,
+            observed_at=generated_at,
+            means=(
+                "Nothing is established about the creator's current "
+                "holding."
+            ),
+            does_not_establish=holding_not_established,
+        ))
+
+    # 11. Holder count — UNKNOWN, always. The largest-accounts
     # read lists the largest accounts, not how many holders
     # exist; no holder-count source is wired into this check.
     facts.append(_risk_fact(
@@ -789,7 +1185,7 @@ def _build_risk_facts(
         ),
     ))
 
-    # 10. Copycat / originality — NO verdict. A clean authority
+    # 12. Copycat / originality — NO verdict. A clean authority
     # audit does not distinguish originals from copycats; the
     # identity section already states what can and cannot be
     # established (§6).
@@ -800,7 +1196,7 @@ def _build_risk_facts(
         value="UNKNOWN",
         evidence=(
             "Identity finding in §6 (confidence capped at MEDIUM: "
-            "no creation signature was available)."
+            "no creation signature was available for the pools)."
         ),
         observed_at=generated_at,
         means=(
@@ -1164,6 +1560,7 @@ def build_report(
     degraded_mode: bool = False,
     coingecko_coverage: dict | None = None,
     geckoterminal_pools: dict | None = None,
+    creator: dict | None = None,
 ) -> CheckReport:
     """Render the Markdown + JSON report for one mint check.
 
@@ -1222,6 +1619,16 @@ def build_report(
     GeckoTerminal response is never presented as proof no pools
     exist. The full result dict is also stored verbatim as
     ``geckoterminal_pools`` in the report data.
+
+    ``creator`` carries the creator record from
+    ``tailproof.identity.creator`` (or None when no creator
+    lookup ran): the deployer / creator and creator-holding
+    facts in §10 render from it, Finding 05 names the creator
+    from it, and the record itself is stored verbatim as
+    ``creator`` in the report data — that stored record is the
+    durable completed-walk cache (see the creator module): a
+    later investigation reuses a completed record instead of
+    re-walking the mint's history.
     """
     errors = list(errors or [])
     identity_evidence_refs = list(identity_evidence_refs or [])
@@ -1308,6 +1715,7 @@ def build_report(
         market_summaries=market_summaries,
         resolution=resolution,
         generated_at=generated_at,
+        creator=creator,
     )
     for forbidden in FORBIDDEN_VERDICTS:
         assert forbidden not in "\n".join(
@@ -2099,6 +2507,21 @@ def build_report(
     # 6. Findings
     lines.append("## 6. Findings")
     lines.append("")
+    # The creator sentence for Finding 05 (deployer/creator
+    # fact): Finding 05 stays UNKNOWN on originality, but when
+    # the creator is identified it names the wallet with the
+    # creation-signature evidence. Composed once so the Markdown
+    # line and the structured finding carry the same sentence.
+    creator_sentence = ""
+    if isinstance(creator, dict) and creator.get("status") == "complete":
+        creator_sentence = (
+            f" The token's creator is identified: "
+            f"`{creator.get('creator')}` (creation transaction "
+            f"`{creator.get('creation_signature')}`, slot "
+            f"{creator.get('creation_slot') or 'UNKNOWN'}, block time "
+            f"{creator.get('creation_block_time') or 'UNKNOWN'}); "
+            "see §10."
+        )
     findings: list[str] = []
     if resolution.confidence is Confidence.UNRESOLVED:
         unresolved_evidence = (
@@ -2171,9 +2594,10 @@ def build_report(
         findings.append(
             "- UNKNOWN — whether this mint is the original token or a "
             f"copycat: confidence {confidence}; it is capped at MEDIUM "
-            "because no creation signature was available, so "
-            "originality cannot be verified from the available "
-            "evidence. No originality claim is made."
+            "because no creation signature was available for the "
+            "pools, so originality cannot be verified from the "
+            "available evidence. No originality claim is made."
+            f"{creator_sentence}"
         )
     if degraded_mode:
         coverage = coingecko_coverage or {}
@@ -2361,7 +2785,10 @@ def build_report(
         # C4 F2: the originality question is a separate finding from
         # the identity fact — the mint IS the token (verified), but
         # whether it is the original rather than a copycat is capped
-        # at MEDIUM with no creation signature (unknown).
+        # at MEDIUM with no creation signature for the pools
+        # (unknown). When the creator is identified, the finding
+        # names the wallet (same sentence as the Markdown line
+        # above); originality itself stays UNKNOWN.
         confidence = (
             resolution.confidence.value
             if resolution.confidence
@@ -2374,9 +2801,10 @@ def build_report(
             ),
             "text": (
                 f"confidence {confidence}; it is capped at MEDIUM "
-                "because no creation signature was available, so "
-                "originality cannot be verified from the available "
-                "evidence. No originality claim is made."
+                "because no creation signature was available for the "
+                "pools, so originality cannot be verified from the "
+                "available evidence. No originality claim is made."
+                f"{creator_sentence}"
             ),
             "evidence_refs": [],
             "limitation": None,
@@ -2702,7 +3130,7 @@ def build_report(
     if resolution.confidence is Confidence.MEDIUM:
         specifics.append(
             "- Identity confidence is capped at MEDIUM: no creation "
-            "signature was available."
+            "signature was available for the pools."
         )
     if specifics:
         lines.extend(specifics)
@@ -2820,7 +3248,30 @@ def build_report(
     if resolution.confidence is Confidence.MEDIUM:
         next_steps.append(
             "- Obtain a creation signature to lift the identity "
-            "confidence cap."
+            "confidence cap (one per pool)."
+        )
+    # The creator gap: a creator record that exists but is not
+    # complete is a named next step with its blocker (an
+    # incomplete walk resumes in a later investigation). When
+    # no creator lookup ran at all there is no step — that state
+    # only arises with a client that cannot do the lookup, and
+    # the §10 creator fact already records it.
+    if isinstance(creator, dict) and creator.get("status") != "complete":
+        if creator.get("status") == "incomplete":
+            creator_blocker = (
+                "the creation-signature walk is incomplete "
+                f"({creator.get('pages_walked', 0)} page(s) walked "
+                "at the per-run budget; resume in a later "
+                "investigation)"
+            )
+        else:
+            creator_blocker = (
+                creator.get("error")
+                or "the creator lookup did not complete"
+            )
+        next_steps.append(
+            "- Identify the token's creator. Blocker: "
+            f"{creator_blocker} (see §10)."
         )
     if largest is None or largest.get("error"):
         next_steps.append(
@@ -2926,6 +3377,10 @@ def build_report(
         or bool(rpc_pool_facts)
         or bool(solana_mint and not solana_mint.get("error"))
         or bool(largest and not largest.get("error"))
+        or bool(
+            isinstance(creator, dict)
+            and creator.get("status") == "complete"
+        )
     )
     lines.append("---")
     lines.append("")
@@ -2978,6 +3433,7 @@ def build_report(
         },
         "solana_mint": solana_mint,
         "largest_accounts": largest,
+        "creator": creator,
         "degraded_mode": degraded_mode,
         "coingecko_coverage": coingecko_coverage,
         "solana_pools": solana_pool_facts,

@@ -486,6 +486,7 @@ def run_investigation(
     *,
     coingecko_blocked: bool = False,
     coingecko_block_reason: str | None = None,
+    prior_creator_record: dict | None = None,
 ) -> dict:
     """Run one investigation through the shared engine.
 
@@ -518,6 +519,18 @@ def run_investigation(
     ``coingecko_request_records`` alongside the aggregate
     ``coingecko_calls_this_run``. A degraded run makes no
     CoinGecko calls, so its record list is empty by construction.
+
+    ``prior_creator_record`` is a completed creator record from
+    a stored investigation for this mint (the durable path —
+    the backend looks it up from the Postgres-backed store
+    before the run; see ``backend.main``). When valid it is
+    reused with zero walk calls and only the holding is re-read
+    fresh; without it the walk resumes from the ``checkpoints/``
+    file or starts from scratch. The creator checkpoint dir is
+    the same ``checkpoints/`` sibling as the market checkpoint
+    dir — ephemeral container storage on the API service, so
+    only a completed record (in Postgres, via the stored
+    report) survives a deploy.
     """
     cfg = load_config()
     rpc = SolanaRpcClient(cfg.solana_rpc_url)
@@ -549,6 +562,10 @@ def run_investigation(
             market_checkpoint_dir=(
                 config.evidence_dir.parent / "checkpoints"
             ),
+            creator_checkpoint_dir=(
+                config.evidence_dir.parent / "checkpoints"
+            ),
+            prior_creator_record=prior_creator_record,
             progress=_progress,
             coingecko_block_reason=coingecko_block_reason,
         )
@@ -574,6 +591,8 @@ def run_investigation(
         outcome = check_mint(
             mint, coingecko=cg, rpc=rpc, store=store, pool=pool,
             market_checkpoint_dir=config.evidence_dir.parent / "checkpoints",
+            creator_checkpoint_dir=config.evidence_dir.parent / "checkpoints",
+            prior_creator_record=prior_creator_record,
             progress=_progress,
             geckoterminal=gt,
         )
