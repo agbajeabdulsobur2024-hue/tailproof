@@ -1104,6 +1104,13 @@ def check_mint(
     (the durable path — Postgres); when valid it is reused with
     zero RPC calls, and only the holding is re-read fresh.
 
+    ``prior_census_record`` is a completed holder-census record
+    from a stored investigation (the durable path — Postgres);
+    when valid AND observed within 24 hours it is reused with
+    zero DAS calls, otherwise the census is re-fetched. A census
+    is a snapshot: the reused record carries its observation
+    time, and the report states it.
+
     ``prior_owner_scan_record`` is a completed owner-scan record
     from a stored investigation (the durable path — Postgres);
     when valid AND observed within 24 hours AND computed from
