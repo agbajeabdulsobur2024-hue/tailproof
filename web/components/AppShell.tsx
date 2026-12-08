@@ -26,7 +26,8 @@ import { FeatureWalkthroughProvider } from "@/components/Walkthrough";
  * - MobileNav / MobileNavFallback (mobile bottom nav) — replaced
  *   by the AppNav drawer per spec §6.2.
  *
- * KEPT: the footer (with the More row), TourMount (inside
+ * KEPT: the footer (brand + principle, grouped directory of real
+ * routes, More group, honesty line), TourMount (inside
  * Suspense), FeatureWalkthroughProvider, and the Suspense
  * boundaries. The footer is hidden on /investigations/* (R-08):
  * investigation pages carry their own status bar, and the global
@@ -44,13 +45,102 @@ import { FeatureWalkthroughProvider } from "@/components/Walkthrough";
  */
 
 /** Secondary pages: real routes that ship in the build, reached
- *  from the footer's "More:" row — not from the primary nav. */
+ *  from the footer's "More" group — not from the primary nav. */
 const MORE_ITEMS = [
   { href: "/tasks", label: "Agent tasks" },
   { href: "/monitoring", label: "Monitoring" },
   { href: "/evidence", label: "Evidence search" },
   { href: "/settings", label: "Settings" },
 ] as const;
+
+/** Primary product pages: real routes that ship in the build. */
+const PRODUCT_ITEMS = [
+  { href: "/", label: "Overview" },
+  { href: "/investigations", label: "Investigations" },
+  { href: "/history", label: "History" },
+  { href: "/compare", label: "Compare" },
+] as const;
+
+const FOOTER_LINK_CLASS =
+  "text-sm text-muted transition-[color] duration-[200ms] ease-out-strong hover:text-ink";
+
+function FooterLinkGroup({
+  heading,
+  items,
+  ariaLabel,
+}: {
+  heading: string;
+  items: readonly { href: string; label: string }[];
+  ariaLabel?: string;
+}) {
+  return (
+    <nav aria-label={ariaLabel ?? heading}>
+      <p className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-faint">
+        {heading}
+      </p>
+      <ul className="mt-3 space-y-2">
+        {items.map((item) => (
+          <li key={item.href}>
+            <Link href={item.href} className={FOOTER_LINK_CLASS}>
+              {item.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+/** The footer itself: brand + product principle, a grouped
+ *  directory of real routes only, and the honesty line. No invented
+ *  links, no claimed capability Tailproof does not have. */
+function FooterContent() {
+  return (
+    <footer className="border-t border-border">
+      <div className="mx-auto w-full max-w-[1180px] px-5 py-10 sm:px-10">
+        <div className="flex flex-col gap-8 md:flex-row md:justify-between">
+          <div className="max-w-[34em]">
+            <p className="text-sm font-bold uppercase tracking-[0.08em] text-ink">
+              Tailproof<span className="text-accent">.</span>
+            </p>
+            <p className="mt-3 text-sm leading-[1.6] text-muted">
+              Understand what was found. See why it matters. Verify the
+              evidence yourself.
+            </p>
+            <p className="mt-2 text-sm leading-[1.6] text-muted">
+              Evidence-backed Solana token intelligence: mint-first
+              investigations, narrative reports, evidence beside
+              conclusions — and the gaps and unknowns shown, not hidden.
+            </p>
+          </div>
+          <div className="flex gap-12 sm:gap-16">
+            <FooterLinkGroup heading="Product" items={PRODUCT_ITEMS} />
+            <FooterLinkGroup
+              heading="More"
+              items={MORE_ITEMS}
+              ariaLabel="More pages"
+            />
+          </div>
+        </div>
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border pt-5">
+          <p className="text-xs leading-relaxed text-faint">
+            No trade execution. No universal safety score. No Signal A
+            claim.
+          </p>
+          <p className="flex items-center gap-4 text-xs text-faint">
+            <Link
+              href="/signin"
+              className="text-xs text-muted transition-[color] duration-[200ms] ease-out-strong hover:text-ink"
+            >
+              Sign in
+            </Link>
+            <span>Rules 2026-12-03.3</span>
+          </p>
+        </div>
+      </div>
+    </footer>
+  );
+}
 
 /** Pre-hydration header fallback: brand + Sign in link only; the
  *  nav, drawer, and auth state need JS and appear after hydration. */
@@ -69,70 +159,22 @@ function AppNavFallback() {
   );
 }
 
-/** Quiet footer. No health, usage, or version. R-08: investigation
- *  pages carry their own status bar (ENGINE / DURATION / INV) — the
- *  global footer would stack a second footer ~40px below it, so it
- *  is hidden on /investigations/*. This reads the pathname, so it
- *  renders behind a Suspense boundary (the fallback shows the
- *  footer; it swaps out after hydration on investigation pages). */
+/** Quiet footer, one shared FooterContent for the live footer and
+ *  the pre-hydration fallback (previously two duplicated copies
+ *  that could drift). R-08: investigation pages carry their own
+ *  status bar (ENGINE / DURATION / INV) — the global footer would
+ *  stack a second footer ~40px below it, so it is hidden on
+ *  /investigations/*. This reads the pathname, so it renders behind
+ *  a Suspense boundary (the fallback shows the footer; it swaps
+ *  out after hydration on investigation pages). */
 function ShellFooter() {
   const pathname = usePathname();
   if (pathname?.startsWith("/investigations/")) return null;
-  return (
-    <footer className="border-t border-line">
-      <div className="mx-auto flex w-full max-w-[1180px] flex-wrap justify-between gap-x-6 gap-y-1 px-5 pb-2 pt-8 text-[13px] text-fg-faint sm:px-10">
-        <span>
-          Tailproof — evidence-led token investigation. No trade
-          execution. No universal safety score. No Signal A claim.
-        </span>
-        <span>Rules 2026-12-03.3</span>
-      </div>
-      <nav
-        aria-label="More pages"
-        className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center gap-x-4 gap-y-1 px-5 pb-8 text-[13px] text-fg-faint sm:px-10"
-      >
-        <span>More:</span>
-        {MORE_ITEMS.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className="hover:text-fg"
-          >
-            {item.label}
-          </Link>
-        ))}
-      </nav>
-    </footer>
-  );
+  return <FooterContent />;
 }
 
 function ShellFooterFallback() {
-  return (
-    <footer className="border-t border-line">
-      <div className="mx-auto flex w-full max-w-[1180px] flex-wrap justify-between gap-x-6 gap-y-1 px-5 pb-2 pt-8 text-[13px] text-fg-faint sm:px-10">
-        <span>
-          Tailproof — evidence-led token investigation. No trade
-          execution. No universal safety score. No Signal A claim.
-        </span>
-        <span>Rules 2026-12-03.3</span>
-      </div>
-      <nav
-        aria-label="More pages"
-        className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center gap-x-4 gap-y-1 px-5 pb-8 text-[13px] text-fg-faint sm:px-10"
-      >
-        <span>More:</span>
-        {MORE_ITEMS.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className="hover:text-fg"
-          >
-            {item.label}
-          </Link>
-        ))}
-      </nav>
-    </footer>
-  );
+  return <FooterContent />;
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
