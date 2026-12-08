@@ -454,3 +454,298 @@ def test_turn_state_mapping():
                       "result": {"response": {"reply": "r"}},
                       "error": None, "created_at": "c",
                       "updated_at": "u"})["state"] == "completed"
+
+
+# -- PR 2: linked investigation task on the turn poll -----------------------
+# The mint journey submits its objective as an async turn; the
+# turn's router starts the investigation as a separate WS1 task.
+# The turn poll must carry that linked task's live progress,
+# investigation id and (once terminal) result summary, because
+# the gated /api/tasks surface cannot serve the anonymous web UI
+# and nothing in the runtime writes the investigation id back to
+# the session or the turn record. No live engine, no provider:
+# the linked task is seeded directly through the task service.
+
+
+class LinkedTaskRoute:
+    """Fake router that starts a linked investigation task, like
+    route_assistant_turn §2 does for a mint objective: the turn's
+    response carries the linked task id, and the linked task's
+    checkpoint/result carry the investigation id and outcome."""
+
+    def __init__(self, *, investigation_id="inv-linked-1",
+                 complete=False):
+        self.investigation_id = investigation_id
+        self.complete = complete
+        self.linked_task_id = None
+
+    def __call__(self, store, tools, session, message, mint,
+                 investigation_id, *, retry=False, task_service=None,
+                 runtime=None, run_task=None):
+        task = task_service.create_task(
+            f"Investigate {mint or 'token'}",
+            "test-owner",
+            {"kind": "token_investigation", "mint": mint},
+            source="assistant",
+        )
+        self.linked_task_id = task["task_id"]
+        worker = f"linked-test-{task['task_id'][:8]}"
+        task_service.claim_task(task["task_id"], worker)
+        task_service.checkpoint(
+            task["task_id"], worker, "step-1", 1,
+            {
+                "investigation_id": self.investigation_id,
+                "investigation_status": "running",
+                "completed": [],
+                "observations": [],
+                "evidence_refs": ["ev-1"],
+            },
+        )
+        task_service.record_action(
+            task["task_id"], worker, "act-1", "tool_call", "completed",
+            payload={"tool": "investigate_token"},
+        )
+        if self.complete:
+            task_service.transition(task["task_id"], "validating")
+            task_service.transition(task["task_id"], "executing")
+            task_service.transition(task["task_id"], "evaluating")
+            # The runtime checkpoints the awaited investigation's
+            # terminal status before finishing, so the checkpoint
+            # — which build_progress reads first — agrees with
+            # the result below.
+            task_service.checkpoint(
+                task["task_id"], worker, "step-2", 2,
+                {
+                    "investigation_id": self.investigation_id,
+                    "investigation_status": "completed",
+                    "completed": ["investigate_token"],
+                    "observations": [],
+                    "evidence_refs": ["ev-1", "ev-2"],
+                },
+            )
+            task_service.complete_task(
+                task["task_id"], worker,
+                result={
+                    "kind": "token_investigation",
+                    "summary": "linked task finished",
+                    "termination": "completed",
+                    "termination_reason": "all criteria evaluated",
+                    "gaps": [{"what": "holder count unknown"}],
+                    "unknowns": ["holder count"],
+                    "conflicts": [],
+                    "evidence_refs": ["ev-1", "ev-2"],
+                    "investigation_id": self.investigation_id,
+                    "investigation_status": "completed",
+                },
+            )
+        return {
+            "session_id": session.get("session_id"),
+            "reply": "started investigation task",
+            "tool_calls": [],
+            "evidence_refs": [],
+            "provider": "agent-runtime",
+            "fallback": False,
+            "fallback_reason": None,
+            "task_id": task["task_id"],
+            "task_state": task_service.get_task(
+                task["task_id"],
+            )["state"],
+        }
+
+
+_MINT = "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump"
+
+
+def test_turn_poll_carries_linked_task_progress(tmp_path):
+    """PR 2 (B3–B5): while the linked task runs, the turn poll
+    carries its id, live state, investigation id/status,
+    completed actions and checkpointed evidence refs."""
+    route = LinkedTaskRoute(investigation_id="inv-linked-1")
+    client = _make_client(tmp_path, route)
+    created = client.post("/api/assistant", json={
+        "message": f"Investigate {_MINT}",
+        "mint": _MINT,
+        "async_turn": True,
+    }).json()
+    turn = _poll_turn(client, created["turn_id"])
+    assert turn["state"] == "completed"
+    assert turn["task_id"] == route.linked_task_id
+    linked = turn.get("linked_task")
+    assert linked is not None
+    assert linked["task_id"] == route.linked_task_id
+    assert linked["objective"] == f"Investigate {_MINT}"
+    assert linked["investigation_id"] == "inv-linked-1"
+    assert linked["investigation_status"] == "running"
+    assert linked["progress"]["actions_completed"] == 1
+    assert linked["progress"]["completed_actions"][0]["tool"] == (
+        "investigate_token"
+    )
+    assert linked["evidence_refs"] == ["ev-1"]
+    # Not terminal yet: no result summary is invented.
+    assert linked["result_summary"] is None
+
+
+def test_turn_poll_carries_terminal_linked_task_result(tmp_path):
+    """PR 2 (B6): once the linked task is terminal, the turn
+    poll carries its stored result summary and evidence refs."""
+    route = LinkedTaskRoute(
+        investigation_id="inv-linked-2", complete=True,
+    )
+    client = _make_client(tmp_path, route)
+    created = client.post("/api/assistant", json={
+        "message": f"Investigate {_MINT}",
+        "mint": _MINT,
+        "async_turn": True,
+    }).json()
+    turn = _poll_turn(client, created["turn_id"])
+    linked = turn.get("linked_task")
+    assert linked is not None
+    assert linked["state"] == "completed"
+    assert linked["investigation_id"] == "inv-linked-2"
+    assert linked["investigation_status"] == "completed"
+    assert linked["evidence_refs"] == ["ev-1", "ev-2"]
+    summary = linked["result_summary"]
+    assert summary is not None
+    assert summary["summary"] == "linked task finished"
+    assert summary["termination"] == "completed"
+    assert summary["termination_reason"] == "all criteria evaluated"
+    assert summary["gaps"] == ["holder count unknown"]
+    assert summary["unknowns"] == ["holder count"]
+    assert summary["conflicts"] == []
+
+
+def test_turn_without_linked_task_has_no_linked_view(tmp_path):
+    """PR 2: a turn that started no task carries no linked
+    view — absence is honest, never an empty placeholder."""
+    client = _make_client(tmp_path, FakeRoute())
+    created = client.post("/api/assistant", json={
+        "message": "hello", "async_turn": True,
+    }).json()
+    turn = _poll_turn(client, created["turn_id"])
+    assert "linked_task" not in turn
+
+
+def test_linked_task_view_none_without_task_id():
+    """Unit: no task id in the turn response means no linked
+    view, without touching the store."""
+    from backend.assistant_turns import linked_task_view
+
+    assert linked_task_view(MemoryStore(), {"result": {}}) is None
+    assert linked_task_view(
+        MemoryStore(), {"result": {"response": {"task_id": "nope"}}},
+    ) is None
+
+
+def test_linked_task_view_survives_app_restart(tmp_path):
+    """PR 2 (B2/reload): the turn -> task -> investigation link
+    is persisted state — a fresh app over the same store still
+    polls it, so a reload never loses the investigation."""
+    route = LinkedTaskRoute(investigation_id="inv-linked-3")
+    store = MemoryStore()
+    client = _make_client(tmp_path, route, store=store)
+    created = client.post("/api/assistant", json={
+        "message": f"Investigate {_MINT}",
+        "mint": _MINT,
+        "async_turn": True,
+    }).json()
+    turn = _poll_turn(client, created["turn_id"])
+    assert turn["linked_task"]["investigation_id"] == "inv-linked-3"
+    client2 = _make_client(tmp_path, FakeRoute(), store=store)
+    again = client2.get(
+        f"/api/assistant/turns/{created['turn_id']}"
+    ).json()
+    assert again["linked_task"]["investigation_id"] == "inv-linked-3"
+    assert again["linked_task"]["task_id"] == route.linked_task_id
+    listed = client2.get(
+        "/api/assistant/turns"
+        f"?session_id={created['session_id']}"
+    ).json()
+    assert listed["turns"][0]["linked_task"]["task_id"] == (
+        route.linked_task_id
+    )
+
+
+def test_mint_journey_async_turn_runs_agent_task_to_investigation(
+    tmp_path, monkeypatch,
+):
+    """PR 2 (B1–B2, B6) end to end, real router + real runtime:
+    POST /api/assistant async_turn with ``Investigate <mint>``
+    routes through route_assistant_turn §2 into the agent runtime;
+    the agent's investigate_token starts the (fake) engine; the
+    turn poll carries the linked task and its investigation id;
+    the investigation record exists for that mint. No live
+    CoinGecko calls (fake engine runner), no provider (the
+    deterministic planner plans the run)."""
+    from test_api import _fake_runner, _test_config as _api_config
+
+    monkeypatch.setattr(
+        "backend.main.get_coingecko_usage_live",
+        lambda config: {"used": 4723, "limit": 500000},
+    )
+    from backend.engine import _key_cache, _key_cache_lock
+
+    with _key_cache_lock:
+        _key_cache["value"] = {"used": 4723, "limit": 500000}
+        _key_cache["at"] = time.monotonic()
+    store = MemoryStore()
+    app = create_app(
+        config=_api_config(tmp_path),
+        store=store,
+        engine_runner=_fake_runner,
+    )
+    client = TestClient(app)
+    resp = client.post("/api/assistant", json={
+        "message": f"Investigate {_MINT}",
+        "mint": _MINT,
+        "async_turn": True,
+    })
+    assert resp.status_code == 202
+    turn_id = resp.json()["turn_id"]
+    assert resp.json()["message"] == f"Investigate {_MINT}"
+    turn = _poll_turn(client, turn_id, timeout_s=15.0)
+    assert turn["state"] == "completed"
+    assert turn["result"]["task_id"]
+    # The linked agent task runs in the background; poll the turn
+    # until it reports the investigation id the engine run created.
+    deadline = time.monotonic() + 90.0
+    linked = None
+    while time.monotonic() < deadline:
+        view = client.get(f"/api/assistant/turns/{turn_id}").json()
+        linked = view.get("linked_task")
+        if linked and linked.get("investigation_id"):
+            break
+        time.sleep(0.5)
+    assert linked is not None, "turn poll never carried a linked task"
+    inv_id = linked.get("investigation_id")
+    assert inv_id, "linked task never reported an investigation id"
+    # The investigation id appears as soon as the engine run
+    # starts, while its record is still running — poll the record
+    # itself until the (fake) engine finishes it.
+    deadline = time.monotonic() + 30.0
+    record_body = None
+    while time.monotonic() < deadline:
+        record = client.get(f"/api/investigations/{inv_id}")
+        assert record.status_code == 200
+        record_body = record.json()
+        if record_body["status"] in ("completed", "failed"):
+            break
+        time.sleep(0.25)
+    assert record_body is not None
+    assert record_body["mint"] == _MINT
+    assert record_body["status"] == "completed"
+    # Then until the linked task itself is terminal, with its
+    # stored result summary on the poll.
+    deadline = time.monotonic() + 90.0
+    while time.monotonic() < deadline:
+        view = client.get(f"/api/assistant/turns/{turn_id}").json()
+        linked = view.get("linked_task") or {}
+        if linked.get("state") in ("completed", "partial", "failed",
+                                   "cancelled"):
+            break
+        time.sleep(0.5)
+    assert linked.get("state") in ("completed", "partial"), (
+        f"linked task ended {linked.get('state')!r}, not a "
+        "successful terminal state"
+    )
+    assert linked.get("result_summary") is not None
+    assert linked["result_summary"].get("summary")
