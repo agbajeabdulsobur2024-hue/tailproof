@@ -304,6 +304,13 @@ export function EvidenceIndex({
   onSelectRef: (ref: EvidenceRefId) => void;
 }) {
   const refs = buildEvidenceRefs(report);
+  /* Price history is present when the engine retrieved at least one
+     hourly candle for any measured pool. The holder-census and
+     wallet-relationship parts of the "checked and not found" line
+     are untouched by the price-series change. */
+  const hasPriceSeries = (report.market ?? []).some(
+    (item) => (item.ohlcv_candles_received ?? 0) > 0,
+  );
   return (
     <div className="space-y-6">
       <p className="text-sm leading-relaxed text-fg-muted">
@@ -430,8 +437,8 @@ export function EvidenceIndex({
             {refs[1]
               ? `${report.identity.pools.filter((p) => !p.measurable_candidate).length} identified-only pools (no figures)`
               : "Identified-only pools (no figures)"}
-            ; no full holder census; no relationship records; no price
-            series.
+            ; no full holder census; no relationship records
+            {hasPriceSeries ? "." : "; no price series."}
           </li>
           <li>
             Current price / FDV appear in §D only as snapshots at the

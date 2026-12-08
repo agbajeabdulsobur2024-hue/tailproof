@@ -371,8 +371,9 @@ export default function Home() {
               },
               {
                 capability: "Price history",
-                status: { label: "Unavailable", tone: "neutral" as const },
-                source: "No verified price source",
+                status: { label: "Partial", tone: "partial" as const },
+                source:
+                  "GeckoTerminal hourly candles (PumpSwap) · CoinGecko (Raydium) — third-party data, not independently verified",
               },
               {
                 capability: "Holder distribution",

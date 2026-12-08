@@ -780,7 +780,15 @@ def check_mint(
     outcome in ``geckoterminal_pools``. It runs on the normal
     path only: in degraded mode there is no CoinGecko list to
     cross-check, and ``solana_pools`` there already carries the
-    RPC-discovered pools.
+    RPC-discovered pools. The same client also supplies the
+    hourly OHLCV for the measured pool when CoinGecko OHLCV is
+    unavailable (PumpSwap pools, and any pool whose CoinGecko
+    OHLCV returns empty or errors): the keyless GeckoTerminal
+    ``ohlcv/hour`` endpoint, threaded through
+    ``summarize_pool_market`` as ``geckoterminal``. Candles are
+    recorded OBSERVED with their source, and the candle volume
+    sum stays a cross-check only — the window volume still comes
+    from trade rows.
     """
     mint = validate_mint_address(mint)
 
@@ -988,6 +996,7 @@ def check_mint(
         coingecko, pool_address=selected.address, token_mint=mint,
         from_iso=from_iso, to_iso=to_iso, dex=selected.dex,
         checkpoint_dir=market_checkpoint_dir,
+        geckoterminal=geckoterminal,
     )
     if market.error:
         _say(f"market summary incomplete: {market.error}")

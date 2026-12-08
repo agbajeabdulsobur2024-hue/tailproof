@@ -1,4 +1,5 @@
-"""GeckoTerminal client: keyless second source for the pool list.
+"""GeckoTerminal client: keyless second source for the pool list,
+and keyless hourly OHLCV for pools CoinGecko does not cover.
 
 Route 3 (solidify by 15 Dec 2026): the free keyless GeckoTerminal
 endpoint ``GET /api/v2/networks/solana/tokens/{mint}/pools`` lists
@@ -7,6 +8,20 @@ Onchain API is built on GeckoTerminal data. It is a SEPARATE host
 with its own rate limit, so calls to it do NOT count against the
 500,000/month CoinGecko allowance. Cost: 1-2 calls per
 investigation (20 pools/page, short final page ends pagination).
+
+Hourly OHLCV (8 Dec 2026, probe-verified live on JOB's PumpSwap
+pool): ``GET /api/v2/networks/solana/pools/{pool}/ohlcv/hour``
+returns hourly candles for a pool CoinGecko's OHLCV endpoint
+returns empty for — one keyless call returned the full 25-candle
+first-24h window (24 whole hours plus the partial creation-hour
+candle). The shape mirrors ``CoinGeckoClient.ohlcv_hourly``:
+``before_timestamp`` pagination with 1-candle-overlap dedupe, an
+empty-200 retest loop before absence is recorded, malformed rows
+counted and excluded. The creation-hour candle is KEPT (its hour
+overlaps the window) and flagged as partial, never prorated; a
+window-end candle extending past the window is kept and the
+overlap stated. Candle volume is a cross-check only, never the
+window volume (that still comes from trade rows).
 
 What this is, honestly:
 
@@ -61,6 +76,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 
 logger = logging.getLogger(__name__)
@@ -84,11 +100,45 @@ __all__ = [
     "GeckoTerminalClient",
     "GeckoTerminalPool",
     "GeckoTerminalPoolsResult",
+    "GeckoTerminalOhlcvCandle",
+    "GeckoTerminalOhlcvResult",
     "compare_pool_lists",
     "parse_token_pool",
+    "parse_geckoterminal_ohlcv_row",
     "BASE_URL",
     "PAGE_SIZE",
 ]
+
+
+def _decimal(value: object) -> Decimal | None:
+    """Parse a number (or numeric string) as Decimal, or None.
+
+    The probe response carries JSON numbers; the endpoint has also
+    been described as returning strings, so both are accepted.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return Decimal(str(value))
+    except InvalidOperation:
+        return None
+
+
+def _parse_iso_ts(value: str) -> datetime | None:
+    """Parse an ISO timestamp (``Z`` or offset) or return ``None``.
+
+    A value with no offset is read as UTC, matching the CoinGecko
+    client's contract for window bounds.
+    """
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
 
 
 def _now_iso() -> str:
@@ -216,6 +266,122 @@ def parse_token_pool(item: dict, mint: str) -> GeckoTerminalPool | None:
     )
 
 
+def parse_geckoterminal_ohlcv_row(row: object) -> GeckoTerminalOhlcvCandle | None:
+    """Parse one OHLCV row ``[ts, open, high, low, close, volume]``.
+
+    Returns ``None`` for a rejected row: wrong length, an
+    unparseable timestamp or number, or a row failing the OHLC
+    consistency check (``high < max(open, close)`` or ``low >
+    min(open, close)`` — the feasibility ``analyse()`` convention
+    shared with the CoinGecko OHLCV parser). Rejected rows are
+    counted by the caller in ``bad_ohlc``. Numbers arrive as JSON
+    numbers in the probe response; numeric strings are accepted
+    too, so a string-valued row is parsed, never rejected for its
+    type alone.
+    """
+    if not isinstance(row, (list, tuple)) or len(row) != 6:
+        return None
+    ts = row[0]
+    if isinstance(ts, bool):
+        return None
+    if isinstance(ts, str):
+        try:
+            ts = int(ts) if "." not in ts else float(ts)
+        except ValueError:
+            return None
+    if not isinstance(ts, (int, float)):
+        return None
+    values = [_decimal(v) for v in row[1:]]
+    if any(v is None for v in values):
+        return None
+    open_, high, low, close, volume = values
+    if high < max(open_, close) or low > min(open_, close):
+        return None
+    return GeckoTerminalOhlcvCandle(
+        timestamp_unix=int(ts), open=open_, high=high, low=low,
+        close=close, volume_usd=volume,
+    )
+
+
+@dataclass
+class GeckoTerminalOhlcvCandle:
+    """One hourly OHLCV candle from GeckoTerminal (money: Decimal).
+
+    Same serialised shape as the CoinGecko ``OhlcvCandle``, so the
+    market layer records either source uniformly.
+    """
+
+    timestamp_unix: int
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume_usd: Decimal
+
+    def to_dict(self) -> dict:
+        return {
+            "timestamp_unix": self.timestamp_unix,
+            "timestamp_iso": datetime.fromtimestamp(
+                self.timestamp_unix, tz=timezone.utc
+            ).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "open": str(self.open),
+            "high": str(self.high),
+            "low": str(self.low),
+            "close": str(self.close),
+            "volume_usd": str(self.volume_usd),
+        }
+
+
+@dataclass
+class GeckoTerminalOhlcvResult:
+    """Result of an hourly OHLCV fetch for one pool over one window.
+
+    Mirrors ``CoinGeckoClient``'s ``OhlcvResult``: ``status`` is
+    ``AVAILABLE`` (candles present), ``NOT_AVAILABLE_EMPTY`` (no
+    candles after repeated retests — recorded as unavailable,
+    never as proof of no trading), or ``ERROR`` (the fetch failed;
+    see ``error`` — the partial series, if any, is discarded,
+    because an incomplete series would misstate coverage).
+    ``candles`` includes the creation-hour candle when its hour
+    overlaps the window (it starts before ``from_iso``); it is
+    flagged, never prorated, by the market layer, which reads the
+    timestamps against the window. ``missing_hours`` counts whole
+    hours in the window with no candle whose bucket starts inside
+    the window — the partial creation-hour candle does not cover
+    a missing whole hour. ``candle_volume_usd`` is a cross-check
+    only: it is never the window volume (window volume comes from
+    trade rows). ``bad_ohlc`` counts rows excluded from the
+    series: malformed rows and rows failing the OHLC consistency
+    check.
+    """
+
+    pool: str
+    from_iso: str
+    to_iso: str
+    candles: list[GeckoTerminalOhlcvCandle]  # ascending by time
+    status: str
+    hours_expected: int
+    candles_received: int
+    missing_hours: int
+    bad_ohlc: int
+    pages_fetched: int
+    calls_made: int
+    error: str | None = None
+
+    @property
+    def candle_volume_usd(self) -> Decimal | None:
+        """Sum of candle volumes, or ``None`` when there are no candles.
+
+        Cross-check only — never the window volume.
+        """
+        if not self.candles:
+            return None
+        total = Decimal("0")
+        for candle in self.candles:
+            total += candle.volume_usd
+        return total
+
+
 def compare_pool_lists(
     geckoterminal_addresses: set[str] | list[str],
     coingecko_addresses: set[str] | list[str],
@@ -289,7 +455,8 @@ class GeckoTerminalPoolsResult:
 
 
 class GeckoTerminalClient:
-    """Keyless GeckoTerminal client: token->pools as a second source.
+    """Keyless GeckoTerminal client: token->pools as a second source,
+    and hourly OHLCV for pools CoinGecko's OHLCV does not cover.
 
     ``transport`` defaults to a direct keyless urllib transport.
     ``sleep=False`` disables real sleeping (tests); retry counts
@@ -434,6 +601,264 @@ class GeckoTerminalClient:
             comparison=comparison,
         )
         return result
+
+    # -- OHLCV ------------------------------------------------------------
+
+    def ohlcv_hourly(
+        self,
+        pool_address: str,
+        from_iso: str,
+        to_iso: str,
+        *,
+        network: str = "solana",
+        empty_retries: int = 3,
+    ) -> GeckoTerminalOhlcvResult:
+        """Fetch hourly OHLCV candles overlapping ``[from_iso, to_iso)``.
+
+        Endpoint (probe-verified live 8 Dec 2026, JOB's PumpSwap
+        pool): ``GET /api/v2/networks/{network}/pools/{pool}/
+        ohlcv/hour`` with ``aggregate=1&limit=100&currency=usd``
+        and ``before_timestamp`` pagination (1-candle overlap,
+        deduped by timestamp). Rows are ``[timestamp_unix, open,
+        high, low, close, volume]``, newest-first, JSON numbers
+        (numeric strings are accepted too). Candles are timestamped
+        at the bucket start (the GeckoTerminal convention).
+
+        The window filter keeps every candle whose hour overlaps
+        the window — bucket ``[ts, ts+3600)`` overlapping
+        ``[from, to)`` — so the creation-hour candle (which starts
+        before ``from_iso`` when the pool was created mid-hour) is
+        kept and flagged downstream, never silently dropped or
+        prorated, and the window-end candle (which may extend past
+        ``to_iso``) is kept with its overlap stated downstream.
+
+        A single empty ``ohlcv_list`` is transient, not absence:
+        the page is re-requested up to ``empty_retries`` times on a
+        spaced schedule (the client's backoff discipline) before
+        absence is recorded. Only after repeated retests is a
+        window with no candles reported ``NOT_AVAILABLE_EMPTY``.
+        Gaps are never forward-filled: a missing hour is "no trade
+        observed". HTTP/transport failures are reported as
+        ``ERROR`` (the partial series, if any, is discarded — an
+        incomplete series would misstate coverage). Raises
+        ValueError for a bad pool address or window only; fetch
+        failures are reported in the result, never raised.
+        """
+        if not isinstance(pool_address, str) or not pool_address.strip():
+            raise ValueError("pool_address must be a non-empty pool address")
+        pool_address = pool_address.strip()
+        from_dt = _parse_iso_ts(from_iso)
+        to_dt = _parse_iso_ts(to_iso)
+        if from_dt is None or to_dt is None or to_dt <= from_dt:
+            raise ValueError(
+                "ohlcv window must satisfy from_iso < to_iso; got "
+                f"[{from_iso}, {to_iso})"
+            )
+        from_unix = int(from_dt.timestamp())
+        to_unix = int(to_dt.timestamp())
+        hours_expected = int((to_dt - from_dt).total_seconds() // 3600)
+        # First keepable bucket: the hour containing `from` (the
+        # creation hour when the pool was created mid-hour).
+        first_bucket = from_unix - (from_unix % 3600)
+
+        candles_by_ts: dict[int, GeckoTerminalOhlcvCandle] = {}
+        bad_ohlc = 0
+        pages_fetched = 0
+        calls_made = 0
+        error: str | None = None
+        status = "AVAILABLE"
+
+        before_ts = to_unix
+        while True:
+            # -- one pagination step, with the empty-200 retest loop --
+            rows: list = []
+            attempts = 0
+            page_failed: str | None = None
+            while True:
+                page_rows, page_status, page_attempts, _page_empties = (
+                    self._fetch_ohlcv_page(pool_address, before_ts, network)
+                )
+                calls_made += page_attempts
+                if page_status == "failed":
+                    page_failed = page_rows  # error string in first slot
+                    break
+                rows = page_rows
+                if rows:
+                    break
+                attempts += 1
+                if attempts > empty_retries:
+                    break
+                self._backoff(attempts, None)
+            if page_failed is not None:
+                # Discard the partial series: an incomplete series
+                # would misstate coverage.
+                candles_by_ts = {}
+                bad_ohlc = 0
+                error = f"ohlcv/hour lookup failed: {page_failed}"
+                status = "ERROR"
+                break
+            pages_fetched += 1
+            if not rows:
+                # Empty after retests: no (more) candles exist.
+                break
+            new_rows = 0
+            earliest: int | None = None
+            for row in rows:
+                candle = parse_geckoterminal_ohlcv_row(row)
+                if candle is None:
+                    bad_ohlc += 1
+                    continue
+                ts = candle.timestamp_unix
+                if earliest is None or ts < earliest:
+                    earliest = ts
+                if ts in candles_by_ts:
+                    continue
+                if not (ts + 3600 > from_unix and ts < to_unix):
+                    continue
+                candles_by_ts[ts] = candle
+                new_rows += 1
+            if earliest is None or earliest <= first_bucket:
+                break
+            if new_rows == 0 and earliest >= before_ts:
+                # No progress: the API returned nothing new.
+                break
+            before_ts = earliest
+
+        candles = sorted(
+            candles_by_ts.values(), key=lambda c: c.timestamp_unix)
+        if status != "ERROR":
+            status = "AVAILABLE" if candles else "NOT_AVAILABLE_EMPTY"
+        in_window = sum(1 for c in candles if c.timestamp_unix >= from_unix)
+        return GeckoTerminalOhlcvResult(
+            pool=pool_address,
+            from_iso=from_iso,
+            to_iso=to_iso,
+            candles=candles,
+            status=status,
+            hours_expected=hours_expected,
+            candles_received=len(candles),
+            missing_hours=max(0, hours_expected - in_window),
+            bad_ohlc=bad_ohlc,
+            pages_fetched=pages_fetched,
+            calls_made=calls_made,
+            error=error,
+        )
+
+    def _fetch_ohlcv_page(
+        self, pool_address: str, before_timestamp: int, network: str
+    ) -> tuple[list | str, str, int, int]:
+        """Fetch one OHLCV page, with retries.
+
+        Returns (rows-or-error, status, attempts, empty_responses)
+        where status is "ok" or "failed" (error string in the first
+        slot). An empty ``ohlcv_list`` is returned as "ok" with an
+        empty list — the caller runs the empty-retest loop. 429 /
+        5xx / transport failures retry with the client's pacing and
+        backoff discipline (``Retry-After`` honoured); 400 / 401 /
+        403 / 404 and shape errors are not retried.
+        """
+        path = (
+            f"/networks/{network}/pools/{pool_address}/ohlcv/hour"
+            f"?aggregate=1&limit=100&currency=usd"
+            f"&before_timestamp={before_timestamp}"
+        )
+        attempts = 0
+        empty_responses = 0
+        while attempts < self.max_attempts:
+            attempts += 1
+            self._pace()
+            try:
+                status, headers, body = self.transport.request("GET", path)
+            except TransportError as exc:
+                logger.warning(
+                    "geckoterminal pools/%s/ohlcv/hour transport "
+                    "failure (attempt %d/%d)",
+                    pool_address[:8], attempts, self.max_attempts,
+                )
+                if attempts >= self.max_attempts:
+                    return (
+                        f"GeckoTerminal request failed ({exc}); the "
+                        "price-history lookup is inconclusive.",
+                        "failed", attempts, empty_responses,
+                    )
+                self._backoff(attempts, None)
+                continue
+            self._last_request_at = time.monotonic()
+            if status == 429 or 500 <= status < 600:
+                retry_after = (
+                    headers.get("Retry-After")
+                    or headers.get("retry-after")
+                )
+                logger.warning(
+                    "geckoterminal pools/%s/ohlcv/hour HTTP %d "
+                    "(attempt %d/%d)",
+                    pool_address[:8], status, attempts, self.max_attempts,
+                )
+                if attempts >= self.max_attempts:
+                    return (
+                        f"GeckoTerminal returned HTTP {status} after "
+                        f"{attempts} attempt(s); the price-history "
+                        "lookup is inconclusive.",
+                        "failed", attempts, empty_responses,
+                    )
+                self._backoff(attempts, retry_after)
+                continue
+            if status in (400, 401, 403, 404):
+                # Not retried. A 404 means GeckoTerminal has no
+                # record for this pool — a failed lookup, never a
+                # claim of no price history.
+                return (
+                    f"GeckoTerminal returned HTTP {status} for this "
+                    "pool; the price-history lookup is inconclusive.",
+                    "failed", attempts, empty_responses,
+                )
+            if status != 200:
+                return (
+                    f"GeckoTerminal returned unexpected HTTP {status}; "
+                    "the price-history lookup is inconclusive.",
+                    "failed", attempts, empty_responses,
+                )
+            if not isinstance(body, dict):
+                return (
+                    "GeckoTerminal ohlcv/hour returned a non-object "
+                    "body; the price-history lookup is inconclusive.",
+                    "failed", attempts, empty_responses,
+                )
+            data = body.get("data")
+            if not isinstance(data, dict):
+                return (
+                    "GeckoTerminal ohlcv/hour returned no 'data' "
+                    "field; the price-history lookup is inconclusive.",
+                    "failed", attempts, empty_responses,
+                )
+            attrs = data.get("attributes")
+            if not isinstance(attrs, dict) or "ohlcv_list" not in attrs:
+                return (
+                    "GeckoTerminal ohlcv/hour returned no "
+                    "'ohlcv_list'; the price-history lookup is "
+                    "inconclusive.",
+                    "failed", attempts, empty_responses,
+                )
+            rows = attrs["ohlcv_list"]
+            if not isinstance(rows, list):
+                return (
+                    "GeckoTerminal 'ohlcv_list' is not a list; the "
+                    "price-history lookup is inconclusive.",
+                    "failed", attempts, empty_responses,
+                )
+            if not rows:
+                empty_responses += 1
+                logger.warning(
+                    "geckoterminal pools/%s/ohlcv/hour empty HTTP-200 "
+                    "response (attempt %d/%d) — never treated as "
+                    "'no price history exists'",
+                    pool_address[:8], attempts, self.max_attempts,
+                )
+            return rows, "ok", attempts, empty_responses
+        return (
+            "GeckoTerminal price-history lookup failed",
+            "failed", attempts, empty_responses,
+        )
 
     def _fetch_page(
         self, mint: str, page: int

@@ -329,6 +329,74 @@ def test_check_mint_skips_ohlcv_for_pumpswap_pool(tmp_path):
     assert market.ohlcv_candles is None
 
 
+def test_check_mint_attempts_geckoterminal_ohlcv_for_pumpswap_pool(tmp_path):
+    """PumpSwap + GeckoTerminal client: the check attempts the
+    keyless GeckoTerminal OHLCV once for the measurement window
+    (zero CoinGecko OHLCV calls) and records the candles OBSERVED
+    with source "geckoterminal"; the new fields round-trip through
+    ``to_dict()`` as JSON-safe values, and the report carries the
+    status line in §3."""
+    from tailproof.experiments.evidence import EvidenceStore
+    from tailproof.providers.geckoterminal.client import (
+        GeckoTerminalOhlcvCandle,
+        GeckoTerminalOhlcvResult,
+    )
+    from tailproof.service import check_mint
+
+    cg, rpc = _stub_clients()
+    # Two synthetic candles (creation-hour 19:00 + first whole hour
+    # 20:00); test data only, never a measurement.
+    gt_result = GeckoTerminalOhlcvResult(
+        pool=JOB_POOL, from_iso="2026-10-27T19:13",
+        to_iso="2026-10-28T19:13:00Z",
+        candles=[
+            GeckoTerminalOhlcvCandle(
+                timestamp_unix=1793127600, open=Decimal("100"),
+                high=Decimal("105"), low=Decimal("95"),
+                close=Decimal("102"), volume_usd=Decimal("10")),
+            GeckoTerminalOhlcvCandle(
+                timestamp_unix=1793131200, open=Decimal("101"),
+                high=Decimal("106"), low=Decimal("96"),
+                close=Decimal("103"), volume_usd=Decimal("20")),
+        ],
+        status="AVAILABLE", hours_expected=24, candles_received=2,
+        missing_hours=23, bad_ohlc=0, pages_fetched=1, calls_made=1)
+
+    class StubGeckoTerminal:
+        def __init__(self):
+            self.calls: list = []
+
+        def ohlcv_hourly(self, pool, from_iso, to_iso, **kw):
+            self.calls.append((pool, from_iso, to_iso))
+            return gt_result
+
+    gt = StubGeckoTerminal()
+    store = EvidenceStore(tmp_path / "evidence")
+    outcome = check_mint(
+        JOB_MINT, coingecko=cg, rpc=rpc, store=store, geckoterminal=gt)
+    assert outcome.status == "completed"
+    assert cg.ohlcv_calls == []  # no CoinGecko OHLCV call
+    assert len(gt.calls) == 1
+    pool, from_iso, to_iso = gt.calls[0]
+    assert pool == JOB_POOL
+    assert from_iso == "2026-10-27T19:13"
+    assert to_iso == "2026-10-28T19:13:00Z"
+    market = outcome.market_summaries[0]
+    assert "available" in market.ohlcv_status
+    assert "GeckoTerminal" in market.ohlcv_status
+    assert market.ohlcv_source == "geckoterminal"
+    assert market.ohlcv_candles_received == 2
+    assert market.ohlcv_first_candle_partial is True
+    assert market.ohlcv_candle_volume_usd == Decimal("30")
+    payload = json.loads(json.dumps(market.to_dict()))
+    assert payload["ohlcv_source"] == "geckoterminal"
+    assert payload["ohlcv_first_candle_partial"] is True
+    assert payload["ohlcv_candles_received"] == 2
+    assert payload["ohlcv_candles"][0]["open"] == "100"
+    assert payload["ohlcv_candle_volume_usd"] == "30"
+    assert "GeckoTerminal" in outcome.report.markdown
+
+
 def test_check_mint_raydium_route_c_failure_keeps_plain_error_kind(tmp_path):
     """Rebase hardening (Gemini branch × OHLCV): with a Raydium pool,
     ``dex`` reaches the market summary (OHLCV is attempted once) and
@@ -585,7 +653,9 @@ def test_market_summary_is_normalised_not_a_provider_response():
         "current_as_of", "ohlcv_status",
         "ohlcv_candles", "ohlcv_hours_expected",
         "ohlcv_candles_received", "ohlcv_candle_volume_usd",
-        "ohlcv_error",
+        "ohlcv_error", "ohlcv_source",
+        "ohlcv_first_candle_partial",
+        "ohlcv_last_candle_overlaps_window_end",
         "reserve_warning", "error", "skipped_missing_volume"}
     assert "attributes" not in data and "relationships" not in data
 

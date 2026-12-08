@@ -520,3 +520,256 @@ def test_to_dict_round_trips_ohlcv_fields_with_error_kind_set():
     assert failed_payload["ohlcv_candles_received"] is None
     assert failed_payload["ohlcv_candle_volume_usd"] is None
     assert failed_payload["ohlcv_error"] is None
+
+
+# -- GeckoTerminal wiring (PumpSwap + CoinGecko-unavailable fallback) -------
+#
+# The GeckoTerminal path (8 Dec 2026): PumpSwap pools — and any pool
+# whose CoinGecko OHLCV is unavailable — get hourly candles from the
+# keyless GeckoTerminal endpoint, recorded OBSERVED with source
+# "geckoterminal". The stub below stands in for the real client;
+# the client's own behaviour is covered in test_geckoterminal_client.py.
+
+from tailproof.providers.geckoterminal.client import (
+    GeckoTerminalOhlcvCandle,
+    GeckoTerminalOhlcvResult,
+)
+
+
+class _StubGeckoTerminal:
+    """Duck-typed GeckoTerminal client: scripted OHLCV result/error."""
+
+    def __init__(self, *, result=None, error=None):
+        self._result = result
+        self._error = error
+        self.calls: list = []
+
+    def ohlcv_hourly(self, pool, from_iso, to_iso, **kw):
+        self.calls.append((pool, from_iso, to_iso))
+        if self._error is not None:
+            raise self._error
+        return self._result
+
+
+def _gt_candle(ts: int, i: int) -> GeckoTerminalOhlcvCandle:
+    return GeckoTerminalOhlcvCandle(
+        timestamp_unix=ts, open=Decimal(100 + i), high=Decimal(105 + i),
+        low=Decimal(95 + i), close=Decimal(102 + i),
+        volume_usd=Decimal(10 * (i + 1)))
+
+
+def _gt_result(candles, *, status="AVAILABLE", error=None) -> GeckoTerminalOhlcvResult:
+    in_window = sum(
+        1 for c in candles if c.timestamp_unix >= _unix(FROM_ISO))
+    return GeckoTerminalOhlcvResult(
+        pool=PUMPSWAP_POOL, from_iso=FROM_ISO, to_iso=TO_ISO,
+        candles=candles, status=status, hours_expected=24,
+        candles_received=len(candles),
+        missing_hours=24 - in_window, bad_ohlc=0,
+        pages_fetched=1, calls_made=1, error=error)
+
+
+def _gt_three_candles() -> list:
+    """Creation-hour candle + first whole hour + window-end candle.
+
+    Synthetic values (test data only). The first candle starts
+    19:00, before the 19:13 window start, so it is partial; the
+    last starts 19:00 next day and its hour runs 47 minutes past
+    the 19:13 window end.
+    """
+    return [
+        _gt_candle(_unix(FROM_ISO) - 780, 0),  # 19:00, partial
+        _gt_candle(_buckets()[0], 1),           # 20:00
+        _gt_candle(_buckets()[-1], 2),          # 19:00 next day
+    ]
+
+
+# -- 14. PumpSwap attempts GeckoTerminal; CoinGecko untouched ---------------
+
+def test_pumpswap_pool_attempts_geckoterminal_ohlcv():
+    gt = _StubGeckoTerminal(result=_gt_result(_gt_three_candles()))
+    client = _StubMarketClient(trades=[_trade()])
+    summary = summarize_pool_market(
+        client, pool_address=PUMPSWAP_POOL, token_mint=MINT,
+        from_iso=FROM_ISO, to_iso=TO_ISO, dex="pumpswap",
+        geckoterminal=gt)
+    assert client.ohlcv_calls == []  # no CoinGecko OHLCV call
+    assert len(gt.calls) == 1
+    assert gt.calls[0][0] == PUMPSWAP_POOL
+    assert "available" in summary.ohlcv_status
+    assert "GeckoTerminal" in summary.ohlcv_status
+    assert "OBSERVED" in summary.ohlcv_status
+    assert summary.ohlcv_source == "geckoterminal"
+    assert summary.ohlcv_candles_received == 3
+    assert summary.ohlcv_hours_expected == 24
+    assert summary.ohlcv_candle_volume_usd == Decimal("60")
+    # Window volume still comes from trade rows, never candles.
+    assert summary.volume_usd == Decimal("21.89")
+    assert summary.volume_usd != summary.ohlcv_candle_volume_usd
+
+
+# -- 15. Partial creation-hour candle flagged, never prorated ---------------
+
+def test_pumpswap_partial_creation_hour_candle_flagged():
+    gt = _StubGeckoTerminal(result=_gt_result(_gt_three_candles()))
+    client = _StubMarketClient(trades=[_trade()])
+    summary = summarize_pool_market(
+        client, pool_address=PUMPSWAP_POOL, token_mint=MINT,
+        from_iso=FROM_ISO, to_iso=TO_ISO, dex="pumpswap",
+        geckoterminal=gt)
+    assert summary.ohlcv_first_candle_partial is True
+    assert "partial" in summary.ohlcv_status
+    assert "19:00" in summary.ohlcv_status
+    assert "never prorated" in summary.ohlcv_status
+    # The partial candle is kept in the series, not dropped.
+    assert summary.ohlcv_candles[0]["timestamp_unix"] == _unix(FROM_ISO) - 780
+
+
+# -- 16. Window-end overlap stated ------------------------------------------
+
+def test_pumpswap_window_end_overlap_stated():
+    gt = _StubGeckoTerminal(result=_gt_result(_gt_three_candles()))
+    client = _StubMarketClient(trades=[_trade()])
+    summary = summarize_pool_market(
+        client, pool_address=PUMPSWAP_POOL, token_mint=MINT,
+        from_iso=FROM_ISO, to_iso=TO_ISO, dex="pumpswap",
+        geckoterminal=gt)
+    assert summary.ohlcv_last_candle_overlaps_window_end is True
+    assert "47 minutes past the window end" in summary.ohlcv_status
+    assert "its full volume is not the window volume" in summary.ohlcv_status
+
+
+# -- 17. PumpSwap GeckoTerminal empty -> unavailable, not "no trading" ------
+
+def test_pumpswap_geckoterminal_empty_is_unavailable_not_no_trading():
+    empty = _gt_result([], status="NOT_AVAILABLE_EMPTY")
+    gt = _StubGeckoTerminal(result=empty)
+    client = _StubMarketClient(trades=[_trade()])
+    summary = summarize_pool_market(
+        client, pool_address=PUMPSWAP_POOL, token_mint=MINT,
+        from_iso=FROM_ISO, to_iso=TO_ISO, dex="pumpswap",
+        geckoterminal=gt)
+    assert summary.ohlcv_status == OHLCV_NOT_AVAILABLE_EMPTY
+    assert "never as proof of no trading" in summary.ohlcv_status
+    assert summary.ohlcv_source == "geckoterminal"
+    assert summary.ohlcv_candles == []
+    assert summary.ohlcv_candles_received == 0
+    assert summary.volume_usd == Decimal("21.89")
+
+
+# -- 18. GeckoTerminal failure does not fail the check -----------------------
+
+def test_pumpswap_geckoterminal_failure_does_not_fail_the_check():
+    gt = _StubGeckoTerminal(error=RuntimeError("boom"))
+    client = _StubMarketClient(trades=[_trade()])
+    summary = summarize_pool_market(
+        client, pool_address=PUMPSWAP_POOL, token_mint=MINT,
+        from_iso=FROM_ISO, to_iso=TO_ISO, dex="pumpswap",
+        geckoterminal=gt)
+    assert summary.trade_count == 1
+    assert summary.volume_usd == Decimal("21.89")
+    assert summary.volume_complete is True
+    assert summary.error is None  # the volume lookup succeeded
+    assert summary.ohlcv_error is not None
+    assert "boom" in summary.ohlcv_error
+    assert summary.ohlcv_source == "geckoterminal"
+    assert summary.ohlcv_candles is None
+    assert "failed" in summary.ohlcv_status
+
+
+# -- 19. Raydium CoinGecko-empty falls back to GeckoTerminal ----------------
+
+def test_raydium_coingecko_empty_falls_back_to_geckoterminal():
+    empty = OhlcvResult(
+        pool=RAYDIUM_POOL, from_iso=FROM_ISO, to_iso=TO_ISO,
+        candles=[], status="NOT_AVAILABLE_EMPTY", hours_expected=24,
+        candles_received=0, missing_hours=24, bad_ohlc=0,
+        pages_fetched=1, calls_made=4)
+    gt = _StubGeckoTerminal(result=_gt_result(_gt_three_candles()))
+    client = _StubMarketClient(trades=[_trade()], ohlcv_result=empty)
+    summary = summarize_pool_market(
+        client, pool_address=RAYDIUM_POOL, token_mint=MINT,
+        from_iso=FROM_ISO, to_iso=TO_ISO, dex="raydium",
+        geckoterminal=gt)
+    assert len(client.ohlcv_calls) == 1  # CoinGecko tried first
+    assert len(gt.calls) == 1  # then GeckoTerminal
+    assert "available" in summary.ohlcv_status
+    assert summary.ohlcv_source == "geckoterminal"
+    assert summary.ohlcv_candles_received == 3
+
+
+# -- 20. Raydium CoinGecko error falls back to GeckoTerminal ----------------
+
+def test_raydium_coingecko_error_falls_back_to_geckoterminal():
+    gt = _StubGeckoTerminal(result=_gt_result(_gt_three_candles()))
+    client = _StubMarketClient(
+        trades=[_trade()], ohlcv_error=RuntimeError("cg boom"))
+    summary = summarize_pool_market(
+        client, pool_address=RAYDIUM_POOL, token_mint=MINT,
+        from_iso=FROM_ISO, to_iso=TO_ISO, dex="raydium",
+        geckoterminal=gt)
+    assert len(client.ohlcv_calls) == 1
+    assert len(gt.calls) == 1
+    assert "available" in summary.ohlcv_status
+    assert summary.ohlcv_source == "geckoterminal"
+    assert summary.error is None
+
+
+# -- 21. Raydium CoinGecko-available never calls GeckoTerminal --------------
+
+def test_raydium_coingecko_available_does_not_call_geckoterminal():
+    buckets = _buckets()
+    candles = [_candle(ts, i) for i, ts in enumerate(buckets)]
+    gt = _StubGeckoTerminal(result=_gt_result(_gt_three_candles()))
+    client = _StubMarketClient(
+        trades=[_trade()], ohlcv_result=_ohlcv_result(candles))
+    summary = summarize_pool_market(
+        client, pool_address=RAYDIUM_POOL, token_mint=MINT,
+        from_iso=FROM_ISO, to_iso=TO_ISO, dex="raydium",
+        geckoterminal=gt)
+    assert len(client.ohlcv_calls) == 1
+    assert gt.calls == []
+    assert summary.ohlcv_source == "coingecko"
+    assert "CoinGecko" in summary.ohlcv_status
+    assert summary.ohlcv_candles_received == 24
+    # No edge candles on the CoinGecko path: the first candle starts
+    # at the first whole hour, and the last hour ends at the window
+    # end only when the window aligns — here the window ends 19:13,
+    # so the 19:00 candle still overlaps the end.
+    assert summary.ohlcv_first_candle_partial is False
+    assert summary.ohlcv_last_candle_overlaps_window_end is True
+
+
+# -- 22. Unknown DEX with a GeckoTerminal client is attempted ---------------
+
+def test_unknown_dex_with_geckoterminal_client_is_attempted():
+    gt = _StubGeckoTerminal(result=_gt_result(_gt_three_candles()))
+    client = _StubMarketClient(trades=[_trade()])
+    summary = summarize_pool_market(
+        client, pool_address=PUMPSWAP_POOL, token_mint=MINT,
+        from_iso=FROM_ISO, to_iso=TO_ISO, dex=None,
+        geckoterminal=gt)
+    assert len(gt.calls) == 1
+    assert "available" in summary.ohlcv_status
+    assert summary.ohlcv_source == "geckoterminal"
+
+
+# -- 23. to_dict round-trips the new GeckoTerminal fields -------------------
+
+def test_to_dict_round_trips_geckoterminal_fields():
+    gt = _StubGeckoTerminal(result=_gt_result(_gt_three_candles()))
+    client = _StubMarketClient(trades=[_trade()])
+    summary = summarize_pool_market(
+        client, pool_address=PUMPSWAP_POOL, token_mint=MINT,
+        from_iso=FROM_ISO, to_iso=TO_ISO, dex="pumpswap",
+        geckoterminal=gt)
+    payload = json.loads(json.dumps(summary.to_dict()))
+    assert payload["ohlcv_source"] == "geckoterminal"
+    assert payload["ohlcv_first_candle_partial"] is True
+    assert payload["ohlcv_last_candle_overlaps_window_end"] is True
+    assert payload["ohlcv_candles_received"] == 3
+    assert payload["ohlcv_candle_volume_usd"] == "60"
+    assert len(payload["ohlcv_candles"]) == 3
+    assert payload["ohlcv_candles"][0]["timestamp_unix"] == _unix(FROM_ISO) - 780
+    assert payload["ohlcv_error"] is None
+    assert "GeckoTerminal" in payload["ohlcv_status"]

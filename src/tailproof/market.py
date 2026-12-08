@@ -24,20 +24,27 @@ Sources, and their limits (all VERIFIED in docs/DATA_SOURCES.md):
   warning (ABR: $3.5B reserve vs $3.2k FDV) and is never used as
   liquidity. Historical liquidity must not be inferred from
   trading volume.
-- OHLCV: hourly pool OHLCV is implemented for Raydium pools only
-  (``CoinGeckoClient.ohlcv_hourly``), gated on the pool's DEX; any
-  other DEX — including PumpSwap — costs zero calls and is recorded
-  as not available for that DEX, citing the probe evidence. A
-  Raydium pool returning empty after retests is recorded as
-  unavailable, never as proof of no trading (the CoinGecko dex id
-  does not distinguish AMM V4 from CPMM/CLMM, and OHLCV was
-  verified on AMM V4 only). The candle volume sum is a cross-check
-  only and is never the window volume. NOTE: the hourly endpoint
-  shape is implemented from the recorded specification; the live
-  re-verification of that shape (plan Step 0/5) is DEFERRED pending
-  the CoinGecko usage reconciliation (founder stop order, 3 Dec
-  2026) — a response whose shape differs is recorded as an OHLCV
-  error, never misread as data.
+- OHLCV: hourly pool OHLCV. Raydium pools use
+  ``CoinGeckoClient.ohlcv_hourly``; PumpSwap pools — and any pool
+  where the CoinGecko OHLCV is unavailable — use the keyless
+  GeckoTerminal ``ohlcv_hourly`` (probe-verified live 8 Dec 2026
+  on JOB's PumpSwap pool: 25 candles for the first 24h). Candles
+  are OBSERVED third-party provider data, not independently
+  verified by our own measurement; the source is recorded per
+  summary. The creation-hour candle is kept and flagged as
+  partial (the pool was created mid-hour) — never prorated; a
+  window-end candle extending past the window is kept with the
+  overlap stated. The candle volume sum is a cross-check only
+  and is never the window volume. A pool returning empty after
+  retests is recorded as unavailable, never as proof of no
+  trading (the CoinGecko dex id does not distinguish AMM V4 from
+  CPMM/CLMM, and OHLCV was verified on AMM V4 only). NOTE: the
+  CoinGecko hourly endpoint shape is implemented from the
+  recorded specification; the live re-verification of that shape
+  (plan Step 0/5) is DEFERRED pending the CoinGecko usage
+  reconciliation (founder stop order, 3 Dec 2026) — a response
+  whose shape differs is recorded as an OHLCV error, never
+  misread as data.
 - Checkpoint resume (Phase C, C1): `summarize_pool_market` accepts
   `checkpoint_dir`; with it set, the summary persists checkpoint +
   aggregate files and the window completes across checks (see below).
@@ -79,6 +86,7 @@ from pathlib import Path
 from .providers.coingecko.checkpoint import load_checkpoint
 from .providers.coingecko.client import CoinGeckoClient
 from .providers.coingecko.errors import CoinGeckoError
+from .providers.geckoterminal.client import GeckoTerminalClient
 
 __all__ = ["MarketSummary", "RESERVE_WARNING", "summarize_pool_market"]
 
@@ -255,9 +263,10 @@ OHLCV_NOT_AVAILABLE = (
 
 OHLCV_NOT_AVAILABLE_DEX = (
     "OHLCV not available for this DEX ({dex}): hourly pool OHLCV "
-    "is verified to work for Raydium pools only and returns empty "
-    "for PumpSwap pools (probe evidence, baseline §1.7). No OHLCV "
-    "is synthesised or substituted."
+    "is verified for Raydium pools via CoinGecko and for PumpSwap "
+    "pools via GeckoTerminal, but no GeckoTerminal client was "
+    "available in this check, so the GeckoTerminal path was not "
+    "attempted. No OHLCV is synthesised or substituted."
 )
 
 OHLCV_NOT_AVAILABLE_EMPTY = (
@@ -298,17 +307,31 @@ class MarketSummary:
     current_quote_price_usd: str | None = None
     current_as_of: str | None = None  # "CURRENT" label: pool state now, not history
     ohlcv_status: str = OHLCV_NOT_AVAILABLE
-    # Hourly OHLCV series (Raydium only). ``ohlcv_candles`` is a list
-    # of serialised candles, or ``None`` when no OHLCV was attempted
-    # (non-Raydium DEX) or the lookup failed; an empty list means the
-    # pool was attempted and returned no candles. ``ohlcv_candle_
-    # volume_usd`` is the candle volume sum — a cross-check only,
-    # never the window volume.
+    # Hourly OHLCV series (Raydium via CoinGecko, PumpSwap — and
+    # any pool where CoinGecko OHLCV is unavailable — via
+    # GeckoTerminal). ``ohlcv_candles`` is a list of serialised
+    # candles, or ``None`` when no OHLCV was attempted (no client
+    # for the pool's path) or the lookup failed; an empty list
+    # means the pool was attempted and returned no candles.
+    # ``ohlcv_candle_volume_usd`` is the candle volume sum — a
+    # cross-check only, never the window volume. ``ohlcv_source``
+    # names the provider that supplied the candles
+    # (``"coingecko"`` / ``"geckoterminal"``) or the provider
+    # attempted when none were retrieved; ``None`` when no OHLCV
+    # was attempted at all. The edge flags are computed from the
+    # candle timestamps against the window: the first candle is
+    # partial when its hour starts before ``from_iso`` (the
+    # creation-hour candle — kept, never prorated); the last
+    # candle overlaps the window end when its hour ends after
+    # ``to_iso``. Both are ``None`` when no candles were retrieved.
     ohlcv_candles: list[dict] | None = None
     ohlcv_hours_expected: int | None = None
     ohlcv_candles_received: int | None = None
     ohlcv_candle_volume_usd: Decimal | None = None
     ohlcv_error: str | None = None
+    ohlcv_source: str | None = None
+    ohlcv_first_candle_partial: bool | None = None
+    ohlcv_last_candle_overlaps_window_end: bool | None = None
     reserve_warning: str = RESERVE_WARNING
     error: str | None = None
     skipped_missing_volume: int = 0
@@ -338,6 +361,11 @@ class MarketSummary:
                 if self.ohlcv_candle_volume_usd is not None else None
             ),
             "ohlcv_error": self.ohlcv_error,
+            "ohlcv_source": self.ohlcv_source,
+            "ohlcv_first_candle_partial": self.ohlcv_first_candle_partial,
+            "ohlcv_last_candle_overlaps_window_end": (
+                self.ohlcv_last_candle_overlaps_window_end
+            ),
             "reserve_warning": self.reserve_warning,
             "error": self.error,
             "skipped_missing_volume": self.skipped_missing_volume,
@@ -356,6 +384,7 @@ def summarize_pool_market(
     max_pages: int = 10,
     checkpoint_dir: str | Path | None = None,
     max_new_pages: int = 10,
+    geckoterminal: GeckoTerminalClient | None = None,
 ) -> MarketSummary:
     """Summarise one pool's market activity over [from_iso, to_iso).
 
@@ -365,11 +394,16 @@ def summarize_pool_market(
     ``None`` — missing data is never zero.
 
     ``dex`` is the CoinGecko dex id of the pool (``"raydium"``,
-    ``"pumpswap"``, ...). It gates the hourly OHLCV attempt: only
-    ``"raydium"`` is attempted; any other DEX — including
-    ``"pumpswap"`` — costs zero OHLCV calls and is recorded as not
-    available for that DEX. When ``dex`` is ``None`` (unknown), no
-    OHLCV call is made either.
+    ``"pumpswap"``, ...). It routes the hourly OHLCV attempt:
+    ``"raydium"`` tries CoinGecko first and falls back to
+    GeckoTerminal when the CoinGecko OHLCV is unavailable; any
+    other DEX — including ``"pumpswap"`` — goes straight to the
+    keyless GeckoTerminal OHLCV. ``geckoterminal`` may be ``None``:
+    then no GeckoTerminal attempt is made and a non-Raydium pool
+    is recorded as not available for its DEX, exactly as before.
+    When ``dex`` is ``None`` (unknown), the same rule applies: a
+    supplied GeckoTerminal client is attempted, else no OHLCV
+    call is made.
 
     With ``checkpoint_dir`` set, the fetch resumes across checks:
     each check fetches at most ``max_new_pages`` new pages (the
@@ -392,12 +426,14 @@ def summarize_pool_market(
             client, summary, pool_address=pool_address,
             token_mint=token_mint, from_iso=from_iso, to_iso=to_iso,
             network=network, dex=dex, max_pages=max_pages,
+            geckoterminal=geckoterminal,
         )
     return _summarize_with_resume(
         client, summary, pool_address=pool_address,
         token_mint=token_mint, from_iso=from_iso, to_iso=to_iso,
         network=network, dex=dex, checkpoint_dir=checkpoint_dir,
         max_new_pages=max_new_pages,
+        geckoterminal=geckoterminal,
     )
 
 
@@ -438,6 +474,7 @@ def _summarize_without_resume(
     network: str,
     dex: str | None,
     max_pages: int,
+    geckoterminal: GeckoTerminalClient | None = None,
 ) -> MarketSummary:
     """The original single-shot fetch (no checkpoint directory)."""
     try:
@@ -472,7 +509,8 @@ def _summarize_without_resume(
         client, summary, pool_address=pool_address, network=network)
     return _attach_ohlcv(
         client, summary, pool_address=pool_address, dex=dex,
-        from_iso=from_iso, to_iso=to_iso, network=network)
+        from_iso=from_iso, to_iso=to_iso, network=network,
+        geckoterminal=geckoterminal)
 
 
 def _summarize_with_resume(
@@ -487,6 +525,7 @@ def _summarize_with_resume(
     dex: str | None,
     checkpoint_dir: str | Path,
     max_new_pages: int,
+    geckoterminal: GeckoTerminalClient | None = None,
 ) -> MarketSummary:
     """Resume a windowed fetch across checks via checkpoint files."""
     ckpt_path, agg_path = _checkpoint_paths(
@@ -551,7 +590,8 @@ def _summarize_with_resume(
                 network=network)
             return _attach_ohlcv(
                 client, summary, pool_address=pool_address, dex=dex,
-                from_iso=from_iso, to_iso=to_iso, network=network)
+                from_iso=from_iso, to_iso=to_iso, network=network,
+                geckoterminal=geckoterminal)
 
     # -- fetch up to max_new_pages new pages --------------------------
     try:
@@ -592,53 +632,68 @@ def _summarize_with_resume(
         client, summary, pool_address=pool_address, network=network)
     return _attach_ohlcv(
         client, summary, pool_address=pool_address, dex=dex,
-        from_iso=from_iso, to_iso=to_iso, network=network)
+        from_iso=from_iso, to_iso=to_iso, network=network,
+        geckoterminal=geckoterminal)
 
 
-def _attach_ohlcv(
-    client: CoinGeckoClient,
+def _ohlcv_edge_notes(
+    candles, from_iso: str, to_iso: str
+) -> tuple[bool, int, int]:
+    """Edge-candle facts for an AVAILABLE OHLCV series.
+
+    Returns (first_candle_partial, last_candle_overlap_seconds,
+    in_window_candles). The first candle is partial when its hour
+    starts before ``from_iso`` (the creation-hour candle — kept,
+    never prorated); the last candle overlaps the window end when
+    its hour ends after ``to_iso``; in-window candles are those
+    whose hour starts at or after ``from_iso``. An empty series
+    returns (False, 0, 0). Candles must be ascending by time (both
+    OHLCV clients sort them).
+    """
+    if not candles:
+        return False, 0, 0
+    from_dt = _parse_iso_ts(from_iso)
+    to_dt = _parse_iso_ts(to_iso)
+    if from_dt is None or to_dt is None:
+        return False, 0, len(candles)
+    from_unix = int(from_dt.timestamp())
+    to_unix = int(to_dt.timestamp())
+    first_partial = candles[0].timestamp_unix < from_unix
+    last_overlap = max(
+        0, candles[-1].timestamp_unix + 3600 - to_unix)
+    in_window = sum(
+        1 for c in candles if c.timestamp_unix >= from_unix)
+    return first_partial, last_overlap, in_window
+
+
+def _record_ohlcv_result(
     summary: MarketSummary,
+    result,
+    source: str,
     *,
-    pool_address: str,
-    dex: str | None,
     from_iso: str,
     to_iso: str,
-    network: str,
 ) -> MarketSummary:
-    """Attempt the Raydium-only hourly OHLCV enrichment.
+    """Record one OHLCV fetch outcome (either provider) on a summary.
 
-    Gated on the pool's DEX: only ``"raydium"`` is attempted (the
-    hourly endpoint is verified for Raydium AMM V4 pools only; the
-    CoinGecko dex id does not distinguish AMM V4 from CPMM/CLMM,
-    so a Raydium pool returning empty after retests is recorded as
-    unavailable, never as proof of no trading). Any other DEX —
-    including ``"pumpswap"`` — costs ZERO calls and is recorded as
-    not available for that DEX, citing the probe evidence. An
-    unknown DEX (``None``) is likewise not attempted.
-
-    Failure isolation: any OHLCV failure is recorded in the
-    summary's OHLCV fields and NEVER fails the check — window
-    volume, Route C and the report complete exactly as before.
-    OHLCV is enrichment, not a gate. The candle volume sum is a
-    cross-check only and is never assigned to ``volume_usd``.
+    ``result`` is a CoinGecko ``OhlcvResult`` or a GeckoTerminal
+    ``GeckoTerminalOhlcvResult`` — both carry ``status``,
+    ``candles`` (with ``to_dict()``), ``hours_expected``,
+    ``candles_received``, ``candle_volume_usd`` and ``error``.
+    ``source`` is ``"coingecko"`` or ``"geckoterminal"`` and is
+    recorded even when no candles were retrieved, so the record
+    shows which provider was attempted; it stays ``None`` only
+    when no OHLCV was attempted at all.
     """
-    if dex != "raydium":
-        summary.ohlcv_status = OHLCV_NOT_AVAILABLE_DEX.format(
-            dex=dex or "unknown")
-        return summary
-    try:
-        result = client.ohlcv_hourly(
-            pool_address, from_iso, to_iso, network=network)
-    except Exception as exc:  # failure isolation: never fail the check
-        summary.ohlcv_error = f"OHLCV lookup failed: {exc}"
-        summary.ohlcv_status = OHLCV_ERROR
-        return summary
+    summary.ohlcv_source = source
     if result.status == "NOT_AVAILABLE_EMPTY":
         summary.ohlcv_status = OHLCV_NOT_AVAILABLE_EMPTY
         summary.ohlcv_candles = []
         summary.ohlcv_hours_expected = result.hours_expected
         summary.ohlcv_candles_received = 0
         summary.ohlcv_candle_volume_usd = None
+        summary.ohlcv_first_candle_partial = None
+        summary.ohlcv_last_candle_overlaps_window_end = None
         return summary
     if result.status == "ERROR":
         summary.ohlcv_error = result.error or "OHLCV lookup failed"
@@ -650,16 +705,149 @@ def _attach_ohlcv(
         )
         summary.ohlcv_status = OHLCV_ERROR
         return summary
-    summary.ohlcv_status = (
-        f"OHLCV available: {result.candles_received} hourly candles, "
-        f"{result.candles_received}/{result.hours_expected} hours "
-        "covered in the window."
+    first_partial, last_overlap_s, in_window = _ohlcv_edge_notes(
+        result.candles, from_iso, to_iso)
+    source_label = (
+        "GeckoTerminal" if source == "geckoterminal" else "CoinGecko"
     )
+    status = (
+        f"OHLCV available: {result.candles_received} hourly candles "
+        f"from {source_label} (OBSERVED — third-party provider data, "
+        "not independently verified by our own measurement), "
+        f"{in_window}/{result.hours_expected} whole hours covered "
+        "in the window."
+    )
+    if first_partial:
+        first_iso = datetime.fromtimestamp(
+            result.candles[0].timestamp_unix, tz=timezone.utc
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        status += (
+            f" The first candle ({first_iso}) is partial — the window "
+            f"starts {from_iso} within that hour; its volume is a "
+            "cross-check only, never prorated."
+        )
+    if last_overlap_s > 0:
+        last_iso = datetime.fromtimestamp(
+            result.candles[-1].timestamp_unix, tz=timezone.utc
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+        overlap_min = round(last_overlap_s / 60)
+        status += (
+            f" The last candle ({last_iso}) extends about "
+            f"{overlap_min} minute"
+            f"{'s' if overlap_min != 1 else ''} past the window end "
+            f"({to_iso}); its full volume is not the window volume."
+        )
+    summary.ohlcv_status = status
     summary.ohlcv_candles = [c.to_dict() for c in result.candles]
     summary.ohlcv_hours_expected = result.hours_expected
     summary.ohlcv_candles_received = result.candles_received
     summary.ohlcv_candle_volume_usd = result.candle_volume_usd
+    summary.ohlcv_first_candle_partial = first_partial
+    summary.ohlcv_last_candle_overlaps_window_end = last_overlap_s > 0
     return summary
+
+
+def _attach_geckoterminal_ohlcv(
+    geckoterminal: GeckoTerminalClient,
+    summary: MarketSummary,
+    *,
+    pool_address: str,
+    from_iso: str,
+    to_iso: str,
+) -> MarketSummary:
+    """Attempt the keyless GeckoTerminal hourly OHLCV enrichment.
+
+    Failure isolation, as on the CoinGecko path: any failure is
+    recorded in the summary's OHLCV fields and never fails the
+    check.
+    """
+    try:
+        result = geckoterminal.ohlcv_hourly(
+            pool_address, from_iso, to_iso)
+    except Exception as exc:  # failure isolation: never fail the check
+        logger.warning(
+            "geckoterminal OHLCV lookup failed for pool %s: %s",
+            pool_address, exc,
+        )
+        summary.ohlcv_source = "geckoterminal"
+        summary.ohlcv_error = (
+            f"GeckoTerminal OHLCV lookup failed: {exc}"
+        )
+        summary.ohlcv_status = OHLCV_ERROR
+        return summary
+    return _record_ohlcv_result(
+        summary, result, "geckoterminal",
+        from_iso=from_iso, to_iso=to_iso)
+
+
+def _attach_ohlcv(
+    client: CoinGeckoClient,
+    summary: MarketSummary,
+    *,
+    pool_address: str,
+    dex: str | None,
+    from_iso: str,
+    to_iso: str,
+    network: str,
+    geckoterminal: GeckoTerminalClient | None = None,
+) -> MarketSummary:
+    """Attempt the hourly OHLCV enrichment.
+
+    Routed on the pool's DEX. ``"raydium"`` tries CoinGecko first
+    (the hourly endpoint is verified for Raydium AMM V4 pools
+    only; the CoinGecko dex id does not distinguish AMM V4 from
+    CPMM/CLMM, so a Raydium pool returning empty after retests is
+    recorded as unavailable, never as proof of no trading) and
+    falls back to the keyless GeckoTerminal OHLCV when the
+    CoinGecko OHLCV is unavailable — empty after retests, or an
+    error — and a GeckoTerminal client is supplied. Any other DEX
+    — including ``"pumpswap"`` — goes straight to GeckoTerminal
+    (zero CoinGecko cost); with no GeckoTerminal client it costs
+    zero calls and is recorded as not available for that DEX. An
+    unknown DEX (``None``) follows the same rule: GeckoTerminal
+    when a client is supplied, else not attempted.
+
+    Failure isolation: any OHLCV failure is recorded in the
+    summary's OHLCV fields and NEVER fails the check — window
+    volume, Route C and the report complete exactly as before.
+    OHLCV is enrichment, not a gate. The candle volume sum is a
+    cross-check only and is never assigned to ``volume_usd``.
+    """
+    if dex == "raydium":
+        try:
+            result = client.ohlcv_hourly(
+                pool_address, from_iso, to_iso, network=network)
+        except Exception as exc:  # failure isolation: never fail the check
+            logger.warning(
+                "coingecko OHLCV lookup failed for pool %s: %s",
+                pool_address, exc,
+            )
+            if geckoterminal is None:
+                summary.ohlcv_source = "coingecko"
+                summary.ohlcv_error = f"OHLCV lookup failed: {exc}"
+                summary.ohlcv_status = OHLCV_ERROR
+                return summary
+            # CoinGecko failed: fall through to GeckoTerminal.
+        else:
+            if result.status == "AVAILABLE":
+                return _record_ohlcv_result(
+                    summary, result, "coingecko",
+                    from_iso=from_iso, to_iso=to_iso)
+            if geckoterminal is None:
+                # No fallback available: record the CoinGecko
+                # outcome exactly as before.
+                return _record_ohlcv_result(
+                    summary, result, "coingecko",
+                    from_iso=from_iso, to_iso=to_iso)
+            # CoinGecko OHLCV unavailable: fall through to
+            # GeckoTerminal.
+    if geckoterminal is None:
+        summary.ohlcv_status = OHLCV_NOT_AVAILABLE_DEX.format(
+            dex=dex or "unknown")
+        return summary
+    return _attach_geckoterminal_ohlcv(
+        geckoterminal, summary, pool_address=pool_address,
+        from_iso=from_iso, to_iso=to_iso)
 
 
 def _attach_current_state(
