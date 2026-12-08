@@ -430,7 +430,7 @@ export function EvidenceIndex({
             {refs[1]
               ? `${report.identity.pools.filter((p) => !p.measurable_candidate).length} identified-only pools (no figures)`
               : "Identified-only pools (no figures)"}
-            ; no holder census; no relationship records; no price
+            ; no full holder census; no relationship records; no price
             series.
           </li>
           <li>

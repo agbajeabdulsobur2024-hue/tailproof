@@ -2097,7 +2097,7 @@ export function ReportView({
             </li>
             <li>How wallets relate.</li>
             <li>
-              No price series, holder census, or wallet-relationship
+              No price series, full holder census, or wallet-relationship
               records were retrieved for this investigation.
             </li>
             <li>
