@@ -579,6 +579,39 @@ def test_evaluator_findings_explained_open_while_criteria_open():
                for g in evaluation.gaps)
 
 
+def test_evaluator_findings_explained_alone_never_completes():
+    # D1 (verifier FAIL, 8 Dec 2026): a degenerate objective
+    # whose only criterion is findings_explained — reachable
+    # via POST /api/tasks with success_criteria=["Explain
+    # findings"] — must never complete. Before this guard the
+    # deferred rule marked it "satisfied" vacuously (no other
+    # criteria to be unsatisfied), so the task completed with
+    # zero evidence checked. Now it stays open: with no
+    # observations the task fails, and even after a tool
+    # success it is at most partial, never complete.
+    objective = interpret_objective(
+        f"Investigate {MINT}", "obj-deg",
+        success_criteria=["Explain findings"])
+    assert [c["id"] for c in objective.success_criteria] == ["custom_0"]
+
+    state = _state(objective, investigation_id="inv-1",
+                   investigation_status="completed")
+    evaluation = evaluate(objective, state)
+    assert evaluation.criteria["custom_0"]["status"] == "open"
+    assert "no other checkable criteria" in \
+        evaluation.criteria["custom_0"]["note"]
+    assert any(g["criterion"] == "custom_0" for g in evaluation.gaps)
+    assert evaluation.decision == "failed"
+    assert evaluation.decision != "complete"
+
+    state.record_observation(_envelope(
+        "investigate_token", data={"investigation_id": "inv-1"}))
+    evaluation = evaluate(objective, state)
+    assert evaluation.criteria["custom_0"]["status"] == "open"
+    assert evaluation.decision == "partial"
+    assert evaluation.decision != "complete"
+
+
 def test_evaluator_succeeded_tool_is_never_re_run_for_an_open_criterion():
     # A6: an open criterion whose tool already succeeded does
     # not justify another call — the evaluator continues only

@@ -336,9 +336,12 @@ def evaluate(objective, state, *, budgets_exhausted: bool = False,
     deferred: list[dict] = []
     for criterion in objective.success_criteria:
         # findings_explained is derived, not tool-checked: it is
-        # satisfied only when every other criterion is satisfied
-        # (P0 evaluator fix, 8 Dec 2026 — it was previously
-        # "finishable" and exempt from the completion decision).
+        # satisfied only when at least one other criterion exists
+        # and every other criterion is satisfied (P0 evaluator
+        # fix, 8 Dec 2026 — it was previously "finishable" and
+        # exempt from the completion decision). A degenerate
+        # objective carrying only findings_explained can never
+        # complete on it alone (D1 fix, 8 Dec 2026).
         # Defer it until the other criteria are decided below.
         kind = criterion.get("id") \
             if criterion.get("id") in _CRITERION_TOOL \
@@ -375,6 +378,17 @@ def evaluate(objective, state, *, budgets_exhausted: bool = False,
                 "findings cannot be fully explained while these "
                 "criteria remain unsatisfied: "
                 + ", ".join(unsatisfied)
+            )
+        elif not criteria:
+            # Degenerate objective: findings_explained is the
+            # only criterion. It can never be the sole reason
+            # for completion (D1, 8 Dec 2026) — with no other
+            # checkable criterion there is nothing to explain,
+            # so it stays open instead of satisfying vacuously.
+            status = "open"
+            note = (
+                "findings cannot be explained: the objective "
+                "has no other checkable criteria"
             )
         else:
             status = "satisfied"
@@ -475,8 +489,9 @@ def evaluate(objective, state, *, budgets_exhausted: bool = False,
     # Every criterion now participates in the completion
     # decision — there is no "finishable" exemption any more
     # (P0 evaluator fix, 8 Dec 2026): findings_explained is
-    # satisfied exactly when the other criteria are, so it can
-    # never be the sole reason for completion.
+    # satisfied exactly when at least one other criterion exists
+    # and all of them are satisfied, so it can never be the sole
+    # reason for completion (D1 guard, 8 Dec 2026).
     checkable = dict(criteria)
     satisfied = [cid for cid, info in checkable.items()
                  if info["status"] == "satisfied"]
