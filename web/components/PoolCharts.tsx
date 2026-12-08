@@ -1137,7 +1137,7 @@ export function MeasuredPeriodChart({
               </span>
             </>
           ) : (
-            "Window fully retrieved — no page cap reached."
+            "Window fully retrieved."
           )}
         </p>
         <p className="mt-1 text-center text-xs text-fg-faint">

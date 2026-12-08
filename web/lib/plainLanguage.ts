@@ -185,7 +185,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   {
     term: "Creation signature",
     plain: "The on-chain record of the token being created — the proof of which wallet created it and when.",
-    source: "Finding 04/05 ('no creation signature was available for the pools')",
+    source: "Finding 04/05 ('the pools have no creation signature of their own')",
   },
   {
     term: "Original vs copycat",
