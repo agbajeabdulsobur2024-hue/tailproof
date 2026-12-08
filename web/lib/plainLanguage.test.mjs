@@ -589,6 +589,37 @@ describe("section so-what lines", () => {
     );
   });
 
+  it("price-history so-what is conditional on candles, and the OHLCV glossary line drops the availability claim (D1)", () => {
+    // No candles: the original wording stands.
+    assert.equal(
+      priceHistorySoWhat(false),
+      "So what: you cannot see whether the price went up or down. The trading total is not a price chart.",
+    );
+    // Candles present: the line must not claim the price movement is invisible.
+    assert.equal(
+      priceHistorySoWhat(true),
+      "So what: the hourly candles show whether the price went up or down over the first 24 hours. The trading total is not a price chart.",
+    );
+    assert.doesNotMatch(priceHistorySoWhat(true), /you cannot see/);
+    // Glossary plain line: no availability claim, so it cannot
+    // contradict the chart's available state.
+    assert.equal(
+      plainLine("OHLCV / price history"),
+      "The price over time (open, high, low, close, volume per hour).",
+    );
+    assert.doesNotMatch(
+      plainLine("OHLCV / price history"),
+      /Not available/,
+    );
+    // Glossary source names both providers.
+    const entry = GLOSSARY.find(
+      (g) => g.term === "OHLCV / price history",
+    );
+    assert.match(entry.source, /CoinGecko for Raydium pools/);
+    assert.match(entry.source, /GeckoTerminal for PumpSwap pools/);
+    assert.doesNotMatch(entry.source, /Raydium pools only/);
+  });
+
   it("no measurement, no market, and complete volume render their own templates", () => {
     const report = jobReport();
     report.liquidity_observations = [];

@@ -209,8 +209,8 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     term: "OHLCV / price history",
-    plain: "The price over time (open, high, low, close, volume per hour). Not available for this pool.",
-    source: "market.ohlcv_status (verified for Raydium pools only)",
+    plain: "The price over time (open, high, low, close, volume per hour).",
+    source: "market.ohlcv_status (CoinGecko for Raydium pools, GeckoTerminal for PumpSwap pools)",
   },
   {
     term: "Signal A",
@@ -681,9 +681,15 @@ export function soWhatForSection(
   }
 }
 
-/** The price-history "so what" line (plan §3.4, §A). */
-export function priceHistorySoWhat(): string {
-  return "So what: you cannot see whether the price went up or down. The trading total is not a price chart.";
+/** The price-history "so what" line (plan §3.4, §A). Conditional
+ *  on candle availability (D1 fix, 8 Dec 2026): when candles were
+ *  retrieved, the reader CAN see whether the price went up or down,
+ *  so the line says so; when none were, it keeps the original
+ *  wording. The second sentence is true in both states. */
+export function priceHistorySoWhat(hasCandles = false): string {
+  return hasCandles
+    ? "So what: the hourly candles show whether the price went up or down over the first 24 hours. The trading total is not a price chart."
+    : "So what: you cannot see whether the price went up or down. The trading total is not a price chart.";
 }
 
 /* ------------------------------------------------------------------ */

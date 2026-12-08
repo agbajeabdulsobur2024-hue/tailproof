@@ -207,7 +207,7 @@ export function PriceHistoryChart({
         OHLCV: {plainLine("OHLCV / price history")}
       </p>
       <p className="mt-1 text-xs leading-relaxed text-fg-muted">
-        {priceHistorySoWhat()}
+        {priceHistorySoWhat(hasCandles)}
       </p>
     </figure>
   );
