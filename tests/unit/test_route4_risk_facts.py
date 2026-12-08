@@ -2,18 +2,21 @@
 report — SYNTHETIC fixtures only. These prove the section is facts
 with evidence, never a verdict; they are NOT historical validation.
 
-Covered: all ten facts present, each with value + evidence +
+Covered: all twelve facts present, each with value + evidence +
 observation time + classification + a plain-language "means" line
 and a "does not establish" line, in Markdown and in JSON from the
 same list; authorities and supply VERIFIED from the existing mint
 read; largest accounts OBSERVED with the vault caveat; pool
 concentration OBSERVED from the boundary measurement + market
-summary; LP events classified as the observation is; liquidity
-lock, deployer share, holder count and originality stay UNKNOWN
-with their reasons; failure paths degrade to UNKNOWN, never a
-crash; no forbidden risk-tier / score / trade-recommendation
-language anywhere in the section; the verdict is unchanged; the
-§9 identity next step (restored from a dead branch) fires when
+summary; LP events classified as the observation is; the
+deployer / creator and creator-holding facts UNKNOWN when no
+creator lookup ran (their VERIFIED / OBSERVED states are covered
+in test_deployer_creator_fact.py); liquidity lock, deployer
+share, holder count and originality stay UNKNOWN with their
+reasons; failure paths degrade to UNKNOWN, never a crash; no
+forbidden risk-tier / score / trade-recommendation language
+anywhere in the section; the verdict is unchanged; the §9
+identity next step (restored from a dead branch) fires when
 identity is LOW.
 """
 
@@ -65,6 +68,8 @@ EXPECTED_FACT_IDS = (
     "lp_events",
     "liquidity_lock",
     "deployer_share",
+    "deployer_creator",
+    "creator_holding",
     "holder_count",
     "originality",
 )
@@ -207,7 +212,7 @@ def _check_no_forbidden_in_section(report, *, where):
 # -- section shape ----------------------------------------------------------
 
 def test_section_present_with_all_ten_facts():
-    """§10 exists with all ten facts, each carrying value +
+    """§10 exists with all twelve facts, each carrying value +
     evidence + observation time + classification + both
     plain-language lines, in Markdown and in JSON."""
     report = _full_report()

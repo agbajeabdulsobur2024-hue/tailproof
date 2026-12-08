@@ -131,9 +131,11 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
         // MEDIUM" must not be hard-coded when the badge says
         // otherwise. M-08: the source is the degraded-mode source
         // when the check ran degraded.
-        `The mint was presented as this token in ${degraded ? "independent Solana RPC observations" : "CoinGecko metadata"}.${identity.confidence === "MEDIUM" ? " Identity confidence is capped at MEDIUM: no creation signature was available, so originality cannot be verified from the available evidence." : identity.confidence ? ` Identity confidence is ${identity.confidence}.` : ""} A matching name/symbol is not identity proof — the mint address is the token's identity.`,
+        `The mint was presented as this token in ${degraded ? "independent Solana RPC observations" : "CoinGecko metadata"}.${identity.confidence === "MEDIUM" ? " Identity confidence is capped at MEDIUM: no creation signature was available for the pools, so originality cannot be verified from the available evidence." : identity.confidence ? ` Identity confidence is ${identity.confidence}.` : ""} A matching name/symbol is not identity proof — the mint address is the token's identity.`,
       doesNotEstablish:
-        "Does not establish that this mint is the original token or a copycat, and says nothing about a deployer, creator, or authority — all three are UNKNOWN.",
+        report.creator?.status === "complete"
+          ? "Does not establish that this mint is the original token or a copycat, and says nothing about the deployer's total share or authority — both are UNKNOWN. The token's creator is identified (see §10)."
+          : "Does not establish that this mint is the original token or a copycat, and says nothing about a deployer, creator, or authority — all three are UNKNOWN.",
     },
     {
       id: "E2",

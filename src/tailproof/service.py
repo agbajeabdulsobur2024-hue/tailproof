@@ -38,6 +38,10 @@ from pathlib import Path
 
 from .experiments.eligibility import save_boundary_trade
 from .experiments.evidence import EvidenceStore
+from .identity.creator import (
+    resolve_creator,
+    resolve_creator_holding,
+)
 from .identity.lineage import (
     Confidence,
     TokenRecord,
@@ -193,6 +197,82 @@ def _collect_largest_accounts(rpc, mint: str) -> dict | None:
     if result is None:
         return {"error": "Largest token accounts were not returned"}
     return dict(result)
+
+
+def _collect_creator(
+    rpc,
+    mint: str,
+    *,
+    checkpoint_dir: str | Path | None = None,
+    prior_creator_record: dict | None = None,
+    largest_accounts: dict | None = None,
+) -> dict | None:
+    """Deployer/creator identification + current holding.
+
+    Runs after identity resolution, alongside the on-chain mint
+    facts: a bounded, checkpoint-resumed walk to the mint's
+    earliest signature (Helius RPC only, zero CoinGecko cost),
+    identified three ways; the holding is matched against the
+    largest-accounts read first, else a single
+    ``getTokenAccountsByOwner`` read for the creator wallet.
+    Never raises: an RPC failure is returned as a creator record
+    with the status and reason stated (the report renders
+    UNKNOWN, never a crash), and a client without the lookup
+    returns None (no lookup ran). The holding is always read
+    fresh in this run — a reused prior record supplies identity
+    only; the balance is a snapshot, never carried forward.
+    """
+    try:
+        record = resolve_creator(
+            rpc, mint,
+            checkpoint_dir=checkpoint_dir,
+            prior_creator_record=prior_creator_record,
+        )
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "Creator lookup failed for mint %s: %s", mint, exc,
+        )
+        return {
+            "status": "failed",
+            "mint": mint,
+            "creator": None,
+            "creation_signature": None,
+            "creation_slot": None,
+            "creation_block_time": None,
+            "creation_block_time_unix": None,
+            "token_name": None,
+            "token_symbol": None,
+            "confirmations": [],
+            "first_purchase_amount_raw": None,
+            "first_purchase_token_account": None,
+            "pages_walked": 0,
+            "pages_walked_this_run": 0,
+            "signatures_walked": 0,
+            "walk_complete": False,
+            "observed_at_utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "retrieved_from": None,
+            "error": "creator lookup failed",
+            "holding": None,
+            "holding_error": None,
+        }
+    if record.get("status") == "not_attempted":
+        return None
+    if record.get("status") == "complete":
+        try:
+            holding, holding_error = resolve_creator_holding(
+                rpc, mint, record, largest_accounts=largest_accounts,
+            )
+        except Exception as exc:  # noqa: BLE001 - recorded, not raised
+            logger.warning(
+                "Creator-holding lookup failed for mint %s: %s",
+                mint, exc,
+            )
+            holding, holding_error = None, "creator-holding lookup failed"
+        record["holding"] = holding
+        record["holding_error"] = holding_error
+    return record
 
 
 def _collect_geckoterminal_pools(
@@ -537,6 +617,8 @@ def _run_degraded_investigation(
     pool: str | None,
     coingecko_block_reason: str | None,
     progress=None,
+    creator_checkpoint_dir: str | Path | None = None,
+    prior_creator_record: dict | None = None,
 ) -> CheckOutcome:
     """Full degraded-mode investigation (WS7 gap 46).
 
@@ -579,6 +661,14 @@ def _run_degraded_investigation(
     _say("CoinGecko unavailable — continuing on Solana evidence")
     solana_mint = _collect_solana_mint_evidence(rpc, mint)
     largest_accounts = _collect_largest_accounts(rpc, mint)
+    # Creator identification is Helius-RPC-only, so it runs in
+    # degraded mode too: the walk needs no CoinGecko data.
+    creator = _collect_creator(
+        rpc, mint,
+        checkpoint_dir=creator_checkpoint_dir,
+        prior_creator_record=prior_creator_record,
+        largest_accounts=largest_accounts,
+    )
     if not callable(getattr(rpc, "get_program_accounts", None)):
         # Legacy WS4 path (founder decision 4): the RPC cannot
         # discover pools, so only the on-chain mint facts are
@@ -592,6 +682,7 @@ def _run_degraded_investigation(
             solana_mint=solana_mint,
             largest_accounts=largest_accounts,
             identity_evidence_refs=identity_evidence_refs,
+            creator=creator,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -657,6 +748,7 @@ def _run_degraded_investigation(
         degraded_mode=True,
         coingecko_coverage=coverage,
         identity_evidence_refs=identity_evidence_refs,
+        creator=creator,
     )
     entries = store_report(store, mint, report)
     mint_verified = bool(
@@ -744,6 +836,8 @@ def check_mint(
     market_checkpoint_dir: str | Path | None = None,
     coingecko_block_reason: str | None = None,
     geckoterminal: GeckoTerminalClient | None = None,
+    creator_checkpoint_dir: str | Path | None = None,
+    prior_creator_record: dict | None = None,
 ) -> CheckOutcome:
     """Run one full mint check through the shared engine.
 
@@ -789,6 +883,18 @@ def check_mint(
     recorded OBSERVED with their source, and the candle volume
     sum stays a cross-check only — the window volume still comes
     from trade rows.
+
+    ``creator_checkpoint_dir`` enables checkpoint resume for the
+    creator walk (``tailproof.identity.creator``): the walk to
+    the mint's earliest signature runs at most
+    ``CREATOR_WALK_PAGE_BUDGET`` pages per check and completes
+    across checks instead of re-paging from the newest signature
+    every time. Unset (the default) it falls back to
+    ``market_checkpoint_dir`` — the same ``checkpoints/``
+    sibling of the evidence store. ``prior_creator_record`` is
+    a completed creator record from a stored investigation
+    (the durable path — Postgres); when valid it is reused with
+    zero RPC calls, and only the holding is re-read fresh.
     """
     mint = validate_mint_address(mint)
 
@@ -833,6 +939,10 @@ def check_mint(
             mint, rpc=rpc, store=store, resolution=resolution,
             pool=pool, coingecko_block_reason=coingecko_block_reason,
             progress=progress,
+            creator_checkpoint_dir=(
+                creator_checkpoint_dir or market_checkpoint_dir
+            ),
+            prior_creator_record=prior_creator_record,
         )
     resolution = resolve_token(mint, coingecko)
     _say(
@@ -854,6 +964,10 @@ def check_mint(
             mint, rpc=rpc, store=store, resolution=resolution,
             pool=pool, coingecko_block_reason=None,
             progress=progress,
+            creator_checkpoint_dir=(
+                creator_checkpoint_dir or market_checkpoint_dir
+            ),
+            prior_creator_record=prior_creator_record,
         )
 
     # B7 (master closure): the normal CoinGecko path never
@@ -884,6 +998,30 @@ def check_mint(
     # The measured pool's vaults are labelled at report time
     # (Route C identifies them later in this run).
     largest_accounts = _collect_largest_accounts(rpc, mint)
+    # Creator identification (deployer/creator fact): the bounded,
+    # checkpoint-resumed walk to the mint's earliest signature,
+    # Helius RPC only, zero CoinGecko cost. Collected here — after
+    # the largest-accounts read, so the holding can be matched
+    # against it — and carried into every normal-path report
+    # below. The checkpoint dir defaults to the market
+    # checkpoint dir (the same `checkpoints/` sibling); a valid
+    # prior record from a stored investigation is reused with
+    # zero walk calls, and only the holding is re-read fresh.
+    creator = _collect_creator(
+        rpc, mint,
+        checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
+        prior_creator_record=prior_creator_record,
+        largest_accounts=largest_accounts,
+    )
+    if creator is not None:
+        _say(
+            "creator lookup: "
+            f"{creator.get('status')}"
+            + (
+                f" ({creator.get('creator', '')[:8]})"
+                if creator.get("creator") else ""
+            )
+        )
     # Route 3: the GeckoTerminal pool-list cross-check, 1-2 calls
     # to a separate free endpoint, zero CoinGecko cost. Collected
     # here — after identity resolution, so the CoinGecko pool
@@ -954,6 +1092,7 @@ def check_mint(
             solana_mint=solana_mint,
             largest_accounts=largest_accounts,
             geckoterminal_pools=geckoterminal_pools,
+            creator=creator,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -977,6 +1116,7 @@ def check_mint(
             solana_mint=solana_mint,
             largest_accounts=largest_accounts,
             geckoterminal_pools=geckoterminal_pools,
+            creator=creator,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -1186,6 +1326,7 @@ def check_mint(
         solana_mint=solana_mint,
         largest_accounts=largest_accounts,
         geckoterminal_pools=geckoterminal_pools,
+        creator=creator,
     )
     entries = store_report(store, mint, report)
     return CheckOutcome(

@@ -190,6 +190,7 @@ from backend.comparison import (
 from backend.config import BackendConfig, load_backend_config
 from backend.deployment import build_deployment_info
 from backend.response_contract import envelope
+from tailproof.identity.creator import validate_completed_creator_record
 from backend.engine import (
     coingecko_usage_status,
     get_coingecko_usage_live,
@@ -456,6 +457,45 @@ def _reconcile_running_investigations(store) -> int:
     return reconciled
 
 
+def _latest_completed_creator_record(store, mint: str) -> dict | None:
+    """Latest completed creator record for ``mint``, or None.
+
+    The durable path for the creator walk: a completed walk is
+    stored in the investigation report data (``report["creator"]``)
+    and therefore persists in Postgres with the investigation
+    record. The next investigation for the same mint reuses it
+    with zero walk calls instead of re-paging the mint's history.
+    The in-flight ``checkpoints/`` file is ephemeral container
+    storage (wiped on every deploy); this lookup is what survives
+    a deploy. Best-effort: a store failure or an invalid record
+    is the same as no record (the walk runs instead). Never
+    raises. ``list_investigations`` is newest-first, so the first
+    match for the mint is the latest.
+    """
+    if not mint:
+        return None
+    try:
+        records = store.list_investigations(limit=1000)
+    except Exception as exc:  # noqa: BLE001 - lookup is best-effort
+        logger.warning(json.dumps({
+            "event": "creator_prior_record_list_failed",
+            "error": str(exc) or exc.__class__.__name__,
+        }))
+        return None
+    for record in records or []:
+        if not isinstance(record, dict):
+            continue
+        if record.get("mint") != mint:
+            continue
+        report = record.get("report")
+        if not isinstance(report, dict):
+            continue
+        creator = report.get("creator")
+        if validate_completed_creator_record(creator, mint):
+            return dict(creator)
+    return None
+
+
 def _record_direct_memory(store, record: dict) -> dict:
     """WS6 (item 3): record a direct POST /api/investigate run in
     WS3 memory.
@@ -684,7 +724,10 @@ def create_app(
     # inside recover_tasks and startup continues.
     recover_tasks(store)
     runner = engine_runner or (lambda mint, pool: run_investigation(
-        mint, pool, config))
+        mint, pool, config,
+        prior_creator_record=_latest_completed_creator_record(
+            store, mint),
+    ))
     # Degraded mode (WS7 gap 46): the production default runs a
     # budget-refused investigation on Solana evidence. An injected
     # engine_runner is a test harness — it opts into degraded
@@ -695,6 +738,8 @@ def create_app(
                 mint, pool, config,
                 coingecko_blocked=True,
                 coingecko_block_reason=reason,
+                prior_creator_record=_latest_completed_creator_record(
+                    store, mint),
             )
         )
     app = FastAPI(title="Tailproof API", version=__version__)

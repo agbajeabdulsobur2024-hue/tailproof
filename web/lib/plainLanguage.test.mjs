@@ -805,7 +805,7 @@ describe("Route 4 — risk-relevant facts", () => {
     );
     assert.equal(
       plainLine("Deployer share"),
-      "The part of the supply held by the wallet that created the token. This check does not identify the deployer, so it stays unknown.",
+      "The part of the supply held by the wallet that created the token. One wallet's holding is not the total share.",
     );
   });
 

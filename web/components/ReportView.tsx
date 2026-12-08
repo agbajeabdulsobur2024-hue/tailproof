@@ -1746,7 +1746,7 @@ export function ReportView({
       // practice, but the engine can return HIGH — so the finding
       // body must match the badge on the same page, never
       // hard-code "at most MEDIUM".
-      body: `The mint address is the token's identity, with ${pools.filter((p) => p.is_base_side).length} base-side pool(s) returned by CoinGecko. Name/symbol matching is not identity proof${identity.confidence === "MEDIUM" ? "; no creation signature was available, so confidence is at most MEDIUM" : identity.confidence ? `; confidence is ${identity.confidence}` : ""}.`,
+      body: `The mint address is the token's identity, with ${pools.filter((p) => p.is_base_side).length} base-side pool(s) returned by CoinGecko. Name/symbol matching is not identity proof${identity.confidence === "MEDIUM" ? "; no creation signature was available for the pools, so confidence is at most MEDIUM" : identity.confidence ? `; confidence is ${identity.confidence}` : ""}.`,
       soWhat: soWhatForFinding("identity", report),
       evidence: (
         <>
@@ -1765,14 +1765,31 @@ export function ReportView({
   }
   /* Originality (merged from ModeFindingsList, FE-2026-12-04-01):
      UNKNOWN, never collapsed into the identity finding above.
-     Deployer and creator are not established; LaunchLab lineage
-     is UNKNOWN; no originality claim is made. (Mint/freeze
-     authority state is established by the on-chain mint finding
-     and the §10 risk facts, not by this finding.) */
+     When the creator is identified (report.creator complete),
+     the body names the wallet with the creation-signature
+     evidence; otherwise it states that deployer and creator
+     are not established. LaunchLab lineage is UNKNOWN; no
+     originality claim is made. (Mint/freeze authority state is
+     established by the on-chain mint finding and the §10 risk
+     facts, not by this finding.) */
+  const creatorComplete =
+    report.creator?.status === "complete" ? report.creator : null;
+  const creatorWallet = creatorComplete
+    ? mode === "understand"
+      ? shortAddress(creatorComplete.creator ?? "", 8, 8)
+      : (creatorComplete.creator ?? "")
+    : null;
+  const creatorSignature = creatorComplete
+    ? mode === "understand"
+      ? shortAddress(creatorComplete.creation_signature ?? "", 8, 8)
+      : (creatorComplete.creation_signature ?? "")
+    : null;
   findings.push({
     level: "UNKNOWN",
     title: "Whether this mint is the original token or a copycat",
-    body: "Whether this mint is the original token or a copycat is UNKNOWN. Deployer and creator are not established by this investigation — both are UNKNOWN — and LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because no creation signature was available, so originality cannot be verified from the available evidence.",
+    body: creatorComplete
+      ? `Whether this mint is the original token or a copycat is UNKNOWN. The token's creator is identified: ${creatorWallet} (creation transaction ${creatorSignature}, slot ${creatorComplete.creation_slot ?? "UNKNOWN"}, block time ${creatorComplete.creation_block_time ?? "UNKNOWN"}); see §10. LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because no creation signature was available for the pools, so originality cannot be verified from the available evidence.`
+      : "Whether this mint is the original token or a copycat is UNKNOWN. Deployer and creator are not established by this investigation — both are UNKNOWN — and LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because no creation signature was available for the pools, so originality cannot be verified from the available evidence.",
     soWhat: soWhatForFinding("originality", report),
     evidence: (
       <>

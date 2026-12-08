@@ -258,6 +258,45 @@ export interface RiskFact {
   does_not_establish: string;
 }
 
+/** The deployer/creator record (report.py: `creator` — from
+ *  tailproof.identity.creator). Only "complete" names a creator;
+ *  every other status renders as UNKNOWN with its reason.
+ *  `holding` is the creator's current holding for this run (a
+ *  fresh snapshot, never carried forward). Absent on records
+ *  completed before the creator fact. */
+export interface CreatorRecord {
+  status:
+    | "complete"
+    | "incomplete"
+    | "failed"
+    | "unsupported"
+    | "unconfirmed"
+    | "not_attempted";
+  mint: string;
+  creator?: string | null;
+  creation_signature?: string | null;
+  creation_slot?: number | null;
+  creation_block_time?: string | null;
+  creation_block_time_unix?: number | null;
+  token_name?: string | null;
+  token_symbol?: string | null;
+  confirmations?: string[];
+  first_purchase_amount_raw?: number | null;
+  first_purchase_token_account?: string | null;
+  pages_walked?: number | null;
+  signatures_walked?: number | null;
+  walk_complete?: boolean | null;
+  observed_at_utc?: string | null;
+  error?: string | null;
+  holding?: {
+    source: "largest_accounts" | "token_accounts_by_owner";
+    balance_raw: number;
+    token_account?: string | null;
+    observed_at_utc?: string | null;
+  } | null;
+  holding_error?: string | null;
+}
+
 /** The engine's JSON report (src/tailproof/report.py::build_report). */
 export interface CheckReport {
   mint: string;
@@ -287,6 +326,9 @@ export interface CheckReport {
   /** Route 4 risk-relevant facts (report.py: `risk_facts`,
    *  §10). Absent on records completed before Route 4. */
   risk_facts?: RiskFact[] | null;
+  /** Deployer/creator record (report.py: `creator`, §10).
+   *  Absent on records completed before the creator fact. */
+  creator?: CreatorRecord | null;
   solana_pools?: unknown;
   sections: string[];
   identity: IdentitySection;

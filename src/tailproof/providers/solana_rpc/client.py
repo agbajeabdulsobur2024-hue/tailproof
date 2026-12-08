@@ -24,6 +24,13 @@ read from the vault token accounts. Pool discovery from the
 public RPC is the independent source when CoinGecko is
 unavailable; it covers only those two programs, never claims
 completeness, and never substitutes for CoinGecko market data.
+
+The creator walk (``tailproof.identity.creator``) adds
+``get_signatures_for_address`` (page a mint's history
+newest-first to its earliest signature) and
+``get_token_accounts_by_owner`` (the creator-holding fallback
+when the creator's token account is not in the top 20). Both
+are bounded per run and cost 1 Helius credit per call.
 """
 
 from __future__ import annotations
@@ -298,6 +305,102 @@ class SolanaRpcClient:
         logger.info("getTransaction ok signature=%s slot=%s",
                     signature[:12], result.get("slot"))
         return result
+
+    def get_signatures_for_address(
+        self, address: str, *, limit: int = 1000,
+        before: str | None = None, until: str | None = None,
+    ) -> list:
+        """``getSignaturesForAddress`` for one address, newest-first.
+
+        Returns the raw ``result`` list (``{"signature", "slot",
+        "blockTime", "err", ...}`` items, newest first) or ``[]``
+        when the address has no signatures in the requested range.
+        ``limit`` is capped at 1000 by the RPC (the maximum page);
+        ``before`` pages backwards from a signature (exclusive),
+        ``until`` stops at a signature (exclusive). Transport/RPC
+        errors propagate — the caller records the failure, never a
+        silent empty list. Used by the creator walk
+        (``tailproof.identity.creator``): one call costs 1 credit
+        on the Helius free tier (1,000,000/month), so callers page
+        under a per-run budget and resume from a checkpoint.
+        """
+        params: dict = {"limit": limit}
+        if before is not None:
+            params["before"] = before
+        if until is not None:
+            params["until"] = until
+        result = self.call("getSignaturesForAddress", [address, params])
+        if result is None:
+            return []
+        if not isinstance(result, list):
+            raise SolanaRpcError(
+                "getSignaturesForAddress returned a non-list result"
+            )
+        return result
+
+    def get_token_accounts_by_owner(
+        self, owner: str, mint: str
+    ) -> dict | None:
+        """``getTokenAccountsByOwner`` for one wallet + mint.
+
+        Returns ``{"slot": int | None, "accounts": [...]}`` where
+        each account is ``{"address", "amount", "decimals",
+        "ui_amount"}`` with ``amount`` in raw token units — the
+        wallet's token accounts for this mint only (the RPC
+        filters by mint). ``accounts`` is empty when the wallet
+        holds no accounts for the mint — an empty list is a real
+        answer (zero accounts), never an error. Returns None when
+        the RPC returns a null result. Transport failures retry
+        through :meth:`call`; RPC errors propagate, and the caller
+        records the failure. Used as the creator-holding fallback
+        when the creator's token account is not in the top 20:
+        one call, 1 Helius credit.
+        """
+        result = self.call("getTokenAccountsByOwner", [
+            owner,
+            {"mint": mint},
+            {"encoding": "jsonParsed"},
+        ])
+        if result is None:
+            return None
+        if not isinstance(result, dict):
+            raise SolanaRpcError(
+                "getTokenAccountsByOwner returned a non-object result"
+            )
+        value = result.get("value")
+        if value is None:
+            return None
+        if not isinstance(value, list):
+            raise SolanaRpcError(
+                "getTokenAccountsByOwner returned a non-list value"
+            )
+        accounts: list[dict] = []
+        for entry in value:
+            if not isinstance(entry, dict):
+                continue
+            address = entry.get("pubkey")
+            info = ((entry.get("account") or {}).get("data") or {}).get(
+                "parsed", {}
+            ).get("info", {})
+            token_amount = info.get("tokenAmount") or {}
+            if not isinstance(address, str) or not address:
+                continue
+            try:
+                amount = int(token_amount["amount"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            accounts.append({
+                "address": address,
+                "amount": amount,
+                "decimals": token_amount.get("decimals"),
+                "ui_amount": token_amount.get("uiAmountString"),
+            })
+        context = result.get("context")
+        slot = (
+            context.get("slot")
+            if isinstance(context, dict) else None
+        )
+        return {"slot": slot, "accounts": accounts}
 
     def get_program_accounts(
         self, program_id: str, filters: list | None = None

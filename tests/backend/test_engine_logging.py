@@ -23,10 +23,14 @@ def _stub_engine(monkeypatch, progress_lines):
     def _fake_check_mint(
         mint, *, coingecko, rpc, store, pool, progress,
         market_checkpoint_dir=None, geckoterminal=None,
+        creator_checkpoint_dir=None, prior_creator_record=None,
     ):
         assert callable(progress), "progress callback must be passed"
         assert market_checkpoint_dir is not None, (
             "C1 checkpoint dir must be passed through"
+        )
+        assert creator_checkpoint_dir is not None, (
+            "creator checkpoint dir must be passed through"
         )
         # Route 3: the engine passes a real GeckoTerminal client on
         # the non-blocked path (zero CoinGecko cost cross-check).
