@@ -153,7 +153,14 @@ def _fresh_prior_record():
         "supply": SUPPLY,
         "supply_match": True,
         "supply_known": True,
-        "top_owners": [],
+        "top_owners": [
+            {"owner": OWNER_A, "amount_raw": 500_000,
+             "account_addresses": ["acct-a1", "acct-a2"]},
+            {"owner": OWNER_B, "amount_raw": 300_000,
+             "account_addresses": ["acct-b1"]},
+            {"owner": OWNER_C, "amount_raw": 200_000,
+             "account_addresses": ["acct-c1"]},
+        ],
         "pages_walked": 2,
         "pages_walked_this_run": 0,
         "walk_complete": True,
@@ -263,6 +270,14 @@ def test_normal_path_reuses_a_fresh_prior_record(tmp_path):
     census = outcome.report.data["holder_census"]
     assert census["holder_count"] == 3
     assert census["retrieved_from"] == "prior_investigation_record"
+    # DEFECT-1: the reused record's distribution survives into
+    # the fresh report — never 0.00% shares.
+    assert [d["owner"] for d in census["distribution"]] == [
+        OWNER_A, OWNER_B, OWNER_C,
+    ]
+    assert census["top_10_share_pct"] is not None
+    assert census["top_10_share_pct"] > 99.0
+    assert census["supply_raw"] == SUPPLY
 
 
 def test_normal_path_refetches_a_stale_prior_record(tmp_path):

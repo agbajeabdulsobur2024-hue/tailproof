@@ -20,6 +20,7 @@ from tailproof.identity.resolve import DiscoveredPool, TokenResolution
 from tailproof.report import (
     FORBIDDEN_VERDICTS,
     HOLDER_CENSUS_CAVEAT,
+    _normalize_holder_census,
     build_report,
 )
 
@@ -244,6 +245,126 @@ def test_normalized_census_carries_distribution_and_shares():
     assert dist[0]["vault_label"] == f"pool vault of pool `{JOB_POOL}`"
     assert dist[1]["is_pool_vault"] is False
     assert dist[1]["vault_label"] is None
+
+
+def _normalized_census_record():
+    """A census record in the NORMALIZED form Postgres stores:
+    the top-owner list is ``distribution`` and the supply is
+    ``supply_raw`` — no ``top_owners`` / ``supply`` key. This
+    is what the backend hands back as the prior record on the
+    next investigation (DEFECT-1, 8 Dec 2026)."""
+    return {
+        "status": "complete",
+        "mint": JOB_MINT,
+        "holder_count": 3,
+        "account_count": 5,
+        "zero_balance_account_count": 1,
+        "distinct_owners_all": 4,
+        "non_zero_supply_sum_raw": SUPPLY,
+        "supply_raw": SUPPLY,
+        "supply_match": True,
+        "supply_known": True,
+        "distribution": [
+            {"owner": OWNER_A, "amount_raw": 500_000,
+             "share_of_supply_pct": 50.0,
+             "account_addresses": [TOK_VAULT, "acct-a2"],
+             "is_pool_vault": True,
+             "vault_label": f"pool vault of pool `{JOB_POOL}`"},
+            {"owner": OWNER_B, "amount_raw": 300_000,
+             "share_of_supply_pct": 30.0,
+             "account_addresses": ["acct-b1"],
+             "is_pool_vault": False, "vault_label": None},
+            {"owner": OWNER_C, "amount_raw": 200_000,
+             "share_of_supply_pct": 20.0,
+             "account_addresses": ["acct-c1"],
+             "is_pool_vault": False, "vault_label": None},
+        ],
+        "total_share_of_supply_pct": 100.0,
+        "top_10_share_pct": 100.0,
+        "top_25_share_pct": 100.0,
+        "top_50_share_pct": 100.0,
+        "top_100_share_pct": 100.0,
+        "long_tail_share_pct": 0.0,
+        "pages_walked": 2,
+        "walk_attempts": 1,
+        "retrieved_from": "prior_investigation_record",
+        "observed_at_utc": "2026-12-08T08:00:00Z",
+        "error": None,
+    }
+
+
+def test_normalized_prior_record_reuse_keeps_distribution():
+    """DEFECT-1 (required test 1): a prior record in the
+    stored normalized form re-normalizes with its full
+    distribution, top shares, long tail and supply_raw
+    intact — the exact values the production reuse lost."""
+    # Direct double round-trip: raw -> normalize (stored) ->
+    # normalize again (fresh report). Idempotent.
+    stored = _normalize_holder_census(
+        _census_record(), supply=SUPPLY, known_vaults={},
+        observed_at="2026-12-08T08:00:00Z",
+    )
+    assert "top_owners" not in stored and "supply" not in stored
+    again = _normalize_holder_census(
+        stored, supply=SUPPLY, known_vaults={},
+        observed_at="2026-12-08T09:00:00Z",
+    )
+    assert [(d["owner"], d["amount_raw"]) for d in again["distribution"]] == [
+        (OWNER_A, 500_000), (OWNER_B, 300_000), (OWNER_C, 200_000),
+    ]
+    assert again["top_10_share_pct"] == 100.0
+    assert again["top_25_share_pct"] == 100.0
+    assert again["top_50_share_pct"] == 100.0
+    assert again["top_100_share_pct"] == 100.0
+    assert again["long_tail_share_pct"] == 0.0
+    assert again["supply_raw"] == SUPPLY
+    # The same stored form through the full report build.
+    report = _report(holder_census=_normalized_census_record(),
+                     solana_pool_facts=_pool_facts())
+    census = report.data["holder_census"]
+    assert census["status"] == "complete"
+    assert census["holder_count"] == 3
+    assert [(d["owner"], d["amount_raw"]) for d in census["distribution"]] == [
+        (OWNER_A, 500_000), (OWNER_B, 300_000), (OWNER_C, 200_000),
+    ]
+    assert census["top_10_share_pct"] == 100.0
+    assert census["top_100_share_pct"] == 100.0
+    assert census["long_tail_share_pct"] == 0.0
+    assert census["supply_raw"] == SUPPLY
+    assert "top 10 holders hold 100.00% of supply" in report.markdown
+    assert "top 10 holders hold 0.00% of supply" not in report.markdown
+
+
+def test_distribution_less_complete_census_marks_shares_unknown():
+    """DEFECT-1 (required test 2, backstop): a complete census
+    naming holders but carrying no owner list must NOT render
+    0.00% shares — the shares stay None (UNKNOWN) and the
+    report says the distribution is not available, not that
+    supply is unknown (supply is known here)."""
+    record = _census_record()
+    record["top_owners"] = []
+    report = _report(holder_census=record,
+                     solana_pool_facts=_pool_facts())
+    census = report.data["holder_census"]
+    assert census["status"] == "complete"
+    assert census["holder_count"] == 3
+    assert census["distribution"] == []
+    assert census["top_10_share_pct"] is None
+    assert census["top_25_share_pct"] is None
+    assert census["top_50_share_pct"] is None
+    assert census["top_100_share_pct"] is None
+    assert census["long_tail_share_pct"] is None
+    assert census["top_10_share_pct"] != 0.0
+    assert census["long_tail_share_pct"] != 100.0
+    assert "top 10 holders hold 0.00% of supply" not in report.markdown
+    assert (
+        "Distribution of supply (holder census): the holder "
+        "distribution is not available for this census, so shares "
+        "of supply are not shown."
+    ) in report.markdown
+    largest = _fact(report, "largest_accounts")
+    assert "the holder distribution is not available" in largest["value"]
+    assert "supply is unknown" not in largest["value"]
 
 
 def test_census_absent_leaves_holder_census_null():

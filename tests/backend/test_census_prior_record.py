@@ -43,7 +43,16 @@ def _census_record(*, status="complete", holder_count=2819,
         "supply_match": True,
         "supply_known": True,
         "non_zero_supply_sum_raw": 974087433448798,
-        "distribution": [],
+        "supply_raw": 974087433448798,
+        "distribution": [
+            {"owner": "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8",
+             "amount_raw": 28082071541616,
+             "share_of_supply_pct": 2.8829,
+             "account_addresses": [
+                 "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8"],
+             "is_pool_vault": True,
+             "vault_label": "pool vault of pool `HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8`"},
+        ],
         "pages_walked": 11,
         "retrieved_from": "live_walk",
         "error": None,
@@ -83,6 +92,25 @@ def test_incomplete_and_missing_records_skipped():
     found = _latest_completed_census_record(store, JOB_MINT)
     assert found is not None
     assert found["holder_count"] == 2810
+
+
+def test_distribution_less_newest_record_is_skipped():
+    """DEFECT-1: the newest stored record may be a
+    distribution-less copy (the pre-fix reuse stored one);
+    the lookup skips it and returns the older
+    distribution-carrying record instead of handing the
+    engine a copy that would render 0.00% shares."""
+    store = MemoryStore()
+    _save(store, JOB_MINT, census=_census_record(holder_count=2810),
+          created_at="2026-12-08T03:00:00Z")
+    bad = _census_record(holder_count=2824)
+    bad["distribution"] = []
+    _save(store, JOB_MINT, census=bad,
+          created_at="2026-12-08T05:00:00Z")
+    found = _latest_completed_census_record(store, JOB_MINT)
+    assert found is not None
+    assert found["holder_count"] == 2810
+    assert len(found["distribution"]) == 1
 
 
 def test_other_mint_never_returned_and_empty_is_none():
