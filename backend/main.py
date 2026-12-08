@@ -1400,7 +1400,7 @@ def create_app(
                 == TURN_SUBJECT_KIND
             ):
                 return JSONResponse(
-                    turn_view(existing), status_code=202,
+                    turn_view(existing, store=store), status_code=202,
                 )
         active_id = session.get("current_turn_id")
         if active_id:
@@ -1438,14 +1438,17 @@ def create_app(
                 worker_prefix="assistant",
             ),
         )
-        return JSONResponse(turn_view(task), status_code=202)
+        return JSONResponse(turn_view(task, store=store), status_code=202)
 
     @app.get("/api/assistant/turns/{turn_id}")
     def get_assistant_turn(turn_id: str):
         """Poll one async turn. Pure read of the persisted
         task: polling never re-executes tools. A turn whose
         worker died mid-turn is reconciled here to ``failed``
-        (honest interruption, no re-execution)."""
+        (honest interruption, no re-execution). The view also
+        carries the linked investigation task's live progress
+        (PR 2: the mint journey's turn -> task -> investigation
+        link), read from the persisted task record."""
         try:
             task = store.get_task(turn_id)
         except Exception as exc:  # noqa: BLE001 - store failure → 503
@@ -1458,7 +1461,7 @@ def create_app(
                 status_code=404, detail=f"unknown turn: {turn_id}",
             )
         task = reconcile_turn(store, task_service, task)
-        return turn_view(task)
+        return turn_view(task, store=store)
 
     @app.get("/api/assistant/turns")
     def list_assistant_turns(session_id: str | None = None,
@@ -1478,7 +1481,9 @@ def create_app(
         except Exception as exc:  # noqa: BLE001 - store failure → 503
             raise _store_503(exc)
         turns = [
-            turn_view(reconcile_turn(store, task_service, task))
+            turn_view(
+                reconcile_turn(store, task_service, task), store=store,
+            )
             for task in tasks
             if (task.get("subject") or {}).get("kind")
             == TURN_SUBJECT_KIND

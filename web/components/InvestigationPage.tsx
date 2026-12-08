@@ -6,6 +6,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowLeft, Loader2, MessageSquareText, X } from "lucide-react";
 import Link from "next/link";
 import { AssistantPanel } from "@/components/AssistantPanel";
+import { AgentTaskProgress } from "@/components/AgentTaskProgress";
 import { DetailPanel, type WorkspaceSelection } from "@/components/DetailPanel";
 import { InvestigationWorkspace } from "@/components/InvestigationWorkspace";
 import {
@@ -27,9 +28,23 @@ import {
 } from "@/components/ui/telemetry";
 import type { EvidenceRefId } from "@/components/EvidenceIndex";
 import type { WorkspaceMode } from "@/components/ReportView";
-import { fetchInvestigation, isStoreUnavailableError, startInvestigation } from "@/lib/api";
-import { setCurrentInvestigationId } from "@/lib/persistence";
-import type { EvidenceEntry, Investigation } from "@/lib/types";
+import {
+  fetchAssistantTurn,
+  fetchInvestigation,
+  isStoreUnavailableError,
+  startAgentInvestigation,
+} from "@/lib/api";
+import {
+  getInvestigationTurnId,
+  setCurrentInvestigationId,
+  setInvestigationTurnId,
+  setPendingInvestigation,
+} from "@/lib/persistence";
+import type {
+  AssistantTurn,
+  EvidenceEntry,
+  Investigation,
+} from "@/lib/types";
 /* Beginner readability (slice 1): the guided questions are
    derived from this investigation's own report, so a beginner
    taps a question about what was actually found. */
@@ -350,6 +365,74 @@ function InvestigationPageInner({
    *  "Check again"). */
   const [pollEpoch, setPollEpoch] = useState(0);
 
+  /* ---- Linked agent task (PR 2, B3–B6). ----
+   * The turn that started this investigation, when one did:
+   * `?turn=` first (set by the pending page's handover), then
+   * the persisted per-investigation link (reload without the
+   * parameter). Direct/engine investigations have no turn, and
+   * the panel simply does not render — absence is honest, not
+   * an empty placeholder. The turn is polled while its linked
+   * task runs, so the page shows the task's live progress,
+   * completed actions and evidence, and its final result once
+   * terminal. Polling is a pure read of persisted state. */
+  const paramTurn = searchParams.get("turn");
+  const [turn, setTurn] = useState<AssistantTurn | null>(null);
+  // The turn id is derived at mount: `?turn=` first, then the
+  // persisted per-investigation link. No effect is needed to
+  // derive it — the value is stable for this page instance
+  // (the route is keyed by investigation id).
+  const [turnId] = useState<string | null>(
+    () => paramTurn ?? getInvestigationTurnId(id),
+  );
+  // Persist the link for reloads without the parameter.
+  useEffect(() => {
+    if (turnId) setInvestigationTurnId(id, turnId);
+  }, [id, turnId]);
+  useEffect(() => {
+    if (!turnId) return;
+    const id = turnId;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    async function tick() {
+      if (stopped) return;
+      try {
+        const view = await fetchAssistantTurn(id);
+        if (stopped) return;
+        setTurn(view);
+        const linked = view.linked_task ?? null;
+        const linkedDone =
+          linked !== null &&
+          ["completed", "partial", "failed", "cancelled"].includes(
+            linked.state,
+          );
+        const turnDone = ["completed", "failed", "cancelled"].includes(
+          view.state,
+        );
+        // Keep polling while the turn runs, or while the linked
+        // task runs (the turn finishes first — it only starts
+        // the task). A failed turn, or a terminal linked task,
+        // ends the loop with the last-known view on screen.
+        if (linkedDone || (turnDone && linked === null)) return;
+        if (view.state === "failed" || view.state === "cancelled") {
+          return;
+        }
+        timer = setTimeout(tick, POLL_MS);
+      } catch {
+        // Transient turn-poll failure: retry on the same
+        // cadence as the investigation poll. The last-known
+        // task view stays on screen; the investigation poll
+        // above is unaffected.
+        if (stopped) return;
+        timer = setTimeout(tick, POLL_MS);
+      }
+    }
+    void tick();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [turnId]);
+
   /** Fetch the record and store it. Throws on any fetch failure —
    *  callers decide whether the failure is terminal or transient.
    *  A loaded record becomes the current investigation, so it
@@ -526,20 +609,41 @@ function InvestigationPageInner({
     }, 0);
   }
 
-  /** Retry a failed investigation as a NEW record for the same mint.
+  /** Retry a failed investigation as a NEW run for the same mint.
 
     Recovery (P0, 3 Dec 2026): a failed or timed-out run ends in a
     truthful terminal state, and the user can retry without
-    creating an inconsistent record — the retry starts a fresh
-    investigation and navigates to it; the failed record stays in
-    Recent with its own status and error, never mutated. */
+    creating an inconsistent record — the retry goes through the
+    same agent journey as MintForm (PR 2, B1: async turn → agent
+    task → engine), and the pending page hands over to the new
+    investigation; the failed record stays in Recent with its own
+    status and error, never mutated. */
   async function retryInvestigation() {
     if (!inv || retrying) return;
     setRetrying(true);
     setError(null);
     try {
-      const res = await startInvestigation(inv.mint, inv.pool ?? null);
-      router.push(`/investigations/${res.investigation_id}`);
+      const key =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `retry-${Date.now()}`;
+      const turn = await startAgentInvestigation(inv.mint, {
+        idempotencyKey: key,
+      });
+      setPendingInvestigation({
+        mint: inv.mint,
+        turnId: turn.turn_id,
+        sessionId: turn.session_id,
+        objective: turn.message ?? `Investigate ${inv.mint}`,
+        question: null,
+        createdAt: Date.now(),
+      });
+      const params = new URLSearchParams({
+        turn: turn.turn_id,
+        mint: inv.mint,
+      });
+      if (turn.session_id) params.set("session", turn.session_id);
+      router.push(`/investigations/pending?${params.toString()}`);
     } catch (err) {
       setError(
         err instanceof Error
@@ -648,6 +752,20 @@ function InvestigationPageInner({
         </div>
       ) : (
         <div className="space-y-8">
+          {/* PR 2 (B3–B6): the agent task that started this
+              investigation, when one did — live progress,
+              completed actions and evidence while it runs, and
+              its final result once terminal. Direct/engine
+              investigations have no turn, so no panel renders. */}
+          {turnId && (
+            <AgentTaskProgress
+              linked={turn?.linked_task ?? null}
+              turnState={turn?.state ?? "queued"}
+              objective={turn?.message ?? null}
+              investigationHref={null}
+            />
+          )}
+
           {/* Non-completed identity line: the workspace header owns
               identity once the report lands; while running or
               failed only the mint is known. */}

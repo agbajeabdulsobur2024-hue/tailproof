@@ -9,7 +9,8 @@ import {
   cn,
   EyebrowLabel,
 } from "@/components/ui/telemetry";
-import { isStoreUnavailableError, startInvestigation } from "@/lib/api";
+import { isStoreUnavailableError, startAgentInvestigation } from "@/lib/api";
+import { setPendingInvestigation } from "@/lib/persistence";
 import { JOB_INVESTIGATION_ID } from "@/lib/constants";
 import { validateMint } from "@/lib/format";
 
@@ -83,11 +84,17 @@ const INVESTIGATION_QUESTIONS: {
  * the command line is gone; this form is the way in). Mint input +
  * optional natural-language question, in the prototype's rounded
  * mint card: mono input, accent "Start investigation →" key.
- * Submitting starts an investigation (202) and routes to the report
- * page, which polls until the report lands. The question, when
- * given, is sent to the assistant there as the first turn. The JOB
- * demo link below navigates to the stored worked-example report —
- * it never starts a live investigation.
+ * Submitting sends the objective to the agent runtime as an async
+ * assistant turn (PR 2, B1: POST /api/assistant with
+ * async_turn=true — the turn's router starts the investigation
+ * as a durable agent task, and the agent's investigate_token
+ * starts the engine; there is no second investigation system)
+ * and routes to the pending page, which polls the turn until the
+ * linked task reports an investigation id and hands over to the
+ * report page. The question, when given, rides as `?q=` and is
+ * sent to the assistant there as the first turn once the report
+ * is ready. The JOB demo link below navigates to the stored
+ * worked-example report — it never starts a live investigation.
  *
  * Spec §6.3 (Investigate): live validation feedback and
  * deterministic status progress states. The status is derived from
@@ -134,7 +141,7 @@ export function MintForm() {
 
   const statusMessage =
     status === "starting"
-      ? "Starting the investigation — you will be taken to the report."
+      ? "Starting the investigation — the agent task is starting; you will be taken to the report when it exists."
       : status === "invalid"
         ? (error ?? liveProblem)
         : status === "failed"
@@ -160,11 +167,34 @@ export function MintForm() {
     setError(null);
     setStarting(true);
     try {
-      const { investigation_id } = await startInvestigation(mint.trim());
+      // One submit, one turn: the idempotency key dedupes a
+      // re-sent submit server-side, so a double submit never
+      // starts a duplicate agent task.
+      const key =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `mint-${Date.now()}`;
+      const turn = await startAgentInvestigation(mint.trim(), {
+        idempotencyKey: key,
+      });
       const q = question.trim();
-      router.push(
-        `/investigations/${investigation_id}${q ? `?q=${encodeURIComponent(q)}` : ""}`,
-      );
+      // B2: persist the objective + turn association so a
+      // reload on the pending page recovers the journey.
+      setPendingInvestigation({
+        mint: mint.trim(),
+        turnId: turn.turn_id,
+        sessionId: turn.session_id,
+        objective: turn.message ?? `Investigate ${mint.trim()}`,
+        question: q || null,
+        createdAt: Date.now(),
+      });
+      const params = new URLSearchParams({
+        turn: turn.turn_id,
+        mint: mint.trim(),
+      });
+      if (turn.session_id) params.set("session", turn.session_id);
+      if (q) params.set("q", q);
+      router.push(`/investigations/pending?${params.toString()}`);
     } catch (err) {
       // Plain language only (audit B11): the failure text is fixed
       // here, never the API error or an HTTP status — except a

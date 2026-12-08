@@ -835,6 +835,72 @@ export interface AssistantResponse {
   interpretation?: AssistantInterpretation | null;
 }
 
+/** PR 2 (web-to-agent, B1–B6): the compact terminal result of a
+ *  linked investigation task, from the stored task result only
+ *  (backend/assistant_turns.py `_linked_result_summary`). Null
+ *  while the task is not terminal — never an invented summary. */
+export interface LinkedTaskResultSummary {
+  summary?: string | null;
+  termination?: string | null;
+  termination_reason?: string | null;
+  gaps?: string[];
+  unknowns?: string[];
+  conflicts?: string[];
+}
+
+/** PR 2: the live view of the investigation task an async
+ *  assistant turn started, as carried on the turn poll
+ *  (`linked_task` — backend/assistant_turns.py
+ *  `linked_task_view`). `progress` is the §13.2 progress view
+ *  (stage, completed actions, investigation id/status);
+ *  `evidence_refs` merges the stored result's refs with refs
+ *  checkpointed mid-run. Absent entirely when the turn started
+ *  no task. */
+export interface LinkedTaskView {
+  task_id: string;
+  state: string;
+  objective: string | null;
+  investigation_id: string | null;
+  investigation_status: string | null;
+  progress: TaskProgress | null;
+  evidence_refs: string[];
+  result_summary: LinkedTaskResultSummary | null;
+  updated_at: string | null;
+}
+
+/** PR 2: one async assistant turn (D-INT-2), as returned by
+ *  POST /api/assistant with `async_turn: true` (202) and by
+ *  GET /api/assistant/turns/{turn_id}. `result` is the full
+ *  assistant response once the turn completes, else null.
+ *  `linked_task` is the live view of the investigation task
+ *  this turn started, when one exists. */
+export interface AssistantTurn {
+  turn_id: string;
+  session_id: string | null;
+  /** Turn vocabulary: queued / running / needs_input /
+   *  completed / failed / cancelled. */
+  state: string;
+  task_state: string | null;
+  /** The objective — the user's message, persisted on the turn
+   *  task (B2). */
+  message: string | null;
+  mint: string | null;
+  investigation_id: string | null;
+  progress: {
+    stage: string | null;
+    state_label: string | null;
+  };
+  result: AssistantResponse | null;
+  error: { kind?: string; message?: string } | null;
+  /** The investigation task id, once the turn's response
+   *  carries one. */
+  task_id?: string | null;
+  task_state_of_investigation?: string | null;
+  linked_task?: LinkedTaskView | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
 /** One stored transcript entry (backend/main.py transcript endpoint,
  *  D7). ``seq`` is the server-assigned order — never order by ``ts``.
  *  Assistant entries carry the display fields; ``superseded`` entries

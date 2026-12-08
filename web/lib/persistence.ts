@@ -40,6 +40,124 @@ export function clearCurrentInvestigationId(): void {
 }
 
 /**
+ * PR 2 (B2): the pending mint journey — the objective the user
+ * submitted and the async turn carrying it, persisted so a
+ * reload on the pending page (or a lost `?turn=` URL) still
+ * recovers the journey instead of losing the investigation.
+ * The durable server-side link is the turn task itself
+ * (objective + subject mint/session, then the linked task id in
+ * its stored response); this is the client-side recovery key
+ * for it. One journey at a time: the mint journey is the entry
+ * point and a fresh submit replaces the pending record.
+ */
+export interface PendingInvestigation {
+  mint: string;
+  turnId: string;
+  sessionId: string | null;
+  objective: string;
+  question: string | null;
+  createdAt: number;
+}
+
+export const PENDING_INVESTIGATION_KEY =
+  "tailproof.pendingInvestigation";
+
+export function getPendingInvestigation(): PendingInvestigation | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(PENDING_INVESTIGATION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingInvestigation>;
+    if (
+      typeof parsed.mint !== "string" ||
+      typeof parsed.turnId !== "string"
+    ) {
+      return null;
+    }
+    return {
+      mint: parsed.mint,
+      turnId: parsed.turnId,
+      sessionId: typeof parsed.sessionId === "string"
+        ? parsed.sessionId
+        : null,
+      objective: typeof parsed.objective === "string"
+        ? parsed.objective
+        : `Investigate ${parsed.mint}`,
+      question: typeof parsed.question === "string"
+        ? parsed.question
+        : null,
+      createdAt: typeof parsed.createdAt === "number"
+        ? parsed.createdAt
+        : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function setPendingInvestigation(
+  pending: PendingInvestigation,
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      PENDING_INVESTIGATION_KEY,
+      JSON.stringify(pending),
+    );
+  } catch {
+    /* Storage unavailable — the URL still carries the turn id. */
+  }
+}
+
+export function clearPendingInvestigation(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(PENDING_INVESTIGATION_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * PR 2 (B2): the turn that started one investigation, keyed by
+ * investigation id — so the investigation page recovers its
+ * linked agent task on reload even when the `?turn=` URL
+ * parameter is gone (shared link, back navigation). Set when
+ * the pending page hands over to the investigation page.
+ */
+export function investigationTurnKey(investigationId: string): string {
+  return `tailproof:investigation-turn:${investigationId}`;
+}
+
+export function getInvestigationTurnId(
+  investigationId: string,
+): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(
+      investigationTurnKey(investigationId),
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function setInvestigationTurnId(
+  investigationId: string,
+  turnId: string,
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      investigationTurnKey(investigationId),
+      turnId,
+    );
+  } catch {
+    /* Storage unavailable — the ?turn= URL still carries it. */
+  }
+}
+
+/**
  * Tour seen-state — two layers. Layer 1: one flag per tour
  * (`tailproof.tour.<name>` = "seen" | "skipped"). Layer 2: a global
  * opt-out (`tailproof.tours.optOut` = "1") that suppresses every

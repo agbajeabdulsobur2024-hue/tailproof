@@ -13,6 +13,7 @@
 import type {
   AgentTask,
   AssistantResponse,
+  AssistantTurn,
   Comparison,
   ComparisonList,
   Investigation,
@@ -211,6 +212,78 @@ export async function sendAssistantMessage(body: {
     body: JSON.stringify(body),
   });
   return json<AssistantResponse>(res);
+}
+
+/**
+ * PR 2 (B1): start a token investigation through the agent
+ * runtime — the mint journey's entry point. The objective is
+ * submitted as an async assistant turn (`async_turn: true`),
+ * which the backend routes through the existing task path
+ * (route_assistant_turn §2 → submit_objective → the agent
+ * runtime; the agent's `investigate_token` starts the engine —
+ * no second investigation system). Returns 202 with the turn
+ * stub immediately; the turn is polled at
+ * GET /api/assistant/turns/{turn_id} (see fetchAssistantTurn).
+ * The turn poll carries the linked task's live progress and,
+ * once the agent starts the engine, the investigation id.
+ *
+ * The optional question is NOT part of the objective: it rides
+ * as `?q=` to the investigation page, where it becomes the
+ * assistant's first question once the report is ready (the
+ * existing MintForm behaviour, unchanged).
+ *
+ * Idempotency: a caller-supplied key is sent as the
+ * `Idempotency-Key` header, so a re-sent submit returns the
+ * original turn instead of starting a duplicate task.
+ */
+export async function startAgentInvestigation(
+  mint: string,
+  opts: { idempotencyKey?: string } = {},
+): Promise<AssistantTurn> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (opts.idempotencyKey) {
+    headers["Idempotency-Key"] = opts.idempotencyKey;
+  }
+  const res = await fetch("/api/assistant", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      message: `Investigate ${mint}`,
+      mint,
+      async_turn: true,
+    }),
+  });
+  return json<AssistantTurn>(res);
+}
+
+/** PR 2 (B3–B6): poll one async turn. Pure read of the
+ *  persisted turn task — polling never re-executes anything.
+ *  The view carries the linked investigation task's live
+ *  progress (`linked_task`) once the turn started one. */
+export async function fetchAssistantTurn(
+  turnId: string,
+): Promise<AssistantTurn> {
+  const res = await fetch(
+    `/api/assistant/turns/${encodeURIComponent(turnId)}`,
+    { cache: "no-store" },
+  );
+  return json<AssistantTurn>(res);
+}
+
+/** PR 2 (reload recovery): list a session's async turns,
+ *  newest first — used when the client kept the session id but
+ *  lost the turn id. `session_id` is required by the backend. */
+export async function listAssistantTurns(
+  sessionId: string,
+  limit = 20,
+): Promise<{ session_id: string; turns: AssistantTurn[] }> {
+  const res = await fetch(
+    `/api/assistant/turns?session_id=${encodeURIComponent(sessionId)}&limit=${limit}`,
+    { cache: "no-store" },
+  );
+  return json<{ session_id: string; turns: AssistantTurn[] }>(res);
 }
 
 /**

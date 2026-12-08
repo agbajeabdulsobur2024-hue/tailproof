@@ -91,6 +91,7 @@ import logging
 import threading
 from datetime import datetime, timezone
 
+from backend.progress import build_progress
 from backend.tasks import (
     NON_TERMINAL_STATES,
     is_terminal,
@@ -149,7 +150,7 @@ def turn_state_for(task_state: str) -> str:
     return _TURN_STATE_MAP.get(task_state or "", "running")
 
 
-def turn_view(task: dict) -> dict:
+def turn_view(task: dict, store=None) -> dict:
     """The public turn shape: persisted state only, no inference.
 
     ``result`` is the full assistant response dict (reply,
@@ -158,6 +159,12 @@ def turn_view(task: dict) -> dict:
     turn is unfinished, so a client can never mistake a
     partial turn for an answer. ``error`` is the honest
     failure record when the turn failed.
+
+    ``store`` (optional): when given, the view also carries
+    ``linked_task`` — the live persisted view of the
+    investigation task this turn started, if any (see
+    ``linked_task_view``). Without a store the shape is
+    unchanged, so existing callers and tests are unaffected.
     """
     subject = task.get("subject") or {}
     result = task.get("result") or {}
@@ -184,7 +191,116 @@ def turn_view(task: dict) -> dict:
         view["task_id"] = response["task_id"]
     if isinstance(response, dict) and response.get("task_state"):
         view["task_state_of_investigation"] = response["task_state"]
+    if store is not None:
+        linked = linked_task_view(store, task)
+        if linked is not None:
+            view["linked_task"] = linked
     return view
+
+
+def _linked_result_summary(result: dict) -> dict:
+    """Compact terminal-task result, from the stored result only:
+    summary, termination + reason, gaps, unknowns, conflicts.
+    Never invented: a missing field is absent, not defaulted."""
+    if not isinstance(result, dict):
+        return {}
+    gaps = result.get("gaps") or []
+    unknowns = result.get("unknowns") or []
+    conflicts = result.get("conflicts") or []
+    return {
+        "summary": result.get("summary"),
+        "termination": result.get("termination"),
+        "termination_reason": result.get("termination_reason"),
+        "gaps": [
+            g.get("what") for g in gaps
+            if isinstance(g, dict) and g.get("what")
+        ],
+        "unknowns": [u for u in unknowns if isinstance(u, str)],
+        "conflicts": [
+            c.get("detail") for c in conflicts
+            if isinstance(c, dict) and c.get("detail")
+        ],
+    }
+
+
+def linked_task_view(store, turn_task: dict) -> dict | None:
+    """Live view of the investigation task a turn started, if any.
+
+    P0 web-to-agent wiring (PR 2, 8 Dec 2026): the mint journey
+    submits its objective as an async assistant turn, and the
+    turn's router starts the investigation as a separate WS1
+    task. The turn record itself only carries the linked task's
+    id (in the stored router response) — the task's live
+    progress, investigation id and result live on the linked
+    task record. The gated /api/tasks surface cannot serve the
+    anonymous web UI (decision 6: no key, no OIDC session, so
+    401/403), and nothing in the runtime writes the
+    investigation id back to the session or the turn record,
+    so the turn poll is the only ungated read that can carry
+    the link — it does so here, as persisted state only.
+
+    Returns None when the turn started no task, the linked task
+    is unreadable, or the store fails: the poll must never fail
+    for want of a linked view. Pure read; never executes
+    anything and never re-runs a tool.
+    """
+    result = turn_task.get("result") or {}
+    response = result.get("response") if isinstance(result, dict) else None
+    linked_id = None
+    if isinstance(response, dict):
+        linked_id = response.get("task_id")
+    if not linked_id:
+        return None
+    try:
+        linked = store.get_task(linked_id)
+    except Exception:  # noqa: BLE001 - poll must not fail for this
+        return None
+    if not isinstance(linked, dict):
+        return None
+    try:
+        actions = store.list_actions(linked_id)
+    except Exception:  # noqa: BLE001 - progress without actions
+        actions = []
+    linked_result = linked.get("result") or {}
+    if not isinstance(linked_result, dict):
+        linked_result = {}
+    try:
+        progress = build_progress(
+            linked, actions,
+            classification=linked_result.get("classification"),
+        )
+    except Exception:  # noqa: BLE001 - progress is best-effort
+        progress = None
+    # Evidence refs: the stored result's refs, plus refs the
+    # runtime checkpointed mid-run — a running task has no
+    # result yet, so without the checkpoint its evidence would
+    # be invisible until it finishes. Deduped, order kept.
+    refs: list[str] = []
+    for ref in list(linked_result.get("evidence_refs") or []):
+        if ref not in refs:
+            refs.append(ref)
+    checkpoint_data = (linked.get("checkpoint") or {}).get("data") or {}
+    for ref in list(checkpoint_data.get("evidence_refs") or []):
+        if ref not in refs:
+            refs.append(ref)
+    return {
+        "task_id": linked.get("task_id"),
+        "state": linked.get("state"),
+        "objective": linked.get("objective"),
+        "investigation_id": (
+            (progress or {}).get("investigation_id")
+        ),
+        "investigation_status": (
+            (progress or {}).get("investigation_status")
+        ),
+        "progress": progress,
+        "evidence_refs": refs,
+        "result_summary": (
+            _linked_result_summary(linked_result)
+            if is_terminal(linked.get("state")) else None
+        ),
+        "updated_at": linked.get("updated_at"),
+    }
 
 
 # -- creation ---------------------------------------------------------------

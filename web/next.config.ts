@@ -122,6 +122,19 @@ const nextConfig: NextConfig = {
         source: "/api/assistant",
         destination: `${API_INTERNAL_URL}/api/assistant`,
       },
+      // PR 2 (web-to-agent): the async-turn poll endpoints. Without
+      // these rewrites the browser's GET /api/assistant/turns/{id}
+      // never reaches the backend (Next.js 404s it as an unknown
+      // route), so the mint journey could submit a turn but never
+      // poll it to its investigation.
+      {
+        source: "/api/assistant/turns",
+        destination: `${API_INTERNAL_URL}/api/assistant/turns`,
+      },
+      {
+        source: "/api/assistant/turns/:id",
+        destination: `${API_INTERNAL_URL}/api/assistant/turns/:id`,
+      },
       // Screen D (Phase E): comparison endpoints. Same-origin
       // rewrite as the rest — the browser never calls the backend
       // directly. Implemented by the Tier 1 backend worker
