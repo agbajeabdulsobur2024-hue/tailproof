@@ -139,34 +139,68 @@ function UnavailableState({
 }
 
 /* ------------------------------------------------------------------ */
-/* C1 — Price history (Area A). JOB: unavailable. No verified price   */
-/* feed is connected for this token; OHLCV is not available for the    */
-/* PumpSwap pool. The engine's own ohlcv_status is quoted verbatim.   */
+/* C1 — Price history (Area A). Hourly candles when the engine       */
+/* retrieved them: Raydium via CoinGecko, PumpSwap via the keyless    */
+/* GeckoTerminal endpoint (8 Dec 2026). The engine's own              */
+/* ohlcv_status is quoted verbatim; when no candles were retrieved    */
+/* the unavailable state stands. No price curve is drawn in this      */
+/* view either way — the candles live in the report data (§3).        */
 /* ------------------------------------------------------------------ */
 
 export function PriceHistoryChart({
   ohlcvStatus,
+  candlesReceived,
 }: {
   ohlcvStatus: string | null;
+  candlesReceived?: number | null;
 }) {
+  const hasCandles = (candlesReceived ?? 0) > 0;
   return (
-    <figure aria-label="Price history — unavailable">
+    <figure
+      aria-label={
+        hasCandles ? "Price history — available" : "Price history — unavailable"
+      }
+    >
       <ChartTitle
         id="C1"
         title="Price history"
-        tag={<Badge variant="muted">UNKNOWN</Badge>}
-      >
-        What did the price do over time? No price curve is drawn for
-        this investigation.
-      </ChartTitle>
-      <UnavailableState
-        title="Price history not available for this investigation"
-        body={
-          ohlcvStatus ??
-          "No verified price feed is connected for this token, so no price history was retrieved."
+        tag={
+          hasCandles ? (
+            <Badge variant="info">OBSERVED</Badge>
+          ) : (
+            <Badge variant="muted">UNKNOWN</Badge>
+          )
         }
-        populate="a verified price source, with its interval and window stated. The trade-volume figures are not reused as a price proxy."
-      />
+      >
+        {hasCandles
+          ? `What did the price do over time? ${candlesReceived} hourly candles were retrieved for this investigation.`
+          : "What did the price do over time? No price curve is drawn for this investigation."}
+      </ChartTitle>
+      {hasCandles ? (
+        <div className="border border-line bg-surface-2 px-3 py-4 sm:px-4">
+          <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-fg">
+            Price history available for this investigation{" "}
+            <Badge variant="info">OBSERVED</Badge>
+          </p>
+          <p className="mt-1.5 text-sm leading-relaxed text-fg-muted">
+            {ohlcvStatus ??
+              "Hourly candles were retrieved for this investigation."}
+          </p>
+          <p className="mt-1.5 text-xs leading-relaxed text-fg-faint">
+            The candles are listed in the report data (§3); no price
+            curve is drawn in this view.
+          </p>
+        </div>
+      ) : (
+        <UnavailableState
+          title="Price history not available for this investigation"
+          body={
+            ohlcvStatus ??
+            "No verified price feed is connected for this token, so no price history was retrieved."
+          }
+          populate="a verified price source, with its interval and window stated. The trade-volume figures are not reused as a price proxy."
+        />
+      )}
       {/* Audit 6.15: "OHLCV" needs a plain line; the chart as a
           whole needs its "so what" line (plan §3.4). */}
       <p className="mt-2 text-xs leading-relaxed text-fg-muted">

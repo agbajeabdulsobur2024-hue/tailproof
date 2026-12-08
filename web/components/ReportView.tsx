@@ -1539,6 +1539,11 @@ export function ReportView({
   const market = report.market.find((item) =>
     selectedCandidate ? item.pool === selectedCandidate.address : false,
   ) ?? null;
+  /* Price history is present when the engine retrieved at least one
+     hourly candle for the selected pool (Raydium via CoinGecko,
+     PumpSwap via GeckoTerminal). Older records predate the OHLCV
+     fields, so a missing count means "not retrieved". */
+  const hasPriceSeries = (market?.ohlcv_candles_received ?? 0) > 0;
   const generatedAt = report.generated_at_utc;
   /* Route 1: the largest token accounts (report.largest_accounts)
      and the on-chain mint facts (report.solana_mint). Both are
@@ -2076,7 +2081,10 @@ export function ReportView({
           </div>
         )}
 
-        <PriceHistoryChart ohlcvStatus={market?.ohlcv_status ?? null} />
+        <PriceHistoryChart
+          ohlcvStatus={market?.ohlcv_status ?? null}
+          candlesReceived={market?.ohlcv_candles_received ?? null}
+        />
 
         <div>
           <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
@@ -2097,8 +2105,9 @@ export function ReportView({
             </li>
             <li>How wallets relate.</li>
             <li>
-              No price series, full holder census, or wallet-relationship
-              records were retrieved for this investigation.
+              {hasPriceSeries
+                ? "No full holder census or wallet-relationship records were retrieved for this investigation."
+                : "No price series, full holder census, or wallet-relationship records were retrieved for this investigation."}
             </li>
             <li>
               Whether {identity.symbol ?? "this token"} is safe or

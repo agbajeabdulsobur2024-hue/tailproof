@@ -67,6 +67,20 @@ export interface IdentitySection {
   pools_complete: boolean;
 }
 
+/** One hourly OHLCV candle from the report data
+ *  (`MarketSummary.ohlcv_candles`): money fields are strings
+ *  (Decimal serialised), timestamps are unix + ISO. The candle
+ *  volume is a cross-check only, never the window volume. */
+export interface OhlcvCandle {
+  timestamp_unix: number;
+  timestamp_iso: string;
+  open: string;
+  high: string;
+  low: string;
+  close: string;
+  volume_usd: string;
+}
+
 export interface MarketSummary {
   pool: string;
   token_mint: string;
@@ -82,6 +96,24 @@ export interface MarketSummary {
   current_reserve_in_usd: string | null;
   current_as_of: string | null;
   ohlcv_status: string | null;
+  /** Hourly candles when the OHLCV attempt retrieved them; null
+   *  when no OHLCV was attempted or the lookup failed, [] when
+   *  attempted and empty. Optional: records completed before the
+   *  GeckoTerminal OHLCV path (8 Dec 2026) do not carry the
+   *  OHLCV fields below. */
+  ohlcv_candles?: OhlcvCandle[] | null;
+  ohlcv_hours_expected?: number | null;
+  ohlcv_candles_received?: number | null;
+  ohlcv_candle_volume_usd?: string | null;
+  ohlcv_error?: string | null;
+  /** "coingecko" | "geckoterminal" — which provider supplied (or
+   *  was attempted for) the candles; null when none attempted. */
+  ohlcv_source?: string | null;
+  /** True when the earliest candle starts before the window
+   *  (the partial creation-hour candle); true when the latest
+   *  candle's hour runs past the window end. */
+  ohlcv_first_candle_partial?: boolean | null;
+  ohlcv_last_candle_overlaps_window_end?: boolean | null;
   reserve_warning: string | null;
   error: string | null;
   skipped_missing_volume: number | null;
