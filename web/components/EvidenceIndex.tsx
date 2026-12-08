@@ -24,7 +24,11 @@ import type { CheckReport, EvidenceEntry } from "@/lib/types";
 /* Beginner readability (slice 3): the plain-language layer —
    glossary definitions and the finding-label definitions, from
    the one shared source. */
-import { findingLabelDefinitions, plainLine } from "@/lib/plainLanguage";
+import {
+  findingLabelDefinitions,
+  hasHolderCensus,
+  plainLine,
+} from "@/lib/plainLanguage";
 import {
   formatGeneratedAt,
   formatInt,
@@ -309,12 +313,17 @@ export function EvidenceIndex({
 }) {
   const refs = buildEvidenceRefs(report);
   /* Price history is present when the engine retrieved at least one
-     hourly candle for any measured pool. The holder-census and
-     wallet-relationship parts of the "checked and not found" line
-     are untouched by the price-series change. */
+     hourly candle for any measured pool. The holder-census part of
+     the "checked and not found" line is conditional on the
+     record's own census (hasHolderCensus): a completed census
+     removes "no full holder census", while records with no census
+     keep it. The wallet-relationship part stays hardcoded — no
+     relationship retrieval exists in the engine, so it is true
+     for every record. */
   const hasPriceSeries = (report.market ?? []).some(
     (item) => (item.ohlcv_candles_received ?? 0) > 0,
   );
+  const hasCensus = hasHolderCensus(report);
   return (
     <div className="space-y-6">
       <p className="text-sm leading-relaxed text-fg-muted">
@@ -441,7 +450,8 @@ export function EvidenceIndex({
             {refs[1]
               ? `${report.identity.pools.filter((p) => !p.measurable_candidate).length} identified-only pools (no figures)`
               : "Identified-only pools (no figures)"}
-            ; no full holder census; no relationship records
+            {hasCensus ? null : "; no full holder census"}; no
+            relationship records
             {hasPriceSeries ? "." : "; no price series."}
           </li>
           <li>
