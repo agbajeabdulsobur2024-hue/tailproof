@@ -195,7 +195,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   {
     term: "Deployer / creator / authority",
     plain: "The wallet or wallets that created the token and that control it.",
-    source: "Finding 05 ('Deployer, creator and authority are not established')",
+    source: "Finding 05 ('Deployer and creator are not established')",
   },
   {
     term: "LaunchLab lineage",

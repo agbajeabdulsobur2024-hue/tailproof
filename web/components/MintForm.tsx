@@ -31,8 +31,8 @@ const EXAMPLE_QUESTIONS = [
  * The questions an investigation is organised around (IA §1–§2,
  * founder 4 Dec 2026: organise the investigation around the
  * questions a user naturally asks). Each row states honestly what
- * the engine can answer today — two questions have no backend
- * answer yet and say so, instead of promising a finding that does
+ * the engine can answer today — one question has no backend
+ * answer yet and says so, instead of promising a finding that does
  * not exist. Tapping a question puts it in the question box above;
  * it becomes the assistant's first question once the investigation
  * runs. Coverage is stated for the worked example (JOB) where a
@@ -54,7 +54,7 @@ const INVESTIGATION_QUESTIONS: {
   {
     question: "Who holds it?",
     coverage:
-      "Not established — no holder retrieval in the current engine run.",
+      "Partial — top 20 largest accounts, total supply and mint/freeze authority retrieved on-chain; holder count unknown.",
   },
   {
     question: "Who is buying and selling?",
@@ -275,8 +275,8 @@ export function MintForm() {
         <EyebrowLabel>What an investigation answers</EyebrowLabel>
         <p className="mt-1 text-xs leading-relaxed text-faint">
           Tap a question to ask it about the mint above — it becomes
-          the assistant&apos;s first question. Two questions have no
-          answer yet, and say so.
+          the assistant&apos;s first question. One question has no
+          answer yet, and says so.
         </p>
         <ul className="mt-2 divide-y divide-border border-y border-border">
           {INVESTIGATION_QUESTIONS.map(({ question, coverage }) => (

@@ -177,7 +177,7 @@ export default function Home() {
               n: "2",
               title: "Read the identity",
               id: undefined as string | undefined,
-              body: "What this token is, in plain words. Only the mint and its pools. Deployer, creator and authority are not established by an investigation. They are UNKNOWN.",
+              body: "What this token is, in plain words. Only the mint and its pools. Deployer and creator are not established by an investigation. They are UNKNOWN.",
             },
             {
               n: "3",
@@ -355,12 +355,14 @@ export default function Home() {
               {
                 capability: "Pool identification",
                 status: { label: "Supported", tone: "exact" as const },
-                source: "CoinGecko — provider-bounded",
+                source:
+                  "CoinGecko — provider-bounded; cross-checked against GeckoTerminal",
               },
               {
                 capability: "Boundary liquidity (one pool)",
                 status: { label: "Partial", tone: "partial" as const },
-                source: "On-chain measurement (Route C)",
+                source:
+                  "On-chain measurement (Route C); current figure for the same pool",
               },
               {
                 capability: "First-24h trading volume",
@@ -374,8 +376,9 @@ export default function Home() {
               },
               {
                 capability: "Holder distribution",
-                status: { label: "Unavailable", tone: "neutral" as const },
-                source: "No holder retrieval",
+                status: { label: "Partial", tone: "partial" as const },
+                source:
+                  "On-chain (Helius RPC) — top 20 accounts, supply, authorities; holder count unknown",
               },
               {
                 capability: "Wallet relationships",
