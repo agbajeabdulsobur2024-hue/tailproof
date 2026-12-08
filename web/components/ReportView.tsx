@@ -1760,12 +1760,14 @@ export function ReportView({
   }
   /* Originality (merged from ModeFindingsList, FE-2026-12-04-01):
      UNKNOWN, never collapsed into the identity finding above.
-     Deployer, creator and authority are not established; LaunchLab
-     lineage is UNKNOWN; no originality claim is made. */
+     Deployer and creator are not established; LaunchLab lineage
+     is UNKNOWN; no originality claim is made. (Mint/freeze
+     authority state is established by the on-chain mint finding
+     and the §10 risk facts, not by this finding.) */
   findings.push({
     level: "UNKNOWN",
     title: "Whether this mint is the original token or a copycat",
-    body: "Whether this mint is the original token or a copycat is UNKNOWN. Deployer, creator and authority are not established by this investigation — all three are UNKNOWN — and LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because no creation signature was available, so originality cannot be verified from the available evidence.",
+    body: "Whether this mint is the original token or a copycat is UNKNOWN. Deployer and creator are not established by this investigation — both are UNKNOWN — and LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because no creation signature was available, so originality cannot be verified from the available evidence.",
     soWhat: soWhatForFinding("originality", report),
     evidence: (
       <>
@@ -2088,7 +2090,11 @@ export function ReportView({
             <li>
               Trading beyond the page cap — {COVERAGE_CAPTION}
             </li>
-            <li>Who holds {identity.symbol ?? "this token"}.</li>
+            <li>
+              The full distribution of who holds{" "}
+              {identity.symbol ?? "this token"} — no holder census
+              exists.
+            </li>
             <li>How wallets relate.</li>
             <li>
               No price series, holder census, or wallet-relationship
@@ -2144,9 +2150,11 @@ export function ReportView({
             >
               §F Evidence and verification
             </a>
-            . Holders (§C) and wallet relationships (§E) cannot be
-            investigated further from this record — nothing was
-            retrieved for them.
+            . Wallet relationships (§E) cannot be investigated
+            further from this record — nothing was retrieved for
+            them. Holders (§C) show the largest accounts where
+            retrieved; beyond them, nothing further can be
+            established from this record.
           </p>
         </div>
       </SpineSection>

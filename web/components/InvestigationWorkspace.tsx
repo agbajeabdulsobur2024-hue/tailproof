@@ -41,6 +41,7 @@ import {
 } from "@/components/SpineRail";
 import type { EvidenceRefId } from "@/components/EvidenceIndex";
 import type { WorkspaceSelection } from "@/components/DetailPanel";
+import { hasLargestAccounts } from "@/lib/plainLanguage";
 import type { EvidenceEntry, Investigation } from "@/lib/types";
 
 export type { WorkspaceSelection };
@@ -105,6 +106,13 @@ export function InvestigationWorkspace({
     return SPINE_SECTIONS.map((s) => {
       if (s.id === "liquidity")
         return { ...s, note: `${measured} of ${pools.length} measured` };
+      if (s.id === "holders")
+        return {
+          ...s,
+          label: hasLargestAccounts(report)
+            ? "C · Holders and distribution — Largest accounts"
+            : s.label,
+        };
       if (s.id === "trading")
         return {
           ...s,
