@@ -237,7 +237,7 @@ export function buildEvidenceRefs(report: CheckReport): EvidenceRef[] {
       sectionAnchor: "trading",
       detail:
         market && market.trade_count !== null
-          ? `On the ${measuredPool ? "measured pool" : "selected pool candidate"}, in its first 24 hours (${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}): ${formatInt(market.trade_count)} trades, ${market.volume_usd !== null ? formatUsd(market.volume_usd) : "unknown volume"}. ${market.volume_complete ? "The window was fully retrieved." : `The trade page was capped at ${market.pages_fetched ?? 10} pages × 100 trades, so the figures are a lower bound. Coverage beyond the cap is unknown, not zero.`}`
+          ? `On the ${measuredPool ? "measured pool" : "selected pool candidate"}, in its first 24 hours (${formatUtcShort(market.from_iso)} → ${formatUtcShort(market.to_iso)}): ${formatInt(market.trade_count)} trades, ${market.volume_usd !== null ? formatUsd(market.volume_usd) : "unknown volume"}. ${market.volume_complete ? "The window was fully retrieved." : `The trade page was capped at ${market.pages_fetched ?? 200} pages × 100 trades, so the figures are a lower bound. Coverage beyond the cap is unknown, not zero.`}`
           : "No trade figures were retrieved for the selected pool candidate's first 24 hours.",
       doesNotEstablish:
         "Does not establish any individual trade — the count is an aggregate from the capped trade page, not a list of records — and no buy/sell split is surfaced in this report.",
