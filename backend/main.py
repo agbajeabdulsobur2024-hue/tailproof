@@ -150,6 +150,7 @@ from backend.auth import (
 )
 from backend.circuit_breaker import check_coingecko_budget
 from backend.investigation_starter import make_investigation_starter
+from backend.judge import fixture_provenance, load_fixture_record
 from backend.identity import (
     LINK_CODE_TTL_S,
     issue_telegram_link_code,
@@ -1172,6 +1173,21 @@ def create_app(
                 detail=f"unknown investigation: {investigation_id}",
             )
         return record
+
+    # Judge verification (insights-programme lane 7): the frozen
+    # seeded JOB record, served with its provenance. Public, no
+    # auth — the record is already served publicly at
+    # /api/investigations/{id}. Reads local files only: no engine
+    # run, no provider call, no store access, so it answers with
+    # the providers disabled or the network unavailable. It is a
+    # distinct literal path, so it never collides with the
+    # /api/investigations/{investigation_id} parameter route.
+    @app.get("/api/judge/fixture")
+    def get_judge_fixture():
+        return {
+            "record": load_fixture_record(),
+            "provenance": fixture_provenance(),
+        }
 
     @app.get("/api/investigations")
     def list_investigations(limit: int = 20):

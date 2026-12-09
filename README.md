@@ -45,6 +45,69 @@ experiment verdict is INCONCLUSIVE — see `docs/RESEARCH_STATUS.md`.
 Market data in this product is powered by CoinGecko.
 Powered by CoinGecko (https://www.coingecko.com).
 
+## Judge verification (60–90 seconds, zero keys)
+
+A judge with no account, no API key and no env config can verify
+Tailproof end to end from the README, two ways. Both were measured
+live on 9 Dec 2026 against the deployed app (build `7faa1dd`).
+
+**Live — run a fresh JOB investigation.** Open
+https://accomplished-optimism-production-d09a7522.up.railway.app/judge
+and press **"Run the live JOB investigation →"**. The button starts
+a live JOB investigation through the same web-to-agent path as
+pasting the mint on the home page, then hands over to the report
+when it lands. Measured 9 Dec 2026: **28.9 s** from button to
+completed report (investigation `bc9ef79c96604aa5ad8e7922b1fd603a`,
+generated 2026-12-09T07:22:41Z; a second run the same morning took
+~28 s). The 60–90 s target has headroom — an earlier agent-task run
+the same morning took 67.3 s. That 60–90 s target is for warm runs with checkpoints already present — a cold first run after a deploy costs ~178 CoinGecko calls with the engine alone taking ~68 s, so it may exceed 90 s.
+
+What the judge should see on the report — the classifications
+table (Section A, Overview), no score, no safe/scam verdict, ever:
+
+| Finding | Classification | Figure |
+| --- | --- | --- |
+| Boundary liquidity | VERIFIED | **$131,859.82 EXACT** (rules 2026-12-03.3) |
+| Trading activity, first 24 hours, measured pool | OBSERVED | 16,910 trades / $903,181.48, window complete |
+| Pool set | OBSERVED | **26 pools** discovered, 1 measured |
+| Token identity (mint) | VERIFIED | confidence **MEDIUM** |
+| Whether this mint is the original token or a copycat | UNKNOWN | deployer and creator not established |
+
+Two figures differ from the seeded record below, and both are
+expected: the pool count grows as new pools appear (26 live vs 17
+seeded), and first-24h trading is now complete (16,910 trades /
+$903,181.48) where the seeded record was page-capped at 999 trades /
+$53,796.66 PARTIAL. Boundary liquidity is identical in both —
+$131,859.82 EXACT — because Route C re-measures it deterministically
+from the same boundary transaction. The verdict on every report is
+the engine's own text: "Checks run as described below; no risk
+conclusion is drawn."
+
+**Frozen replay — check the classifications with no network.**
+Open
+https://accomplished-optimism-production-d09a7522.up.railway.app/judge?demo=1
+(or run `python scripts/judge.py fixture` from a repo checkout).
+It replays the frozen seeded JOB record (investigation
+`aa440eb7c9ec487884b20011717af3f9`, generated 2026-12-03T11:06:37Z)
+through the same report page, with zero network calls — the data is
+bundled with the page, so it renders with the backend stopped and
+the providers unreachable. The page shows the fixture's sha256
+(`be9a4dd47244fee229e0430ee6b490ccee84d967aae7c567a40a6f2a86b48c78`);
+the same record is served by `GET /api/judge/fixture` with its
+provenance, and the frozen file lives at
+`evidence/judge/job-fixture-aa440eb7.json`. The replay's
+classifications table is the same five rows as the live run, with
+the seeded figures: boundary $131,859.82 EXACT, 999 trades /
+$53,796.66 PARTIAL, 17 pools, identity MEDIUM, original/copycat
+UNKNOWN.
+
+**From the command line.** `python scripts/judge.py live` runs the
+live path above and prints the elapsed time plus the
+classifications table. `python scripts/judge.py fixture` prints the
+same table from the frozen record with zero network calls.
+`python scripts/build_job_fixture.py --check` verifies the frozen
+fixture against a rebuild from the repo's own evidence.
+
 ## What it does
 
 1. **Paste a mint.** One Solana token mint address is the whole starting point.
