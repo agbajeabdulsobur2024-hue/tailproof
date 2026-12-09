@@ -165,16 +165,26 @@ function AppNavFallback() {
  *  status bar (ENGINE / DURATION / INV) — the global footer would
  *  stack a second footer ~40px below it, so it is hidden on
  *  /investigations/*. This reads the pathname, so it renders behind
- *  a Suspense boundary (the fallback shows the footer; it swaps
- *  out after hydration on investigation pages). */
+ *  a Suspense boundary. The pathname is null until the route is
+ *  known (SSR / pre-hydration), and on investigation pages the
+ *  footer must never appear — not even in the loading skeleton
+ *  before the investigation data arrives — so a null pathname
+ *  renders nothing: the footer appears after hydration on pages
+ *  that have one, and never flashes on investigation pages. */
 function ShellFooter() {
   const pathname = usePathname();
-  if (pathname?.startsWith("/investigations/")) return null;
+  if (!pathname || pathname.startsWith("/investigations/")) return null;
   return <FooterContent />;
 }
 
+/** Pre-hydration footer fallback: nothing. The fallback renders
+ *  before hydration, when the pathname is not yet known, so
+ *  rendering the footer here would flash it on investigation pages
+ *  (R-08) during the loading skeleton and then remove it once the
+ *  live footer mounts. On other pages the footer simply appears
+ *  once hydrated instead. */
 function ShellFooterFallback() {
-  return <FooterContent />;
+  return null;
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
