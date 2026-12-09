@@ -216,13 +216,15 @@ export function JudgePage() {
         <h1 className="mt-[22px] text-[28px] font-bold leading-[1.2] tracking-[-0.025em] text-ink">
           Run Tailproof
           <br />
-          <span className="text-accent">in 60–90 seconds.</span>
+          <span className="text-accent">in 60–90 seconds on a warm run.</span>
         </h1>
         <p className="mt-4 max-w-[34em] text-sm leading-[1.6] text-muted">
           Two ways in. Live runs a fresh JOB investigation on the
           deployed app and shows the classifications table when it
           lands. The frozen replay shows the same table from the
-          seeded JOB record — no network calls at all.
+          seeded JOB record — no network calls at all. The 60–90
+          second target is for a warm run with checkpoints already
+          present; a cold first run after a deploy can take longer.
         </p>
 
         {demo ? (
@@ -258,7 +260,7 @@ export function JudgePage() {
               </span>
               ) through the agent runtime — the same path as pasting
               the mint on the home page. Target: 60–90 seconds from
-              button to report.
+              button to report on a warm run.
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <Button
