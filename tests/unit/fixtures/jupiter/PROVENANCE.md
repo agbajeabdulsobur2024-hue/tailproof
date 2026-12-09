@@ -25,3 +25,31 @@
 # the fixtures were saved); the two quotes differ (priceImpactPct
 # 0.00429 vs 0.01372) because quotes are live point-in-time
 # observations. The saved file is the second quote.
+#
+# Token API v2 search fixtures (D-19A candidate discovery) — provenance
+# (write-once, never overwritten)
+#
+# Source: Jupiter Token API v2 search endpoint, keyless, $0
+#   GET https://api.jup.ag/tokens/v2/search?query=JOB
+#   GET https://api.jup.ag/tokens/v2/search?query=<JOB mint>,<CLuL5fpf mint>
+# Fetched live: 2026-12-09 ~12:51-12:52 UTC (13:51-13:52 WAT) by the
+# D-19A implementer, saved verbatim (no edits). No API key was sent.
+# The JOB name search returned 20 tokens (the documented default —
+# "closest matches for a name or symbol (20 by default)"), first
+# result the submitted JOB mint itself (isVerified True). The batch
+# mint lookup returned both mints with name/symbol/verification/dev/
+# launchpad/createdAt. Rate-limit headers present on both calls
+# (x-ratelimit-remaining 3, x-ratelimit-current 2).
+#
+# sha256 (verified at save time):
+#   jupiter_token_search_JOB_2026-12-09.json          6306a71caeac54042716d0f75d0553bdf44e299a2dd8966933f81219b9840f31
+#   jupiter_token_lookup_JOB_CLuL5fpf_2026-12-09.json 895b5edd4b1ecffa654fb3f4bc19a4447ba4d1e7dabef011d8412b7080c4661f
+#
+# Notable values in these responses (Jupiter's own fields):
+#   JOB (9Pq7aLAbh…): DogWifJob / JOB, isVerified True,
+#     dev BjRpXg6AFH2MKF6GH8iT7aTSC21UNuaJhEtCc96FeHuo,
+#     launchpad pump.fun, createdAt 2026-10-27T19:13:28Z.
+#   CLuL5fpf… (2026-12-02 copycat): DogWifJob / JOB, isVerified
+#     absent (None), dev Dv4jXZWs4CG7TNApPLETGbNtyBnH3qhUaQht1MVEyEhY,
+#     launchpad pump.fun, createdAt 2026-12-02T18:25:18Z.
+# The two mints have different dev addresses: no shared creator.

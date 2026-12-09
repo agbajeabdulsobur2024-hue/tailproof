@@ -1,0 +1,82 @@
+{
+  "authorities": [],
+  "burnt": false,
+  "compression": {
+    "asset_hash": "",
+    "compressed": false,
+    "creator_hash": "",
+    "data_hash": "",
+    "eligible": false,
+    "leaf_id": 0,
+    "seq": 0,
+    "tree": ""
+  },
+  "content": {
+    "$schema": "https://schema.metaplex.com/nft1.0.json",
+    "category": "image",
+    "files": [
+      {
+        "cdn_uri": "https://cdn.helius-rpc.com/cdn-cgi/image//https://sumo-ipfs.quicknode-ipfs.com/ipfs/Qmc6hJFNBg2aBjoAho7zWyuB2p4GKHqSD95UV8SyWQUobj",
+        "mime": "image/png",
+        "uri": "https://sumo-ipfs.quicknode-ipfs.com/ipfs/Qmc6hJFNBg2aBjoAho7zWyuB2p4GKHqSD95UV8SyWQUobj"
+      }
+    ],
+    "json_uri": "https://sumo-ipfs.quicknode-ipfs.com/ipfs/QmYipKxs7TzPP4NUS5oviSXEwVqDbQ1H3hSXD7BNTGPgda",
+    "links": {
+      "external_url": "https://dogwifjob.com",
+      "image": "https://sumo-ipfs.quicknode-ipfs.com/ipfs/Qmc6hJFNBg2aBjoAho7zWyuB2p4GKHqSD95UV8SyWQUobj"
+    },
+    "metadata": {
+      "description": "IT'S\nLITERALLY\nJUST A DOG\nWIF A JOB.",
+      "json_name": "DogWifJob",
+      "name": "DogWifJob",
+      "symbol": "JOB"
+    }
+  },
+  "creators": [],
+  "grouping": [],
+  "id": "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+  "interface": "FungibleToken",
+  "last_indexed_slot": 479403315,
+  "mint_extensions": {
+    "metadata": {
+      "additional_metadata": [],
+      "mint": "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+      "name": "DogWifJob",
+      "symbol": "JOB",
+      "update_authority": null,
+      "uri": "https://sumo-ipfs.quicknode-ipfs.com/ipfs/QmYipKxs7TzPP4NUS5oviSXEwVqDbQ1H3hSXD7BNTGPgda"
+    },
+    "metadata_pointer": {
+      "authority": null,
+      "metadata_address": "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump"
+    }
+  },
+  "mutable": true,
+  "ownership": {
+    "delegate": null,
+    "delegated": false,
+    "frozen": false,
+    "owner": "",
+    "ownership_model": "token"
+  },
+  "royalty": {
+    "basis_points": 0,
+    "locked": false,
+    "percent": 0.0,
+    "primary_sale_happened": false,
+    "royalty_model": "creators",
+    "target": null
+  },
+  "supply": null,
+  "token_info": {
+    "decimals": 6,
+    "price_info": {
+      "currency": "USDC",
+      "price_per_token": 0.0035164072
+    },
+    "supply": 974087362501499,
+    "symbol": "JOB",
+    "token_program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+  }
+}

@@ -15,7 +15,12 @@ Rules enforced here:
 - CoinGecko gives ``pool_created_at`` but no creation signature,
   so a record built from this resolver alone is at most MEDIUM
   (every pool has a timestamp, none has a creation signature).
-  UNRESOLVED still stops everything downstream.
+  UNRESOLVED still stops everything downstream. A caller that
+  has pool creation signatures — from
+  :mod:`tailproof.identity.pool_creation` — passes them as
+  ``pool_creations`` (or applies them afterwards with
+  :func:`apply_pool_creations`); a fully attested record reaches
+  HIGH under the unchanged confidence rules.
 - LaunchLab lineage is UNKNOWN. The token endpoint's
   ``launchpad_details`` are a hint only (verified wrong for JOB),
   and no migration link is asserted from them. A migration
@@ -36,7 +41,7 @@ Rules enforced here:
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as _dataclass_replace
 from datetime import datetime, timezone
 
 from ..providers.coingecko.client import (
@@ -57,6 +62,7 @@ from ..providers.coingecko.errors import (
 )
 from .lineage import (
     Confidence,
+    MigrationLink,
     PoolRecord,
     TokenRecord,
     assess_confidence,
@@ -67,6 +73,7 @@ __all__ = [
     "DiscoveredPool",
     "TokenResolution",
     "LAUNCHLAB_LINEAGE_UNKNOWN",
+    "apply_pool_creations",
     "failure_kind",
     "program_label",
     "is_measurable_candidate",
@@ -366,12 +373,81 @@ def _discovered(pool: TokenPool) -> DiscoveredPool:
     )
 
 
+def apply_pool_creations(
+    resolution: TokenResolution, pool_creations: dict | None
+) -> TokenResolution:
+    """Set creation signatures (and migration links) on a resolution.
+
+    ``pool_creations`` is the record from
+    :mod:`tailproof.identity.pool_creation` (``{"pools": {address:
+    entry}}``). Only entries with status ``"complete"`` and a
+    non-empty creation signature are applied; anything else leaves
+    the pool's record untouched, so an unattested pool keeps the
+    record at MEDIUM under the unchanged confidence rules. A
+    migration link is attached only when it is fully attested
+    (slot + signature + evidence reference) — an attested link
+    without an evidence reference would itself cap the record at
+    MEDIUM (``lineage.assess_confidence``). The confidence is
+    re-assessed after any change. Returns the same resolution.
+    Never raises on a malformed map: a bad shape is ignored.
+    """
+    if not isinstance(pool_creations, dict):
+        return resolution
+    pools = pool_creations.get("pools")
+    if not isinstance(pools, dict):
+        return resolution
+    new_records: list[PoolRecord] = []
+    changed = False
+    for record in resolution.record.pools:
+        entry = pools.get(record.address)
+        if not isinstance(entry, dict) or entry.get("status") != "complete":
+            new_records.append(record)
+            continue
+        signature = entry.get("creation_signature")
+        if not isinstance(signature, str) or not signature:
+            new_records.append(record)
+            continue
+        slot = entry.get("creation_slot")
+        migration = record.migration
+        raw_migration = entry.get("migration")
+        if isinstance(raw_migration, dict):
+            raw_slot = raw_migration.get("slot")
+            raw_signature = raw_migration.get("signature")
+            raw_evidence = raw_migration.get("evidence_ref")
+            if (
+                isinstance(raw_slot, int)
+                and isinstance(raw_signature, str) and raw_signature
+                and isinstance(raw_evidence, str) and raw_evidence
+                and isinstance(raw_migration.get("source_pool"), str)
+                and isinstance(raw_migration.get("destination_pool"), str)
+            ):
+                migration = MigrationLink(
+                    source_pool=raw_migration["source_pool"],
+                    destination_pool=raw_migration["destination_pool"],
+                    slot=raw_slot,
+                    signature=raw_signature,
+                    evidence_ref=raw_evidence,
+                )
+        new_records.append(_dataclass_replace(
+            record,
+            creation_signature=signature,
+            creation_slot=slot if isinstance(slot, int) else None,
+            migration=migration,
+        ))
+        changed = True
+    if changed:
+        resolution.record.pools = new_records
+        assess_confidence(resolution.record)
+    return resolution
+
+
 def resolve_token(
     mint: str,
     client: CoinGeckoClient,
     *,
     network: str = "solana",
     max_pool_pages: int | None = None,
+    pool_creations: dict | None = None,
 ) -> TokenResolution:
     """Resolve one mint via CoinGecko: token metadata + pool discovery.
 
@@ -473,7 +549,7 @@ def resolve_token(
         # resolved from this check, whatever the token lookup said.
         record.confidence = Confidence.UNRESOLVED
 
-    return TokenResolution(
+    resolution = TokenResolution(
         mint=mint,
         name=name,
         symbol=symbol,
@@ -489,3 +565,6 @@ def resolve_token(
         pages_fetched=pages_fetched,
         pools_response=pools_response,
     )
+    if pool_creations is not None and pools_error is None:
+        apply_pool_creations(resolution, pool_creations)
+    return resolution

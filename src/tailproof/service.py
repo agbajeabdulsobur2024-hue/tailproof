@@ -46,7 +46,12 @@ from .identity.creator import (
     resolve_creator_holding,
 )
 from .identity.dev_holding import resolve_dev_holding
+from .identity.originality import (
+    discover_candidates,
+    resolve_originality,
+)
 from .identity.owner_scan import resolve_owner_scan
+from .identity.pool_creation import resolve_pool_creations
 from .identity.token_extensions import resolve_token_extensions
 from .identity.top_trader_flow import resolve_top_trader_flow
 from .identity.transfer_trace import resolve_transfer_trace
@@ -59,7 +64,11 @@ from .identity.lineage import (
     TokenRecord,
     validate_mint_address,
 )
-from .identity.resolve import TokenResolution, resolve_token
+from .identity.resolve import (
+    TokenResolution,
+    apply_pool_creations,
+    resolve_token,
+)
 from .identity.solana_resolve import build_degraded_resolution
 from .liquidity.classifications import attach_classification
 from .liquidity.route_c import (
@@ -287,6 +296,179 @@ def _collect_creator(
         record["holding"] = holding
         record["holding_error"] = holding_error
     return record
+
+
+def _collect_pool_creations(
+    rpc,
+    pools,
+    *,
+    mint: str,
+    checkpoint_dir: str | Path | None = None,
+    prior_pool_creations_record: dict | None = None,
+    creator_record: dict | None = None,
+) -> dict | None:
+    """Pool creation signatures: one attestation per base-side pool.
+
+    Runs after identity resolution and the creator collection:
+    a bounded, checkpoint-resumed oldest-signature walk per pool
+    (Helius RPC only, zero CoinGecko cost), Tier 1 instruction
+    verification where a decoder exists, Tier 2 oldest-signature
+    + timestamp-match attestation for the verified-PDA DEXes.
+    The bonding-curve pool takes the creator record's signature
+    with zero new calls. Never raises: an RPC failure is returned
+    as a pool-creations record with the status and reason stated
+    (the report renders MEDIUM, never a crash), and a client
+    without the lookup returns None (no lookup ran). ``pools``
+    are the base-side pools (DiscoveredPools, or dicts with
+    address / dex / pool_created_at) — only base-side pools
+    count toward identity confidence.
+    """
+    if not pools:
+        return None
+    try:
+        return resolve_pool_creations(
+            rpc, pools,
+            mint=mint,
+            checkpoint_dir=checkpoint_dir,
+            prior_record=prior_pool_creations_record,
+            creator_record=creator_record,
+        )
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "Pool-creation lookup failed for mint %s: %s", mint, exc,
+        )
+        return {
+            "mint": mint,
+            "status": "failed",
+            "pools": {},
+            "attested_count": 0,
+            "pool_count": len(list(pools)),
+            "pages_walked": 0,
+            "pages_walked_this_run": 0,
+            "observed_at_utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "retrieved_from": None,
+            "error": "pool-creation lookup failed",
+        }
+
+
+def _collect_originality(
+    coingecko,
+    *,
+    mint: str,
+    name: str | None,
+    symbol: str | None,
+    prior_originality_record: dict | None = None,
+) -> dict | None:
+    """Same-name/same-symbol first-creation ordering.
+
+    Runs after identity resolution, once the token name/symbol
+    are known: a paged CoinGecko search for the symbol, exact
+    name+symbol match filter, distinct-mint set, earliest
+    creation ordering. Never raises: a provider failure is
+    returned as an originality record with the status and reason
+    stated (the report renders UNKNOWN, never a crash). A missing
+    client or a missing name/symbol returns None (no search ran).
+    A complete record observed within 24 hours is reused with
+    zero CoinGecko calls.
+    """
+    if coingecko is None or not name or not symbol:
+        return None
+    try:
+        return resolve_originality(
+            coingecko,
+            mint=mint, name=name, symbol=symbol,
+            prior_record=prior_originality_record,
+        )
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "Same-symbol ordering lookup failed for mint %s: %s",
+            mint, exc,
+        )
+        return {
+            "status": "failed",
+            "mint": mint,
+            "name": name,
+            "symbol": symbol,
+            "query": symbol,
+            "network": "solana",
+            "pages_fetched": 0,
+            "complete": False,
+            "candidate_mints": [],
+            "candidate_count": 0,
+            "queried_mint_found": False,
+            "is_earliest": None,
+            "earlier_mint": None,
+            "earlier_mint_created_at": None,
+            "earliest_mint": None,
+            "earliest_mint_created_at": None,
+            "error": "same-symbol ordering lookup failed",
+            "observed_at_utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "retrieved_from": None,
+        }
+
+
+def _collect_candidate_discovery(
+    coingecko,
+    jupiter_tokens,
+    das,
+    *,
+    mint: str,
+    name: str | None,
+    symbol: str | None,
+    submitted_metadata: dict | None = None,
+) -> dict | None:
+    """Candidate discovery (D-19A): competing mints, never verdicts.
+
+    Runs after identity resolution and the same-symbol ordering,
+    once the token name/symbol are known: the CoinGecko ordering
+    is reused as the enumeration source, Jupiter Token API v2
+    adds verification/links/dev per candidate, and one Helius DAS
+    ``getAssetBatch`` (10 credits) enriches the whole candidate
+    set with Metaplex metadata. Never raises: a provider failure
+    is returned as a discovery record with the status and
+    boundary stated (``complete: False`` — an incomplete search
+    never becomes "no competing token found"). A missing
+    name/symbol returns None (no discovery ran). ``jupiter_tokens``
+    may be None (the Jupiter source is then recorded
+    not-attempted — the service layer never auto-builds a live
+    client inside a check, so tests with stub clients make no
+    network calls); ``das`` may be None (DAS recorded
+    not-attempted — the caller passes the DAS client it built
+    from the RPC URL, or None when there is none).
+    """
+    if coingecko is None and jupiter_tokens is None and das is None:
+        return None
+    if not name or not symbol:
+        return None
+    try:
+        return discover_candidates(
+            coingecko, jupiter_tokens, das,
+            mint=mint, name=name, symbol=symbol,
+            submitted_metadata=submitted_metadata,
+        )
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "Candidate discovery failed for mint %s: %s", mint, exc,
+        )
+        return {
+            "status": "incomplete",
+            "mint": mint,
+            "name": name,
+            "symbol": symbol,
+            "observed_at_utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "complete": False,
+            "coverage_boundaries": ["candidate discovery failed"],
+            "sources": {},
+            "candidate_count": 0,
+            "candidates": [],
+            "error": "candidate discovery failed",
+        }
 
 
 def _build_das_client(rpc) -> HeliusDasClient | None:
@@ -1121,6 +1303,7 @@ def _run_degraded_investigation(
     prior_creator_record: dict | None = None,
     prior_census_record: dict | None = None,
     prior_trace_record: dict | None = None,
+    prior_pool_creations_record: dict | None = None,
     das=None,
 ) -> CheckOutcome:
     """Full degraded-mode investigation (WS7 gap 46).
@@ -1258,12 +1441,32 @@ def _run_degraded_investigation(
         f"Solana pool discovery: {len(discovery.pools)} pool(s) "
         f"({', '.join(sorted({p.dex for p in discovery.pools})) or 'none'})"
     )
+    # Pool creation signatures are RPC-only, so they run in
+    # degraded mode too: the walks need no CoinGecko data. The
+    # bonding-curve pool takes the creator record's signature
+    # with zero new calls (collected above). Only base-side pools
+    # are walked — only they count toward identity confidence.
+    pool_creations = _collect_pool_creations(
+        rpc,
+        [p for p in discovery.pools if p.base_mint == mint],
+        mint=mint,
+        checkpoint_dir=creator_checkpoint_dir,
+        prior_pool_creations_record=prior_pool_creations_record,
+        creator_record=creator,
+    )
+    if pool_creations is not None:
+        _say(
+            "pool creations: "
+            f"{pool_creations.get('attested_count', 0)}/"
+            f"{pool_creations.get('pool_count', 0)} pool(s) attested"
+        )
     degraded = build_degraded_resolution(
         mint=mint,
         coingecko_resolution=resolution,
         solana_mint=solana_mint,
         discovery=discovery,
         coingecko_block_reason=coingecko_block_reason,
+        pool_creations=pool_creations,
     )
     # Caller-input error (unknown requested pool) raises before
     # anything is stored, mirroring the normal path.
@@ -1312,6 +1515,7 @@ def _run_degraded_investigation(
         holder_census=holder_census,
         transfer_trace=transfer_trace,
         token_extensions=token_extensions,
+        pool_creations=pool_creations,
     )
     entries = store_report(store, mint, report)
     mint_verified = bool(
@@ -1400,11 +1604,14 @@ def check_mint(
     coingecko_block_reason: str | None = None,
     geckoterminal: GeckoTerminalClient | None = None,
     jupiter: JupiterClient | None = None,
+    jupiter_tokens=None,
     creator_checkpoint_dir: str | Path | None = None,
     prior_creator_record: dict | None = None,
     prior_census_record: dict | None = None,
     prior_owner_scan_record: dict | None = None,
     prior_trace_record: dict | None = None,
+    prior_pool_creations_record: dict | None = None,
+    prior_originality_record: dict | None = None,
     das=None,
 ) -> CheckOutcome:
     """Run one full mint check through the shared engine.
@@ -1505,6 +1712,30 @@ def check_mint(
     reason — never a simulated number from an unmeasured pool.
     Each quoted tier's raw Jupiter response is stored write-once
     in the evidence store.
+
+    ``jupiter_tokens`` may be None (the default): the Jupiter
+    source of candidate discovery is recorded not-attempted and
+    the discovery record states ``complete: False`` with that
+    boundary. When provided (D-19A), the keyless Jupiter Token
+    API v2 search endpoint is called once per investigation
+    (name/symbol search, zero cost) and the report carries the
+    CandidateDiscovery record with the Jupiter-sourced
+    candidates (verification, links, dev). It runs on the normal
+    path only. The service layer never auto-builds a live token
+    client inside a check, so tests with stub clients make no
+    network calls; the engine builds it (like the quote client)
+    on the non-blocked path.
+
+    ``prior_pool_creations_record`` is a pool-creations record
+    from a stored investigation (the durable path — Postgres);
+    completed per-pool entries are reused with zero RPC calls
+    and incomplete entries resume from their stored cursor, so
+    a busy pool's walk completes across investigations instead
+    of restarting. ``prior_originality_record`` is a complete
+    same-symbol ordering record from a stored investigation;
+    when complete and observed within 24 hours it is reused
+    with zero CoinGecko calls, since a later copycat cannot
+    displace the earliest mint.
     """
     mint = validate_mint_address(mint)
 
@@ -1555,6 +1786,7 @@ def check_mint(
             prior_creator_record=prior_creator_record,
             prior_census_record=prior_census_record,
             prior_trace_record=prior_trace_record,
+            prior_pool_creations_record=prior_pool_creations_record,
             das=das,
         )
     resolution = resolve_token(mint, coingecko)
@@ -1583,6 +1815,7 @@ def check_mint(
             prior_creator_record=prior_creator_record,
             prior_census_record=prior_census_record,
             prior_trace_record=prior_trace_record,
+            prior_pool_creations_record=prior_pool_creations_record,
             das=das,
         )
 
@@ -1638,6 +1871,89 @@ def check_mint(
                 if creator.get("creator") else ""
             )
         )
+    # Pool creation signatures (identity confidence): the bounded,
+    # checkpoint-resumed oldest-signature walk per base-side pool,
+    # Helius RPC only, zero CoinGecko cost. Collected here — after
+    # the creator collection, so the bonding-curve pool takes the
+    # creator record's signature with zero new calls — and applied
+    # to the resolution at once, so every normal-path report below
+    # (including the no-measurable-pool paths) carries the attested
+    # confidence. A valid prior record from a stored investigation
+    # reuses completed per-pool entries with zero walk calls, and
+    # incomplete entries resume from their stored cursor.
+    pool_creations = _collect_pool_creations(
+        rpc, resolution.base_side_pools,
+        mint=mint,
+        checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
+        prior_pool_creations_record=prior_pool_creations_record,
+        creator_record=creator,
+    )
+    if pool_creations is not None:
+        apply_pool_creations(resolution, pool_creations)
+        _say(
+            "pool creations: "
+            f"{pool_creations.get('attested_count', 0)}/"
+            f"{pool_creations.get('pool_count', 0)} pool(s) attested; "
+            f"identity confidence: {resolution.confidence.value}"
+        )
+    # Same-symbol first-creation ordering (originality evidence):
+    # a paged CoinGecko search for the symbol, exact name+symbol
+    # match, distinct-mint set, earliest creation ordering.
+    # Collected here — after identity resolution, so the token
+    # name/symbol are known — and carried into every normal-path
+    # report below. A complete record observed within 24 hours is
+    # reused with zero CoinGecko calls. Runs on the normal path
+    # only: in degraded mode there is no CoinGecko client and no
+    # name/symbol to search by.
+    originality = _collect_originality(
+        coingecko,
+        mint=mint,
+        name=resolution.name,
+        symbol=resolution.symbol,
+        prior_originality_record=prior_originality_record,
+    )
+    if originality is not None:
+        _say(
+            "same-symbol ordering: "
+            f"{originality.get('status')}"
+            + (
+                f" ({originality.get('candidate_count', 0)} candidate "
+                "mint(s))"
+                if originality.get("candidate_count") is not None
+                else ""
+            )
+        )
+    # Candidate discovery (D-19A): competing mints with match
+    # reasons, metadata, verification status, and pool chronology
+    # — candidates, never copycat verdicts. Runs after the
+    # ordering (it reuses the CoinGecko candidate set) and after
+    # the DAS client exists: Jupiter Token API v2 adds
+    # verification/links/dev, one Helius DAS getAssetBatch (10
+    # credits) enriches the whole set with Metaplex metadata.
+    # ``jupiter_tokens`` may be None (Jupiter recorded
+    # not-attempted); ``das_client`` is the same client the
+    # census below reuses (None for stubs / non-Helius hosts).
+    # mint_created_at stays null on every candidate until
+    # D-19C(i). Normal path only.
+    das_client = das if das is not None else _build_das_client(rpc)
+    candidate_discovery = _collect_candidate_discovery(
+        coingecko, jupiter_tokens, das_client,
+        mint=mint,
+        name=resolution.name,
+        symbol=resolution.symbol,
+    )
+    if candidate_discovery is not None:
+        _say(
+            "candidate discovery: "
+            f"{candidate_discovery.get('status')}"
+            + (
+                f" ({candidate_discovery.get('candidate_count', 0)} "
+                "candidate(s))"
+                if candidate_discovery.get("candidate_count")
+                is not None
+                else ""
+            )
+        )
     # Holder census (Helius DAS getTokenAccounts): the full
     # holder census for this mint, grouped by owner. Collected
     # here — after the largest-accounts read, so the supply for
@@ -1649,8 +1965,8 @@ def check_mint(
     # per-run budget is hit. ``das`` is an injected DAS client
     # (a test seam, like ``coingecko`` / ``geckoterminal``);
     # otherwise the client is built from the RPC URL — the DAS
-    # endpoint is the same Helius host.
-    das_client = das if das is not None else _build_das_client(rpc)
+    # endpoint is the same Helius host. (``das_client`` was built
+    # above for candidate discovery and is reused here.)
     holder_census = _collect_holder_census(
         das_client, mint,
         checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
@@ -1873,6 +2189,9 @@ def check_mint(
                     "against."
                 ),
             ).to_dict(),
+            pool_creations=pool_creations,
+            originality=originality,
+            candidate_discovery=candidate_discovery,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -1914,6 +2233,9 @@ def check_mint(
                     "not establish a measured exit venue."
                 ),
             ).to_dict(),
+            pool_creations=pool_creations,
+            originality=originality,
+            candidate_discovery=candidate_discovery,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -2164,6 +2486,9 @@ def check_mint(
         dev_holding=dev_holding,
         wash_tape=wash_tape,
         executability=executability,
+        pool_creations=pool_creations,
+        originality=originality,
+        candidate_discovery=candidate_discovery,
     )
     entries = store_report(store, mint, report)
     return CheckOutcome(

@@ -208,6 +208,12 @@ from tailproof.identity.transfer_trace import (
     validate_transfer_trace_record,
 )
 from tailproof.identity.creator import validate_completed_creator_record
+from tailproof.identity.originality import (
+    validate_completed_originality_record,
+)
+from tailproof.identity.pool_creation import (
+    validate_pool_creations_record,
+)
 from backend.engine import (
     coingecko_usage_status,
     get_coingecko_usage_live,
@@ -658,6 +664,100 @@ def _latest_transfer_trace_record(store, mint: str) -> dict | None:
     return None
 
 
+def _latest_completed_pool_creations_record(store, mint: str) -> dict | None:
+    """Latest pool-creation record for ``mint``, or None.
+
+    The durable path for the pool-creation walk: a record is
+    stored in the investigation report data
+    (``report["pool_creations"]``) and therefore persists in
+    Postgres with the investigation record. Like the transfer-
+    trace lookup this returns the latest structurally valid
+    record whether complete or incomplete: a heavy pool cannot
+    complete its oldest-signature walk in one run, so the
+    durable resume state (per-pool cursors + attested entries
+    so far) must survive a deploy — otherwise the walk would
+    restart at the newest 1,000 signatures after every deploy
+    and never progress. The reuse/resume decision itself lives
+    in ``tailproof.identity.pool_creation.resolve_pool_creations``:
+    completed per-pool entries are reused with zero RPC calls
+    and incomplete entries resume from their stored cursors.
+    The in-flight ``checkpoints/`` file is ephemeral container
+    storage (wiped on every deploy); this lookup is what survives
+    a deploy. Best-effort: a store failure or an invalid record
+    is the same as no record (the walk runs instead). Never
+    raises. ``list_investigations`` is newest-first, so the first
+    match for the mint is the latest.
+    """
+    if not mint:
+        return None
+    try:
+        records = store.list_investigations(limit=1000)
+    except Exception as exc:  # noqa: BLE001 - lookup is best-effort
+        logger.warning(json.dumps({
+            "event": "pool_creations_prior_record_list_failed",
+            "error": str(exc) or exc.__class__.__name__,
+        }))
+        return None
+    for record in records or []:
+        if not isinstance(record, dict):
+            continue
+        if record.get("mint") != mint:
+            continue
+        report = record.get("report")
+        if not isinstance(report, dict):
+            continue
+        pool_creations = report.get("pool_creations")
+        if validate_pool_creations_record(pool_creations, mint):
+            return dict(pool_creations)
+    return None
+
+
+def _latest_completed_originality_record(store, mint: str) -> dict | None:
+    """Latest completed same-symbol ordering record for ``mint``.
+
+    The durable path for the ordering search: a complete record
+    is stored in the investigation report data
+    (``report["originality"]``) and therefore persists in
+    Postgres with the investigation record. The next
+    investigation for the same mint reuses it with zero
+    CoinGecko calls when it was observed within 24 hours — the
+    freshness decision itself lives in
+    ``tailproof.identity.originality.resolve_originality``; this
+    lookup returns the latest validated completed record
+    regardless of age, mirroring
+    :func:`_latest_completed_creator_record`, and the reuse
+    decision re-searches when it is stale. The in-flight state
+    is ephemeral container storage (wiped on every deploy);
+    this lookup is what survives a deploy. Best-effort: a store
+    failure or an invalid record is the same as no record (the
+    search runs instead). Never raises. ``list_investigations``
+    is newest-first, so the first match for the mint is the
+    latest.
+    """
+    if not mint:
+        return None
+    try:
+        records = store.list_investigations(limit=1000)
+    except Exception as exc:  # noqa: BLE001 - lookup is best-effort
+        logger.warning(json.dumps({
+            "event": "originality_prior_record_list_failed",
+            "error": str(exc) or exc.__class__.__name__,
+        }))
+        return None
+    for record in records or []:
+        if not isinstance(record, dict):
+            continue
+        if record.get("mint") != mint:
+            continue
+        report = record.get("report")
+        if not isinstance(report, dict):
+            continue
+        originality = report.get("originality")
+        if validate_completed_originality_record(originality, mint):
+            return dict(originality)
+    return None
+
+
 def _record_direct_memory(store, record: dict) -> dict:
     """WS6 (item 3): record a direct POST /api/investigate run in
     WS3 memory.
@@ -895,6 +995,10 @@ def create_app(
             store, mint),
         prior_trace_record=_latest_transfer_trace_record(
             store, mint),
+        prior_pool_creations_record=_latest_completed_pool_creations_record(
+            store, mint),
+        prior_originality_record=_latest_completed_originality_record(
+            store, mint),
     ))
     # Degraded mode (WS7 gap 46): the production default runs a
     # budget-refused investigation on Solana evidence. An injected
@@ -913,6 +1017,8 @@ def create_app(
                 prior_owner_scan_record=_latest_completed_owner_scan_record(
                     store, mint),
                 prior_trace_record=_latest_transfer_trace_record(
+                    store, mint),
+                prior_pool_creations_record=_latest_completed_pool_creations_record(
                     store, mint),
             )
         )

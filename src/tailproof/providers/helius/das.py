@@ -46,17 +46,31 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass, field
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "DAS_CREDITS_PER_CALL",
+    "DasAsset",
     "HeliusDasClient",
     "HeliusDasError",
     "HeliusDasTransportError",
+    "parse_asset",
 ]
 
 DEFAULT_PAGE_LIMIT = 1000
+# DAS credit cost basis (Helius docs, DAS API: "All DAS methods cost
+# 10 credits per request"; free plan 1,000,000 credits/month, no
+# card; DAS 2 req/s on the free plan). The client counts calls
+# (``calls_made``); the caller multiplies by this constant and
+# records the spend per investigation — the 80%-of-allowance pause
+# rule (PLAN.md §10 decision 3) is enforced against recorded
+# spend, because no Helius endpoint exposes the remaining balance.
+DAS_CREDITS_PER_CALL = 10
+# getAssetBatch takes up to 1,000 asset ids per call (Helius docs).
+DAS_BATCH_MAX_IDS = 1000
 
 
 class HeliusDasError(Exception):
@@ -217,3 +231,188 @@ class HeliusDasClient:
                 "getTokenAccounts returned a non-list token_accounts"
             )
         return result
+
+    def get_asset(self, mint: str) -> dict:
+        """``getAsset`` for one mint (D-19A metadata).
+
+        Returns the raw ``result`` object (``content`` /
+        ``creators`` / ``authorities`` / ``mutable`` / ``interface``
+        / ``token_info``). One call = 10 credits (see
+        ``DAS_CREDITS_PER_CALL``). Transport/RPC errors propagate
+        — the caller records the failure, never a silent empty
+        asset. Verified live 9 Dec 2026 on the registered
+        connector (JOB: name/symbol/description/json_uri/links
+        returned; creators [] for a pump.fun token).
+        """
+        if not isinstance(mint, str) or not mint.strip():
+            raise ValueError("mint address is empty; a mint address is required")
+        result = self.call("getAsset", {"id": mint.strip()})
+        if result is None:
+            raise HeliusDasError("getAsset returned a null result")
+        if not isinstance(result, dict):
+            raise HeliusDasError("getAsset returned a non-object result")
+        return result
+
+    def get_asset_batch(self, mints: list[str]) -> list[dict]:
+        """``getAssetBatch`` for up to 1,000 mints in one call.
+
+        One call = 10 credits whatever the batch size (Helius
+        docs) — this is how D-19A enriches a whole candidate set
+        for the cost of one call. Returns the raw ``result`` list
+        (one asset object per returned mint, in no guaranteed
+        order — the caller matches by ``id``). Mints Helius does
+        not return are missing data — the caller records them
+        unreturned, never as non-existent. Verified live 9 Dec
+        2026 (JOB + CLuL5fpf in one call, both returned).
+        """
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for mint in mints or []:
+            if isinstance(mint, str) and mint.strip() \
+                    and mint.strip() not in seen:
+                seen.add(mint.strip())
+                cleaned.append(mint.strip())
+        if not cleaned:
+            raise ValueError(
+                "getAssetBatch needs at least one mint address"
+            )
+        if len(cleaned) > DAS_BATCH_MAX_IDS:
+            raise ValueError(
+                f"getAssetBatch takes at most {DAS_BATCH_MAX_IDS} mints "
+                "per call"
+            )
+        result = self.call("getAssetBatch", {"ids": cleaned})
+        if result is None:
+            raise HeliusDasError("getAssetBatch returned a null result")
+        if not isinstance(result, list):
+            raise HeliusDasError(
+                "getAssetBatch returned a non-list result"
+            )
+        return result
+
+
+@dataclass
+class DasAsset:
+    """One token's Metaplex metadata from Helius DAS ``getAsset``.
+
+    Identity fields are kept verbatim from the DAS response:
+    ``mint`` (``id``), ``name`` / ``symbol`` / ``description``
+    (``content.metadata``), ``json_uri`` (``content.json_uri``),
+    ``image_uri`` and ``website`` (``content.links``), ``creators``
+    (each ``{address, verified}`` — Metaplex verified creators;
+    an empty list means DAS reports no creators for this mint,
+    which for pump.fun tokens is the observed shape, not proof
+    of no creator), ``authorities`` (``{address, scopes}``),
+    ``mutable``, ``interface`` (``FungibleToken`` for SPL /
+    Token-2022 mints), ``token_program``. ``raw`` is the full
+    asset object, for the write-once evidence store.
+    """
+
+    mint: str
+    name: str | None = None
+    symbol: str | None = None
+    description: str | None = None
+    json_uri: str | None = None
+    image_uri: str | None = None
+    website: str | None = None
+    creators: list[dict] = field(default_factory=list)
+    authorities: list[dict] = field(default_factory=list)
+    mutable: bool | None = None
+    interface: str | None = None
+    token_program: str | None = None
+    raw: dict = field(default_factory=dict)
+
+    def to_dict(self) -> dict:
+        return {
+            "mint": self.mint,
+            "name": self.name,
+            "symbol": self.symbol,
+            "description": self.description,
+            "json_uri": self.json_uri,
+            "image_uri": self.image_uri,
+            "website": self.website,
+            "creators": [dict(c) for c in self.creators],
+            "authorities": [dict(a) for a in self.authorities],
+            "mutable": self.mutable,
+            "interface": self.interface,
+            "token_program": self.token_program,
+        }
+
+
+def parse_asset(result: object) -> DasAsset:
+    """Parse one DAS ``getAsset`` result object, or raise.
+
+    ``id`` (the mint) must be a non-empty string; every other
+    field is optional — a missing field is missing data, never a
+    default. Creator entries keep only ``address`` + ``verified``
+    (both as returned); authority entries keep ``address`` +
+    ``scopes``.
+    """
+    if not isinstance(result, dict):
+        raise HeliusDasError("DAS asset result was not a JSON object")
+    mint = result.get("id")
+    if not isinstance(mint, str) or not mint:
+        raise HeliusDasError("DAS asset result has no usable mint (id)")
+    content = result.get("content")
+    if not isinstance(content, dict):
+        content = {}
+    metadata = content.get("metadata")
+    if not isinstance(metadata, dict):
+        metadata = {}
+    links = content.get("links")
+    if not isinstance(links, dict):
+        links = {}
+    creators: list[dict] = []
+    for entry in result.get("creators") or []:
+        if not isinstance(entry, dict):
+            continue
+        address = entry.get("address")
+        if not isinstance(address, str) or not address:
+            continue
+        creators.append({
+            "address": address,
+            "verified": entry.get("verified")
+            if isinstance(entry.get("verified"), bool) else None,
+        })
+    authorities: list[dict] = []
+    for entry in result.get("authorities") or []:
+        if not isinstance(entry, dict):
+            continue
+        address = entry.get("address")
+        if not isinstance(address, str) or not address:
+            continue
+        scopes = entry.get("scopes")
+        authorities.append({
+            "address": address,
+            "scopes": list(scopes)
+            if isinstance(scopes, list) else None,
+        })
+    token_info = result.get("token_info")
+    if not isinstance(token_info, dict):
+        token_info = {}
+    mutable = result.get("mutable")
+    if mutable is not None and not isinstance(mutable, bool):
+        mutable = None
+    return DasAsset(
+        mint=mint,
+        name=metadata.get("name")
+        if isinstance(metadata.get("name"), str) else None,
+        symbol=metadata.get("symbol")
+        if isinstance(metadata.get("symbol"), str) else None,
+        description=metadata.get("description")
+        if isinstance(metadata.get("description"), str) else None,
+        json_uri=content.get("json_uri")
+        if isinstance(content.get("json_uri"), str) else None,
+        image_uri=links.get("image")
+        if isinstance(links.get("image"), str) else None,
+        website=links.get("external_url")
+        if isinstance(links.get("external_url"), str) else None,
+        creators=creators,
+        authorities=authorities,
+        mutable=mutable,
+        interface=result.get("interface")
+        if isinstance(result.get("interface"), str) else None,
+        token_program=token_info.get("token_program")
+        if isinstance(token_info.get("token_program"), str) else None,
+        raw=result,
+    )
