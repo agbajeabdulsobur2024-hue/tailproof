@@ -41,15 +41,41 @@ prose ``$131859.82`` (rounds to 2dp) but not ``$131859.81``.
 ``$53,796.66`` matches ``53796.662890...``; ``999`` matches the
 integer fact 999 exactly.
 
+Long decimals are compared exactly: all arithmetic in the
+comparison runs in a context widened to the operands' digit
+counts, so a stored price quoted at full precision
+(``0.00358850736091339073274097416403959030651279302901396426943998025``)
+is never truncated to the default 28 significant digits before
+comparison (that truncation was a false positive on build
+``0dc99a3``, acceptance check 9). The rounding rule stays
+strict at every precision: a figure wrong in its last displayed
+digit fails, so ``$131859.81`` and a 10-decimal ``903181.4792070998``
+both fail against their facts.
+
 WHAT IS CHECKED, AND WHAT IS SKIPPED
 ------------------------------------
 Checked: every standalone number in the prose — dollar figures,
 counts, percentages, prices, ratios.
 
+Thousands separators: a comma, a comma followed by a space, a
+space, a non-breaking/thin space, or a full-width comma between
+3-digit groups (``$131,859.82``, ``$131, 859.82``,
+``$131 859.82``) is one number. The space separator never
+crosses a newline, so a number at the end of one line never
+merges with a 3-digit number starting the next. A single-letter
+magnitude may follow a space (``$132 k`` = $132,000).
+
 Skipped (documented, deliberate — these are not measured claims):
 
-- ISO dates and rules-version strings (``2026-12-03``,
-  ``2026-12-03.3``), masked before extraction.
+- ISO dates, datetimes and rules-version strings (``2026-12-03``,
+  ``2026-12-03.3``, ``2026-12-03T19:18:01Z``), masked before
+  extraction — with ``-``, ``/`` or en/em-dash separators, so a
+  version quoted as ``2026/12/03.3`` or ``2026–12–03.3`` is
+  masked too, as is the short month-day form (``12-03.3``).
+- Bare times (``19:13:28``, ``13:56``), masked before extraction.
+- Zero-padded fragments (``03``, ``09``, ``03.3``): an integer
+  part with a leading zero and more than one digit is a
+  date/time/version fragment, never a measurement.
 - Years: a bare 4-digit integer in 1900–2100 (``2026``).
 - Horizon labels: a number immediately followed by a time unit
   (``24h``, ``24 hours``, ``7 days``, ``T+7d``) — the horizon is a
@@ -80,7 +106,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP, localcontext
 from typing import Any
 
 __all__ = [
@@ -100,8 +126,6 @@ __all__ = [
 # Number extraction
 # ---------------------------------------------------------------------------
 
-_DATE_VERSION_RE = re.compile(r"\d{4}-\d{2}-\d{2}(?:\.\d+)?")
-
 _MAGNITUDES: dict[str, Decimal] = {
     "k": Decimal("1000"),
     "m": Decimal("1000000"),
@@ -117,20 +141,52 @@ _TIME_UNITS = (
     r"s|sec|secs|second|seconds"
 )
 
+# Dates, datetimes, times and version strings are not figures:
+# mask them before extraction so their digits never become
+# numbers. The old date-only mask let the live K1/J drafts
+# through: the rules version quoted with slash/en-dash
+# separators ("2026/12/03.3", "2026–12–03.3") or in short
+# month-day form ("12-03.3") leaked "12" + "03.3", and bare
+# times ("19:13:28") and ISO datetimes ("2026-12-03T19:18:01Z")
+# leaked "19", "13", "18", "28" (acceptance check 9, build
+# 0dc99a3). Masks are applied datetime-first so a date never
+# leaves its time behind.
+_SEP_DATE = r"[-/\u2013\u2014]"
+_DATETIME_RE = re.compile(
+    r"\d{4}" + _SEP_DATE + r"\d{1,2}" + _SEP_DATE + r"\d{1,2}"
+    r"(?:[T ]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?"
+    r"(?:\.\d+)?"
+)
+_TIME_RE = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?\b")
+_SHORT_VERSION_RE = re.compile(r"\b\d{1,2}[-/]\d{1,2}\.\d+\b")
+
+# Separator characters stripped from a thousands-grouped integer
+# part when computing the mantissa.
+_SEPARATOR_STRIP_RE = re.compile(r"[,\s\uFF0C]")
+
+# A thousands separator: a comma (optionally followed by a
+# space), a space, a non-breaking/thin space, or a full-width
+# comma. Restricted to non-newline whitespace so a number at the
+# end of one line never merges with a 3-digit number starting
+# the next; every group after the first is exactly 3 digits, so
+# "1 2" never merges.
+_THOUSANDS_SEP = r"(?:[,\uFF0C][ \t\u00a0]?|[ \t\u00a0\u202f\u2009])"
+
 # A standalone number: optional $, digits with optional thousands
 # separators or a leading-decimal form, optional decimals, optional
-# magnitude (letter or word), optional %. The guards keep digits
-# inside identifiers (addresses, hashes, filenames) out: a number
-# may not touch a letter, digit or underscore on either side, and
-# may not sit inside a longer decimal (``1.2.3``) — but a trailing
+# magnitude (letter or word — the letter may follow a space,
+# "$132 k"), optional %. The guards keep digits inside
+# identifiers (addresses, hashes, filenames) out: a number may
+# not touch a letter, digit or underscore on either side, and may
+# not sit inside a longer decimal (``1.2.3``) — but a trailing
 # sentence period is punctuation, not part of the number, so ``.``
 # is only excluded when a digit follows it.
 _NUMBER_RE = re.compile(
     r"(?<![A-Za-z0-9_])(?<!\d\.)"
     r"(?P<currency>\$)?"
-    r"(?P<int>(?:\d{1,3}(?:,\d{3})+|\d+)|(?:\.\d+))"
+    r"(?P<int>(?:\d{1,3}(?:" + _THOUSANDS_SEP + r"\d{3})+|\d+)|(?:\.\d+))"
     r"(?:\.(?P<frac>\d+))?"
-    r"(?P<magnitude>[kKmMbB])?"
+    r"(?:[ \t]*(?P<magnitude>[kKmMbB]))?"
     r"(?:\s+(?P<word_magnitude>thousand|millions?|billions?|trillions?))?"
     r"(?P<percent>%)?"
     r"(?![A-Za-z0-9_])(?!\.\d)"
@@ -158,8 +214,20 @@ class ProseNumber:
 
     @property
     def value(self) -> Decimal:
-        """The full value the prose number claims."""
-        return self.mantissa * self.multiplier
+        """The full value the prose number claims.
+
+        Computed in a context widened to the mantissa's digit
+        count: a long decimal (e.g. a full-precision price) must
+        not be truncated to the default 28 significant digits by
+        the multiplication — the live J draft quoted the stored
+        price exactly and the validator still flagged it, because
+        ``mantissa * 1`` under the default context dropped the
+        trailing digits (acceptance check 9).
+        """
+        precision = _wide_precision(self.mantissa, extra=4)
+        with localcontext() as ctx:
+            ctx.prec = precision
+            return self.mantissa * self.multiplier
 
     def __str__(self) -> str:  # pragma: no cover - repr aid
         return self.raw
@@ -210,8 +278,21 @@ def _is_year(number: ProseNumber) -> bool:
         and number.multiplier == 1
         and not number.is_percent
         and Decimal("1900") <= number.mantissa <= Decimal("2100")
-        and len(number.raw.lstrip("$").replace(",", "")) == 4
+        and len(_SEPARATOR_STRIP_RE.sub("", number.raw.lstrip("$"))) == 4
     )
+
+
+def _is_zero_padded_fragment(int_part: str) -> bool:
+    """True for ``03``, ``09``, ``03.3`` — an integer part with a
+    leading zero and more than one digit. That is a date, time or
+    version fragment, never a measurement: prose quotes counts
+    as ``3`` or ``9``, never ``03`` or ``09``. A leading-decimal
+    form (``.5``) and a plain ``0`` are not fragments.
+    """
+    if int_part.startswith("."):
+        return False
+    digits = _SEPARATOR_STRIP_RE.sub("", int_part)
+    return len(digits) > 1 and digits.startswith("0")
 
 
 def _is_horizon(text: str, number: ProseNumber) -> bool:
@@ -219,16 +300,30 @@ def _is_horizon(text: str, number: ProseNumber) -> bool:
     return bool(_TIME_SUFFIX_RE.match(tail))
 
 
+def _mask_non_figures(text: str) -> str:
+    """Dates, datetimes, times and version strings blanked out.
+
+    Each match is replaced by spaces of the same length so token
+    positions are preserved. Datetime first (so a date never
+    leaves its time behind), then bare times, then short
+    month-day versions.
+    """
+    masked = _DATETIME_RE.sub(lambda m: " " * len(m.group(0)), text or "")
+    masked = _TIME_RE.sub(lambda m: " " * len(m.group(0)), masked)
+    masked = _SHORT_VERSION_RE.sub(lambda m: " " * len(m.group(0)), masked)
+    return masked
+
+
 def extract_numbers(text: str) -> tuple[list[ProseNumber], int]:
     """Extract checkable numbers from prose.
 
     Returns ``(numbers, skipped)``: ``numbers`` are the prose
     numbers to validate; ``skipped`` counts tokens dropped by the
-    year / horizon / identifier rules above. ISO dates and
-    rules-version strings are masked before matching, so their
-    digits never appear as numbers at all.
+    year / horizon / fragment rules above. ISO dates, datetimes,
+    times and rules-version strings are masked before matching,
+    so their digits never appear as numbers at all.
     """
-    masked = _DATE_VERSION_RE.sub(lambda m: " " * len(m.group(0)), text or "")
+    masked = _mask_non_figures(text)
     numbers: list[ProseNumber] = []
     skipped = 0
     for match in _NUMBER_RE.finditer(masked):
@@ -239,7 +334,8 @@ def extract_numbers(text: str) -> tuple[list[ProseNumber], int]:
             decimals = len(int_part) - 1
             mantissa = Decimal(mantissa_text)
         else:
-            mantissa_text = int_part.replace(",", "") + (
+            digits_only = _SEPARATOR_STRIP_RE.sub("", int_part)
+            mantissa_text = digits_only + (
                 f".{frac_part}" if frac_part else ""
             )
             decimals = len(frac_part)
@@ -258,7 +354,11 @@ def extract_numbers(text: str) -> tuple[list[ProseNumber], int]:
             start=match.start(),
             end=match.end(),
         )
-        if _is_year(number) or _is_horizon(masked, number):
+        if (
+            _is_zero_padded_fragment(int_part)
+            or _is_year(number)
+            or _is_horizon(masked, number)
+        ):
             skipped += 1
             continue
         numbers.append(number)
@@ -360,6 +460,21 @@ def facts_from_record(record: dict) -> dict[str, Decimal]:
 # Round-match
 # ---------------------------------------------------------------------------
 
+def _wide_precision(*values: Decimal, extra: int = 4) -> int:
+    """Context precision wide enough for exact arithmetic on ``values``.
+
+    The default 28-digit context silently truncates long stored
+    figures (a 65-digit price) on division and multiplication —
+    that truncation was the identical-value false positive in
+    acceptance check 9. The string constructor is exact, so the
+    digits are all here; arithmetic must not drop them.
+    """
+    digits = 0
+    for value in values:
+        digits = max(digits, len(value.as_tuple().digits))
+    return max(28, digits + extra)
+
+
 def _rounded(value: Decimal, decimals: int) -> Decimal:
     """``value`` rounded to ``decimals`` places, ROUND_HALF_UP.
 
@@ -368,8 +483,6 @@ def _rounded(value: Decimal, decimals: int) -> Decimal:
     price decimal) must round, never raise InvalidOperation
     from the default 28-digit context.
     """
-    from decimal import localcontext
-
     quantum = Decimal(1).scaleb(-decimals)  # 1 for 0dp, 0.01 for 2dp
     precision = max(28, len(value.as_tuple().digits) + decimals + 2)
     with localcontext() as ctx:
@@ -378,27 +491,48 @@ def _rounded(value: Decimal, decimals: int) -> Decimal:
 
 
 def round_matches(prose: ProseNumber, fact: Decimal) -> bool:
-    """True when fact round-matches the prose number (see module doc)."""
-    scaled = fact / prose.multiplier
-    if prose.is_percent:
-        if _rounded(scaled, prose.decimals) == prose.mantissa:
-            return True
-        scaled = fact * Decimal("100") / prose.multiplier
-    return _rounded(scaled, prose.decimals) == prose.mantissa
+    """True when fact round-matches the prose number (see module doc).
+
+    The scaling is done in a widened context: ``fact / multiplier``
+    under the default 28-digit context truncated the stored price
+    before rounding, so the identical full-precision price was
+    flagged as a mismatch on build 0dc99a3.
+    """
+    precision = _wide_precision(
+        fact, prose.mantissa, extra=prose.decimals + 4
+    )
+    with localcontext() as ctx:
+        ctx.prec = precision
+        scaled = fact / prose.multiplier
+        if prose.is_percent:
+            if _rounded(scaled, prose.decimals) == prose.mantissa:
+                return True
+            scaled = fact * Decimal("100") / prose.multiplier
+        return _rounded(scaled, prose.decimals) == prose.mantissa
 
 
 def _nearest_fact(prose: ProseNumber, facts: dict[str, Decimal]) -> tuple[Decimal | None, str | None]:
-    """Closest fact to the prose value by relative distance, for reporting."""
+    """Closest fact to the prose value by relative distance, for reporting.
+
+    Distances are computed in a widened context so a long stored
+    figure is not truncated before the comparison (reporting
+    only — matching never uses this).
+    """
     best: Decimal | None = None
     best_path: str | None = None
     best_distance: Decimal | None = None
     target = prose.value
-    for path, value in facts.items():
-        distance = abs(value - target)
-        if target != 0:
-            distance = distance / abs(target)
-        if best_distance is None or distance < best_distance:
-            best, best_path, best_distance = value, path, distance
+    precision = _wide_precision(target, extra=4)
+    for value in facts.values():
+        precision = max(precision, _wide_precision(value, extra=4))
+    with localcontext() as ctx:
+        ctx.prec = precision
+        for path, value in facts.items():
+            distance = abs(value - target)
+            if target != 0:
+                distance = distance / abs(target)
+            if best_distance is None or distance < best_distance:
+                best, best_path, best_distance = value, path, distance
     return best, best_path
 
 
