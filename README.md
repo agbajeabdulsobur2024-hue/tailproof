@@ -8,8 +8,8 @@ know — in plain language, with the evidence next to every claim.
 
 **Repo:** public, `agbajeabdulsobur2024-hue/tailproof`, branch `main`.
 
-**Verified against build:** `e9aeaf5` (9 Dec 2026; production verification
-4 PASS / 1 PARTIAL / 0 FAIL). Dated status and verification figures
+**Verified against build:** `e97e9be` (9 Dec 2026; production verification
+7 PASS / 0 PARTIAL / 0 FAIL). Dated status and verification figures
 below are as of 6 Dec 2026 at `8554a5b` unless a later date is stated.
 
 **Track:** AI Agents — CoinGecko × Superteam Long Tail hackathon.
@@ -46,7 +46,8 @@ candidate discovery (75 candidates; no originality verdict). These
 are merged on `main`; end-to-end live re-verification for this README
 passed 5 PASS / 0 PARTIAL / 0 FAIL on `0dc99a3` and 4 PASS / 1 PARTIAL
 / 0 FAIL on `e9aeaf5` (9 Dec 2026; the single partial is the seeded
-record predating §10, so it carries 0 facts).
+record predating §10, so it carries 0 facts), and 7 PASS / 0 PARTIAL
+/ 0 FAIL on `e97e9be` (9 Dec 2026; static checks only).
 
 No safety score, no trading, no signal. Signal A is UNVALIDATED; the
 experiment verdict is INCONCLUSIVE — see `docs/RESEARCH_STATUS.md`.
@@ -174,7 +175,8 @@ never retrieved is ever drawn.
   end-to-end live re-verification for this README passed 5 PASS /
   0 PARTIAL / 0 FAIL on `0dc99a3` and 4 PASS / 1 PARTIAL / 0 FAIL on
   `e9aeaf5` (9 Dec 2026; the single partial is the seeded record
-  predating §10).
+  predating §10), and 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be`
+  (9 Dec 2026; static checks only).
 
 ## How CoinGecko API is used
 
