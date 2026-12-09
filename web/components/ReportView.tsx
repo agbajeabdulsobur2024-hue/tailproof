@@ -1666,6 +1666,86 @@ function TransferTraceList({
   );
 }
 
+/** CoinGecko attribution (founder decision 3, FD-2026-12-04-05):
+ *  the literal "Powered by CoinGecko" badge with a link, wherever
+ *  CoinGecko-derived market data is presented. Same strings as the
+ *  engine (`src/tailproof/report.py::COINGECKO_ATTRIBUTION` /
+ *  `COINGECKO_ATTRIBUTION_URL`); the footer badge in AppShell uses
+ *  the same literal and URL. */
+const COINGECKO_ATTRIBUTION_URL = "https://www.coingecko.com";
+const COINGECKO_ATTRIBUTION_TEXT =
+  "Powered by CoinGecko (https://www.coingecko.com)";
+const SOLANA_ATTRIBUTION_TEXT = "Independent Solana RPC observations";
+const COINGECKO_UNAVAILABLE_TEXT =
+  "CoinGecko data unavailable in this check";
+
+/**
+ * Attribution for records that predate the stored `attribution`
+ * field (added 5 Dec 2026, commit 2ad967e; the seeded JOB record
+ * was generated 3 Dec 2026, so its `report.attribution` is absent
+ * and the section would otherwise not render at all). The values
+ * are derived from the record's own data, using the backend's own
+ * rules — never assumed:
+ *
+ * - Market data: CoinGecko when the check was not degraded and the
+ *   record carries CoinGecko-sourced market data (market summaries,
+ *   a token-endpoint name, or discovered pools — the same
+ *   `has_coingecko_data` rule as
+ *   `backend/agent_classification.py::_attribution_status` and
+ *   `src/tailproof/report.py::build_report`). Degraded mode never
+ *   yields a CoinGecko claim: pools there were discovered via
+ *   independent Solana RPC, so the unavailable line is shown
+ *   instead — the same guard the stored attribution carries.
+ * - On-chain evidence: the Solana RPC line when the record carries
+ *   on-chain evidence entries (the `evidence_entries` leg of
+ *   `build_report`'s `has_solana_evidence`).
+ *
+ * Returns null for a leg whose provenance the record does not
+ * establish; the caller keeps the stored "Not recorded" /
+ * "None recorded" fallback for that leg.
+ */
+function derivedAttribution(report: CheckReport): {
+  marketData: string | null;
+  onChainEvidence: string | null;
+} {
+  const marketData = report.degraded_mode
+    ? COINGECKO_UNAVAILABLE_TEXT
+    : (report.market?.length ?? 0) > 0 ||
+        report.identity?.name != null ||
+        (report.identity?.pools?.length ?? 0) > 0
+      ? COINGECKO_ATTRIBUTION_TEXT
+      : null;
+  const onChainEvidence =
+    (report.evidence_entries?.length ?? 0) > 0
+      ? SOLANA_ATTRIBUTION_TEXT
+      : null;
+  return { marketData, onChainEvidence };
+}
+
+/** Render an attribution value, linking the literal "Powered by
+ *  CoinGecko" badge to coingecko.com when the value is the
+ *  CoinGecko attribution string. The text stays verbatim — only
+ *  the badge words become the link. Any other value renders as
+ *  plain text. */
+function renderAttributionValue(value: string | null, fallback: string) {
+  if (value === COINGECKO_ATTRIBUTION_TEXT) {
+    return (
+      <>
+        <a
+          href={COINGECKO_ATTRIBUTION_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="text-accent underline-offset-4 hover:underline"
+        >
+          Powered by CoinGecko
+        </a>{" "}
+        ({COINGECKO_ATTRIBUTION_URL})
+      </>
+    );
+  }
+  return <>{value ?? fallback}</>;
+}
+
 export function ReportView({
   investigation,
   mode,
@@ -1728,6 +1808,22 @@ export function ReportView({
      fields, so a missing count means "not retrieved". */
   const hasPriceSeries = (market?.ohlcv_candles_received ?? 0) > 0;
   const generatedAt = report.generated_at_utc;
+  /* Attribution (M-08): the stored values, quoted verbatim when
+     present. Records that predate the stored field carry no
+     `attribution` at all — for those, the provenance is derived
+     from the record's own data (see derivedAttribution), so the
+     section still credits the source instead of vanishing. */
+  const storedAttribution = report.attribution ?? null;
+  const derived = storedAttribution ? null : derivedAttribution(report);
+  const attributionMarketData =
+    storedAttribution?.market_data ?? derived?.marketData ?? null;
+  const attributionOnChain =
+    storedAttribution?.on_chain_evidence ?? derived?.onChainEvidence ?? null;
+  const attributionDerived = derived !== null;
+  const showAttribution =
+    storedAttribution !== null ||
+    attributionMarketData !== null ||
+    attributionOnChain !== null;
   /* Route 1: the largest token accounts (report.largest_accounts)
      and the on-chain mint facts (report.solana_mint). Both are
      absent on records completed before Route 1. */
@@ -2164,7 +2260,14 @@ export function ReportView({
             degraded, and the attribution is quoted verbatim
             instead of the hard-coded CoinGecko prose used before
             (which would still claim CoinGecko data on a
-            Solana-only run). */}
+            Solana-only run). Records that predate the stored
+            attribution field render the derived values instead
+            (see derivedAttribution) with their basis stated, so
+            the section credits the source instead of vanishing;
+            degraded runs still never claim CoinGecko data. The
+            market-data value links the literal "Powered by
+            CoinGecko" badge to coingecko.com when it is the
+            CoinGecko attribution string. */}
         {report.degraded_mode && (
           <div className="border border-warn/50 p-4">
             <p className="text-sm font-medium text-warn">
@@ -2178,24 +2281,36 @@ export function ReportView({
           </div>
         )}
 
-        {report.attribution && (
+        {showAttribution && (
           <div>
             <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
               Attribution
             </h3>
             <p className="text-sm leading-relaxed text-fg-muted">
               Market data:{" "}
-              {report.attribution.market_data ?? "Not recorded"}
+              {renderAttributionValue(attributionMarketData, "Not recorded")}
             </p>
             <p className="mt-1 text-sm leading-relaxed text-fg-muted">
               On-chain evidence:{" "}
-              {report.attribution.on_chain_evidence ?? "None recorded"}
+              {attributionOnChain ?? "None recorded"}
             </p>
             {/* Beginner readability (glossary render coverage):
                 "On-chain evidence" needs its plain line beside it. */}
             <p className="mt-1 text-xs leading-relaxed text-fg-muted">
               On-chain evidence: {plainLine("On-chain evidence")}
             </p>
+            {/* Pre-attribution records: the values above are
+                derived from the report's own market data and
+                on-chain evidence, not quoted from a stored
+                attribution field — stated here so the badge is
+                never mistaken for a stored record. */}
+            {attributionDerived && (
+              <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+                Attribution not stored on this record — shown from
+                the report&apos;s own market data and on-chain
+                evidence.
+              </p>
+            )}
           </div>
         )}
 
