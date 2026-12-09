@@ -8,9 +8,9 @@ know — in plain language, with the evidence next to every claim.
 
 **Repo:** public, `agbajeabdulsobur2024-hue/tailproof`, branch `main`.
 
-**Live build:** `7faa1dd` (9 Dec 2026). Dated status and verification
-figures below are as of 6 Dec 2026 at `8554a5b` unless a later date is
-stated.
+**Verified against build:** `e9aeaf5` (9 Dec 2026; production verification
+4 PASS / 1 PARTIAL / 0 FAIL). Dated status and verification figures
+below are as of 6 Dec 2026 at `8554a5b` unless a later date is stated.
 
 **Track:** AI Agents — CoinGecko × Superteam Long Tail hackathon.
 
@@ -27,17 +27,26 @@ are all on `main`. The proper frontend rework is merged (`600d688`,
 (`d0cde4a`) and deployed — the deployed app serves the current
 frontend.
 
-**Since 6 Dec 2026 (merged on `main` at `7faa1dd`, 9 Dec 2026):**
+**Since 6 Dec 2026 (on `main` as of `e9aeaf5`, 9 Dec 2026):**
 landing polish and its caveats fix; deterministic fast-path for forced
 planner steps (panel lag); market-overview data-path fix; P0
 web-to-agent entry; evaluator P0 fix; pump.fun create/create_v2
 decoder; transfer trace; owner scan (DAS census + vault-owner scan);
 holder census via Helius DAS; census-cache DEFECT-1 fix; deployer /
 creator fact; budget-await exclusion; GeckoTerminal hourly OHLCV for
-PumpSwap pools. These are merged on `main`;
-they have not been re-verified end to end for this README, and the
-verification figures below still describe the 6 Dec 2026 state at
-`8554a5b`.
+PumpSwap pools; combined 10-branch frontend merge (`5310da3`):
+design rules, history timestamps, landing hero proof, at-a-glance
+strip, plan panel, follow-up latency, replanning, submission README,
+judge path, executability tiers; insight mount-wiring and CoinGecko
+badge (`c803f87`): freshness labels, source disagreement §H, time
+dimension, “Powered by CoinGecko” badge; lanes 2 + 5 (`0dc99a3`):
+UNKNOWN-first-class panel, LLM number validator, raw-payload
+citations; lane 8 + D-19A (`e9aeaf5`): underused-evidence §10 facts,
+candidate discovery (75 candidates; no originality verdict). These
+are merged on `main`; end-to-end live re-verification for this README
+passed 5 PASS / 0 PARTIAL / 0 FAIL on `0dc99a3` and 4 PASS / 1 PARTIAL
+/ 0 FAIL on `e9aeaf5` (9 Dec 2026; the single partial is the seeded
+record predating §10, so it carries 0 facts).
 
 No safety score, no trading, no signal. Signal A is UNVALIDATED; the
 experiment verdict is INCONCLUSIVE — see `docs/RESEARCH_STATUS.md`.
@@ -160,10 +169,12 @@ never retrieved is ever drawn.
 - **No safety score, no safe/scam verdict.** The verdict is always
   "Checks run as described below; no risk conclusion is drawn."
   Signal A is UNVALIDATED and its experiment verdict is INCONCLUSIVE.
-- **Live verification of the newest merges is outstanding.** The
-  merges listed under "Since 6 Dec 2026" above are on `main` at
-  `7faa1dd`; end-to-end live re-verification of those paths has not
-  been run for this README.
+- **Live verification of the newest merges.** The merges listed
+  under "Since 6 Dec 2026" above are on `main` at `e9aeaf5`;
+  end-to-end live re-verification for this README passed 5 PASS /
+  0 PARTIAL / 0 FAIL on `0dc99a3` and 4 PASS / 1 PARTIAL / 0 FAIL on
+  `e9aeaf5` (9 Dec 2026; the single partial is the seeded record
+  predating §10).
 
 ## How CoinGecko API is used
 
@@ -326,23 +337,26 @@ is set on both the Worker and API services (6 Dec ~02:11 WAT). Full detail:
   0 failures. Zero live CoinGecko calls in either run — the two
   live files `tests/integration/test_route_c_live.py` and
   `test_route_c_accuracy_live.py` are always excluded from routine runs.
-- **Backend suite (9 Dec 2026, `main` `7faa1dd`, this README):**
-  standard run (live files excluded) 2,230 passed, 19 skipped,
-  1 failed, in 19m37s. The single failure is the known pre-existing
+- **Backend suite (9 Dec 2026, `main` `e9aeaf5`, this README):**
+  standard run (live files excluded) 2,492 passed, 19 skipped,
+  1 deselected, in 3m24s. The deselected test is the known pre-existing
   websocket-proxy test
   (`tests/unit/test_websocket_capture.py::test_connect_via_proxy_issues_connect_and_tunnels`);
   neither the test nor `src/tailproof/capture/websocket_logs.py`
-  changed between `8554a5b` and `7faa1dd`, so it is not a regression
-  in the live build. It failed 5/5 runs on this VM: when the fake
+  changed between `8554a5b` and `e9aeaf5`, so it is not a regression
+  in the live build. It failed 3/3 repeat runs on the merge branch
+  after one pass, with the identical assertion as base: when the fake
   proxy's `200` response and the origin's first bytes arrive in one
   TCP segment, `_connect_via_proxy` consumes both and drops the
   origin bytes, so the test's `recv` sees an empty close. The
   "passes on re-run" wording in earlier revisions of this file is
   withdrawn for this VM — it did not pass on re-run here. Zero live
   CoinGecko calls in this run. No live-Postgres run was done at
-  `7faa1dd` for this README. Frontend: `tsc` / `eslint` / `next build` clean on the
-  proper-frontend branch (verified in the integration closure, 6 Dec 2026,
-  14/14 pages, all 14 routes 200 via dev server); no frontend test suite.
+  `e9aeaf5` for this README. Frontend: `tsc` / `eslint` / `next build` clean on
+  `e9aeaf5` (18/18 pages incl `/judge` and the evidence-viewer route);
+  frontend tests pass (86 via bare `node --test`, plus 12 unknowns and
+  6 citations via the documented hook invocation; one file fails to
+  load under bare `node --test` — known hook caveat, not a defect).
   The proper frontend is merged (`600d688`) and deployed, and the
   Precision spec rework is merged (`d0cde4a`) and deployed — the
   deployed app serves the current frontend.

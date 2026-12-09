@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export const metadata: Metadata = {
   title: "Tailproof — Judge verification",
   description:
-    "Run a live JOB investigation in 60–90 seconds with no keys and no sign-in, or replay the frozen seeded JOB record with no network calls.",
+    "Run a live JOB investigation in 60–90 seconds on a warm run with no keys and no sign-in, or replay the frozen seeded JOB record with no network calls.",
 };
 
 /**

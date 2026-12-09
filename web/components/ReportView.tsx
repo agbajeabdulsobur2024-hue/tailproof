@@ -2036,6 +2036,20 @@ export function ReportView({
     );
   const measuredPool = measuredPair?.pool ?? null;
   const measuredObs = measuredPair?.observation ?? null;
+  /* §B "What remains unknown" prose must match the stored record:
+     the current-liquidity sentence is only true when no usable
+     Route 2 read is stored (mirrors web/lib/unknowns.ts). */
+  const currentLiquidity = measuredObs?.current_liquidity ?? null;
+  const hasUsableCurrentLiquidityRead =
+    currentLiquidity !== null &&
+    typeof currentLiquidity === "object" &&
+    !("error" in currentLiquidity && currentLiquidity.error);
+  const currentLiquidityUsd =
+    hasUsableCurrentLiquidityRead &&
+    currentLiquidity !== null &&
+    "liquidity_usd" in currentLiquidity
+      ? currentLiquidity.liquidity_usd
+      : null;
   const hasUsableMeasurement = measuredPair !== undefined;
   /* Distinct pools with a usable, classified boundary measurement
      — the same derivation as ReportHeader's KPI grid (measured of
@@ -3073,8 +3087,20 @@ export function ReportView({
             retrieved and are shown above. No migration relationship is
             asserted for{" "}
             {identity.symbol ?? "this token"} — none has been verified.
-            Current liquidity is also unknown: the measured figure is
-            a historical measurement at T, not liquidity now.
+            {!hasUsableCurrentLiquidityRead ? (
+              <>
+                {" "}
+                Current liquidity is also unknown: the measured figure
+                is a historical measurement at T, not liquidity now.
+              </>
+            ) : currentLiquidityUsd == null ? (
+              <>
+                {" "}
+                Current liquidity in USD is also unknown — no price was
+                available — but the vaults&apos; native balances were
+                observed above.
+              </>
+            ) : null}
           </p>
           {/* Audit 7.11: "migration relationship" needs a plain line. */}
           <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
@@ -3737,7 +3763,11 @@ export function ReportView({
         letter="G"
         title="Risk-relevant facts"
         question="What do the facts say?"
-        description="The risk-relevant facts with their evidence — what each fact means, and what it does not establish."
+        description={
+          report.risk_facts
+            ? "The risk-relevant facts with their evidence — what each fact means, and what it does not establish. Passing these checks does not prove a token is risk-free: they state what was measured, and draw no risk conclusion."
+            : "The risk-relevant facts with their evidence — what each fact means, and what it does not establish."
+        }
         soWhat={soWhatForSection("G", report)}
         state={
           report.risk_facts ? (
