@@ -104,6 +104,14 @@ Endpoints (the frontend builds against exactly this surface):
   "truncated"}`` (superseded entries excluded, seq ascending);
   404 when the investigation is unknown, ``[]`` when it has no
   turns yet (D7).
+- ``GET /api/investigations/{id}/citations`` → every evidence
+  entry and every evidence ref in the report resolved to a
+  citation (endpoint URL, UTC timestamp, raw JSON excerpt,
+  sha256, source); refs with no stored payload are reported
+  ``missing``, never dropped (insight 05).
+- ``GET /api/investigations/{id}/evidence/{filename}`` → the
+  raw payload file for one citation; 404 when the record does
+  not list it, hash-mismatch files are never served (insight 05).
 
 Storage: :func:`backend.store.create_store` — ``MemoryStore``
 when ``DATABASE_URL`` is unset (local dev), ``PostgresStore``
@@ -206,6 +214,7 @@ from backend.engine import (
     run_investigation,
     seed_coingecko_usage_cache,
 )
+from backend.evidence_payload import build_evidence_router
 from backend.store import create_store, new_investigation, new_session
 from backend.task_service import recover_tasks
 from backend.tools import build_tools
@@ -1075,6 +1084,14 @@ def create_app(
         return client
 
     # -- endpoints ----------------------------------------------------------
+    # Insight 05 (raw-payload citations): the citations router resolves
+    # every evidence entry and every evidence ref in a report to a
+    # citation (endpoint URL, UTC timestamp, raw JSON excerpt, sha256,
+    # source) and serves the raw payload files. It is the first
+    # APIRouter in this app — every other endpoint is defined inline
+    # below — and it reads the same store record as
+    # GET /api/investigations/{id}, so no wider surface.
+    app.include_router(build_evidence_router(store, config.evidence_dir))
 
     @app.get("/health")
     def health():

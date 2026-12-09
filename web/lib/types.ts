@@ -915,11 +915,34 @@ export interface AssistantResponse {
   fallback: boolean;
   /** Why the reply fell back, when it did: "not_configured" (no LLM
    *  set up for this deployment), "provider_failed" (a configured
-   *  model failed this turn), or "guided_question" (a guided
+   *  model failed this turn), "guided_question" (a guided
    *  question answered deterministically from the stored report —
    *  the same plain-language answer whether the LLM is available
-   *  or not). Null when no fallback happened. */
-  fallback_reason?: "not_configured" | "provider_failed" | "guided_question" | null;
+   *  or not), or "number_validation" (insight 05: a figure the
+   *  model wrote did not round-match the stored report, so the
+   *  prose was replaced with a deterministic template quoted from
+   *  the report). Null when no fallback happened. */
+  fallback_reason?:
+    | "not_configured"
+    | "provider_failed"
+    | "guided_question"
+    | "number_validation"
+    | null;
+  /** Insight 05: the LLM number validation outcome for this turn
+   *  ({ok, checked, skipped, mismatches, matched}), when a
+   *  completed report was in context; null otherwise. */
+  number_validation?: {
+    ok: boolean;
+    checked: number;
+    skipped: number;
+    mismatches: {
+      prose: string;
+      value: string;
+      nearest_fact: string | null;
+      nearest_fact_path: string | null;
+    }[];
+    matched: { prose: string; fact_path: string }[];
+  } | null;
   /** WS6: the agent task this turn concerns (assistant rewired
    *  through task creation). Null on legacy Q&A turns. */
   task_id?: string | null;
@@ -1016,13 +1039,32 @@ export interface TranscriptEntry {
   evidence_refs?: string[];
   provider?: string;
   fallback?: boolean;
-  fallback_reason?: "not_configured" | "provider_failed" | "guided_question" | null;
+  fallback_reason?:
+    | "not_configured"
+    | "provider_failed"
+    | "guided_question"
+    | "number_validation"
+    | null;
   superseded?: boolean;
   /** The plan the backend made for this turn (stored with the
    *  assistant entry; tool results and interpretation are not
    *  stored in the transcript, so restored turns show the plan
    *  only). */
   plan?: AssistantPlan | null;
+  /** Insight 05: the LLM number validation outcome for this turn,
+   *  when a completed report was in context. */
+  number_validation?: {
+    ok: boolean;
+    checked: number;
+    skipped: number;
+    mismatches: {
+      prose: string;
+      value: string;
+      nearest_fact: string | null;
+      nearest_fact_path: string | null;
+    }[];
+    matched: { prose: string; fact_path: string }[];
+  } | null;
 }
 
 export interface TranscriptResponse {
@@ -1059,7 +1101,12 @@ export interface TranscriptEntry {
   evidence_refs?: string[];
   provider?: string;
   fallback?: boolean;
-  fallback_reason?: "not_configured" | "provider_failed" | "guided_question" | null;
+  fallback_reason?:
+    | "not_configured"
+    | "provider_failed"
+    | "guided_question"
+    | "number_validation"
+    | null;
   superseded?: boolean;
 }
 

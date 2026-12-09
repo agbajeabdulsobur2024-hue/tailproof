@@ -2639,6 +2639,10 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
     tool_results_compact: list[dict] = []
     interpretation: dict | None = None
     fallback_reason: str | None = None
+    # Insight 05: LLM number validation outcome for this turn;
+    # set inside the provider branch when a completed report is
+    # in context, else None (no facts JSON to check against).
+    number_validation: dict | None = None
     # D-V-1: True only when the LLM turn's tool budget cut the
     # turn off with the model still wanting tools. The
     # deterministic path never sets it.
@@ -2926,6 +2930,53 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
                     reply_text,
                     extra_records=[comparison_records[1]],
                 )
+            # Insight 05 — LLM number validator: every number the
+            # model wrote in prose (reply.text, before the
+            # deterministic appendices above) must round-match the
+            # facts JSON of the completed report(s) in context. On
+            # ANY mismatch the LLM prose is discarded for this
+            # passage and replaced with a deterministic template
+            # quoted from the stored report — the model is never
+            # given a chance to restate a wrong figure. Runs only
+            # when a completed report is in context (no facts JSON
+            # otherwise); prose with no numbers passes unchanged.
+            # The deterministic appendices (pool list, evidence
+            # refs) are quoted from the record, not model prose,
+            # so they are not validated — and are discarded with
+            # the prose on a mismatch, since the template is
+            # self-contained.
+            validation_records: list[dict] = []
+            if current_record is not None and current_record.get("status") == "completed":
+                validation_records.append(current_record)
+            if comparison_records is not None:
+                validation_records.extend(
+                    r
+                    for r in comparison_records
+                    if r.get("status") == "completed"
+                    and r not in validation_records
+                )
+            if validation_records:
+                from backend.number_validator import (
+                    deterministic_fallback_text,
+                    validate_llm_prose,
+                )
+
+                validation = validate_llm_prose(
+                    reply.text or "", validation_records
+                )
+                number_validation = validation.to_dict()
+                if not validation.ok:
+                    fallback_record = (
+                        current_record
+                        if current_record is not None
+                        and current_record.get("status") == "completed"
+                        else validation_records[0]
+                    )
+                    reply_text = deterministic_fallback_text(
+                        fallback_record, validation.mismatches
+                    )
+                    fallback = True
+                    fallback_reason = "number_validation"
             # D-INT-4: the model may answer from the report
             # summary in context without calling any tool — the
             # reply then cites figures while the turn records
@@ -3052,6 +3103,10 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
         # is no model still wanting tools) and on untruncated
         # LLM turns.
         "budget_truncated": budget_truncated,
+        # Insight 05: the LLM number validation outcome for this
+        # turn, when a completed report was in context (None
+        # otherwise — no facts JSON existed to check against).
+        "number_validation": number_validation,
         "plan": plan.to_dict(),
         "tool_results": tool_results_compact,
     }
@@ -3114,6 +3169,7 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
             "provider": provider_name,
             "fallback": fallback,
             "fallback_reason": fallback_reason,
+            "number_validation": number_validation,
             "plan": plan.to_dict(),
         }
         if supersede:

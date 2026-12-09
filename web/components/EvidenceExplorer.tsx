@@ -1,10 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, FileSearch } from "lucide-react";
 import { CopyButton } from "@/components/CopyButton";
+import { RawPayloadCitation } from "@/components/RawPayloadCitation";
 import type { EvidenceEntry, LiquidityObservation } from "@/lib/types";
+import {
+  fetchInvestigationCitations,
+  type RawPayloadCitationData,
+} from "@/lib/citations";
 import {
   formatUtc,
   shortAddress,
@@ -72,13 +77,43 @@ export function EvidenceExplorer({
   observations,
   entries,
   mint,
+  investigationId,
 }: {
   observations: LiquidityObservation[];
   entries: EvidenceEntry[];
   mint: string;
+  /** When present, stored files render as clickable raw-payload
+   *  citations (insight 05) fetched from the citations endpoint.
+   *  When the endpoint is unavailable the plain file list below
+   *  still renders — the citations are an addition, never a
+   *  replacement for the stored-file record. */
+  investigationId?: string;
 }) {
   const boundaryTxs = observations.filter((o) => o.boundary_tx_hash);
   const pools = [...new Set(observations.map((o) => o.pool))];
+
+  // Insight 05: resolved citations for this investigation (each
+  // stored payload, plus any claim whose payload was never stored
+  // — reported missing, never dropped). null until loaded; a
+  // failed fetch keeps the plain file list, with a note.
+  const [citations, setCitations] = useState<
+    RawPayloadCitationData[] | null
+  >(null);
+  const [citationsFailed, setCitationsFailed] = useState(false);
+  useEffect(() => {
+    if (!investigationId) return;
+    let cancelled = false;
+    fetchInvestigationCitations(investigationId)
+      .then((list) => {
+        if (!cancelled) setCitations(list);
+      })
+      .catch(() => {
+        if (!cancelled) setCitationsFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [investigationId]);
 
   return (
     <div className="space-y-8">
@@ -185,6 +220,21 @@ export function EvidenceExplorer({
           <p className="text-sm text-fg-muted">
             No evidence files were stored for this check.
           </p>
+        ) : citations !== null ? (
+          /* Insight 05: each stored file as a clickable raw-payload
+             citation — endpoint, UTC timestamp, hash, excerpt, and
+             a link that opens the raw payload. Citations whose
+             payload was never stored are listed here too, as
+             missing, never dropped. */
+          <ul className="space-y-3">
+            {citations.map((citation) => (
+              <RawPayloadCitation
+                key={citation.filename}
+                citation={citation}
+                investigationId={investigationId ?? ""}
+              />
+            ))}
+          </ul>
         ) : (
           <ul className="divide-y divide-line border-y border-line">
             {entries.map((e) => (
@@ -195,6 +245,13 @@ export function EvidenceExplorer({
             ))}
           </ul>
         )}
+        {citationsFailed ? (
+          <p className="mt-3 text-xs leading-relaxed text-fg-faint">
+            Raw-payload citations are unavailable right now (the
+            citations endpoint did not answer), so the stored files
+            are listed above without their payload links.
+          </p>
+        ) : null}
         <p className="mt-3 text-xs leading-relaxed text-fg-faint">
           Display truncates SHA-256 hashes; the full value is available
           via copy or “Show full”. Hashes are shown as received — a hash

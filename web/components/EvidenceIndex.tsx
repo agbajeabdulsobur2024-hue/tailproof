@@ -309,6 +309,7 @@ function StoredFileLine({
 export function EvidenceIndex({
   report,
   mode,
+  investigationId,
   onSelectRef,
 }: {
   report: CheckReport;
@@ -316,6 +317,11 @@ export function EvidenceIndex({
    *  below it. The refs, claims, classifications, and verdict are
    *  identical in both modes. */
   mode: WorkspaceMode;
+  /** Passed to the explorer so stored files render as clickable
+   *  raw-payload citations (insight 05). Absent on records that
+   *  predate the citation endpoint — the explorer then renders
+   *  the plain file list, unchanged. */
+  investigationId?: string;
   onSelectRef: (ref: EvidenceRefId) => void;
 }) {
   const refs = buildEvidenceRefs(report);
@@ -503,6 +509,7 @@ export function EvidenceIndex({
             observations={report.liquidity_observations}
             entries={report.evidence_entries}
             mint={report.mint}
+            investigationId={investigationId}
           />
         </div>
       ) : (

@@ -3705,6 +3705,7 @@ export function ReportView({
         <EvidenceIndex
           report={report}
           mode={mode}
+          investigationId={investigation.investigation_id}
           onSelectRef={onSelectEvidence}
         />
         <div>

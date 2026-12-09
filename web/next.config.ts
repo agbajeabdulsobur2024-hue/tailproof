@@ -118,6 +118,19 @@ const nextConfig: NextConfig = {
         source: "/api/investigations/:id/transcript",
         destination: `${API_INTERNAL_URL}/api/investigations/:id/transcript`,
       },
+      // Insight 05: raw-payload citations. Same-origin rewrites
+      // as the rest — the browser never calls the backend directly.
+      // The citations list resolves every evidence ref to its
+      // stored payload (or reports it missing); the raw endpoint
+      // serves the payload bytes verbatim.
+      {
+        source: "/api/investigations/:id/citations",
+        destination: `${API_INTERNAL_URL}/api/investigations/:id/citations`,
+      },
+      {
+        source: "/api/investigations/:id/evidence/:filename",
+        destination: `${API_INTERNAL_URL}/api/investigations/:id/evidence/:filename`,
+      },
       {
         source: "/api/assistant",
         destination: `${API_INTERNAL_URL}/api/assistant`,
