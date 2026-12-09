@@ -113,13 +113,36 @@ function extraPurpose(label: string, purpose: string | null): string | null {
   return purpose;
 }
 
+/** Display wording for a stored plan summary. The plan is shown as
+ *  stored, never reinterpreted — with one founder-ordered exception
+ *  (9 Dec 2026): the deterministic planner writes the await plan's
+ *  summary while the investigation is running ("The investigation
+ *  is running; await its result before reading any report."), and
+ *  that wording is frozen in the task checkpoint. On a completed
+ *  investigation it then reads as a live status next to a Stage
+ *  line that says "investigation completed" and an await step
+ *  marked DONE. The stored record is untouched; only the display
+ *  drops the stale status clause, leaving the step description.
+ *  The replacement reads correctly in both states: while running
+ *  it is what the agent is doing; after completion it is the step
+ *  that was taken. Any other summary renders verbatim. */
+function displaySummary(summary: string): string {
+  if (
+    summary ===
+    "The investigation is running; await its result before reading any report."
+  ) {
+    return "Await the investigation's result before reading any report.";
+  }
+  return summary;
+}
+
 export function PlanSteps({ plan }: { plan: TaskPlan | null }) {
   if (!plan || plan.steps.length === 0) return null;
   return (
     <div>
       <p className="font-medium text-fg">Plan</p>
       {plan.reasoning_summary ? (
-        <p className="mt-1">{plan.reasoning_summary}</p>
+        <p className="mt-1">{displaySummary(plan.reasoning_summary)}</p>
       ) : null}
       <ol className="mt-1.5 space-y-1.5">
         {plan.steps.map((step, i) => {
