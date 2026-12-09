@@ -8,6 +8,8 @@ operating system; Tailproof is a separate project — keep the three
 distinct in every message and file, and never use "the product" as a
 way to avoid saying which one you mean when it matters.
 
+Before building, modifying or refactoring any UI, read and follow the repository-root DESIGN.md. Its design rules are mandatory unless explicitly superseded by a founder decision.
+
 ## Identity and scope
 
 - Founder: Abdulsobur Oladipupo Agbaje, Lagos, Nigeria, WAT (UTC+1).
