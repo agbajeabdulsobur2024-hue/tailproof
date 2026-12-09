@@ -1222,6 +1222,76 @@ def test_assistant_provider_failure_fallback_detail_redacts_secrets(
     assert "[REDACTED]" in stored[0]["message"]
 
 
+def test_assistant_fallback_redacts_space_separated_api_key(
+    client, monkeypatch, caplog
+):
+    """D4 (9 Dec 2026): the space-separated form. A secret-bearing
+    exception raised outside the provider HTTP layer can carry a
+    free-text ``api_key "value"`` (no ':' or '=') — the old
+    sanitiser pattern never fired on it, so the value leaked
+    into the fallback detail, the log event's ``providers``
+    field, and the transcript. The secret is deliberately not
+    sk-prefixed, so only the api_key pattern can redact it. No
+    live LLM call is made: the stub provider raises directly.
+    """
+    from tailproof.ai.providers import reset_provider_errors
+
+    reset_provider_errors()
+    secret = "d4-test-api-key-99887766"
+
+    class _LeakingProvider:
+        name = "groq"
+
+        def complete(self, messages, tools=None):
+            raise RuntimeError(
+                f'auth failed for api_key "{secret}"'
+            )
+
+    monkeypatch.setattr(
+        "backend.assistant._load_provider", lambda: _LeakingProvider()
+    )
+    monkeypatch.setattr(
+        "backend.assistant._load_next_provider", lambda name: None
+    )
+    record = _completed_investigation(client)
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": record["investigation_id"],
+            "message": "What did you find?",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is True
+    assert body["fallback_reason"] == "provider_failed"
+    assert secret not in resp.text
+    event = next(
+        json.loads(r.message)
+        for r in caplog.records
+        if "assistant_provider_failed" in r.message
+    )
+    details = event["provider_error_details"]
+    assert len(details) == 1
+    assert details[0]["error_type"] == "RuntimeError"
+    assert secret not in json.dumps(details)
+    assert "[REDACTED]" in details[0]["message"]
+    assert secret not in json.dumps(event["providers"])
+    assert "[REDACTED]" in json.dumps(event["providers"])
+    transcript = client.get(
+        f"/api/investigations/{record['investigation_id']}/transcript"
+    )
+    assert transcript.status_code == 200
+    assistant_entries = [
+        e
+        for e in transcript.json()["entries"]
+        if e.get("role") == "assistant"
+    ]
+    stored = assistant_entries[-1]["provider_error_details"]
+    assert secret not in json.dumps(stored)
+    assert "[REDACTED]" in stored[0]["message"]
+
+
 def test_assistant_no_provider_fallback_reason_not_configured(
     client, monkeypatch
 ):

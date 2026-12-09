@@ -314,10 +314,19 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern, str], ...] = (
     (re.compile(r"Bearer\s+\S+", re.IGNORECASE), "Bearer [REDACTED]"),
     # Groq/OpenAI-style keys ("sk-...") anywhere in captured text.
     (re.compile(r"sk-[A-Za-z0-9_\-]{8,}"), "[REDACTED]"),
-    # A JSON api_key value echoed in an error body.
+    # An api_key value echoed in an error body, in any of its
+    # spellings: JSON ("api_key": "..."), equals/colon forms,
+    # space-separated free text (api_key "..."), and the
+    # backslash-escaped JSON that json.dumps produces when an
+    # api_key value is nested inside a 200 error payload's
+    # message string (\"api_key\": \"...\"). The separator is
+    # optional (space-only counts) and a backslash may precede
+    # either quote; without both, a nested or free-text api_key
+    # value leaks verbatim (D4, 9 Dec 2026).
     (
         re.compile(
-            r"([\"']?api[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\"',}\s]+",
+            r"(\\?[\"']?api[_-]?key\\?[\"']?\s*[=:]*\s*\\?[\"']?)"
+            r"[^\"',}\s]+",
             re.IGNORECASE,
         ),
         r"\1[REDACTED]",

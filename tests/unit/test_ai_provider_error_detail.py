@@ -22,6 +22,7 @@ import pytest
 
 from tailproof.ai.providers import (
     GroqProvider,
+    _sanitize_detail,
     get_last_provider_error,
     get_recent_provider_errors,
     get_usage_snapshot,
@@ -30,6 +31,9 @@ from tailproof.ai.providers import (
 )
 
 FAKE_KEY = "sk-test-fake-key-do-not-use"
+# Deliberately NOT sk-prefixed: the sk- pattern would redact it
+# regardless, masking gaps in the api_key pattern (D4, 9 Dec 2026).
+FAKE_API_KEY = "d4-test-api-key-99887766"
 
 
 class _FakeResponse:
@@ -226,6 +230,72 @@ def test_captured_detail_never_contains_secrets(
     assert "Bearer " + FAKE_KEY not in detail["message"]
     assert "[REDACTED]" in detail["message"]
     assert FAKE_KEY not in caplog.text
+
+
+def test_sanitize_detail_redacts_api_key_forms():
+    """D4 (9 Dec 2026): the shared sanitiser's api_key pattern
+    required ':' or '=' and allowed no backslash before quotes,
+    so a space-separated ``api_key "value"`` in free text and a
+    backslash-escaped ``\\"api_key\\": \\"value\\"`` leaked
+    verbatim. Both forms must redact now — as must every form
+    that already did, so the widened pattern cannot regress
+    them. The secret is deliberately not sk-prefixed: the sk-
+    pattern would redact it regardless and mask the gap."""
+    forms = [
+        '"api_key": "VALUE"',
+        "api_key=VALUE",
+        'api_key="VALUE"',
+        "api_key: VALUE",
+        "'api_key': 'VALUE'",
+        'api_key "VALUE"',
+        '\\"api_key\\": \\"VALUE\\"',
+        "api-key: VALUE",
+    ]
+    for text in forms:
+        rendered = text.replace("VALUE", FAKE_API_KEY)
+        cleaned = _sanitize_detail(rendered)
+        assert FAKE_API_KEY not in cleaned, text
+        assert "[REDACTED]" in cleaned, text
+
+
+def test_200_error_payload_with_nested_api_key_redacted(
+    monkeypatch, no_keys, caplog
+):
+    """D4 (9 Dec 2026): the systematic escaped form. When a 200
+    error payload's message itself contains ``"api_key":
+    "value"``, _parse_json_response re-serialises the error
+    object with json.dumps, so the value always arrives in the
+    detail message backslash-escaped — the old pattern could
+    never fire on it. The secret must appear nowhere: detail,
+    ring, usage snapshot, or the ``provider call failed`` log
+    line."""
+    import logging
+
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda req, timeout=None: _FakeResponse(
+            {
+                "error": {
+                    "message": (
+                        'bad key; "api_key": "' + FAKE_API_KEY + '"'
+                    ),
+                    "type": "auth_error",
+                }
+            }
+        ),
+    )
+    with caplog.at_level(logging.WARNING, logger="tailproof.ai.providers"):
+        with pytest.raises(Exception) as excinfo:
+            GroqProvider(api_key=FAKE_KEY).complete(
+                [{"role": "user", "content": "hi"}]
+            )
+    detail = excinfo.value.provider_error_detail
+    assert detail["error_type"] == "ProviderError"
+    assert FAKE_API_KEY not in json.dumps(detail)
+    assert "[REDACTED]" in detail["message"]
+    assert FAKE_API_KEY not in json.dumps(get_recent_provider_errors())
+    assert FAKE_API_KEY not in json.dumps(get_usage_snapshot())
+    assert FAKE_API_KEY not in caplog.text
 
 
 def test_recent_errors_ring_is_bounded(monkeypatch, no_keys):
