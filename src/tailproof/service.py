@@ -45,8 +45,15 @@ from .identity.creator import (
     resolve_creator,
     resolve_creator_holding,
 )
+from .identity.dev_holding import resolve_dev_holding
 from .identity.owner_scan import resolve_owner_scan
+from .identity.token_extensions import resolve_token_extensions
+from .identity.top_trader_flow import resolve_top_trader_flow
 from .identity.transfer_trace import resolve_transfer_trace
+from .identity.wash_tape import (
+    DETECTION_DEFERRED_REASON,
+    resolve_wash_tape,
+)
 from .identity.lineage import (
     Confidence,
     TokenRecord,
@@ -528,6 +535,179 @@ def _collect_transfer_trace(
             "error": "transfer-trace lookup failed",
         }
     return record
+
+
+def _collect_token_extensions(rpc, mint: str) -> dict | None:
+    """Token-2022 extensions audit (insight 08a).
+
+    One Solana RPC ``getAccountInfo`` read for the mint, zero
+    CoinGecko cost. Runs on the normal path and in degraded
+    mode (RPC-only, like the creator / census / trace reads).
+    Never raises: a client without the lookup returns None (no
+    lookup ran); a failed lookup is a record with the status
+    and reason stated (the report renders UNKNOWN, never a
+    crash).
+    """
+    get_account_info = getattr(rpc, "get_account_info", None)
+    if rpc is None or not callable(get_account_info):
+        return None
+    try:
+        return resolve_token_extensions(rpc, mint)
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "Token-2022 extensions lookup failed for mint %s: %s",
+            mint, exc,
+        )
+        return {
+            "status": "failed",
+            "mint": mint,
+            "program": None,
+            "extensions": [],
+            "audited": {},
+            "observed_at_utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "source": f"Solana RPC getAccountInfo for {mint}",
+            "error": "Token-2022 extensions lookup failed",
+        }
+
+
+def _collect_top_trader_flow(coingecko, mint: str) -> dict | None:
+    """Top-trader sell-only flow (insight 08b).
+
+    One CoinGecko ``top_traders`` call for the mint (rate
+    limiting, retries, per-request accounting via the client's
+    authenticated entry point). Normal path only: in degraded
+    mode there is no CoinGecko client. Never raises: a missing
+    client returns None (no lookup ran); a failed lookup is a
+    record with the status and reason stated (the report
+    renders UNKNOWN, never a crash). A 401/403 is recorded by
+    the resolver as ``blocked``, not raised.
+    """
+    if coingecko is None:
+        return None
+    if not callable(getattr(coingecko, "_request", None)):
+        return None
+    try:
+        return resolve_top_trader_flow(coingecko, mint)
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "Top-trader lookup failed for mint %s: %s", mint, exc,
+        )
+        return {
+            "status": "failed",
+            "mint": mint,
+            "trader_count": None,
+            "outflow_only_count": None,
+            "both_direction_count": None,
+            "outflow_only": [],
+            "http_status": None,
+            "observed_at_utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "source": (
+                "CoinGecko GET /onchain/networks/solana/tokens/"
+                f"{mint}/top_traders"
+            ),
+            "error": "top-trader lookup failed",
+        }
+
+
+def _collect_dev_holding(
+    coingecko, pool: str | None, *, mint: str,
+) -> dict | None:
+    """Developer holding % (insight 08c).
+
+    One CoinGecko pool ``/info`` call for the measured pool
+    (rate limiting, retries, per-request accounting via the
+    client's authenticated entry point). Runs after pool
+    selection: with no selected pool there is no pool to query
+    and no lookup runs (None). Normal path only: in degraded
+    mode there is no CoinGecko client. Never raises: a missing
+    client returns None (no lookup ran); a failed lookup is a
+    record with the status and reason stated (the report
+    renders UNKNOWN, never a crash). A 401/403 is recorded by
+    the resolver as ``blocked``, not raised. An absent
+    developer-holding field is UNKNOWN, never zero — the
+    resolver records that, not this collector.
+    """
+    if coingecko is None or pool is None:
+        return None
+    if not callable(getattr(coingecko, "_request", None)):
+        return None
+    try:
+        return resolve_dev_holding(coingecko, pool, mint=mint)
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "Developer-holding lookup failed for pool %s: %s",
+            pool, exc,
+        )
+        return {
+            "status": "failed",
+            "pool": pool,
+            "mint": mint,
+            "developer_address": None,
+            "developer_holding_percentage": None,
+            "developer_holding_known": False,
+            "http_status": None,
+            "observed_at_utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "source": (
+                "CoinGecko GET /onchain/networks/solana/pools/"
+                f"{pool}/info"
+            ),
+            "error": "developer-holding lookup failed",
+        }
+
+
+def _collect_wash_tape(
+    pool: str | None, *, fetch_trades=None,
+) -> dict | None:
+    """Recent pool-trade flow (insight 08d, wash-trade tape).
+
+    The most recent 300 pool trades from the keyless
+    GeckoTerminal endpoint (zero CoinGecko cost), observed as
+    flow statistics only — wash trading is not established by
+    this pattern and detection stays deferred (the record
+    carries that, with the reason). Runs after pool selection:
+    with no selected pool there is no pool to query and no
+    lookup runs (None). Normal path only, mirroring the other
+    pool-dependent reads. Never raises: a failed fetch is a
+    record with the status and reason stated (the report
+    renders UNKNOWN, never a crash). ``fetch_trades`` is a test
+    seam (a fake returning a saved response); the live default
+    is the module's keyless fetch.
+    """
+    if pool is None:
+        return None
+    try:
+        return resolve_wash_tape(pool, fetch_trades=fetch_trades)
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "Pool-trade flow lookup failed for pool %s: %s",
+            pool, exc,
+        )
+        return {
+            "status": "failed",
+            "pool": pool,
+            "trade_count": None,
+            "wallet_count": None,
+            "both_direction_wallets": None,
+            "alternation_counts": None,
+            "top_wallets": [],
+            "wash_trading": "not_established",
+            "detection": "deferred",
+            "detection_deferred_reason": DETECTION_DEFERRED_REASON,
+            "observed_at_utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "source": (
+                "GeckoTerminal GET /api/v2/networks/solana/pools/"
+                f"{pool}/trades (keyless, most recent 300 trades)"
+            ),
+            "error": "pool-trade flow lookup failed",
+        }
 
 
 def _collect_geckoterminal_pools(
@@ -1035,6 +1215,17 @@ def _run_degraded_investigation(
                 else ""
             )
         )
+    # Token-2022 extensions audit (insight 08a) is RPC-only,
+    # so it runs in degraded mode too, like the creator /
+    # census / trace reads. The CoinGecko reads (08b/08c) and
+    # the pool-trade flow (08d) have no client / no selected
+    # pool here, so they do not run and render UNKNOWN.
+    token_extensions = _collect_token_extensions(rpc, mint)
+    if token_extensions is not None:
+        _say(
+            "token extensions: "
+            f"{token_extensions.get('status')}"
+        )
     if not callable(getattr(rpc, "get_program_accounts", None)):
         # Legacy WS4 path (founder decision 4): the RPC cannot
         # discover pools, so only the on-chain mint facts are
@@ -1051,6 +1242,7 @@ def _run_degraded_investigation(
             creator=creator,
             holder_census=holder_census,
             transfer_trace=transfer_trace,
+            token_extensions=token_extensions,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -1119,6 +1311,7 @@ def _run_degraded_investigation(
         creator=creator,
         holder_census=holder_census,
         transfer_trace=transfer_trace,
+        token_extensions=token_extensions,
     )
     entries = store_report(store, mint, report)
     mint_verified = bool(
@@ -1556,6 +1749,30 @@ def check_mint(
                 else ""
             )
         )
+    # Insight 08 (underused evidence): the RPC-only extensions
+    # audit and the CoinGecko top-trader flow run here — after
+    # identity resolution, before pool selection — and are
+    # carried into every normal-path report below. The
+    # pool-dependent reads (developer holding, pool-trade flow)
+    # run after pool selection, once a pool exists.
+    token_extensions = _collect_token_extensions(rpc, mint)
+    if token_extensions is not None:
+        _say(
+            "token extensions: "
+            f"{token_extensions.get('status')}"
+        )
+    top_trader_flow = _collect_top_trader_flow(coingecko, mint)
+    if top_trader_flow is not None:
+        _say(
+            "top-trader flow: "
+            f"{top_trader_flow.get('status')}"
+            + (
+                f" ({top_trader_flow.get('trader_count', 0)} "
+                "trader(s))"
+                if top_trader_flow.get("trader_count") is not None
+                else ""
+            )
+        )
 
     # -- pool selection ---------------------------------------------------
     if pool is not None:
@@ -1579,6 +1796,36 @@ def check_mint(
             key=lambda p: p.pool_created_at or "9999",
         )
         selected = candidates[0] if candidates else None
+    # Insight 08 (continued): the pool-dependent reads run once
+    # a pool is selected — developer holding from the CoinGecko
+    # pool info, pool-trade flow from the keyless GeckoTerminal
+    # trades endpoint. With no measurable pool neither runs and
+    # both render UNKNOWN. This sits after pool selection on
+    # purpose, like the WS3 artifact below: a caller-input error
+    # (unknown or unmeasurable requested pool) raises before
+    # any of these reads run.
+    dev_holding = None
+    wash_tape = None
+    if selected is not None:
+        dev_holding = _collect_dev_holding(
+            coingecko, selected.address, mint=mint,
+        )
+        if dev_holding is not None:
+            _say(
+                "developer holding: "
+                f"{dev_holding.get('status')}"
+            )
+        wash_tape = _collect_wash_tape(selected.address)
+        if wash_tape is not None:
+            _say(
+                "pool-trade flow: "
+                f"{wash_tape.get('status')}"
+                + (
+                    f" ({wash_tape.get('trade_count', 0)} trade(s))"
+                    if wash_tape.get("trade_count") is not None
+                    else ""
+                )
+            )
     # WS3 (§7.1): close the CoinGecko artifact hole. The
     # token→pools response was already fetched by resolve_token;
     # persist it write-once now so the identity finding carries
@@ -1612,6 +1859,10 @@ def check_mint(
             holder_census=holder_census,
             owner_scan=owner_scan,
             transfer_trace=transfer_trace,
+            token_extensions=token_extensions,
+            top_trader_flow=top_trader_flow,
+            dev_holding=dev_holding,
+            wash_tape=wash_tape,
             # Insight 04: no measurable pool means no measured exit
             # venue — UNKNOWN, never a simulated number.
             executability=unknown_executability(
@@ -1649,6 +1900,10 @@ def check_mint(
             holder_census=holder_census,
             owner_scan=owner_scan,
             transfer_trace=transfer_trace,
+            token_extensions=token_extensions,
+            top_trader_flow=top_trader_flow,
+            dev_holding=dev_holding,
+            wash_tape=wash_tape,
             # Insight 04: the pool could not be anchored, so no
             # measurement ran and there is no exit venue.
             executability=unknown_executability(
@@ -1904,6 +2159,10 @@ def check_mint(
         holder_census=holder_census,
         owner_scan=owner_scan,
         transfer_trace=transfer_trace,
+        token_extensions=token_extensions,
+        top_trader_flow=top_trader_flow,
+        dev_holding=dev_holding,
+        wash_tape=wash_tape,
         executability=executability,
     )
     entries = store_report(store, mint, report)
