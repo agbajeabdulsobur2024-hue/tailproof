@@ -1064,6 +1064,84 @@ def test_assistant_provider_failure_short_note_and_reason(
     assert "assistant_provider_failed" in caplog.text
 
 
+def test_assistant_provider_failure_stores_error_detail(
+    client, monkeypatch, caplog
+):
+    """Groq failure forensics (9 Dec 2026): a real provider 429
+    stores its structured error detail — HTTP status, error type,
+    truncated body, timestamp — on the server log event AND on
+    the transcript record, where a later investigation can read
+    it. The user-facing reply still carries none of it.
+    """
+    from tailproof.ai.providers import GroqProvider, reset_provider_errors
+
+    reset_provider_errors()
+
+    def _raise_429(request, timeout=None):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            429,
+            "Too Many Requests",
+            {},
+            io.BytesIO(
+                b'{"error": {"message": "Rate limit reached", '
+                b'"type": "rate_limit_error"}}'
+            ),
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", _raise_429)
+    monkeypatch.setattr(
+        "backend.assistant._load_provider",
+        lambda: GroqProvider(api_key="sk-test-fake-key-do-not-use"),
+    )
+    monkeypatch.setattr(
+        "backend.assistant._load_next_provider", lambda name: None
+    )
+    record = _completed_investigation(client)
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": record["investigation_id"],
+            "message": "What did you find?",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["fallback"] is True
+    assert body["provider"] == "deterministic-fallback"
+    assert body["fallback_reason"] == "provider_failed"
+    assert "429" not in body["reply"]
+    assert "Rate limit" not in body["reply"]
+    # Log event carries the structured detail.
+    event = next(
+        json.loads(r.message)
+        for r in caplog.records
+        if "assistant_provider_failed" in r.message
+    )
+    details = event["provider_error_details"]
+    assert len(details) == 1
+    assert details[0]["provider"] == "groq"
+    assert details[0]["status"] == 429
+    assert details[0]["error_type"] == "HTTPError"
+    assert "Rate limit reached" in details[0]["message"]
+    assert details[0]["at"]
+    # Transcript record carries the same detail.
+    transcript = client.get(
+        f"/api/investigations/{record['investigation_id']}/transcript"
+    )
+    assert transcript.status_code == 200
+    assistant_entries = [
+        e
+        for e in transcript.json()["entries"]
+        if e.get("role") == "assistant"
+    ]
+    assert assistant_entries[-1]["fallback_reason"] == "provider_failed"
+    assert (
+        assistant_entries[-1]["provider_error_details"][0]["status"]
+        == 429
+    )
+
+
 def test_assistant_no_provider_fallback_reason_not_configured(
     client, monkeypatch
 ):

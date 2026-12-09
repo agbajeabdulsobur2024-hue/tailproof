@@ -114,6 +114,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 from backend.agent_budgets import SYSTEM_CEILINGS
 from tailproof.ai.interpreter import interpret_tool_results, pool_inventory_lines
@@ -757,6 +758,34 @@ def _load_next_provider(failed_name: str):
         if getattr(provider, "name", "") == failed_name:
             seen_failed = True
     return None
+
+
+def _provider_error_detail(provider_name: str, exc: Exception) -> dict:
+    """Structured detail for one failed provider call (logging only).
+
+    Prefers the detail the provider layer captured at the call
+    site and attached to the raised exception (HTTP status, error
+    type, truncated body, timestamp — see
+    ``tailproof.ai.providers._capture_error``): that detail
+    travels with the exact failure, so it can never be a stale
+    record from an earlier turn. Falls back to a detail built
+    from the exception itself when the provider layer recorded
+    nothing (a mock provider, or a failure raised outside the
+    HTTP layer such as the turn-budget refusal). The message is
+    truncated to 500 chars; the provider layer sanitises
+    captured bodies, and the fallback carries only the exception
+    string — never a key, header, or request payload.
+    """
+    detail = getattr(exc, "provider_error_detail", None)
+    if isinstance(detail, dict) and detail:
+        return dict(detail)
+    return {
+        "provider": provider_name,
+        "error_type": type(exc).__name__,
+        "status": None,
+        "message": str(exc)[:500],
+        "at": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 def _normalise_reply(raw, provider_name: str) -> AssistantReply:
@@ -2639,6 +2668,11 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
     tool_results_compact: list[dict] = []
     interpretation: dict | None = None
     fallback_reason: str | None = None
+    # Structured Groq/provider failure detail for this turn (9 Dec
+    # 2026): one entry per failed provider call, logged with the
+    # assistant_provider_failed event and stored on the transcript
+    # record below. Empty on every non-provider_failed turn.
+    failed_provider_details: list[dict] = []
     # Insight 05: LLM number validation outcome for this turn;
     # set inside the provider branch when a completed report is
     # in context, else None (no facts JSON to check against).
@@ -2821,6 +2855,9 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
             reply = _normalise_reply(raw, provider_name)
         except Exception as exc:
             failed_providers.append(f"{provider_name} ({exc})")
+            failed_provider_details.append(
+                _provider_error_detail(provider_name, exc)
+            )
             # Chain fallback (next configured provider — Gemini
             # hard-excluded, so this is OpenRouter after Groq, when
             # configured): retry the turn, but ONLY when no tool
@@ -2847,6 +2884,9 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
                     except Exception as exc2:
                         failed_providers.append(
                             f"{provider_name} ({exc2})"
+                        )
+                        failed_provider_details.append(
+                            _provider_error_detail(provider_name, exc2)
                         )
         if reply is not None:
             reply_text = reply.text or (
@@ -3062,6 +3102,12 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
             logger.warning(json.dumps({
                 "event": "assistant_provider_failed",
                 "providers": failed_providers,
+                # Structured underlying detail per failed call
+                # (9 Dec 2026): HTTP status when the provider
+                # answered with one, error type, truncated body,
+                # timestamp — the record a later investigation
+                # reads instead of guessing from "provider_failed".
+                "provider_error_details": failed_provider_details,
                 "investigation_id": session.get(
                     "current_investigation_id"),
             }))
@@ -3172,6 +3218,16 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
             "number_validation": number_validation,
             "plan": plan.to_dict(),
         }
+        if failed_provider_details:
+            # The provider_failed record carries the underlying
+            # error detail (9 Dec 2026), so a later investigation
+            # reading this transcript — via GET
+            # /api/investigations/{id}/transcript — can see why
+            # the provider call failed. Never on non-failed
+            # turns; never in the user-facing response.
+            assistant_entry["provider_error_details"] = (
+                failed_provider_details
+            )
         if supersede:
             # Retry of the same question: mark the old assistant
             # entry superseded and append ONLY the new assistant

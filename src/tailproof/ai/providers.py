@@ -55,10 +55,14 @@ with cached health + usage for ``GET /api/llm/health``.
 from __future__ import annotations
 
 import json
+import logging
 import os
+import re
 import time
 import urllib.error
 import urllib.request
+from collections import deque
+from datetime import datetime, timezone
 
 from .budget import (
     MAX_PROMPT_TOKENS_PER_CALL,
@@ -77,13 +81,18 @@ __all__ = [
     "GroqProvider",
     "OpenRouterProvider",
     "check_provider_health",
+    "get_last_provider_error",
     "get_llm_health",
     "get_provider",
     "get_provider_chain",
+    "get_recent_provider_errors",
     "get_usage_snapshot",
     "reset_health_cache",
+    "reset_provider_errors",
     "reset_usage",
 ]
+
+logger = logging.getLogger("tailproof.ai.providers")
 
 _TIMEOUT_SECONDS = 60
 
@@ -165,6 +174,13 @@ def _usage_entry(name: str) -> dict:
             "too_large_hits": 0,
             "health_checks": 0,
             "last_error": None,
+            # Structured detail of the latest failure (see the
+            # provider-error-detail section below): set by
+            # ``_capture_error`` independently of the counters, so
+            # a failure whose detail was captured at the call site
+            # is visible here even when the counters were not
+            # incremented for it (e.g. a 200 with no choices).
+            "last_error_detail": None,
             "last_call_at": None,
         },
     )
@@ -221,9 +237,21 @@ def _record(
         entry["health_checks"] += 1
 
 
+def _usage_copy(entry: dict) -> dict:
+    """Copy one usage entry, including the nested error detail."""
+    return {
+        key: (dict(value) if isinstance(value, dict) else value)
+        for key, value in entry.items()
+    }
+
+
 def get_usage_snapshot() -> dict[str, dict]:
-    """Per-provider usage counters (a copy; keys never included)."""
-    return {name: dict(entry) for name, entry in _USAGE.items()}
+    """Per-provider usage counters (a copy; keys never included).
+
+    The ``last_error_detail`` dict (when set) is copied too, so
+    mutating a snapshot cannot corrupt the tracker's record.
+    """
+    return {name: _usage_copy(entry) for name, entry in _USAGE.items()}
 
 
 def reset_usage() -> None:
@@ -234,6 +262,140 @@ def reset_usage() -> None:
 def reset_health_cache() -> None:
     """Clear the cached health probes (tests)."""
     _HEALTH_CACHE.clear()
+
+
+# -- provider error detail --------------------------------------------------
+# Groq failure forensics (9 Dec 2026): when a provider call fails,
+# the cause used to be unrecoverable — the assistant degraded to
+# the deterministic fallback with ``provider_failed`` and the only
+# surviving trace was the exception string in one log line, with
+# no HTTP status, no error type, no timestamp, and (for a 200
+# carrying an error payload, an empty choices list, or a non-JSON
+# body) no body at all. Every failure site in this module now
+# captures a structured, bounded detail record:
+# ``{provider, error_type, status, message, at}``.
+#
+# - ``status`` is the HTTP status when the provider answered with
+#   one, else None (transport failure, timeout, local refusal).
+# - ``message`` is the first 500 chars of the error body /
+#   exception text, sanitised (see :func:`_sanitize_detail`).
+# - ``at`` is the UTC ISO-8601 timestamp of the failure.
+#
+# The record is kept three ways, all logging-only (no fallback,
+# retry, validator, or user-facing change):
+#
+# 1. Attached to the raised exception as
+#    ``provider_error_detail``, so the caller (``backend.assistant``)
+#    can log it with the ``assistant_provider_failed`` event and
+#    store it on the transcript record — the detail travels with
+#    the exact failure, never a stale record from an earlier turn.
+# 2. In a bounded in-memory ring (last 20, all providers) readable
+#    via :func:`get_recent_provider_errors` — a later
+#    investigation can read what the last failures actually were.
+# 3. As ``last_error_detail`` on the provider's usage entry, so
+#    ``GET /api/llm/health`` surfaces the latest failure next to
+#    the existing ``last_error`` string.
+#
+# Nothing captured here ever includes an API key, an
+# ``Authorization`` header, or a request payload: only the
+# provider's error body / exception text, truncated and redacted
+# (see :func:`_sanitize_detail`).
+
+_ERROR_DETAIL_MAX_CHARS = 500
+_RECENT_ERRORS_MAX = 20
+
+_SECRET_PATTERNS: tuple[tuple[re.Pattern, str], ...] = (
+    # "Bearer <token>" — an Authorization header value echoed in
+    # an error body or exception text.
+    (re.compile(r"Bearer\s+\S+", re.IGNORECASE), "Bearer [REDACTED]"),
+    # Groq/OpenAI-style keys ("sk-...") anywhere in captured text.
+    (re.compile(r"sk-[A-Za-z0-9_\-]{8,}"), "[REDACTED]"),
+    # A JSON api_key value echoed in an error body.
+    (
+        re.compile(
+            r"([\"']?api[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\"',}\s]+",
+            re.IGNORECASE,
+        ),
+        r"\1[REDACTED]",
+    ),
+)
+
+
+def _sanitize_detail(text: str) -> str:
+    """Redact credential-looking material, then truncate to 500 chars.
+
+    The provider's error body should never contain a key, but a
+    misbehaving proxy or an echoed request can put one there —
+    never trust the body. Truncation happens after redaction so
+    a redacted value cannot push the tail past the bound.
+    """
+    cleaned = str(text or "")
+    for pattern, replacement in _SECRET_PATTERNS:
+        cleaned = pattern.sub(replacement, cleaned)
+    return cleaned[:_ERROR_DETAIL_MAX_CHARS]
+
+
+def _error_detail(
+    provider: str, *, error_type: str, status: int | None, message: str
+) -> dict:
+    """One structured provider-failure record (see section header)."""
+    return {
+        "provider": provider,
+        "error_type": error_type,
+        "status": status,
+        "message": _sanitize_detail(message),
+        "at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+_RECENT_ERRORS: deque = deque(maxlen=_RECENT_ERRORS_MAX)
+
+
+def _capture_error(
+    provider: str, *, error_type: str, status: int | None, message: str
+) -> dict:
+    """Capture one provider failure: ring + usage entry + server log.
+
+    Returns the detail dict (also attached to the raised exception
+    by the call sites). The detail is JSON-safe by construction
+    (strings, int, None), so logging it cannot raise.
+    """
+    detail = _error_detail(
+        provider, error_type=error_type, status=status, message=message
+    )
+    _RECENT_ERRORS.append(dict(detail))
+    _usage_entry(provider)["last_error_detail"] = dict(detail)
+    logger.warning("provider call failed: %s", json.dumps(detail))
+    return detail
+
+
+def get_last_provider_error(provider: str) -> dict | None:
+    """Latest captured failure detail for ``provider``, or None.
+
+    A copy: mutating the return must not corrupt the ring.
+    """
+    for detail in reversed(_RECENT_ERRORS):
+        if detail.get("provider") == provider:
+            return dict(detail)
+    return None
+
+
+def get_recent_provider_errors(provider: str | None = None) -> list[dict]:
+    """Captured failure details, oldest first (copies).
+
+    ``provider`` narrows to one provider; None returns all.
+    Bounded to the last 20 failures across providers.
+    """
+    return [
+        dict(detail)
+        for detail in _RECENT_ERRORS
+        if provider is None or detail.get("provider") == provider
+    ]
+
+
+def reset_provider_errors() -> None:
+    """Clear captured failure details (tests)."""
+    _RECENT_ERRORS.clear()
 
 
 def _post_json(url: str, payload: dict, headers: dict, *, provider: str) -> dict:
@@ -307,7 +469,19 @@ def _post_json(url: str, payload: dict, headers: dict, *, provider: str) -> dict
             raise _http_error(exc, provider) from exc
         raise _http_error(exc, provider) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise LLMError(f"{provider} request failed: {exc}") from exc
+        # No HTTP status exists for a transport failure — the
+        # error type (URLError / TimeoutError / OSError) and the
+        # exception text are the whole diagnosis, so capture
+        # them structurally instead of leaving only the flat
+        # "request failed: ..." string.
+        err = LLMError(f"{provider} request failed: {exc}")
+        err.provider_error_detail = _capture_error(
+            provider,
+            error_type=type(exc).__name__,
+            status=None,
+            message=str(exc) or type(exc).__name__,
+        )
+        raise err from exc
     return _parse_json_response(raw, provider)
 
 
@@ -317,21 +491,56 @@ def _http_error(exc: urllib.error.HTTPError, provider: str) -> LLMError:
         detail = exc.read().decode("utf-8", "replace")[:500]
     except Exception:
         detail = ""
-    return LLMError(
+    err = LLMError(
         f"{provider} request failed with HTTP {exc.code}"
         + (f": {detail}" if detail else "")
     )
+    # Structured capture (9 Dec 2026): the status + body travel
+    # with the exception so the assistant can log/store them with
+    # the provider_failed record; the ring + usage entry keep
+    # them readable afterwards. The message itself is unchanged.
+    err.provider_error_detail = _capture_error(
+        provider,
+        error_type="HTTPError",
+        status=exc.code,
+        message=detail or f"HTTP {exc.code} {exc.msg}",
+    )
+    return err
 
 
 def _parse_json_response(raw: bytes, provider: str) -> dict:
     try:
         parsed = json.loads(raw.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        raise LLMError(f"{provider} returned a non-JSON response") from exc
+        err = LLMError(f"{provider} returned a non-JSON response")
+        # The raw body is the only evidence of what a 200
+        # actually carried — capture its first 500 chars here;
+        # the exception message itself stays unchanged.
+        err.provider_error_detail = _capture_error(
+            provider,
+            error_type="NonJSONResponse",
+            status=None,
+            message=raw.decode("utf-8", "replace"),
+        )
+        raise err from exc
     if not isinstance(parsed, dict):
-        raise LLMError(f"{provider} returned an unexpected response shape")
+        err = LLMError(f"{provider} returned an unexpected response shape")
+        err.provider_error_detail = _capture_error(
+            provider,
+            error_type="UnexpectedResponse",
+            status=None,
+            message=raw.decode("utf-8", "replace"),
+        )
+        raise err
     if parsed.get("error"):
-        raise LLMError(f"{provider} returned an error: {parsed['error']}")
+        err = LLMError(f"{provider} returned an error: {parsed['error']}")
+        err.provider_error_detail = _capture_error(
+            provider,
+            error_type="ProviderError",
+            status=None,
+            message=json.dumps(parsed["error"], default=str),
+        )
+        raise err
     return parsed
 
 
@@ -358,7 +567,16 @@ def _parse_openai_tool_call(raw: dict) -> ToolCall | None:
 def _parse_openai_reply(data: dict, *, provider: str) -> AssistantReply:
     choices = data.get("choices") or []
     if not choices or not isinstance(choices[0], dict):
-        raise LLMError(f"{provider} returned no choices")
+        err = LLMError(f"{provider} returned no choices")
+        # A 200 with no usable choice otherwise leaves no trace
+        # of what the provider sent — capture the response body.
+        err.provider_error_detail = _capture_error(
+            provider,
+            error_type="NoChoices",
+            status=None,
+            message=json.dumps(data, default=str),
+        )
+        raise err
     message = choices[0].get("message") or {}
     text = message.get("content") or ""
     if not isinstance(text, str):
@@ -420,7 +638,14 @@ class _OpenAICompatibleProvider:
                 "(Groq free tier: 8,000 tokens/min)"
             )
             _record(self.name, error=error, too_large=True)
-            raise PromptTooLargeError(error)
+            err = PromptTooLargeError(error)
+            err.provider_error_detail = _capture_error(
+                self.name,
+                error_type="PromptTooLarge",
+                status=None,
+                message=error,
+            )
+            raise err
         headers = {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
@@ -679,7 +904,7 @@ def get_llm_health(*, force_refresh: bool = False) -> dict:
                 "model": provider.model,
                 "configured": True,
                 "health": health,
-                "usage": dict(_usage_entry(provider.name)),
+                "usage": _usage_copy(_usage_entry(provider.name)),
             }
         )
     return {
