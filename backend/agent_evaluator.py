@@ -30,9 +30,29 @@ Decisions: ``continue`` (a justified next tool exists),
 ``replan`` is a seventh decision value in the founder's
 vocabulary (autonomous-agent spec, 6 Dec 2026): the plan was
 rejected or invalid, so a new plan must be generated. It is
-recorded by the runtime on plan rejection (see
-``backend.agent_runtime``) — ``evaluate`` itself never returns
-it, because the evaluator does not see plan rejections.
+recorded by the runtime, never returned by ``evaluate``:
+
+- on plan rejection (the policy validator rejects a proposed
+  action);
+- since the Gap 3 replan work (9 Dec 2026), when a planned
+  step fails or new evidence contradicts the plan's
+  assumption — the runtime revises the plan, persists the new
+  plan version, and records the decision with its reason
+  (see ``backend.agent_runtime``).
+
+``evaluate`` itself never returns it, deliberately: the
+evaluator decides criteria coverage from observations and has
+no view of the plan, so it cannot tell a retry of the same
+plan (e.g. the planner's bounded investigate retry) from a
+revision of it, and it cannot know what revised plan exists.
+A replan is a decision *about the plan*, owned by the
+runtime, which holds the plan. The evaluator's part in a
+replan is what it already does: surface the facts the runtime
+decides on — the failed envelope as a gap, the contradiction
+as a conflict, the blocked criterion as a gap — and decide
+``continue`` while a closable criterion remains, or a
+terminal decision when none does. A replan never satisfies a
+criterion and never upgrades a terminal outcome.
 ``cancelled`` is a WS1 task state, not an evaluator decision:
 cancellation is user-initiated and the runtime enforces it.
 """
@@ -45,7 +65,11 @@ from dataclasses import dataclass, field
 # CONTINUE / REPLAN / NEEDS_USER_INPUT / PARTIAL / COMPLETED /
 # FAILED, plus CANCELLED as a WS1 task state. ``evaluate`` returns
 # the five values it can decide from observations; ``replan`` is
-# recorded by the runtime on plan rejection.
+# recorded by the runtime on plan rejection, on a failed planned
+# step, and on new evidence contradicting the plan's assumption
+# (Gap 3, 9 Dec 2026) — the evaluator has no view of the plan,
+# so it cannot decide that the plan must change (see the module
+# header).
 DECISIONS = (
     "continue",
     "replan",
@@ -265,6 +289,18 @@ def _criterion_status(criterion: dict, observations: list[dict],
             return "blocked", "relationship tool could not be read"
         return "open", "relationship tool not yet run"
     return "blocked", "no coverage rule for this criterion"
+
+
+def detect_conflicts(observations: list[dict]) -> list[dict]:
+    """Public wrapper over :func:`_detect_conflicts`.
+
+    The runtime's replan check reuses the evaluator's conflict
+    detection (Gap 3, 9 Dec 2026) instead of duplicating it: a
+    conflict that appears after an action is new evidence
+    contradicting the plan's assumption, and it triggers a
+    replan. The evaluator itself still never returns ``replan``.
+    """
+    return _detect_conflicts(observations)
 
 
 def _detect_conflicts(observations: list[dict]) -> list[dict]:

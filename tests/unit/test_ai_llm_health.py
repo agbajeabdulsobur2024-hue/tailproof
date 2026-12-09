@@ -123,33 +123,37 @@ def test_complete_records_error_without_tokens(monkeypatch):
 
 
 def test_429_counts_one_request_and_one_rate_limit_hit(monkeypatch):
+    # Gap 2 (9 Dec 2026): a 429 raises at once — no retry, no
+    # sleep — so the one logical call counts as ONE request, ONE
+    # rate-limit hit, and ONE error (the caller degrades to the
+    # deterministic fallback on the raised error).
+    import pytest
+
     calls = {"n": 0}
 
     def fake_urlopen(request, timeout=None):
         calls["n"] += 1
-        if calls["n"] == 1:
-            raise urllib.error.HTTPError(
-                "https://api.groq.com/openai/v1/chat/completions",
-                429,
-                "Too Many Requests",
-                {"Retry-After": "0"},
-                io.BytesIO(b'{"error": "Rate limit reached"}'),
-            )
-        return _FakeResponse(GROQ_REPLY)
+        raise urllib.error.HTTPError(
+            "https://api.groq.com/openai/v1/chat/completions",
+            429,
+            "Too Many Requests",
+            {"Retry-After": "0"},
+            io.BytesIO(b'{"error": "Rate limit reached"}'),
+        )
 
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
     monkeypatch.setattr(
         "tailproof.ai.providers.time.sleep", lambda seconds: None
     )
-    reply = GroqProvider(api_key=FAKE_KEY).complete(
-        [{"role": "user", "content": "hi"}]
-    )
-    assert reply.text == "The volume looks high."
+    with pytest.raises(Exception, match="429"):
+        GroqProvider(api_key=FAKE_KEY).complete(
+            [{"role": "user", "content": "hi"}]
+        )
+    assert calls["n"] == 1
     usage = get_usage_snapshot()["groq"]
-    # One logical call (429 + retry) counts as ONE request.
     assert usage["requests"] == 1
     assert usage["rate_limit_hits"] == 1
-    assert usage["errors"] == 0
+    assert usage["errors"] == 1
 
 
 def test_usage_snapshot_is_a_copy():

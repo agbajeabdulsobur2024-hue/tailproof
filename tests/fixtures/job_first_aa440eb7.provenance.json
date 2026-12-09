@@ -1,0 +1,12 @@
+{
+  "fetched_at_utc": "2026-12-09T07:13:46Z",
+  "fixture_bytes": 29968,
+  "fixture_file": "job-fixture-aa440eb7.json",
+  "fixture_sha256": "be9a4dd47244fee229e0430ee6b490ccee84d967aae7c567a40a6f2a86b48c78",
+  "generated_at_utc": "2026-12-03T11:06:37Z",
+  "investigation_id": "aa440eb7c9ec487884b20011717af3f9",
+  "mint": "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+  "note": "Byte-for-byte copy of the stored record served by the deployed app at fetch time (HTTP 200). Nothing was edited, reworded, or recomputed. The deterministic core of this record (boundary liquidity $131,859.82 EXACT under rules 2026-12-03.3, 999 trades / $53,796.66 PARTIAL, 17 pools, identity MEDIUM, verdict, evidence-entry sha256 hashes) is identical to a rebuild from the repo's own write-once evidence evidence/checks/20261203T082911Z_check-9Pq7aLAb.json \u2014 verified by tests/backend/test_judge_fixture.py. Only point-in-time CURRENT figures (current FDV / reserve / price at check time) and generated timestamps differ between the 08:29 local check and this 11:06 stored run; the report itself labels those CURRENT, never history.",
+  "source": "GET /api/investigations/aa440eb7c9ec487884b20011717af3f9 on the deployed app",
+  "source_url": "https://accomplished-optimism-production-d09a7522.up.railway.app/api/investigations/aa440eb7c9ec487884b20011717af3f9"
+}

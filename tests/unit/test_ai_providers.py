@@ -448,11 +448,20 @@ def test_complete_with_tools_never_exceeds_budget_in_one_round():
     assert reply.tool_calls
 
 
-# -- HTTP 429 retry (live Groq, 4 Dec 2026) ----------------------------------
-# A tool-calling turn sends two large rounds; round 2 routinely
-# 429s on the 8,000 TPM free tier even in isolation (round 1 used
-# 1,955 tokens, round 2 requested 6,537). The provider retries
-# once after Retry-After; a second 429 raises as before.
+# -- HTTP 429: fail fast, never sleep (Gap 2, 9 Dec 2026) ------------------
+# The provider used to retry once after Retry-After (+2s, capped
+# 30s). That retry was the follow-up latency gap: a rate-limited
+# turn measured 26.5s (one 429, 23s sleep) and 47.2s (two 429s,
+# 20s + 23s sleeps) against the <5s target, the sleeps 87–94% of
+# the turn. Its premise (4 Dec 2026: round 2 routinely 429d even
+# in isolation, round 1 1,955 + round 2 6,537 tokens over the
+# 8,000/min budget) is obsolete: the 6 Dec per-turn budget keeps
+# one turn at ~5,400–6,300 actual tokens, inside 8,000 alone.
+# The 429s that remain are cross-turn accumulation (two turns
+# ≈ 12,000 tokens in one rolling minute), which no in-turn wait
+# can fix — so a 429 raises at once and the caller degrades to
+# the deterministic fallback, which answers the same
+# stored-evidence question from the report in ~10ms.
 
 def _rate_limited(retry_after: str | None):
     headers = {"Retry-After": retry_after} if retry_after else {}
@@ -465,62 +474,73 @@ def _rate_limited(retry_after: str | None):
     )
 
 
-def test_429_retries_once_after_retry_after(monkeypatch, no_keys):
-    calls = {"n": 0, "slept": []}
-
-    def fake_urlopen(request, timeout=None):
-        calls["n"] += 1
-        if calls["n"] == 1:
-            _rate_limited("0")
-        return _FakeResponse(GROQ_REPLY)
-
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
-    monkeypatch.setattr(
-        "tailproof.ai.providers.time.sleep",
-        lambda seconds: calls["slept"].append(seconds),
-    )
-    reply = GroqProvider(api_key="fake-key").complete(
-        [{"role": "user", "content": "Is the volume unusual?"}]
-    )
-    assert reply.text == "The volume looks high."
-    assert calls["n"] == 2
-    assert calls["slept"] == [2.0]  # Retry-After 0 + 2s margin
-
-
-def test_429_without_retry_after_uses_default_wait(monkeypatch, no_keys):
-    calls = {"n": 0, "slept": []}
-
-    def fake_urlopen(request, timeout=None):
-        calls["n"] += 1
-        if calls["n"] == 1:
-            _rate_limited(None)
-        return _FakeResponse(GROQ_REPLY)
-
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
-    monkeypatch.setattr(
-        "tailproof.ai.providers.time.sleep",
-        lambda seconds: calls["slept"].append(seconds),
-    )
-    reply = GroqProvider(api_key="fake-key").complete(
-        [{"role": "user", "content": "Is the volume unusual?"}]
-    )
-    assert reply.text == "The volume looks high."
-    assert calls["slept"] == [12.0]  # default 10s + 2s margin
-
-
-def test_429_twice_raises_after_one_retry(monkeypatch, no_keys):
+def test_429_raises_immediately_without_retrying(monkeypatch, no_keys):
     from tailproof.ai import LLMError
 
-    calls = {"n": 0}
+    calls = {"n": 0, "slept": []}
 
     def fake_urlopen(request, timeout=None):
         calls["n"] += 1
         _rate_limited("0")
 
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
-    monkeypatch.setattr("tailproof.ai.providers.time.sleep", lambda s: None)
+    monkeypatch.setattr(
+        "tailproof.ai.providers.time.sleep",
+        lambda seconds: calls["slept"].append(seconds),
+    )
     with pytest.raises(LLMError, match="HTTP 429"):
         GroqProvider(api_key="fake-key").complete(
             [{"role": "user", "content": "Is the volume unusual?"}]
         )
-    assert calls["n"] == 2  # initial + exactly one retry
+    assert calls["n"] == 1  # no retry attempt
+    assert calls["slept"] == []  # no wait slept out
+
+
+def test_429_without_retry_after_raises_immediately(monkeypatch, no_keys):
+    from tailproof.ai import LLMError
+
+    calls = {"n": 0, "slept": []}
+
+    def fake_urlopen(request, timeout=None):
+        calls["n"] += 1
+        _rate_limited(None)
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        "tailproof.ai.providers.time.sleep",
+        lambda seconds: calls["slept"].append(seconds),
+    )
+    with pytest.raises(LLMError, match="HTTP 429"):
+        GroqProvider(api_key="fake-key").complete(
+            [{"role": "user", "content": "Is the volume unusual?"}]
+        )
+    assert calls["n"] == 1
+    assert calls["slept"] == []
+
+
+def test_429_with_long_retry_after_raises_immediately(monkeypatch, no_keys):
+    """The observed live case: Retry-After 21s must not be slept out.
+
+    On base this slept 23s (21 + 2s margin) and then retried; the
+    turn took 26.5s for one 429. With the fix the first 429 raises
+    at once: one attempt, no sleep, and the caller falls back.
+    """
+    from tailproof.ai import LLMError
+
+    calls = {"n": 0, "slept": []}
+
+    def fake_urlopen(request, timeout=None):
+        calls["n"] += 1
+        _rate_limited("21")
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        "tailproof.ai.providers.time.sleep",
+        lambda seconds: calls["slept"].append(seconds),
+    )
+    with pytest.raises(LLMError, match="HTTP 429"):
+        GroqProvider(api_key="fake-key").complete(
+            [{"role": "user", "content": "Is the volume unusual?"}]
+        )
+    assert calls["n"] == 1
+    assert calls["slept"] == []

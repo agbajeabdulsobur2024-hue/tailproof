@@ -83,12 +83,20 @@ async function ComparisonsSection() {
 /**
  * Home — the overview page. Clean header lives in the AppShell;
  * this page is the landing: evidence pill, hero, replay notice,
- * mint card, four numbered steps, three central experiences, worked
- * example (JOB, labelled), capability table, recent investigations,
+ * mint card, the report itself as the hero's proof (a slice of the
+ * seeded JOB investigation, same structure and wording as the
+ * investigation page), four numbered steps, three central
+ * experiences, capability table, recent investigations,
  * recent comparisons, monitoring note, "How to read" disclosure.
  * No hero KPI/stat strip, no fabricated figures. Figures appear
  * only with their classification and window from the backend record
- * (or, in the labelled worked example, from the seeded JOB record).
+ * (or, in the hero report slice, from the seeded JOB record).
+ * Rule 4 (one fact in exactly one place): every JOB figure in the
+ * slice appears nowhere else on the page — the old worked-example
+ * section is gone (its facts all live in the slice now), the
+ * MintForm "Where is its liquidity?" coverage line carries no JOB
+ * numbers, and step 02 no longer restates the deployer/creator
+ * unknown (the slice's originality finding states it).
  * Copy is simple, concise English: short sentences, no story.
  *
  * Spec §6.3 (Overview): centered single-column hero (max-w-3xl),
@@ -165,6 +173,126 @@ export default function Home() {
           </p>
         </SurfaceCard>
 
+        {/* The proof: a slice of the actual JOB investigation
+            report (seeded record, investigation aa440eb7…af3f9),
+            in the report's own structure and wording — header,
+            the four KPI figures with their classifications,
+            Verdict + Reason, one finding, provenance. It is a
+            slice, not the whole report: each figure appears here
+            and nowhere else on the page (rule 4), so the findings
+            that would restate a KPI figure are left out — the
+            full report carries them. No new headline, no second
+            action: the mint form above stays the hero's action.
+            tour-verdict lives on the verdict line (it was on the
+            removed worked-example card). */}
+        <SurfaceCard className="mt-6 border-l-4 border-l-accent">
+          <EyebrowLabel>The report — JOB, investigated 2026-12-03</EyebrowLabel>
+          <p className="mt-2 text-lg font-semibold leading-[1.35] tracking-[-0.015em] text-ink">
+            DogWifJob (JOB)
+          </p>
+          <p className="mt-1 font-mono text-xs leading-relaxed text-faint">
+            9Pq7aLAb…HWuypump · ID aa440eb7…7af3f9
+          </p>
+          <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 lg:grid-cols-4">
+            <div>
+              <EyebrowLabel>Identity</EyebrowLabel>
+              <p className="tabular-data mt-1 text-[22px] font-semibold leading-[1.2] text-ink">
+                MEDIUM
+              </p>
+              <ClassificationPill
+                label="MEDIUM CONFIDENCE"
+                tone="partial"
+                className="mt-2.5"
+              />
+            </div>
+            <div>
+              <EyebrowLabel>Boundary Liquidity</EyebrowLabel>
+              <p className="tabular-data mt-1 text-[22px] font-semibold leading-[1.2] text-ink">
+                $131,859.82
+              </p>
+              <ClassificationPill
+                label="EXACT AT T"
+                tone="exact"
+                className="mt-2.5"
+              />
+            </div>
+            <div>
+              <EyebrowLabel>First-24h Volume</EyebrowLabel>
+              <p className="tabular-data mt-1 text-[22px] font-semibold leading-[1.2] text-ink">
+                $53,796.66
+              </p>
+              <ClassificationPill
+                label="PARTIAL · LOWER BOUND"
+                tone="partial"
+                className="mt-2.5"
+              />
+            </div>
+            <div>
+              <EyebrowLabel>Pool Coverage</EyebrowLabel>
+              <p className="tabular-data mt-1 text-[22px] font-semibold leading-[1.2] text-ink">
+                1 / 17 pools
+              </p>
+              <ClassificationPill
+                label="999 TRADES · PAGE-CAPPED"
+                tone="neutral"
+                className="mt-2.5"
+              />
+            </div>
+          </div>
+          <hr className="mt-5 border-border" />
+          <EyebrowLabel className="mt-4">Verdict</EyebrowLabel>
+          <p
+            id="tour-verdict"
+            className="mt-1 text-base font-semibold leading-snug text-ink sm:text-lg"
+          >
+            Checks run as described below; no risk conclusion is drawn.
+          </p>
+          <hr className="mt-4 border-border" />
+          <EyebrowLabel className="mt-4">Reason</EyebrowLabel>
+          <p className="mt-1 text-sm leading-relaxed text-muted">
+            Every liquidity measurement in this check classified EXACT
+            under the current rules, and the identity is resolved. That
+            states what was checked — it is not a safety claim, a
+            numeric score, or a Signal A outcome (no signal is
+            validated).
+          </p>
+          <hr className="mt-5 border-border" />
+          <div className="mt-4">
+            <p className="flex flex-wrap items-center gap-2 text-sm font-semibold leading-[1.35] text-ink">
+              Whether this mint is the original token or a copycat
+              <ClassificationPill label="UNKNOWN" tone="neutral" />
+            </p>
+            <p className="mt-1 text-sm leading-relaxed text-muted">
+              Whether this mint is the original token or a copycat is
+              UNKNOWN. Deployer and creator are not established by this
+              investigation — both are UNKNOWN — and LaunchLab lineage
+              is UNKNOWN. No originality claim is made. Confidence is
+              capped because the pools have no creation signature of
+              their own, so originality cannot be verified from the
+              available evidence.
+            </p>
+          </div>
+          <p className="mt-4 text-xs leading-relaxed text-faint">
+            Market observations (identity, pools, trading): CoinGecko,
+            cached from the stored report. Boundary liquidity:
+            verified on-chain (E4). The two sources are kept apart — a
+            CoinGecko figure is never presented as on-chain evidence,
+            and cached data is never presented as live.
+          </p>
+          <p className="mt-3 text-sm">
+            <Link
+              href={`/investigations/${JOB_INVESTIGATION_ID}`}
+              className="font-mono text-xs text-accent underline-offset-4 hover:underline"
+            >
+              See the full report →
+            </Link>
+          </p>
+          <p className="mt-2 text-xs leading-relaxed text-faint">
+            It is offered as an example, never substituted for your own
+            investigation.
+          </p>
+        </SurfaceCard>
+
         {/* Steps: a sequence, not four boxes. Plain list rows with a
             hairline rule — the numbers do the work, so no card chrome
             and no hover affordance on elements that are not
@@ -181,7 +309,7 @@ export default function Home() {
               n: "02",
               title: "Read the identity",
               id: undefined as string | undefined,
-              body: "What this token is, in plain words. Only the mint and its pools. Deployer and creator are not established by an investigation. They are UNKNOWN.",
+              body: "What this token is, in plain words. Only the mint and its pools.",
             },
             {
               n: "03",
@@ -257,73 +385,6 @@ export default function Home() {
             </div>
           ))}
         </div>
-      </section>
-
-      <section
-        aria-label="Worked example"
-        className="border-b border-border pb-8 md:pb-10"
-      >
-        <h2 className="text-lg font-semibold leading-[1.35] tracking-[-0.015em] text-ink">
-          One concrete thing it tells me, from the worked example
-        </h2>
-        <p className="mt-1 font-mono text-xs text-faint">
-          Worked example — JOB, investigated 2026-12-03.
-        </p>
-        {/* The worked example is the page's one figure-led card: the
-            dollar figure at the spec 22px mono KPI size, the pool
-            split as two hairline fact rows. Every fact here previously
-            appeared in two places (prose under the three
-            experiences + this card); the prose copy is deleted, so
-            each fact now appears exactly once. */}
-        <SurfaceCard className="mt-4 border-l-4 border-l-accent">
-          <EyebrowLabel>Measured pool — first 24 hours</EyebrowLabel>
-          <p className="tabular-data mt-2 text-[22px] font-semibold leading-[1.2] text-ink">
-            $53,796.66
-          </p>
-          <p className="mt-1 text-sm leading-[1.6] text-muted">
-            999 trades in the measured pool&apos;s first 24 hours — a
-            lower bound, not a complete total.{" "}
-            <ClassificationPill label="Partial" tone="partial" />
-          </p>
-          <dl className="mt-4 divide-y divide-border border-y border-border">
-            <div className="flex items-baseline justify-between gap-4 py-2.5">
-              <dt className="text-sm text-muted">Pools measured</dt>
-              <dd className="tabular-data text-sm font-medium text-ink">
-                1 of 17
-              </dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-4 py-2.5">
-              <dt className="text-sm text-muted">Pools only identified</dt>
-              <dd className="tabular-data text-sm font-medium text-ink">
-                16
-              </dd>
-            </div>
-          </dl>
-          <p className="mt-3 font-mono text-xs leading-relaxed text-muted">
-            Source: CoinGecko trade page at check time (not stored) —
-            cached from the 2026-12-03 investigation, not live. Coverage
-            beyond the cap is unknown, not zero.
-          </p>
-          <p id="tour-verdict" className="mt-3 text-sm leading-relaxed text-muted">
-            Verdict:{" "}
-            <span className="text-ink">
-              &ldquo;Checks run as described below; no risk conclusion is
-              drawn.&rdquo;
-            </span>
-          </p>
-          <p className="mt-3 text-sm">
-            <Link
-              href={`/investigations/${JOB_INVESTIGATION_ID}`}
-              className="font-mono text-xs text-accent underline-offset-4 hover:underline"
-            >
-              See the worked example →
-            </Link>
-          </p>
-          <p className="mt-2 text-xs leading-relaxed text-faint">
-            It is offered as an example, never substituted for your own
-            investigation.
-          </p>
-        </SurfaceCard>
       </section>
 
       <section

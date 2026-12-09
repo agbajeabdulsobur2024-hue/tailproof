@@ -38,9 +38,14 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
 
+from .executability import render_executability_lines
 from .identity.lineage import Confidence
 from .identity.owner_scan import OWNER_SCAN_COVERAGE
 from .identity.resolve import TokenResolution
+from .disagreement import (
+    detect_disagreements,
+    render_disagreement_section,
+)
 from .market import DEFAULT_TRADES_PAGE_BUDGET, MarketSummary, TRADES_PER_PAGE
 
 __all__ = ["CheckReport", "build_report"]
@@ -2459,6 +2464,7 @@ def build_report(
     holder_census: dict | None = None,
     owner_scan: dict | None = None,
     transfer_trace: dict | None = None,
+    executability: dict | None = None,
 ) -> CheckReport:
     """Render the Markdown + JSON report for one mint check.
 
@@ -2578,6 +2584,20 @@ def build_report(
     stated bounded windows). Observed transfers are transfers
     only: they do not establish a relationship, common control,
     or coordination.
+
+    ``executability`` carries the exit-simulation record from
+    ``tailproof.executability`` (or None when no simulation ran):
+    Jupiter Swap API v1 exit quotes at $500 / $2,500 / $10,000
+    for the measured pool, each an OBSERVED measurement with its
+    quote time, plus the CoinGecko-spot-vs-Jupiter gap in bps
+    per tier. It is stored verbatim as ``executability`` in the
+    report data and rendered as a subsection of §4 (the
+    liquidity section — the exit simulation is a measurement of
+    the measured pool, not a separate verdict). When no
+    measurable pool exists the record is UNKNOWN with the reason
+    — never a simulated number from an unmeasured pool. No
+    score, risk tier, or safe/scam language is ever rendered
+    from it.
     """
     errors = list(errors or [])
     identity_evidence_refs = list(identity_evidence_refs or [])
@@ -3437,6 +3457,12 @@ def build_report(
             if refs:
                 lines.append("- Evidence: " + "; ".join(refs))
         lines.append("")
+    # Exit simulation (insight 04): Jupiter exit quotes for the
+    # measured pool, rendered as a §4 subsection — the simulation
+    # is a measurement of the measured pool, not a separate
+    # verdict. UNKNOWN (no measurable pool / no quote) states its
+    # reason and reports no figure.
+    lines.extend(render_executability_lines(executability))
     lines.append("")
 
     # 5. Relevant on-chain evidence
@@ -4716,6 +4742,21 @@ def build_report(
         lines.append("")
     lines.append("")
 
+    # 11. Source disagreements (Insight 03) — both values for
+    # every compared pair; a disagreement is UNKNOWN, never
+    # resolved silently.
+    disagreements = detect_disagreements(
+        resolution=resolution,
+        solana_mint=solana_mint,
+        geckoterminal_pools=gt_result,
+        observations=observations,
+        generated_at=generated_at,
+    )
+    disagreement_lines, disagreement_records = (
+        render_disagreement_section(disagreements)
+    )
+    lines.extend(disagreement_lines)
+
     # Attribution footer (founder decision 3, FD-2026-12-04-05):
     # "Powered by CoinGecko" with a link wherever CoinGecko-derived
     # market data is presented, and Solana evidence distinguished
@@ -4769,6 +4810,13 @@ def build_report(
             "Pool list cross-check: GeckoTerminal (free endpoint, "
             "second source for the CoinGecko pool list)."
         )
+    if executability is not None:
+        # Insight 04: the exit simulation quotes Jupiter; no swap
+        # was executed and no token was bought or sold.
+        lines.append(
+            "Exit simulation: Jupiter Swap API v1 quote endpoint "
+            "(keyless; quotes only, no swap executed)."
+        )
     lines.append("")
 
     markdown = "\n".join(lines)
@@ -4815,12 +4863,15 @@ def build_report(
             "8. Evidence references",
             "9. Suggested next investigations",
             "10. Risk-relevant facts",
+            "11. Source disagreements",
         ],
         "identity": resolution.to_dict(),
         "market": [s.to_dict() for s in market_summaries],
         "liquidity_observations": [o.to_dict() for o in observations],
+        "executability": executability,
         "findings": structured_findings,
         "risk_facts": risk_facts,
+        "disagreements": disagreement_records,
         "errors": errors,
         "evidence_entries": evidence_entries,
     }

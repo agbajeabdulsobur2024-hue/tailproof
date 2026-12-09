@@ -150,6 +150,7 @@ from backend.auth import (
 )
 from backend.circuit_breaker import check_coingecko_budget
 from backend.investigation_starter import make_investigation_starter
+from backend.judge import fixture_provenance, load_fixture_record
 from backend.identity import (
     LINK_CODE_TTL_S,
     issue_telegram_link_code,
@@ -187,6 +188,7 @@ from backend.comparison import (
     build_comparison,
     load_completed_investigation,
 )
+from backend.time_comparison import build_time_comparison_for_mint
 from backend.config import BackendConfig, load_backend_config
 from backend.deployment import build_deployment_info
 from backend.response_contract import envelope
@@ -1172,6 +1174,21 @@ def create_app(
                 detail=f"unknown investigation: {investigation_id}",
             )
         return record
+
+    # Judge verification (insights-programme lane 7): the frozen
+    # seeded JOB record, served with its provenance. Public, no
+    # auth — the record is already served publicly at
+    # /api/investigations/{id}. Reads local files only: no engine
+    # run, no provider call, no store access, so it answers with
+    # the providers disabled or the network unavailable. It is a
+    # distinct literal path, so it never collides with the
+    # /api/investigations/{investigation_id} parameter route.
+    @app.get("/api/judge/fixture")
+    def get_judge_fixture():
+        return {
+            "record": load_fixture_record(),
+            "provenance": fixture_provenance(),
+        }
 
     @app.get("/api/investigations")
     def list_investigations(limit: int = 20):
@@ -2323,6 +2340,57 @@ def create_app(
             ),
             "coingecko_budget": check_coingecko_budget(config),
         })
+
+    def _time_comparison_meta(record: dict) -> dict:
+        """Envelope meta for a time-comparison record.
+
+        First/latest-aware, not a reuse of ``_comparison_meta``:
+        a time record carries ``first``/``latest`` slots (not
+        ``slot_a``/``slot_b``) and no ``comparability_warnings``
+        list, so the Tier 1 meta builder would yield empty
+        evidence and limitations here. The record is never
+        persisted — this GET endpoint builds it from stored
+        reports and returns it; the comparison store keys on
+        ``comparison_id``, which a time record does not carry.
+        """
+        evidence = []
+        for slot in (record.get("first") or {}, record.get("latest") or {}):
+            evidence.append({
+                "ref": slot.get("investigation_id"),
+                "source": "stored investigation report",
+            })
+        return {
+            "as_of": record.get("created_at"),
+            "coverage": (
+                "Two stored investigation reports for the same mint "
+                "compared as measured — the first completed run and "
+                "the latest completed run; no fresh data was fetched "
+                "and no investigation was re-run."
+            ),
+            "limitations": [],
+            "evidence": evidence,
+            "coingecko_budget": check_coingecko_budget(config),
+        }
+
+    @app.get("/api/time-comparison")
+    def get_time_comparison(mint: str):
+        """First-vs-latest stored runs for one mint (Insight 06).
+
+        ``TimeComparisonError`` extends ``ComparisonError`` with
+        the same 404/400 contract, so the existing mapping below
+        applies: fewer than two completed runs for the mint is a
+        404, anything else a 400. No persistence: the record is
+        built from stored reports and returned, never saved.
+        """
+        try:
+            record = build_time_comparison_for_mint(store, mint)
+        except ComparisonError as exc:
+            raise HTTPException(
+                status_code=exc.status_code, detail=str(exc)
+            )
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(record, _time_comparison_meta(record))
 
     @app.get("/api/investigations/{investigation_id}/transcript")
     def get_investigation_transcript(investigation_id: str):
