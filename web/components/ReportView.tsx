@@ -81,6 +81,7 @@ import type {
   CheckReport,
   DiscoveredPool,
   EvidenceEntry,
+  HolderCensus,
   Investigation,
   LiquidityObservation,
   MarketSummary,
@@ -1666,6 +1667,210 @@ function TransferTraceList({
   );
 }
 
+/**
+ * At-a-glance strip — a one-screen summary rendered at the top of
+ * the report spine, immediately after the header block (verdict
+ * card + provenance, rendered by ReportHeader) and above Section A.
+ * Placement: the verdict card lives in ReportHeader while Section A
+ * lives in ReportView, composed by InvestigationWorkspace, so the
+ * top of ReportView is the first spot that is both below the
+ * verdict card and above Section A; the derivations the strip
+ * needs (measured observation, market, holder census) are already
+ * in scope here, so nothing is duplicated into the header.
+ *
+ * Every item reads the SAME record fields the sections read (passed
+ * in from ReportView, never hardcoded copies), and every item is a
+ * link to the section where that figure is established — the strip
+ * summarises and links; it never re-establishes a figure, never
+ * adds a score, rating, or verdict language, and never changes a
+ * section's content. Rule 4 in spirit: each figure's authoritative
+ * place stays its section; the strip is a navigational index to
+ * those places, not a second establishment.
+ *
+ * Non-interactive text gets no hover state (rule 3); the anchor
+ * items carry hover feedback only, with exact transition
+ * properties, gated behind @media (hover:hover).
+ */
+function AtAGlanceStrip({
+  confidence,
+  measuredObs,
+  measuredCount,
+  poolCount,
+  measurableCount,
+  identifiedOnlyCount,
+  holderCensus,
+  market,
+}: {
+  confidence: string | null;
+  measuredObs: LiquidityObservation | null;
+  measuredCount: number;
+  poolCount: number;
+  measurableCount: number;
+  identifiedOnlyCount: number;
+  holderCensus: HolderCensus | null;
+  market: MarketSummary | null;
+}) {
+  /* Pill derivations — the same logic as ReportHeader's KPI grid,
+     from the same fields. */
+  const boundaryPill =
+    measuredObs?.classification === "EXACT"
+      ? { label: "EXACT AT T", tone: "exact" as const }
+      : measuredObs?.classification === "APPROXIMATE"
+        ? { label: "APPROXIMATE AT T", tone: "partial" as const }
+        : measuredObs?.classification
+          ? {
+              label: `${measuredObs.classification} AT T`,
+              tone: "neutral" as const,
+            }
+          : { label: "UNKNOWN", tone: "neutral" as const };
+  const volumeComplete = market?.volume_complete ?? false;
+  const volumePill = !market
+    ? { label: "UNKNOWN", tone: "neutral" as const }
+    : volumeComplete
+      ? { label: "COMPLETE", tone: "neutral" as const }
+      : { label: "PARTIAL · LOWER BOUND", tone: "partial" as const };
+  /* Route 2 point-in-time read, same as §B: null means no read
+     ran — honest Unknown, never zero-filled. */
+  const current = measuredObs?.current_liquidity ?? null;
+
+  /* One item = one link. Items size to their content and wrap
+     (flex-wrap), so the strip never overflows at 390px; a long
+     value wraps at spaces inside its item (min-w-0 + max-w-full). */
+  const itemClass =
+    "group flex min-w-0 max-w-full flex-col items-start gap-1 rounded-[var(--radius-control)] px-2 py-1.5 transition-[background-color] duration-[160ms] ease-out-strong motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [@media(hover:hover)]:hover:bg-surface-hover";
+  const labelClass =
+    "font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-faint";
+  const valueClass =
+    "tabular-data text-[15px] font-semibold leading-snug text-ink [@media(hover:hover)]:group-hover:underline underline-offset-4";
+  const subClass = "text-xs leading-relaxed text-fg-muted";
+
+  return (
+    <section aria-label="At a glance">
+      <SurfaceCard>
+        <EyebrowLabel>At a glance</EyebrowLabel>
+        <p className="mt-1 text-xs leading-relaxed text-faint">
+          The figures below, each linked to the section where it is
+          established.
+        </p>
+        <div className="mt-4 flex flex-wrap gap-x-6 gap-y-4">
+          {/* 1 — Boundary liquidity, §B figure with its EXACT
+              classification. */}
+          <a href="#liquidity" className={itemClass}>
+            <span className={labelClass}>Boundary liquidity</span>
+            <span className={valueClass}>
+              {measuredObs
+                ? formatBoundaryLiquidity(
+                    measuredObs.boundary_liquidity_usd,
+                    measuredObs.classification,
+                  )
+                : "Unknown"}
+            </span>
+            <ClassificationPill
+              label={boundaryPill.label}
+              tone={boundaryPill.tone}
+            />
+          </a>
+          {/* 2 — Current liquidity, Route 2 OBSERVED read; Unknown
+              when no read ran or the read failed. */}
+          <a href="#liquidity" className={itemClass}>
+            <span className={labelClass}>Current liquidity</span>
+            {current === null ? (
+              <>
+                <span className={valueClass}>Unknown</span>
+                <span className={subClass}>No current read ran</span>
+              </>
+            ) : "error" in current ? (
+              <>
+                <span className={valueClass}>Unknown</span>
+                <span className={subClass}>{current.error}</span>
+              </>
+            ) : (
+              <>
+                <span className={valueClass}>
+                  {current.liquidity_usd != null ? (
+                    formatUsd(current.liquidity_usd)
+                  ) : (
+                    <>
+                      {formatTokenAmount(
+                        current.sol_amount,
+                        current.sol_decimals,
+                      )}{" "}
+                      SOL ·{" "}
+                      {formatTokenAmount(
+                        current.token_amount,
+                        current.token_decimals,
+                      )}{" "}
+                      {current.token_symbol ?? "token units"}
+                    </>
+                  )}
+                </span>
+                <FindingLevelTag level="OBSERVED" />
+              </>
+            )}
+          </a>
+          {/* 3 — Pool coverage: measured of identified, per the §A
+              pool-set finding. */}
+          <a href="#overview-section" className={itemClass}>
+            <span className={labelClass}>Pool coverage</span>
+            <span className={valueClass}>
+              {measuredCount} of {poolCount} measured
+            </span>
+            <span className={subClass}>
+              {measurableCount} measurable candidate
+              {measurableCount === 1 ? "" : "s"} · {identifiedOnlyCount}{" "}
+              identified only
+            </span>
+          </a>
+          {/* 4 — Identity confidence, neutral ConfidenceBadge. */}
+          <a href="#overview-section" className={itemClass}>
+            <span className={labelClass}>Identity confidence</span>
+            <ConfidenceBadge confidence={confidence} />
+          </a>
+          {/* 5 — Original/copycat: the §A finding is UNKNOWN in
+              both branches; no originality claim is made. */}
+          <a href="#overview-section" className={itemClass}>
+            <span className={labelClass}>Original or copycat</span>
+            <Badge variant="muted">UNKNOWN</Badge>
+            <span className={subClass}>No originality claim is made.</span>
+          </a>
+          {/* 6 — Holder count: the census distinct-owner count
+              when a census exists, else the §C fallback — never an
+              invented count. */}
+          <a href="#holders" className={itemClass}>
+            <span className={labelClass}>Holders</span>
+            {holderCensus?.holder_count != null ? (
+              <>
+                <span className={valueClass}>
+                  {formatInt(holderCensus.holder_count)} holders
+                </span>
+                <span className={subClass}>Distinct owners</span>
+              </>
+            ) : (
+              <>
+                <Badge variant="muted">Not yet established</Badge>
+                <span className={subClass}>No holder census exists.</span>
+              </>
+            )}
+          </a>
+          {/* 7 — First-24h volume with its completeness pill. */}
+          <a href="#trading" className={itemClass}>
+            <span className={labelClass}>First-24h volume</span>
+            <span className={valueClass}>
+              {market?.volume_usd != null
+                ? formatUsd(market.volume_usd)
+                : "Unknown"}
+            </span>
+            <ClassificationPill
+              label={volumePill.label}
+              tone={volumePill.tone}
+            />
+          </a>
+        </div>
+      </SurfaceCard>
+    </section>
+  );
+}
+
 export function ReportView({
   investigation,
   mode,
@@ -1713,6 +1918,25 @@ export function ReportView({
   const measuredPool = measuredPair?.pool ?? null;
   const measuredObs = measuredPair?.observation ?? null;
   const hasUsableMeasurement = measuredPair !== undefined;
+  /* Distinct pools with a usable, classified boundary measurement
+     — the same derivation as ReportHeader's KPI grid (measured of
+     identified), from the same fields. */
+  const measuredCount = new Set(
+    report.liquidity_observations
+      .filter(
+        (observation) =>
+          !observation.error &&
+          Boolean(observation.classification) &&
+          observation.classification !== "UNAVAILABLE" &&
+          observation.boundary_liquidity_usd !== null &&
+          pools.some(
+            (pool) =>
+              pool.address === observation.pool &&
+              pool.measurable_candidate,
+          ),
+      )
+      .map((observation) => observation.pool),
+  ).size;
   const selectedCandidate = measuredPool ?? pools.find((pool) => pool.measurable_candidate) ?? null;
   const selectedCandidateObservation = selectedCandidate
     ? (measuredPair?.pool?.address === selectedCandidate.address
@@ -2015,6 +2239,19 @@ export function ReportView({
 
   return (
     <div className="space-y-12 sm:space-y-14 xl:max-w-3xl">
+      {/* At-a-glance strip: immediately after the header block
+          (verdict card + provenance) and above Section A. */}
+      <AtAGlanceStrip
+        confidence={identity.confidence ?? null}
+        measuredObs={measuredObs}
+        measuredCount={measuredCount}
+        poolCount={pools.length}
+        measurableCount={measurableCandidates.length}
+        identifiedOnlyCount={identifiedOnlyCount}
+        holderCensus={holderCensus}
+        market={market}
+      />
+
       {/* A — Overview: identity, what was checked, findings, C1,
           what remains unknown for the whole investigation. The
           #overview anchor belongs to the KPI telemetry grid in
