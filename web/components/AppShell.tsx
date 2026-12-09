@@ -92,8 +92,9 @@ function FooterLinkGroup({
 }
 
 /** The footer itself: brand + product principle, a grouped
- *  directory of real routes only, and the honesty line. No invented
- *  links, no claimed capability Tailproof does not have. */
+ *  directory of real routes only, the honesty line, and the
+ *  CoinGecko attribution badge. No invented links, no claimed
+ *  capability Tailproof does not have. */
 function FooterContent() {
   return (
     <footer className="border-t border-border">
@@ -128,6 +129,20 @@ function FooterContent() {
             claim.
           </p>
           <p className="flex items-center gap-4 text-xs text-faint">
+            {/* CoinGecko attribution (founder decision 3,
+                FD-2026-12-04-05): the literal "Powered by
+                CoinGecko" badge with a link, wherever
+                CoinGecko-derived market data is presented. An
+                external attribution link, not a route (DESIGN
+                rule 6) and not a capability claim (rule 7). */}
+            <a
+              href="https://www.coingecko.com"
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs text-muted transition-[color] duration-[200ms] ease-out-strong hover:text-ink"
+            >
+              Powered by CoinGecko
+            </a>
             <Link
               href="/signin"
               className="text-xs text-muted transition-[color] duration-[200ms] ease-out-strong hover:text-ink"
