@@ -205,7 +205,15 @@ def _run_one(objective_text: str) -> dict:
         "state": stored.get("state"),
         "outcome": outcome.outcome if outcome is not None else None,
         "elapsed_seconds": round(elapsed, 3),
-        "tool_calls": outcome.tool_calls if outcome is not None else 0,
+        # Gap 1 budget fix (9 Dec 2026): tool_calls is now the
+        # priced count only, but every execution — priced or
+        # await poll — persists an action record, so the claimed
+        # total must sum both counters for this check to keep
+        # meaning "every claimed execution backed by a record".
+        "tool_calls": (
+            outcome.tool_calls + outcome.await_tool_calls
+            if outcome is not None else 0
+        ),
         "tool_records": len(tool_records),
         "decision_records": len(decision_records),
         "criteria": criteria,

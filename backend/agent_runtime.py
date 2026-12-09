@@ -70,6 +70,12 @@ class RunOutcome:
     error: dict | None = None
     tool_calls: int = 0
     actions: int = 0
+    # Await polls, counted separately from priced work (Gap 1
+    # budget fix, 9 Dec 2026): ``tool_calls`` / ``actions`` are
+    # the priced counts that gate termination; these are the
+    # unpriced await polls the run also made.
+    await_tool_calls: int = 0
+    await_actions: int = 0
 
 
 class AgentRuntime:
@@ -163,6 +169,8 @@ class AgentRuntime:
                         outcome="lease_lost",
                         tool_calls=tracker.tool_calls,
                         actions=tracker.actions,
+                        await_tool_calls=tracker.await_tool_calls,
+                        await_actions=tracker.await_actions,
                     )
                 if not tracker.can_call_tool():
                     evaluation = evaluate(
@@ -290,7 +298,16 @@ class AgentRuntime:
                 # the run via budget exhaustion, never a loop.
                 if envelope.get("status") == "succeeded":
                     state.mark_completed(action)
-                tracker.record_action()
+                # Gap 1 budget fix (9 Dec 2026): await polls are
+                # pacing, not priced work — count them separately
+                # so a long engine run cannot exhaust the priced
+                # action budget before the investigation finishes.
+                # The await phase is bounded by max_seconds (wall
+                # clock) instead; see BudgetTracker.can_await.
+                if action["tool_name"] == "await_investigation":
+                    tracker.record_await_action()
+                else:
+                    tracker.record_action()
                 self._checkpoint(
                     task_id, worker_id, f"step-{step}", step,
                     state, objective,
@@ -315,12 +332,12 @@ class AgentRuntime:
                     and (envelope.get("data") or {}).get("status") == "running"
                 ):
                     # The investigation is still running: pace the
-                    # next poll by the poll interval. Without this
-                    # the loop spins through the tool-call budget
-                    # in milliseconds, so any investigation slower
-                    # than the first poll sleep ends partial before
-                    # it finishes (WS6 seam fix: the assistant and
-                    # public API depend on tasks completing).
+                    # next poll by the poll interval, so the loop
+                    # does not hammer the store. (Gap 1 budget fix:
+                    # awaits no longer consume the priced tool-call
+                    # budget, so the pacing is about read rate, not
+                    # budget — the await phase is bounded by
+                    # max_seconds wall clock instead.)
                     self._sleep(self.poll_interval_s)
                     if current == "awaiting_tool":
                         self.service.transition(task_id, "evaluating")
@@ -371,8 +388,18 @@ class AgentRuntime:
 
     def _execute_with_retries(self, task_id, worker_id, action, tracker,
                               step) -> dict:
-        """Execute once; bounded retry for transient failures only."""
-        tracker.record_tool_call()
+        """Execute once; bounded retry for transient failures only.
+
+        Await polls are recorded on the tracker's unpriced await
+        counters (Gap 1 budget fix): a retry of a failed await is
+        bounded by the wall-clock await bound, not the priced
+        budget.
+        """
+        is_await = action["tool_name"] == "await_investigation"
+        if is_await:
+            tracker.record_await_tool_call()
+        else:
+            tracker.record_tool_call()
         envelope = execute_action(self.tools, action)
         self.service.record_action(
             task_id, worker_id, action["action_id"], "tool_call",
@@ -387,11 +414,18 @@ class AgentRuntime:
             envelope.get("status") == "failed"
             and (envelope.get("error") or {}).get("code")
             in TRANSIENT_ERROR_CODES
-            and tracker.can_retry(action["action_id"])
+            and (
+                tracker.can_retry_await(action["action_id"])
+                if is_await
+                else tracker.can_retry(action["action_id"])
+            )
         ):
             attempt += 1
             tracker.record_retry(action["action_id"])
-            tracker.record_tool_call()
+            if is_await:
+                tracker.record_await_tool_call()
+            else:
+                tracker.record_tool_call()
             retry_action = dict(action)
             retry_action["action_id"] = (
                 f"{action['action_id']}:retry-{attempt}"
@@ -738,6 +772,8 @@ class AgentRuntime:
                 task_id=task_id, terminal_state=task["state"],
                 outcome="completed", result=result,
                 tool_calls=tracker.tool_calls, actions=tracker.actions,
+                await_tool_calls=tracker.await_tool_calls,
+                await_actions=tracker.await_actions,
             )
         if evaluation.decision == "partial":
             self._move_to_evaluating(task_id, worker_id)
@@ -752,6 +788,8 @@ class AgentRuntime:
                 task_id=task_id, terminal_state=task["state"],
                 outcome="partial", result=result,
                 tool_calls=tracker.tool_calls, actions=tracker.actions,
+                await_tool_calls=tracker.await_tool_calls,
+                await_actions=tracker.await_actions,
             )
         if evaluation.decision == "needs_input":
             result = self._compose_result(
@@ -763,6 +801,8 @@ class AgentRuntime:
                 task_id=task_id, terminal_state=task["state"],
                 outcome="needs_input", result=result,
                 tool_calls=tracker.tool_calls, actions=tracker.actions,
+                await_tool_calls=tracker.await_tool_calls,
+                await_actions=tracker.await_actions,
             )
         return self._finish_failed(
             task_id, worker_id, state, objective, tracker,
@@ -786,6 +826,8 @@ class AgentRuntime:
             task_id=task_id, terminal_state=task["state"],
             outcome="needs_input", result=result,
             tool_calls=tracker.tool_calls, actions=tracker.actions,
+                await_tool_calls=tracker.await_tool_calls,
+                await_actions=tracker.await_actions,
         )
 
     def _finish_failed(self, task_id, worker_id, state, objective,
@@ -804,6 +846,8 @@ class AgentRuntime:
             task_id=task_id, terminal_state=task["state"],
             outcome="failed", result=result, error=error,
             tool_calls=tracker.tool_calls, actions=tracker.actions,
+                await_tool_calls=tracker.await_tool_calls,
+                await_actions=tracker.await_actions,
         )
 
     def _park(self, task_id, worker_id, new_state, result) -> dict:

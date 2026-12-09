@@ -67,9 +67,20 @@ def build_progress(task: dict, actions: list | None = None,
     budgets = resolve_budgets(
         task.get("budgets"), task.get("constraints")
     )
+    # Gap 1 budget fix (9 Dec 2026): await polls are pacing, not
+    # priced work — they do not consume the priced budgets, so
+    # they are excluded from the remaining counts here (as in
+    # the runtime) and reported separately as await_polls.
     tool_calls = sum(
         1 for a in actions
         if (a.get("payload") or {}).get("tool")
+        and (a.get("payload") or {}).get("tool")
+        != "await_investigation"
+        and a.get("kind") == "tool_call"
+    )
+    await_polls = sum(
+        1 for a in actions
+        if (a.get("payload") or {}).get("tool") == "await_investigation"
         and a.get("kind") == "tool_call"
     )
     completed = [
@@ -110,7 +121,8 @@ def build_progress(task: dict, actions: list | None = None,
             0, budgets["max_tool_calls"] - tool_calls
         ),
         "actions": max(
-            0, budgets["max_actions"] - len(completed)
+            0, budgets["max_actions"]
+            - (len(completed) - await_polls)
         ),
         "max_tool_calls": budgets["max_tool_calls"],
         "max_actions": budgets["max_actions"],
@@ -126,6 +138,7 @@ def build_progress(task: dict, actions: list | None = None,
         "completed_actions": completed,
         "actions_completed": len(completed),
         "tool_calls": tool_calls,
+        "await_polls": await_polls,
         "sources": sources,
         "waiting": _WAITING_STATES.get(state),
         "needs_user_input": needs_input,
