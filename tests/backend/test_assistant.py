@@ -20,8 +20,11 @@ turn keep it offered. Provider loading is patched at
 
 from __future__ import annotations
 
+import io
+import json
 import re
 import time
+import urllib.error
 
 import pytest
 from fastapi.testclient import TestClient
@@ -844,6 +847,123 @@ def test_assistant_provider_failure_degrades_to_fallback(client, monkeypatch):
         "The AI assistant couldn't answer right now" in body["reply"]
     )
     assert "131859.82" in body["reply"]
+
+
+def test_assistant_round2_429_falls_back_fast_without_sleeping(
+    client, monkeypatch
+):
+    """Gap 2 regression: a round-2 429 degrades fast, never waits.
+
+    The stored-evidence follow-up turn (A4 probe B wording) runs
+    the real Groq provider path against mocked HTTP: round 1
+    returns a get_liquidity_observations call, round 2 429s with
+    the observed live Retry-After ("21", i.e. a 23s sleep on
+    base). The turn must complete in under 5s as a deterministic
+    fallback quoting the stored report — with exactly two HTTP
+    attempts (round 1 + the failed round 2) and no retry.
+
+    FAILS ON BASE: base sleeps 23s and retries (a third attempt),
+    the turn takes ~26s and returns provider groq with
+    fallback False — so the elapsed, attempt-count and fallback
+    assertions all fail there. Passes with the fix.
+    """
+    record = _completed_investigation(client)
+    inv = record["investigation_id"]
+
+    monkeypatch.setenv("GROQ_API_KEY", "fake-key")
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+
+    class _FakeResponse:
+        def __init__(self, payload):
+            self._body = json.dumps(payload).encode("utf-8")
+            self.status = 200
+
+        def read(self):
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    round1 = {
+        "choices": [{
+            "message": {
+                "content": "",
+                "tool_calls": [{
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                        "name": "get_liquidity_observations",
+                        "arguments": json.dumps(
+                            {"investigation_id": inv}
+                        ),
+                    },
+                }],
+            },
+        }],
+        "usage": {"prompt_tokens": 2000, "completion_tokens": 150},
+    }
+    round2_final = {
+        "choices": [{
+            "message": {"content": "Boundary liquidity $131859.82."},
+        }],
+        "usage": {"prompt_tokens": 3400, "completion_tokens": 100},
+    }
+    calls = {"n": 0}
+
+    def fake_urlopen(request, timeout=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _FakeResponse(round1)
+        if calls["n"] == 2:
+            raise urllib.error.HTTPError(
+                "https://api.groq.com/openai/v1/chat/completions",
+                429,
+                "Too Many Requests",
+                {"Retry-After": "21"},
+                io.BytesIO(
+                    b'{"error": {"message": "Rate limit reached: '
+                    b'Limit 8000, Used 7274, Requested 3489"}}'
+                ),
+            )
+        # Base only: the retried round 2.
+        return _FakeResponse(round2_final)
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    started = time.monotonic()
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": inv,
+            "message": (
+                "What was the boundary liquidity measured for this "
+                "token, and how many of its pools were measurable?"
+            ),
+        },
+    )
+    elapsed = time.monotonic() - started
+    assert resp.status_code == 200
+    body = resp.json()
+    # No retry: round 1 + the failed round 2 only.
+    assert calls["n"] == 2
+    # The 429 degrades to the deterministic fallback, which
+    # re-uses the round-1 tool result and quotes the report.
+    assert body["provider"] == "deterministic-fallback"
+    assert body["fallback"] is True
+    assert body["fallback_reason"] == "provider_failed"
+    assert body["tool_calls"] == [
+        {
+            "name": "get_liquidity_observations",
+            "arguments": {"investigation_id": inv},
+        }
+    ]
+    assert "131859.82" in body["reply"]
+    # The 5s follow-up target: the turn must not sleep out the
+    # 21s Retry-After (base: ~26s).
+    assert elapsed < 5.0
 
 
 def test_assistant_validation_errors(client):
