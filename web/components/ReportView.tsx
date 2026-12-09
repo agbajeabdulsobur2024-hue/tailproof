@@ -77,6 +77,7 @@ import {
   EvidenceIndex,
   type EvidenceRefId,
 } from "@/components/EvidenceIndex";
+import { ExecutabilitySection } from "@/components/ExecutabilitySection";
 import type {
   CheckReport,
   DiscoveredPool,
@@ -2726,6 +2727,18 @@ export function ReportView({
               : "No pool was selected for a liquidity measurement in this check."}
           </p>
         )}
+
+        {/* Exit simulation (report.executability, insight 04):
+            Jupiter exit quotes for the measured pool — what a
+            $500 / $2,500 / $10,000 sell would actually realise,
+            each OBSERVED with its quote time, plus the
+            CoinGecko-spot-vs-Jupiter gap in bps. Renders in both
+            modes; older records without the field keep the
+            explicit UNKNOWN fallback. */}
+        <ExecutabilitySection
+          executability={report.executability}
+          mode={mode}
+        />
 
         {/* Owner scan (report.owner_scan): every in-scope pool
             found on-chain, each marked "in provider lists" or

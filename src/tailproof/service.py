@@ -37,6 +37,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import urlparse
 
+from .executability import simulate_exit, unknown_executability
 from .experiments.eligibility import save_boundary_trade
 from .experiments.evidence import EvidenceStore
 from .identity.census import resolve_holder_census
@@ -66,6 +67,7 @@ from .providers.coingecko.client import CoinGeckoClient
 from .providers.coingecko.errors import CoinGeckoError
 from .providers.geckoterminal.client import GeckoTerminalClient
 from .providers.helius.das import HeliusDasClient
+from .providers.jupiter.client import JupiterClient
 from .providers.solana_rpc.client import SolanaRpcClient
 from .providers.solana_rpc.pools import (
     MAX_VAULT_BALANCE_POOLS,
@@ -726,6 +728,71 @@ def _collect_current_liquidity(
     }
 
 
+def _collect_executability(
+    jupiter, *, mint: str, pool: str | None, spot_price_usd,
+    sol_price_usd, decimals, store: EvidenceStore,
+    evidence_entries: list,
+) -> dict | None:
+    """Exit simulation for the measured pool (insight 04).
+
+    ``jupiter`` may be None (the default): no simulation runs
+    and the report renders UNKNOWN with the not-run reason — the
+    same seam pattern as ``geckoterminal``. With a client, the
+    three tiers are quoted against the measured pool (or UNKNOWN
+    with the reason when there is no measurable pool, no spot /
+    SOL price, or no decimals). Each quoted tier's raw Jupiter
+    response is stored write-once in the evidence store (one
+    file per tier, label ``jupiter-quote-<tier>``) and the
+    entries join ``evidence_entries`` so §8 lists them; a
+    same-second label collision retries once after 1.1 s,
+    mirroring :func:`_store_identity_artifact`. Never raises:
+    a storage failure is logged and the simulation is still
+    returned (its tiers are OBSERVED quotes; the missing
+    artifact is visible in the empty refs).
+    """
+    if jupiter is None:
+        return None
+    result = simulate_exit(
+        jupiter=jupiter, mint=mint, pool=pool,
+        spot_price_usd=spot_price_usd, sol_price_usd=sol_price_usd,
+        decimals=decimals,
+    )
+    refs: list[str] = []
+    for tier, quote in zip(result.tiers, result.quotes):
+        payload = json.dumps(quote.raw, indent=2, sort_keys=True).encode()
+        stored = None
+        for attempt in range(2):
+            try:
+                stored = store.store(
+                    payload,
+                    label=f"jupiter-quote-{tier.sell_usd}",
+                    suffix=".json",
+                    note=(
+                        "Jupiter Swap API v1 exit quote for mint "
+                        f"{mint} (${tier.sell_usd} tier, "
+                        f"{quote.endpoint})"
+                    ),
+                )
+                break
+            except FileExistsError:
+                if attempt == 1:
+                    logger.warning(
+                        "Jupiter quote artifact already exists for "
+                        "tier %s; keeping the stored file",
+                        tier.sell_usd,
+                    )
+                    break
+                time.sleep(1.1)
+        if stored is not None:
+            entry = stored.as_dict()
+            evidence_entries.append(entry)
+            refs.append(
+                f"evidence {entry['filename']} sha256 {entry['sha256']}"
+            )
+    result.evidence_refs = refs
+    return result.to_dict()
+
+
 def _store_identity_artifact(
     store: EvidenceStore, mint: str, pools_response: dict,
 ) -> dict:
@@ -1139,6 +1206,7 @@ def check_mint(
     market_checkpoint_dir: str | Path | None = None,
     coingecko_block_reason: str | None = None,
     geckoterminal: GeckoTerminalClient | None = None,
+    jupiter: JupiterClient | None = None,
     creator_checkpoint_dir: str | Path | None = None,
     prior_creator_record: dict | None = None,
     prior_census_record: dict | None = None,
@@ -1230,6 +1298,20 @@ def check_mint(
     wallet cannot complete in one run, so the durable resume
     state must survive a deploy in Postgres, not only in the
     ephemeral checkpoint file.
+
+    ``jupiter`` may be None (the default): no exit simulation
+    runs and the report's ``executability`` is None (rendered
+    UNKNOWN, "no exit simulation ran"). When provided (insight
+    04), the keyless Jupiter Swap API v1 quote endpoint is
+    called once per tier ($500 / $2,500 / $10,000, zero cost)
+    for the measured pool, and the report carries the quoted
+    tiers as OBSERVED measurements with their quote times, plus
+    the CoinGecko-spot-vs-Jupiter gap in bps. It runs on the
+    normal path only, after the Route C measurement: when no
+    measurable pool exists the simulation is UNKNOWN with the
+    reason — never a simulated number from an unmeasured pool.
+    Each quoted tier's raw Jupiter response is stored write-once
+    in the evidence store.
     """
     mint = validate_mint_address(mint)
 
@@ -1530,6 +1612,16 @@ def check_mint(
             holder_census=holder_census,
             owner_scan=owner_scan,
             transfer_trace=transfer_trace,
+            # Insight 04: no measurable pool means no measured exit
+            # venue — UNKNOWN, never a simulated number.
+            executability=unknown_executability(
+                mint=mint, pool=None,
+                reason=(
+                    "No measurable pool exists for this token, so "
+                    "there is no measured exit venue to quote "
+                    "against."
+                ),
+            ).to_dict(),
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -1557,6 +1649,16 @@ def check_mint(
             holder_census=holder_census,
             owner_scan=owner_scan,
             transfer_trace=transfer_trace,
+            # Insight 04: the pool could not be anchored, so no
+            # measurement ran and there is no exit venue.
+            executability=unknown_executability(
+                mint=mint, pool=selected.address,
+                reason=(
+                    "No exit simulation ran: the measured pool has "
+                    "no creation time, so the investigation could "
+                    "not establish a measured exit venue."
+                ),
+            ).to_dict(),
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -1755,6 +1857,38 @@ def check_mint(
         _say(f"classification: {classified.get('classification')} "
              f"(rules {classified.get('classification_version')})")
 
+    # Insight 04: the exit simulation for the measured pool.
+    # Runs after the Route C measurement, whatever its outcome —
+    # the simulation needs the measured pool, the CoinGecko spot
+    # and SOL prices, and the token decimals, not the
+    # classification. Decimals come from the on-chain mint facts
+    # first, falling back to the current-liquidity vault read
+    # (whose decimals come from the vault accounts themselves);
+    # when neither establishes them the simulation is UNKNOWN.
+    _decimals = None
+    if isinstance(solana_mint, dict):
+        _raw_decimals = solana_mint.get("decimals")
+        if isinstance(_raw_decimals, int) and not isinstance(
+                _raw_decimals, bool):
+            _decimals = _raw_decimals
+    if _decimals is None and observations:
+        _current = observations[0].current_liquidity
+        if isinstance(_current, dict):
+            _raw_decimals = _current.get("token_decimals")
+            if isinstance(_raw_decimals, int) and not isinstance(
+                    _raw_decimals, bool):
+                _decimals = _raw_decimals
+    executability = _collect_executability(
+        jupiter, mint=mint, pool=selected.address,
+        spot_price_usd=market.current_price_usd,
+        sol_price_usd=market.current_quote_price_usd,
+        decimals=_decimals,
+        store=store, evidence_entries=evidence_entries,
+    )
+    if executability is not None:
+        _say(f"exit simulation: {executability.get('status')} "
+             f"({len(executability.get('tiers') or [])} tier(s) quoted)")
+
     _say("Writing report")
     report = build_report(
         resolution=resolution,
@@ -1770,6 +1904,7 @@ def check_mint(
         holder_census=holder_census,
         owner_scan=owner_scan,
         transfer_trace=transfer_trace,
+        executability=executability,
     )
     entries = store_report(store, mint, report)
     return CheckOutcome(

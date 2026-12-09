@@ -45,6 +45,7 @@ from tailproof.config.client import load_config  # noqa: E402
 from tailproof.experiments.evidence import EvidenceStore  # noqa: E402
 from tailproof.providers.coingecko.client import build_client  # noqa: E402
 from tailproof.providers.coingecko.errors import CoinGeckoError  # noqa: E402
+from tailproof.providers.jupiter.client import JupiterClient  # noqa: E402
 from tailproof.providers.solana_rpc.client import SolanaRpcClient  # noqa: E402
 from tailproof.service import check_mint, validate_mint_address  # noqa: E402
 
@@ -85,6 +86,7 @@ def main() -> int:
         outcome = check_mint(
             mint, coingecko=cg, rpc=rpc, store=store,
             pool=args.pool, progress=_progress,
+            jupiter=JupiterClient(),
         )
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
