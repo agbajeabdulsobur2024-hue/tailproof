@@ -11,3 +11,6 @@
 
 /** Seeded JOB investigation id (API_CONTRACT §1). */
 export const JOB_INVESTIGATION_ID = "aa440eb7c9ec487884b20011717af3f9";
+
+/** Seeded JOB mint — the token the judge path investigates live. */
+export const JOB_MINT = "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump";
