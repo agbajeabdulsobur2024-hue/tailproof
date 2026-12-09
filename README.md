@@ -44,7 +44,7 @@ when it lands. Measured 9 Dec 2026: **28.9 s** from button to
 completed report (investigation `bc9ef79c96604aa5ad8e7922b1fd603a`,
 generated 2026-12-09T07:22:41Z; a second run the same morning took
 ~28 s). The 60–90 s target has headroom — an earlier agent-task run
-the same morning took 67.3 s.
+the same morning took 67.3 s. That 60–90 s target is for warm runs with checkpoints already present — a cold first run after a deploy costs ~178 CoinGecko calls with the engine alone taking ~68 s, so it may exceed 90 s.
 
 What the judge should see on the report — the classifications
 table (Section A, Overview), no score, no safe/scam verdict, ever:
