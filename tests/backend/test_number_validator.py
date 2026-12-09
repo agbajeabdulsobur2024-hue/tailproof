@@ -335,6 +335,52 @@ def test_acceptance_wrong_short_figure_still_fails():
     ).ok
 
 
+# -- unit: follow-up reproductions (bc7fcbf prod-verify, 9 Dec 2026) --------
+# The first fix's three classes are gone live, but both follow-ups
+# on the fresh record still fell back on residual classes: the
+# K1 draft rendered the stored boundary figure digit-grouped
+# across the decimal point, and the J draft leaked small-integer
+# fragments from dates/times.
+
+def test_acceptance_k1_digit_grouped_fraction_matches():
+    # Live K1 on fresh 9ef16d7e: the LLM rendered the stored
+    # boundary figure with narrow no-break spaces (U+202F)
+    # across the decimal point — "131 859.815 231 192 466 929
+    # 837 4029". Removing the grouping recovers the exact stored
+    # figure, so the whole rendering is one number that matches.
+    nbsp = "\u202f"
+    grouped = nbsp.join(
+        ["131", "859.815", "231", "192", "466", "929", "837", "4029"]
+    )
+    result = validate_prose_numbers(
+        f"Boundary liquidity is {grouped}.", _live_facts()
+    )
+    assert result.ok, result.to_dict()
+    assert result.checked == 1
+    numbers, _ = extract_numbers(f"Boundary liquidity is {grouped}.")
+    assert numbers[0].value == Decimal(_LIVE_BOUNDARY)
+    assert numbers[0].decimals == 22
+    # Plain spaces group the same way.
+    result = validate_prose_numbers(
+        "Boundary liquidity is 131 859.815 231 192 466 929 837 4029.",
+        _live_facts(),
+    )
+    assert result.ok, result.to_dict()
+
+
+def test_acceptance_k1_digit_grouped_fraction_wrong_tail_still_fails():
+    # A grouped fraction wrong in its last displayed digit is a
+    # genuine mismatch, not a tokenizer artefact.
+    assert not validate_prose_numbers(
+        "Boundary liquidity is 131 859.815 231 192 466 929 837 4028.",
+        _live_facts(),
+    ).ok
+    assert not validate_prose_numbers(
+        "Boundary liquidity is 131 859.815 231 192 466 929 837 4030.",
+        _live_facts(),
+    ).ok
+
+
 # -- unit: tokenizer — separators, masks, fragments --------------------------
 
 def test_space_separated_thousands_are_one_token():
@@ -402,6 +448,63 @@ def test_numbers_do_not_merge_across_lines():
     assert [n.raw for n in numbers] == ["903", "181"]
 
 
+def test_ungrouped_decimal_does_not_take_grouped_continuation():
+    # The grouped integer part is what signals a grouped
+    # rendering: a plain decimal followed by a separate 3-digit
+    # count stays two numbers.
+    numbers, _ = extract_numbers("Value 1.5 231.")
+    assert [n.raw for n in numbers] == ["1.5", "231"]
+    numbers, _ = extract_numbers("Price 0.0035 231 trades.")
+    assert [n.raw for n in numbers] == ["0.0035", "231"]
+    numbers, _ = extract_numbers("Ratio 2.5 100.")
+    assert [n.raw for n in numbers] == ["2.5", "100"]
+
+
+def test_grouped_decimal_does_not_swallow_following_count():
+    # The continuation needs a full 3-digit group, so a grouped
+    # figure followed by a short count keeps the count separate.
+    numbers, _ = extract_numbers("Volume $903 181.48 16 910 trades.")
+    assert [n.raw for n in numbers] == ["$903 181.48", "16 910"]
+    numbers, _ = extract_numbers("Boundary $131 859.82 5 pools measured.")
+    assert [n.raw for n in numbers] == ["$131 859.82", "5"]
+
+
+def test_t_prefixed_and_z_suffixed_times_are_masked():
+    for text in (
+        "At T19:13:28Z the pool was live.",
+        "Created 2026-10-27T19:13:28Z.",
+        "Measured at 19:13:28Z.",
+        "As of 19:13:28.5Z.",
+    ):
+        numbers, _ = extract_numbers(text)
+        assert numbers == [], text
+
+
+def test_month_name_dates_are_masked():
+    for text in (
+        "On October 28, 2026 the pool was created.",
+        "On 28 October 2026 the pool was created.",
+        "Oct 28 saw the launch.",
+        "12 Dec 2026 was the date.",
+        "Dec 12, 2026 was the date.",
+        "On October 28th, 2026 the pool was created.",
+        "On 28 October, 2026 the pool was created.",
+        "Created Oct. 28, 2026.",
+    ):
+        numbers, _ = extract_numbers(text)
+        assert numbers == [], text
+
+
+def test_day_first_numeric_dates_are_masked():
+    for text in (
+        "Created 28/10/2026.",
+        "Created 28/10/26.",
+        "Created 28-10-2026.",
+    ):
+        numbers, _ = extract_numbers(text)
+        assert numbers == [], text
+
+
 # -- unit: facts collection -----------------------------------------------------
 
 def test_facts_from_numeric_strings(facts):
@@ -416,6 +519,60 @@ def test_facts_include_derived_counts(facts):
     assert facts["derived.pools_measured"] == 1
     assert facts["derived.pools_identified_only"] == 0
     assert facts["derived.evidence_files"] == 1
+
+
+def test_prose_only_walk_row_count_still_falls_back():
+    # Follow-up decision (bc7fcbf prod-verify): "584 rows
+    # examined" is the vault-walk row count, stated only in the
+    # stored limitation prose ("584 rows examined",
+    # src/tailproof/service.py:2381 renders walk.rows_seen into
+    # the limitation string; LiquidityObservation in
+    # src/tailproof/report.py:2334 carries walk_complete,
+    # lp_event_count and unknown_event_count but no rows_seen).
+    # The report exposes no 584 fact, so a correct restatement
+    # of the limitation still falls back — that is the tripwire
+    # working as designed, not a validator defect. The fix
+    # belongs to the report owner: expose the count structurally
+    # (LiquidityObservation + service.py construction) so future
+    # records carry it as a fact. Stored records are immutable
+    # snapshots and keep carrying it in prose only.
+    obs_facts = collect_fact_numbers(
+        {
+            "liquidity_observations": [
+                {
+                    "walk_complete": True,
+                    "lp_event_count": 0,
+                    "unknown_event_count": 0,
+                    "limitation": (
+                        "The intervening vault walk over (boundary, T] "
+                        "is complete: 584 rows examined, 0 LP events, "
+                        "0 unknown events."
+                    ),
+                }
+            ],
+            "creator": {"pages_walked": 1059},
+            "holder_census": {"pages_walked": 11},
+            "transfer_trace": {"signatures_walked": 3409},
+        }
+    )
+    result = validate_prose_numbers(
+        "The vault walk is complete: 584 rows examined, "
+        "0 LP events, 0 unknown events.",
+        obs_facts,
+    )
+    assert not result.ok
+    assert [m.prose.raw for m in result.mismatches] == ["584"]
+    # The structurally exposed walk counts DO match — the
+    # distinction is structural exposure, not "walk counts are
+    # exempt". The sibling counts are different walks (1059
+    # creator pages, 11 holder-census pages, 3409 transfer
+    # signatures), never the vault-walk 584.
+    assert validate_prose_numbers(
+        "The creator walk covered 1059 pages.", obs_facts
+    ).ok
+    assert validate_prose_numbers(
+        "The transfer trace walked 3409 signatures.", obs_facts
+    ).ok
 
 
 def test_round_matches_direct():
