@@ -34,6 +34,7 @@ from backend.assistant import (
     ToolCall,
     _attach_evidence_refs,
     _build_report_summary,
+    _compact_tool_result,
     handle_assistant,
 )
 from backend.config import BackendConfig
@@ -1578,6 +1579,120 @@ def test_build_report_summary_lists_all_17_pools():
     assert marker == -1 or complete_at < marker
     assert "999 trades" in summary
     assert "53796.66" in summary
+
+
+def test_compact_liquidity_observations_includes_walk_counts():
+    """584 retrieval gap (9 Dec 2026): the compacted trace is
+    the recorded tool result — it projected each observation to
+    pool / boundary_liquidity_usd / classification only, so the
+    stored walk_rows_examined fact never reached the agent's
+    visible result. The four walk counts must ride on the
+    projection when present; old records without the field keep
+    the previous shape for that field.
+    """
+    fresh = _compact_tool_result(
+        "get_liquidity_observations",
+        {
+            "mint": JOB_MINT,
+            "verdict": (
+                "Checks run as described below; no risk "
+                "conclusion is drawn."
+            ),
+            "liquidity_observations": [
+                {
+                    "pool": JOB_POOL,
+                    "boundary_liquidity_usd": (
+                        "131859.8152311924669298374029"
+                    ),
+                    "classification": "EXACT",
+                    "walk_rows_examined": 584,
+                    "walk_complete": True,
+                    "lp_event_count": 0,
+                    "unknown_event_count": 0,
+                }
+            ],
+        },
+    )
+    assert fresh["ok"] is True
+    obs = fresh["observations"][0]
+    assert obs["pool"] == JOB_POOL
+    assert (
+        obs["boundary_liquidity_usd"]
+        == "131859.8152311924669298374029"
+    )
+    assert obs["classification"] == "EXACT"
+    assert obs["walk_rows_examined"] == 584
+    assert obs["walk_complete"] is True
+    assert obs["lp_event_count"] == 0
+    assert obs["unknown_event_count"] == 0
+
+    old = _compact_tool_result(
+        "get_liquidity_observations",
+        {
+            "mint": JOB_MINT,
+            "verdict": (
+                "Checks run as described below; no risk "
+                "conclusion is drawn."
+            ),
+            "liquidity_observations": [
+                {
+                    "pool": JOB_POOL,
+                    "boundary_liquidity_usd": "131859.82",
+                    "classification": "EXACT",
+                    "walk_complete": True,
+                    "lp_event_count": 0,
+                    "unknown_event_count": 0,
+                }
+            ],
+        },
+    )
+    old_obs = old["observations"][0]
+    assert "walk_rows_examined" not in old_obs
+    assert old_obs["walk_complete"] is True
+    assert old_obs["lp_event_count"] == 0
+    assert old_obs["unknown_event_count"] == 0
+
+
+def test_build_report_summary_states_vault_walk_rows():
+    """584 retrieval gap (9 Dec 2026): the live rows follow-up
+    answered UNKNOWN citing the summary, which never stated the
+    walk counts. A record carrying walk_rows_examined must state
+    it in the liquidity line; a record without the field must
+    not invent a count.
+    """
+    record = _17_pool_record()
+    record["report"]["liquidity_observations"][0][
+        "walk_rows_examined"
+    ] = 584
+    summary = _build_report_summary(record)
+    assert "584 rows examined" in summary
+    assert "0 LP events" in summary
+    assert "0 unknown events" in summary
+    assert "Vault walk complete" in summary
+
+    old_record = _17_pool_record()
+    old_summary = _build_report_summary(old_record)
+    assert "rows examined" not in old_summary
+    assert "Vault walk complete" in old_summary
+
+
+def test_build_report_summary_omits_walk_clause_without_walk_fields():
+    """An observation carrying no walk information at all (a
+    fully old record) gets no walk clause — never a fabricated
+    count.
+    """
+    record = _17_pool_record()
+    obs = record["report"]["liquidity_observations"][0]
+    for key in (
+        "walk_rows_examined",
+        "walk_complete",
+        "lp_event_count",
+        "unknown_event_count",
+    ):
+        obs.pop(key, None)
+    summary = _build_report_summary(record)
+    assert "Vault walk" not in summary
+    assert "rows examined" not in summary
 
 
 def test_assistant_llm_original_question_lists_all_pools_and_cites_evidence(

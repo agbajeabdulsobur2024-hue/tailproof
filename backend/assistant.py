@@ -867,6 +867,51 @@ def _comparison_response_view(record_a: dict, record_b: dict) -> dict:
     }
 
 
+def _walk_counts_clause(obs: dict) -> str | None:
+    """Vault-walk counts for one observation, for the summary.
+
+    Only fields actually present are stated; a missing count is
+    never zero (a walk that ran without recording its row count
+    says so by omission, not by a fabricated 0). Returns None
+    when the observation carries no walk information at all
+    (old records predate some or all of these fields).
+
+    584 retrieval gap, 9 Dec 2026: the stored
+    ``walk_rows_examined`` fact only reaches the model when it
+    is in the summary — the live rows follow-up answered
+    UNKNOWN citing the summary, even though the full tool
+    result carried the figure. The summary is the surface the
+    model anchors on.
+    """
+    rows = obs.get("walk_rows_examined")
+    complete = obs.get("walk_complete")
+    lp = obs.get("lp_event_count")
+    unknown = obs.get("unknown_event_count")
+    if (
+        rows is None
+        and complete is None
+        and lp is None
+        and unknown is None
+    ):
+        return None
+    if complete is True:
+        head = "Vault walk complete"
+    elif complete is False:
+        head = "Vault walk incomplete"
+    else:
+        head = "Vault walk"
+    details: list[str] = []
+    if rows is not None:
+        details.append(f"{rows} rows examined")
+    if lp is not None:
+        details.append(f"{lp} LP events")
+    if unknown is not None:
+        details.append(f"{unknown} unknown events")
+    if details:
+        return head + ": " + ", ".join(details) + "."
+    return head + "."
+
+
 def _build_report_summary(record: dict, max_chars: int = MAX_SUMMARY_CHARS) -> str:
     """Bounded summary of the stored report, for the LLM's context.
 
@@ -975,13 +1020,17 @@ def _build_report_summary(record: dict, max_chars: int = MAX_SUMMARY_CHARS) -> s
                 f"failed — {obs.get('error')}"
             )
         else:
-            lines.append(
+            line = (
                 f"Liquidity for pool {obs.get('pool')}: boundary "
                 f"liquidity ${obs.get('boundary_liquidity_usd')} at "
                 f"transaction {obs.get('boundary_tx_hash')}, "
                 f"classification {obs.get('classification')} "
                 f"(rules {obs.get('classification_version')})."
             )
+            walk_clause = _walk_counts_clause(obs)
+            if walk_clause:
+                line += " " + walk_clause
+            lines.append(line)
     if observations:
         lines.append("")
     # Evidence refs for grounding (filenames / tx hashes the model
@@ -1349,21 +1398,32 @@ def _compact_tool_result(name: str, result: dict) -> dict:
         }
     if name == "get_liquidity_observations":
         observations = result.get("liquidity_observations") or []
-        return {
-            "tool": name,
-            "ok": True,
-            "observations": [
-                {
-                    "pool": obs.get("pool"),
-                    "boundary_liquidity_usd": obs.get(
-                        "boundary_liquidity_usd"
-                    ),
-                    "classification": obs.get("classification"),
-                }
-                for obs in observations[:10]
-                if isinstance(obs, dict)
-            ],
-        }
+        projected = []
+        for obs in observations[:10]:
+            if not isinstance(obs, dict):
+                continue
+            entry = {
+                "pool": obs.get("pool"),
+                "boundary_liquidity_usd": obs.get(
+                    "boundary_liquidity_usd"
+                ),
+                "classification": obs.get("classification"),
+            }
+            # Vault-walk counts (584 retrieval gap, 9 Dec 2026):
+            # the stored fact only reaches the agent when it is
+            # in the projected result. Include each count when
+            # present; old records without the field keep the
+            # previous shape for that field.
+            for key in (
+                "walk_rows_examined",
+                "walk_complete",
+                "lp_event_count",
+                "unknown_event_count",
+            ):
+                if obs.get(key) is not None:
+                    entry[key] = obs[key]
+            projected.append(entry)
+        return {"tool": name, "ok": True, "observations": projected}
     if name == "get_evidence":
         return {
             "tool": name,
