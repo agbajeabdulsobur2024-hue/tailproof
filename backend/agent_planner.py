@@ -459,15 +459,71 @@ class LLMPlanner:
     within a bounded number of model attempts. A provider
     exception never fails the task by itself — the fallback
     plans instead, and the failure is recorded on the plan.
+
+    Gap 1 fast-path (9 Dec 2026): when the deterministic
+    planner's single action is a *forced* step — awaiting a
+    running investigation, or one of the fixed post-completion
+    reads — the provider is not consulted at all (see
+    :meth:`_fast_path_plan`). Every loop iteration used to pay
+    one full Groq planner call (~30 s under rate limiting), so
+    the await loop polled ~1/30 s instead of ~1/2 s and the
+    three post-completion reads cost ~90 s. The LLM's only
+    legitimate alternative in these states is the same action
+    (its fallback IS the deterministic planner), so the call
+    buys nothing. Genuinely open decisions — starting or
+    retrying an investigation, the risk / volume-liquidity
+    reads, anything the deterministic planner cannot decide —
+    still go to the model.
     """
 
     name = "llm"
+
+    # Forced steps: the deterministic planner already dictates
+    # the single next action, and no model judgement can
+    # legitimately choose otherwise. Keep this set minimal and
+    # exact — a step belongs here only if the deterministic
+    # planner returns it unconditionally for the state.
+    _FAST_PATH_AWAIT = "await_investigation"
+    _FAST_PATH_READS = frozenset({
+        "get_market_overview",
+        "get_liquidity_observations",
+        "get_evidence",
+    })
 
     def __init__(self, provider, *, fallback=None,
                  max_model_attempts: int = _MAX_MODEL_ATTEMPTS) -> None:
         self.provider = provider
         self.fallback = fallback or DeterministicPlanner()
         self.max_model_attempts = max_model_attempts
+
+    def _fast_path_plan(self, state: WorkingState, *,
+                        budgets=None) -> Plan | None:
+        """Return the deterministic plan without a provider call
+        when the next step is forced, else None.
+
+        The deterministic planner is pure (no side effects, no
+        network), so computing it first costs nothing. The plan
+        is relabelled ``deterministic-fast-path`` so plan history
+        stays truthful: it was not chosen by the model and did
+        not fall back after a provider failure.
+        """
+        plan = self.fallback.plan(state, budgets=budgets)
+        if len(plan.actions) != 1:
+            return None
+        tool = plan.actions[0].get("tool_name")
+        if tool == self._FAST_PATH_AWAIT:
+            if (
+                state.investigation_id is None
+                or state.investigation_status not in (None, "running")
+            ):
+                return None
+        elif tool in self._FAST_PATH_READS:
+            if state.investigation_status != "completed":
+                return None
+        else:
+            return None
+        plan.planner = "deterministic-fast-path"
+        return plan
 
     def _messages(self, state: WorkingState, registry: dict) -> list[dict]:
         objective = state.objective
@@ -506,6 +562,9 @@ class LLMPlanner:
     def plan(self, state: WorkingState, *, budgets=None,
              registry: dict | None = None) -> Plan:
         registry = registry or {}
+        fast_path = self._fast_path_plan(state, budgets=budgets)
+        if fast_path is not None:
+            return fast_path
         last_error: str | None = None
         for _attempt in range(self.max_model_attempts):
             try:

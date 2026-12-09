@@ -280,16 +280,18 @@ def test_model_plan_drives_tool_selection_end_to_end():
     order, not the deterministic planner's. For a risk objective
     the deterministic order is ... liquidity, risk, evidence;
     the scripted model orders ... liquidity, evidence, risk.
-    The persisted plan is marked "llm" throughout."""
+    The persisted plan is marked "llm" throughout.
+
+    Gap 1 fast-path (9 Dec 2026): the forced steps
+    (await, market, liquidity) no longer consult the model, so
+    the scripted replies cover only the genuinely open
+    decisions — investigate, then evidence-before-risk at the
+    risk step. The model's ordering power is unchanged: at the
+    risk step the deterministic plan is get_risk_findings and
+    the model may still answer with get_evidence instead.
+    """
     replies = [
         _plan_json(_action("m1", "investigate_token", {"mint": MINT})),
-        _plan_json(_action(
-            "m2", "await_investigation", {"investigation_id": "inv-1"})),
-        _plan_json(_action(
-            "m3", "get_market_overview", {"investigation_id": "inv-1"})),
-        _plan_json(_action(
-            "m4", "get_liquidity_observations",
-            {"investigation_id": "inv-1"})),
         _plan_json(_action(
             "m5", "get_evidence",
             {"investigation_id": "inv-1", "ref": TX},
@@ -309,7 +311,10 @@ def test_model_plan_drives_tool_selection_end_to_end():
     # model's tool order is what this test proves, and it is
     # unchanged by the outcome.
     assert outcome.outcome == "partial"
-    assert provider.calls == 6, "one model plan per executed action"
+    assert provider.calls == 3, (
+        "one model plan per OPEN decision: investigate, "
+        "evidence-before-risk, risk — the forced steps "
+        "(await, market, liquidity) are fast-pathed")
     assert _tool_trace(service, task["task_id"]) == [
         "investigate_token", "await_investigation",
         "get_market_overview", "get_liquidity_observations",
@@ -402,8 +407,10 @@ def test_unregistered_tool_plan_never_executes():
     is rejected by validation, falls back, and the run still
     completes with only registered tools."""
     # Round 1 spends both model attempts on the poisoned plan and
-    # falls back to investigate_token; rounds 2-5 are the model's
-    # own (valid) plans for the remaining steps.
+    # falls back to investigate_token; the remaining scripted
+    # replies are never consumed — the forced steps (await,
+    # market, liquidity, evidence) are fast-pathed, so the model
+    # is not consulted for them (Gap 1, 9 Dec 2026).
     provider = _RecordingProvider([
         _plan_json(_action("m1", "delete_everything", {})),
         _plan_json(_action("m1", "delete_everything", {})),
@@ -426,7 +433,9 @@ def test_unregistered_tool_plan_never_executes():
     assert "delete_everything" not in _tool_trace(service, task["task_id"])
     checkpoint = (service.get_task(task["task_id"]).get("checkpoint")
                   or {}).get("data") or {}
-    assert checkpoint["plan"]["planner"] == "llm"
+    # The last plan executed was a forced read, so the persisted
+    # plan is honestly labelled with the fast-path, not "llm".
+    assert checkpoint["plan"]["planner"] == "deterministic-fast-path"
 
 
 # -- missing information ----------------------------------------------
@@ -437,6 +446,20 @@ def test_empty_model_actions_is_an_honest_no_action_plan():
     store = MemoryStore()
     registry = build_tools(store, FakeStarter(store))
     state = _state_with_completed_investigation(f"Investigate {MINT}")
+    # Drain the evidence refs the liquidity read discovered, so
+    # the deterministic planner has no forced read left: only
+    # then is the model consulted at all (Gap 1 fast-path,
+    # 9 Dec 2026 — a pending get_evidence would be fast-pathed,
+    # never shown to the model).
+    for ref in ("ev1.json", TX):
+        state.record_observation({
+            "tool_name": "get_evidence", "status": "succeeded",
+            "data": {"ref": ref}, "evidence_refs": [],
+        })
+        state.mark_completed({
+            "tool_name": "get_evidence",
+            "arguments": {"investigation_id": "inv-1", "ref": ref},
+        })
     provider = _RecordingProvider([json.dumps({
         "plan_version": 1, "objective_id": "obj",
         "reasoning_summary": "No further tool can help.",
@@ -453,16 +476,16 @@ def test_empty_model_actions_is_an_honest_no_action_plan():
 def test_empty_model_actions_ends_the_run_as_partial_with_gaps():
     """Runtime level: when the model says no further tool can
     help while a criterion is still open, the run ends PARTIAL
-    with the gap stated — it neither completes falsely nor loops."""
+    with the gap stated — it neither completes falsely nor loops.
+
+    Gap 1 fast-path (9 Dec 2026): the model is consulted at the
+    first genuinely open decision, which for a risk objective
+    is the risk read — the forced steps before it (await,
+    market, liquidity) are fast-pathed, so the scripted replies
+    cover investigate and then the empty plan, not one reply
+    per executed action."""
     replies = [
         _plan_json(_action("m1", "investigate_token", {"mint": MINT})),
-        _plan_json(_action(
-            "m2", "await_investigation", {"investigation_id": "inv-1"})),
-        _plan_json(_action(
-            "m3", "get_market_overview", {"investigation_id": "inv-1"})),
-        _plan_json(_action(
-            "m4", "get_liquidity_observations",
-            {"investigation_id": "inv-1"})),
         json.dumps({
             "plan_version": 1, "objective_id": "obj",
             "reasoning_summary": "No further tool can help.",
@@ -475,7 +498,7 @@ def test_empty_model_actions_ends_the_run_as_partial_with_gaps():
     service, store, starter, runtime = _setup(
         planner=LLMPlanner(provider))
     task, outcome = _run_objective(
-        service, runtime, f"Investigate {MINT}")
+        service, runtime, f"Is this token safe? Investigate {MINT}")
     assert outcome.outcome == "partial"
     assert outcome.terminal_state == "partial"
     assert _tool_trace(service, task["task_id"]) == [
@@ -484,8 +507,9 @@ def test_empty_model_actions_ends_the_run_as_partial_with_gaps():
     ]
     assert outcome.result["criteria"]["evidence_references"]["status"] \
         == "open"
+    assert outcome.result["criteria"]["risk"]["status"] == "open"
     assert outcome.result["gaps"], "the open gap must be stated"
-    assert provider.calls == 5
+    assert provider.calls == 2
 
 
 # -- planning failure ---------------------------------------------------
@@ -511,7 +535,17 @@ def test_provider_failure_falls_back_once_and_records_the_cause():
 def test_provider_failure_run_still_completes_on_the_fallback():
     """Runtime level: a dead provider on every planning round
     still completes via the deterministic fallback, and the
-    persisted plans say so (planner "llm-fallback")."""
+    persisted plans say so.
+
+    Gap 1 fast-path (9 Dec 2026): only the genuinely open
+    decision (investigate) consults the provider and falls back
+    after one failed call; the forced steps never call the
+    provider at all, so the run costs 1 failed provider call,
+    not 5 — and the final persisted plan is honestly labelled
+    with the fast-path, not "llm-fallback". (The fallback
+    itself, with its recorded cause, is proven at planner level
+    by test_provider_failure_falls_back_once_and_records_the_cause.)
+    """
     provider = _RecordingProvider([RuntimeError("groq down")] * 10)
     service, store, starter, runtime = _setup(
         planner=LLMPlanner(provider))
@@ -519,11 +553,10 @@ def test_provider_failure_run_still_completes_on_the_fallback():
         service, runtime, f"Investigate {MINT}")
     assert outcome.outcome == "completed"
     assert outcome.tool_calls == 5
-    assert provider.calls == 5
+    assert provider.calls == 1
     checkpoint = (service.get_task(task["task_id"]).get("checkpoint")
                   or {}).get("data") or {}
-    assert checkpoint["plan"]["planner"] == "llm-fallback"
-    assert checkpoint["plan"]["planner_error"] is not None
+    assert checkpoint["plan"]["planner"] == "deterministic-fast-path"
 
 
 # -- provider-chain wiring (no network: construction only) -------------
