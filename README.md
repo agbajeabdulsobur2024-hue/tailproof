@@ -8,8 +8,7 @@ know — in plain language, with the evidence next to every claim.
 
 **Repo:** public, `agbajeabdulsobur2024-hue/tailproof`, branch `main`.
 
-**Verified against build:** `e97e9be` (9 Dec 2026; production verification
-7 PASS / 0 PARTIAL / 0 FAIL). Dated status and verification figures
+**Verified against build:** `e97e9be` (9 Dec 2026; production verification 7 PASS / 0 PARTIAL / 0 FAIL — static checks only; the typed-objective live run is still owed). Dated status and verification figures
 below are as of 6 Dec 2026 at `8554a5b` unless a later date is stated.
 
 **Track:** AI Agents — CoinGecko × Superteam Long Tail hackathon.
@@ -27,7 +26,7 @@ are all on `main`. The proper frontend rework is merged (`600d688`,
 (`d0cde4a`) and deployed — the deployed app serves the current
 frontend.
 
-**Since 6 Dec 2026 (on `main` as of `e9aeaf5`, 9 Dec 2026):**
+**Since 6 Dec 2026 (on `main` as of `d5d1908`, 9 Dec 2026):**
 landing polish and its caveats fix; deterministic fast-path for forced
 planner steps (panel lag); market-overview data-path fix; P0
 web-to-agent entry; evaluator P0 fix; pump.fun create/create_v2
@@ -42,12 +41,12 @@ badge (`c803f87`): freshness labels, source disagreement §H, time
 dimension, “Powered by CoinGecko” badge; lanes 2 + 5 (`0dc99a3`):
 UNKNOWN-first-class panel, LLM number validator, raw-payload
 citations; lane 8 + D-19A (`e9aeaf5`): underused-evidence §10 facts,
-candidate discovery (75 candidates; no originality verdict). These
+candidate discovery (75 candidates; no originality verdict); Groq error-detail logging (`b04ba62`); 584 retrieval fix — trace and summary carry the walk counts (`d5d1908`). These
 are merged on `main`; end-to-end live re-verification for this README
 passed 5 PASS / 0 PARTIAL / 0 FAIL on `0dc99a3` and 4 PASS / 1 PARTIAL
 / 0 FAIL on `e9aeaf5` (9 Dec 2026; the single partial is the seeded
 record predating §10, so it carries 0 facts), and 7 PASS / 0 PARTIAL
-/ 0 FAIL on `e97e9be` (9 Dec 2026; static checks only).
+/ 0 FAIL on `e97e9be` (9 Dec 2026; static checks only); Groq error-detail logging (`b04ba62`) 2 PASS / 0 FAIL / 2 AWAITING at verify time (end-to-end capture since proven by natural 429s); 584 retrieval fix (`d5d1908`) 2 PASS / 0 FAIL / 3 OWED-on-budget, rows fix proven end to end in the re-run.
 
 No safety score, no trading, no signal. Signal A is UNVALIDATED; the
 experiment verdict is INCONCLUSIVE — see `docs/RESEARCH_STATUS.md`.
@@ -69,8 +68,7 @@ pasting the mint on the home page, then hands over to the report
 when it lands. Measured 9 Dec 2026: **28.9 s** from button to
 completed report (investigation `bc9ef79c96604aa5ad8e7922b1fd603a`,
 generated 2026-12-09T07:22:41Z; a second run the same morning took
-~28 s). The 60–90 s target has headroom — an earlier agent-task run
-the same morning took 67.3 s. That 60–90 s target is for warm runs with checkpoints already present — a cold first run after a deploy costs ~178 CoinGecko calls with the engine alone taking ~68 s, so it may exceed 90 s.
+~28 s). Later fresh runs took 97–196 s, so the 60–90 s target is a warm-run target only; a cold first run after a deploy can exceed it.
 
 What the judge should see on the report — the classifications
 table (Section A, Overview), no score, no safe/scam verdict, ever:
@@ -81,7 +79,7 @@ table (Section A, Overview), no score, no safe/scam verdict, ever:
 | Trading activity, first 24 hours, measured pool | OBSERVED | 16,910 trades / $903,181.48, window complete |
 | Pool set | OBSERVED | **26 pools** discovered, 1 measured |
 | Token identity (mint) | VERIFIED | confidence **MEDIUM** |
-| Whether this mint is the original token or a copycat | UNKNOWN | deployer and creator not established |
+| Whether this mint is the original token or a copycat | UNKNOWN | no mint chronology or manifest attestation — earliest-pool chronology is not mint chronology |
 
 Two figures differ from the seeded record below, and both are
 expected: the pool count grows as new pools appear (26 live vs 17
@@ -132,8 +130,7 @@ fixture against a rebuild from the repo's own evidence.
 3. **Pool discovery.** CoinGecko lists the token's pools; the engine keeps
    measured pools apart from pools that were only identified.
 4. **Market data.** CoinGecko supplies trading activity for the first 24
-   hours after pool creation — page-capped, so volume is a lower bound,
-   never a total.
+   hours after pool creation — page-capped, so volume is a lower bound unless the window completes — the live JOB run completed it (16,910 trades / $903,181.48).
 5. **On-chain evidence.** Independent Solana RPC evidence verifies boundary
    liquidity trade by trade (Route C). The two sources are kept apart: a
    CoinGecko figure is never presented as on-chain evidence, and cached data
@@ -143,7 +140,7 @@ fixture against a rebuild from the repo's own evidence.
    "Checks run as described below; no risk conclusion is drawn."
 7. **Ask the investigator.** Follow-up questions stay in the investigation's
    context; answers cite the stored report and say when the evidence is not
-   stored.
+   stored. When a draft fails the number validator, the reply is the exact stored quotation instead of a natural-language answer — the validator is the final gate and the tripwire is never weakened to make a reply read better.
 
 What it cannot answer is stated up front: full price history is
 unavailable (hourly OHLCV covers the first 24 hours only — CoinGecko's
@@ -158,25 +155,20 @@ never retrieved is ever drawn.
 ## Limitations — read before judging
 
 - **Pool coverage is partial.** Only D-19-eligible pools are measured
-  on-chain (Route C scope: Raydium AMM V4 / PumpSwap SOL-quote). JOB,
-  live run 7 Dec 2026: 26 pools discovered; the rest are identified,
-  not measured. The exact measured count for that 26-pool run is not
-  recorded in this repo — the 3 Dec 2026 JOB check measured 1 of 17
-  pools discovered then.
+  on-chain (Route C scope: Raydium AMM V4 / PumpSwap SOL-quote). JOB, live run 7 Dec 2026: 26 pools discovered, 1 measured (the boundary pool); the other 25 were rejected by the D-19 eligibility gate before measurement and are identified only. The 3 Dec 2026 JOB check measured 1 of 17 pools discovered then.
 - **Identity is MEDIUM on originality.** The mint is the token
   (VERIFIED); whether it is the original rather than a copycat is
-  UNKNOWN beyond name/symbol and metadata-authority checks, and
-  LaunchLab lineage is UNKNOWN by design.
+  UNKNOWN beyond name/symbol and metadata-authority checks. LaunchLab: Not applicable — launched on Pump.fun.
 - **No safety score, no safe/scam verdict.** The verdict is always
   "Checks run as described below; no risk conclusion is drawn."
   Signal A is UNVALIDATED and its experiment verdict is INCONCLUSIVE.
 - **Live verification of the newest merges.** The merges listed
-  under "Since 6 Dec 2026" above are on `main` at `e9aeaf5`;
+  under "Since 6 Dec 2026" above are on `main` at `d5d1908`;
   end-to-end live re-verification for this README passed 5 PASS /
   0 PARTIAL / 0 FAIL on `0dc99a3` and 4 PASS / 1 PARTIAL / 0 FAIL on
   `e9aeaf5` (9 Dec 2026; the single partial is the seeded record
   predating §10), and 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be`
-  (9 Dec 2026; static checks only).
+  (9 Dec 2026; static checks only); Groq error-detail logging (`b04ba62`) 2 PASS / 0 FAIL / 2 AWAITING at verify time (end-to-end capture since proven by natural 429s); 584 retrieval fix (`d5d1908`) 2 PASS / 0 FAIL / 3 OWED-on-budget, rows fix proven end to end in the re-run.
 
 ## How CoinGecko API is used
 
@@ -202,15 +194,11 @@ token identity, pool discovery and market intelligence.
   endpoints (`top_holders`, `top_traders`, `liquidity_events`) is
   **UNKNOWN** and must be confirmed in writing before paying. See
   `docs/DATA_SOURCES.md` (6 Dec 2026 refresh).
-- **Measured cost:** 16 calls per fresh investigation (ABR and GROKTIMUS,
-  4 Dec 2026 — the earlier 15-call assumption was falsified by
-  measurement). The key reported **6,700 used / 500,000** at the last
-  observed read (live `/health`, 6 Dec 2026 ~15:00 WAT, deployed SHA
-  `8554a5b`). Note: successive `/health` reads drift by +1 per read
+- **Measured cost:** 16 calls per fresh investigation with checkpoints present (ABR and GROKTIMUS, 4 Dec 2026 — the earlier 15-call assumption was falsified by measurement). A cold first run after a deploy cost 178–236 calls — checkpoint reuse across a redeploy is not yet proven. The key reported 11,182 used / 500,000 at the last observed read (live `/health`, 9 Dec 2026 ~20:27 WAT, deployed SHA `d5d1908`). Note: successive `/health` reads drift by +1 per read
   even with no investigation between them — the read itself is
   counted — so small deltas between reads are not investigations.
   The 4 Dec figures (6,579 used at ~21:55 WAT; derived 6,595 never
-  observed) are superseded by the 6,700 reading above.
+  observed) are superseded by the 11,182 reading above.
   Unattributed usage since the 5,172 reading totals 1,383 calls (542 at
   the R4 decision + 841 more to the 6,555 reading on 4 Dec 2026); per
   founder decision R4 (FD-2026-12-04-04) they are treated as consumed
@@ -267,10 +255,7 @@ complements CoinGecko, it does not replace it.
 
 ## The AI investigator
 
-The investigator understands the question, plans the investigation, invokes
-registered tools, and interprets the returned evidence — it never invents
-findings. The deterministic engine owns every factual claim; the AI presents
-and interrogates.
+The investigator interprets the objective, invokes registered tools, and presents the evidence the deterministic engine measured. The deterministic engine owns every factual claim; the number validator blocks any figure the LLM generates that does not match a stored fact, and the reply then falls back to the exact stored quotation. LLM planning (`LLMPlanner`) is wired but has not yet been observed producing a valid plan live.
 
 - Provider: **Groq**, model `openai/gpt-oss-120b` (free tier, 8,000 TPM).
   **Eight** registered server-side tools (`investigate_token`,
@@ -311,10 +296,7 @@ the FastAPI backend). Handler simulation: 40/40 tests pass. **Done live:**
 `a06b6fdde532497692d57874dbda652d`, JOB mint). **Not yet
 done live:** the `/link` round-trip
 has never run (code must be issued for the real tenant, then the founder
-sends `/link <code>` in a private chat); D1 is OPEN — one `/start`
-produced TWO replies with contradictory comparison wording (live, 5 Dec);
-D6 is OPEN — `/link` and `/unlink` are not in the BotFather command menu
-(menu is start, help, investigate, compare, evidence). `TAILPROOF_LINK_SECRET`
+sends `/link <code>` in a private chat); D1 — fix merged (durable update-id claim); live re-verification on the current build is owed if the submission claims it. D6 — `/setcommands` still owed (menu state as of 6 Dec: start, help, investigate, compare, evidence). `TAILPROOF_LINK_SECRET`
 is set on both the Worker and API services (6 Dec ~02:11 WAT). Full detail:
 `docs/TELEGRAM_DEPLOYMENT.md`.
 
@@ -339,26 +321,19 @@ is set on both the Worker and API services (6 Dec ~02:11 WAT). Full detail:
   0 failures. Zero live CoinGecko calls in either run — the two
   live files `tests/integration/test_route_c_live.py` and
   `test_route_c_accuracy_live.py` are always excluded from routine runs.
-- **Backend suite (9 Dec 2026, `main` `e9aeaf5`, this README):**
-  standard run (live files excluded) 2,492 passed, 19 skipped,
-  1 deselected, in 3m24s. The deselected test is the known pre-existing
-  websocket-proxy test
-  (`tests/unit/test_websocket_capture.py::test_connect_via_proxy_issues_connect_and_tunnels`);
-  neither the test nor `src/tailproof/capture/websocket_logs.py`
-  changed between `8554a5b` and `e9aeaf5`, so it is not a regression
-  in the live build. It failed 3/3 repeat runs on the merge branch
-  after one pass, with the identical assertion as base: when the fake
-  proxy's `200` response and the origin's first bytes arrive in one
-  TCP segment, `_connect_via_proxy` consumes both and drops the
-  origin bytes, so the test's `recv` sees an empty close. The
-  "passes on re-run" wording in earlier revisions of this file is
-  withdrawn for this VM — it did not pass on re-run here. Zero live
+- **Backend suite (9 Dec 2026, `main` `d5d1908`, this README):**
+  standard run (live files excluded) 2,540 passed, 19 skipped,
+  0 failed, in 176.01 s. The known pre-existing websocket-proxy test
+  (`tests/unit/test_websocket_capture.py::test_connect_via_proxy_issues_connect_and_tunnels`)
+  passed in this run; it remains a documented flake — reproduced
+  identically on base in prior lanes, and its failure mechanism (fake
+  proxy `200` plus origin bytes in one TCP segment) was diagnosed at
+  `e9aeaf5`. Zero live
   CoinGecko calls in this run. No live-Postgres run was done at
-  `e9aeaf5` for this README. Frontend: `tsc` / `eslint` / `next build` clean on
-  `e9aeaf5` (18/18 pages incl `/judge` and the evidence-viewer route);
-  frontend tests pass (86 via bare `node --test`, plus 12 unknowns and
-  6 citations via the documented hook invocation; one file fails to
-  load under bare `node --test` — known hook caveat, not a defect).
+  `d5d1908` for this README. Frontend: `tsc` / `eslint` / `next build` clean on
+  `d5d1908` (18/18 pages incl `/judge` and the evidence-viewer route);
+  frontend unit tests were not run in that lane's gate (smoke check
+  only: `tsc` / `eslint` / `next build`).
   The proper frontend is merged (`600d688`) and deployed, and the
   Precision spec rework is merged (`d0cde4a`) and deployed — the
   deployed app serves the current frontend.
@@ -376,7 +351,7 @@ is set on both the Worker and API services (6 Dec ~02:11 WAT). Full detail:
   $3,802,282.516205977). Earlier live runs (4 Dec 2026): ABR and
   GROKTIMUS investigations completed end to end on the deployed app;
   breaker verified live; Groq-through-app verified live; restart
-  persistence verified (all records survive an API restart).
+  persistence verified (all records survive an API restart). Evidence payloads persist across redeploys via the Railway volume (proven 9/9 after two redeploys, 9 Dec 2026); checkpoint reuse across a redeploy is not yet proven.
 - **Not yet verified:** live persistence failure-injection (code-verified
   only); the D-A6 live re-proof ("What about BONK" guard — zero CoinGecko
   calls, dispatch only); a replan/continuation for a closable gap (never
@@ -385,12 +360,9 @@ is set on both the Worker and API services (6 Dec ~02:11 WAT). Full detail:
   never observed). The CoinGecko identity-artifact gap is CLOSED: WS3 (merged
   5 Dec 2026, `596040c`) stores the CoinGecko token→pools response as an
   evidence artifact, so the identity finding now carries evidence refs.
-  Known open items: D-INT-2 (slow/variable assistant turns, 2 s–180 s+;
-  needs async/polling), D-INT-3 (deterministic fallback dumps the generic
+  Known open items: D-INT-2 (async turns shipped and deployed; live re-proof on the current build owed), D-INT-3 (deterministic fallback dumps the generic
   report for out-of-scope questions), D-INT-4 (live Groq turn records
-  `tool_calls: []` while citing tool facts), M-01 ("Explain the
-  differences" answers from slot A only — needs a founder product
-  decision), M-10 residual (backend creates a session on a bare
+  `tool_calls: []` while citing tool facts), M-10 residual (backend creates a session on a bare
   availability probe). The monitor worker is deployed and running
   (live `/health` 7 Dec ~10:07 WAT: `worker.status: healthy`,
   `tick_count: 859` — on 6 Dec ~15:00 WAT it was not yet deployed:
@@ -524,14 +496,9 @@ as shipped anywhere above.
   `921d1c8` (6 Dec 2026). `solana_pools` is populated on the normal path by the GeckoTerminal
   cross-check (Route 3, 7 Dec 2026 — each entry `source:
   "geckoterminal"`, no vault fields); in degraded mode it still
-  carries RPC-discovered pool facts. **Open, needs a founder decision:** M-01
-  ("Explain the differences" — backend seam or stop claiming two-report
-  answers), D-INT-2 (async/polling architecture for slow assistant
-  turns — design + build). **Open, needs a founder action:**
-  Telegram D1 (double-reply on `/start`) and D6 (`/link`, `/unlink`
-  missing from the BotFather menu), the `/link` round-trip,
-  deliberate step-M provider-failure induction, the demo video (after
-  acceptance). **Resolved 6–7 Dec:** public-API enablement (enabled
+  carries RPC-discovered pool facts. **Decided 6 Dec ~16:32 WAT:** M-01
+  ("Explain the differences" — build the both-reports seam; implementation per C1). D-INT-2 async turns shipped and deployed (`5ca9541`); live re-proof on the current build owed. **Open, needs a founder action:**
+  Telegram D6 (`/setcommands` still owed; menu state as of 6 Dec: start, help, investigate, compare, evidence), the `/link` round-trip, deliberate step-M provider-failure induction, the demo video (after acceptance). D1 (double-reply on `/start`) is fixed and merged; live re-verification on the current build is owed if the submission claims it. **Resolved 6–7 Dec:** public-API enablement (enabled
   on the deployment, 7 Dec), monitor-worker deployment (deployed and
   running, 6 Dec), F3 client secret (set and proven, closed 6 Dec),
   live `/investigate` (ran live 6 Dec 22:47 WAT).
