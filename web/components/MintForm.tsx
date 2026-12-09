@@ -19,9 +19,9 @@ import { validateMint } from "@/lib/format";
  *  live investigation. (Id lives in lib/constants so server
  *  components can import it too.) */
 
-/** Example questions (design spec §3): each fills the question
- *  field; submitting starts the investigation and opens the
- *  assistant with that question as the first turn. */
+/** Example objectives (design spec §3): each fills the
+ *  objective field; submitting sends it as the investigation
+ *  objective. */
 const EXAMPLE_QUESTIONS = [
   "What do we know about this token?",
   "What is happening with its liquidity?",
@@ -34,9 +34,8 @@ const EXAMPLE_QUESTIONS = [
  * questions a user naturally asks). Each row states honestly what
  * the engine can answer today — one question has no backend
  * answer yet and says so, instead of promising a finding that does
- * not exist. Tapping a question puts it in the question box above;
- * it becomes the assistant's first question once the investigation
- * runs. Coverage is stated for the worked example (JOB) where a
+ * not exist. Tapping a question puts it in the objective box above;
+ * submitting sends it as the investigation objective. Coverage is
  * figure is named; a new investigation's coverage is its own.
  */
 const INVESTIGATION_QUESTIONS: {
@@ -85,18 +84,18 @@ const INVESTIGATION_QUESTIONS: {
 /**
  * Screen A primary action — the ordinary path (D-33 condition 2:
  * the command line is gone; this form is the way in). Mint input +
- * optional natural-language question, in the prototype's rounded
- * mint card: mono input, accent "Start investigation →" key.
- * Submitting sends the objective to the agent runtime as an async
- * assistant turn (PR 2, B1: POST /api/assistant with
- * async_turn=true — the turn's router starts the investigation
- * as a durable agent task, and the agent's investigate_token
- * starts the engine; there is no second investigation system)
- * and routes to the pending page, which polls the turn until the
- * linked task reports an investigation id and hands over to the
- * report page. The question, when given, rides as `?q=` and is
- * sent to the assistant there as the first turn once the report
- * is ready. The JOB demo link below navigates to the stored
+ * optional plain-language investigation objective, in the
+ * prototype's rounded mint card: mono input, accent "Start
+ * investigation →" key. Submitting sends the objective to the
+ * agent runtime as an async assistant turn (PR 2, B1: POST
+ * /api/assistant with async_turn=true — the turn's router starts
+ * the investigation as a durable agent task, and the agent's
+ * investigate_token starts the engine; there is no second
+ * investigation system) and routes to the pending page, which
+ * polls the turn until the linked task reports an investigation
+ * id and hands over to the report page. With no objective typed,
+ * the canned `Investigate <mint>` is sent instead, exactly as
+ * before. The JOB demo link below navigates to the stored
  * worked-example report — it never starts a live investigation.
  *
  * Spec §6.3 (Investigate): live validation feedback and
@@ -111,7 +110,7 @@ const INVESTIGATION_QUESTIONS: {
 export function MintForm() {
   const router = useRouter();
   const [mint, setMint] = useState("");
-  const [question, setQuestion] = useState("");
+  const [objective, setObjective] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
 
@@ -179,16 +178,27 @@ export function MintForm() {
           : `mint-${Date.now()}`;
       const turn = await startAgentInvestigation(mint.trim(), {
         idempotencyKey: key,
+        // The objective, when typed, IS the message the runtime
+        // interprets as the investigation objective. With no
+        // objective, startAgentInvestigation sends the canned
+        // `Investigate <mint>` instead. The objective is not
+        // also sent as `?q=`: it already drives the
+        // investigation, so re-asking it as a post-report first
+        // question would answer the same question twice.
+        objective: objective.trim() || undefined,
       });
-      const q = question.trim();
       // B2: persist the objective + turn association so a
       // reload on the pending page recovers the journey.
+      // `question` stays null: the objective already drives the
+      // investigation, and the pending page would otherwise
+      // re-append it as `?q=` at handover and ask the same
+      // question again as a post-report first turn.
       setPendingInvestigation({
         mint: mint.trim(),
         turnId: turn.turn_id,
         sessionId: turn.session_id,
         objective: turn.message ?? `Investigate ${mint.trim()}`,
-        question: q || null,
+        question: null,
         createdAt: Date.now(),
       });
       const params = new URLSearchParams({
@@ -196,7 +206,6 @@ export function MintForm() {
         mint: mint.trim(),
       });
       if (turn.session_id) params.set("session", turn.session_id);
-      if (q) params.set("q", q);
       router.push(`/investigations/pending?${params.toString()}`);
     } catch (err) {
       // Plain language only (audit B11): the failure text is fixed
@@ -274,15 +283,15 @@ export function MintForm() {
 
       <div>
         <label
-          htmlFor="question"
+          htmlFor="objective"
           className="mb-2 block font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-faint"
         >
-          Ask a question <span className="normal-case tracking-normal text-faint">(optional)</span>
+          What do you want to find out? <span className="normal-case tracking-normal text-faint">(optional)</span>
         </label>
         <input
-          id="question"
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
+          id="objective"
+          value={objective}
+          onChange={(e) => setObjective(e.target.value)}
           placeholder="What's happening with this token?"
           autoComplete="off"
           className="h-10 w-full rounded-[var(--radius-control)] border border-border bg-surface px-3.5 text-sm text-ink placeholder:text-dim focus:bg-ground focus:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
@@ -293,7 +302,7 @@ export function MintForm() {
             <li key={q}>
               <button
                 type="button"
-                onClick={() => setQuestion(q)}
+                onClick={() => setObjective(q)}
                 className="flex min-h-9 w-full touch-manipulation items-center gap-2 py-1.5 text-left text-xs text-muted underline-offset-4 hover:text-ink hover:underline"
               >
                 <span aria-hidden className="text-faint">›</span>
@@ -307,16 +316,15 @@ export function MintForm() {
       <div>
         <EyebrowLabel>What an investigation answers</EyebrowLabel>
         <p className="mt-1 text-xs leading-relaxed text-faint">
-          Tap a question to ask it about the mint above — it becomes
-          the assistant&apos;s first question. One question has no
-          answer yet, and says so.
+          Tap a question to make it what the investigation sets out
+          to find out. One question has no answer yet, and says so.
         </p>
         <ul className="mt-2 divide-y divide-border border-y border-border">
           {INVESTIGATION_QUESTIONS.map(({ question, coverage }) => (
             <li key={question}>
               <button
                 type="button"
-                onClick={() => setQuestion(question)}
+                onClick={() => setObjective(question)}
                 className="flex min-h-11 w-full touch-manipulation flex-col items-start gap-0.5 py-2 text-left"
               >
                 <span className="text-sm text-ink underline-offset-4 hover:underline">

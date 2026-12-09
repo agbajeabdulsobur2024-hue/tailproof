@@ -227,10 +227,13 @@ export async function sendAssistantMessage(body: {
  * The turn poll carries the linked task's live progress and,
  * once the agent starts the engine, the investigation id.
  *
- * The optional question is NOT part of the objective: it rides
- * as `?q=` to the investigation page, where it becomes the
- * assistant's first question once the report is ready (the
- * existing MintForm behaviour, unchanged).
+ * The objective (when the caller supplies one) IS the message
+ * sent to POST /api/assistant, so the runtime interprets it as
+ * the investigation objective (backend/agent_objective.py:
+ * the `mint` field identifies the token; the message is the
+ * objective, request-aware criteria included). With no
+ * objective, the canned `Investigate <mint>` is sent, exactly
+ * as before.
  *
  * Idempotency: a caller-supplied key is sent as the
  * `Idempotency-Key` header, so a re-sent submit returns the
@@ -238,7 +241,7 @@ export async function sendAssistantMessage(body: {
  */
 export async function startAgentInvestigation(
   mint: string,
-  opts: { idempotencyKey?: string } = {},
+  opts: { idempotencyKey?: string; objective?: string } = {},
 ): Promise<AssistantTurn> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -246,11 +249,12 @@ export async function startAgentInvestigation(
   if (opts.idempotencyKey) {
     headers["Idempotency-Key"] = opts.idempotencyKey;
   }
+  const objective = opts.objective?.trim();
   const res = await fetch("/api/assistant", {
     method: "POST",
     headers,
     body: JSON.stringify({
-      message: `Investigate ${mint}`,
+      message: objective ? objective : `Investigate ${mint}`,
       mint,
       async_turn: true,
     }),
