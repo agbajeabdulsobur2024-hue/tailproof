@@ -730,3 +730,152 @@ def test_evaluator_continue_only_when_a_tool_can_help():
     # No further action available -> terminal, not an infinite loop.
     evaluation = evaluate(objective, state, no_further_action=True)
     assert evaluation.decision in ("partial", "failed")
+
+# -- Gap 3 meaningful replanning (9 Dec 2026): planner unit tests ------
+# A step recorded in WorkingState.failed_steps is never proposed
+# again; the plan routes around it and says so in its reasoning.
+# Plan versions and the replan fields survive a checkpoint
+# round-trip (to_dict -> WorkingState), so a resumed run keeps
+# the revised plan.
+
+def _fail_step_n_times(state, tool_name, arguments, n=3, step=3):
+    """Drive one step to exhaustion through the real path:
+    each call records one failed attempt; the third exhausts
+    the step's attempt budget."""
+    entry = None
+    for _ in range(n):
+        entry = state.record_failed_attempt(
+            {"tool_name": tool_name, "arguments": arguments},
+            {"error": {"code": "internal_error",
+                       "message": "upstream read failed"}},
+            step=step,
+        )
+    return entry
+
+
+def test_planner_retries_a_failed_step_before_routing_around_it():
+    # A5 (D-A5-C1): a step that failed once or twice is still
+    # proposed identically — the gap is genuinely closable and
+    # the failure may be transient. Only the third failure
+    # exhausts the attempt budget and routes around it.
+    planner = DeterministicPlanner()
+    state = _state(investigation_id="inv-1",
+                   investigation_status="completed")
+    args = {"investigation_id": "inv-1"}
+    entry = _fail_step_n_times(
+        state, "get_market_overview", args, n=1)
+    assert entry["attempts"] == 1
+    assert entry["exhausted"] is False
+    assert not state.failed("get_market_overview", args)
+    assert planner.plan(state).actions[0]["tool_name"] == \
+        "get_market_overview"
+    entry = _fail_step_n_times(
+        state, "get_market_overview", args, n=1)
+    assert entry["attempts"] == 2
+    assert entry["exhausted"] is False
+    assert planner.plan(state).actions[0]["tool_name"] == \
+        "get_market_overview"
+    entry = _fail_step_n_times(
+        state, "get_market_overview", args, n=1)
+    assert entry["attempts"] == 3
+    assert entry["exhausted"] is True
+    assert state.failed("get_market_overview", args)
+    plan = planner.plan(state)
+    assert [a["tool_name"] for a in plan.actions] == [
+        "get_liquidity_observations"]
+    assert "get_market_overview" in plan.reasoning_summary
+    assert "Revised plan" in plan.reasoning_summary
+
+
+def test_planner_routes_around_a_failed_market_step():
+    planner = DeterministicPlanner()
+    state = _state(investigation_id="inv-1",
+                   investigation_status="completed")
+    _fail_step_n_times(
+        state, "get_market_overview", {"investigation_id": "inv-1"})
+    plan = planner.plan(state)
+    assert [a["tool_name"] for a in plan.actions] == [
+        "get_liquidity_observations"]
+    assert "get_market_overview" in plan.reasoning_summary
+    assert "Revised plan" in plan.reasoning_summary
+
+
+def test_planner_routes_around_a_failed_evidence_ref_to_the_next():
+    planner = DeterministicPlanner()
+    state = _state(investigation_id="inv-1",
+                   investigation_status="completed")
+    state.mark_completed({
+        "tool_name": "get_market_overview",
+        "arguments": {"investigation_id": "inv-1"}})
+    state.mark_completed({
+        "tool_name": "get_liquidity_observations",
+        "arguments": {"investigation_id": "inv-1"}})
+    state.unretrieved_refs = ["ev1.json", "ev2.json"]
+    _fail_step_n_times(
+        state, "get_evidence",
+        {"investigation_id": "inv-1", "ref": "ev1.json"}, step=5)
+    plan = planner.plan(state)
+    assert plan.actions[0]["tool_name"] == "get_evidence"
+    assert plan.actions[0]["arguments"]["ref"] == "ev2.json"
+
+
+def test_planner_empty_plan_names_failed_steps_as_gaps():
+    planner = DeterministicPlanner()
+    state = _state(investigation_id="inv-1",
+                   investigation_status="completed")
+    _fail_step_n_times(
+        state, "get_market_overview", {"investigation_id": "inv-1"})
+    _fail_step_n_times(
+        state, "get_liquidity_observations",
+        {"investigation_id": "inv-1"}, step=4)
+    plan = planner.plan(state)
+    assert plan.actions == []
+    assert "failed_step:get_market_overview" in plan.known_gaps
+    assert "failed_step:get_liquidity_observations" in plan.known_gaps
+
+
+def test_working_state_replan_fields_survive_a_checkpoint_round_trip():
+    objective = _objective()
+    state = _state(objective, investigation_id="inv-1",
+                   investigation_status="completed")
+    _fail_step_n_times(
+        state, "get_market_overview", {"investigation_id": "inv-1"})
+    state.plan_version = 2
+    state.replans = 1
+    state.replanned_for = {"failed:get_market_overview"}
+    state.replan_note = "planned step get_market_overview failed"
+    state.plan_history = [{
+        "version": 2, "step": 3, "trigger": "failed:get_market_overview",
+        "reason": "planned step get_market_overview failed",
+        "detail": {}, "revised_from": 1,
+    }]
+    state.record_known_conflict("pool_set_mismatch: pools differ")
+    resumed = WorkingState(objective, state.to_dict())
+    assert resumed.failed_steps == state.failed_steps
+    assert resumed.failed_attempts == state.failed_attempts
+    assert resumed.plan_version == 2
+    assert resumed.replans == 1
+    assert resumed.replanned_for == {"failed:get_market_overview"}
+    assert resumed.replan_note == state.replan_note
+    assert resumed.plan_history == state.plan_history
+    assert resumed.known_conflicts == ["pool_set_mismatch: pools differ"]
+    # The resumed planner still routes around the failed step.
+    assert DeterministicPlanner().plan(resumed).actions[0][
+        "tool_name"] == "get_liquidity_observations"
+
+
+def test_plan_carries_replan_fields_and_defaults_to_none():
+    plan = Plan(objective_id="obj-1")
+    assert plan.replan_reason is None
+    assert plan.revised_from is None
+    assert plan.to_dict()["replan_reason"] is None
+    assert plan.to_dict()["revised_from"] is None
+    revised = Plan(
+        objective_id="obj-1", plan_version=2,
+        replan_reason="planned step get_market_overview failed",
+        revised_from=1,
+    )
+    assert revised.to_dict()["plan_version"] == 2
+    assert revised.to_dict()["replan_reason"] == \
+        "planned step get_market_overview failed"
+    assert revised.to_dict()["revised_from"] == 1

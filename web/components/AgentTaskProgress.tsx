@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
+import { PlanSteps } from "@/components/PlanSteps";
 import { shortAddress } from "@/lib/format";
 import type { LinkedTaskView } from "@/lib/types";
 
@@ -109,6 +110,11 @@ export function AgentTaskProgress({
               ? ` · ${progress.actions_completed} action(s) completed`
               : ""}
           </p>
+          {/* Gap 1: the plan itself, from the start — the steps
+            * the agent planned, each ticking off as it completes.
+            * The panel polls every 2.5s, so a step's status
+            * updates without a reload. */}
+          <PlanSteps plan={progress?.plan ?? null} />
           {(progress?.completed_actions ?? []).length > 0 && (
             <div>
               <p className="font-medium text-fg">Actions taken</p>

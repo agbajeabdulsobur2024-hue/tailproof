@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { PlanSteps } from "@/components/PlanSteps";
 import {
   cancelTask,
   continueTask,
@@ -343,6 +344,10 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
                 ? ` · investigation ${progress.investigation_status}`
                 : ""}
             </p>
+            {/* Gap 1: the plan itself — the steps the agent
+              * planned, each ticking off as it completes. The
+              * same component as the live Agent task panel. */}
+            <PlanSteps plan={progress.plan} />
             {(progress.trying_to_establish ?? []).length > 0 && (
               <div>
                 <p className="font-medium text-fg">Trying to establish</p>

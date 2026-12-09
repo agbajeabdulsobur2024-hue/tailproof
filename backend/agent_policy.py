@@ -27,6 +27,11 @@ PLAN_KEYS = frozenset({
     "plan_version", "objective_id", "reasoning_summary", "actions",
     "expected_evidence", "known_gaps", "stop_conditions",
     "planner", "planner_error",
+    # Gap 3 (9 Dec 2026): a revised plan carries why it exists
+    # and what it supersedes; stamped by the runtime, never by
+    # the model. Allowlisted here so the LLM planner's internal
+    # validation does not reject plans carrying them.
+    "replan_reason", "revised_from",
 })
 ACTION_KEYS = frozenset({
     "action_id", "tool_name", "purpose", "arguments",
@@ -233,4 +238,6 @@ class PolicyValidator:
             "stop_conditions": list(plan.get("stop_conditions") or []),
             "planner": plan.get("planner") or "unknown",
             "planner_error": plan.get("planner_error"),
+            "replan_reason": plan.get("replan_reason"),
+            "revised_from": plan.get("revised_from"),
         }

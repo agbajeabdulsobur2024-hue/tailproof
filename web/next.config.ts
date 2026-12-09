@@ -147,6 +147,14 @@ const nextConfig: NextConfig = {
         source: "/api/comparisons/:id",
         destination: `${API_INTERNAL_URL}/api/comparisons/:id`,
       },
+      // Insight 06 (time dimension): the time-comparison endpoint.
+      // Same-origin rewrite as the rest — without it the browser's
+      // fetch of /api/time-comparison 404s in Next.js and the
+      // TimeComparisonView never mounts.
+      {
+        source: "/api/time-comparison",
+        destination: `${API_INTERNAL_URL}/api/time-comparison`,
+      },
       // Frontend↔backend alignment (5 Dec 2026): the WS6 typed
       // client (web/lib/api.ts) already calls these same-origin
       // paths, but no rewrite existed — /api/tasks never reached

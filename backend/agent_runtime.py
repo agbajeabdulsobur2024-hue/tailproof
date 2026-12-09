@@ -33,12 +33,13 @@ seam is this module plus :mod:`backend.agent_service` (see
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass
 
 from backend.agent_budgets import BudgetTracker, resolve_budgets
 from backend.agent_classification import classify_report
-from backend.agent_evaluator import evaluate
+from backend.agent_evaluator import detect_conflicts, evaluate
 from backend.agent_executor import TRANSIENT_ERROR_CODES, execute_action
 from backend.agent_memory import AgentMemory, load_task_memory
 from backend.agent_objective import (
@@ -56,6 +57,29 @@ from backend.task_service import LeaseLostError
 ATTRIBUTION = "Powered by CoinGecko (https://www.coingecko.com)"
 
 _MAX_PLANNER_REJECTIONS = 2
+
+# Gap 3 meaningful replanning (9 Dec 2026): at most this many
+# recorded replan decisions (plan versions) per run, counting
+# plan-rejection replans and failure/contradiction replans
+# together. The cap bounds recorded revisions; execution is
+# additionally bounded by the priced budgets and the finite
+# step sequence, so a run past the cap still terminates — the
+# failure is recorded in failed_steps and the cap itself is
+# noted once in plan_history, never silent.
+_MAX_REPLANS = 3
+
+# Steps whose failure is a plan failure (trigger T1). A failed
+# investigation / await is NOT here: the planner's bounded
+# investigate retry (3 attempts) already owns that failure,
+# and re-executing the same step there is the plan, not a plan
+# failure — it records no replan decision.
+_REPLAN_FAILURE_TOOLS = frozenset({
+    "get_market_overview",
+    "get_liquidity_observations",
+    "get_evidence",
+    "get_risk_findings",
+    "analyse_volume_liquidity_relationship",
+})
 
 
 @dataclass
@@ -236,14 +260,17 @@ class AgentRuntime:
                     # G3: the plan was rejected, so the loop replans
                     # — record that as an explicit REPLAN decision
                     # (reason + next action), not a silent retry.
+                    # Gap 3 (9 Dec 2026): a rejection is also a plan
+                    # revision — it bumps the plan version and
+                    # enters plan_history, like every other replan.
                     decisions += 1
-                    self._record_decision(
-                        task_id, worker_id,
-                        f"step-{step}-decision-{decisions}", step,
-                        decision="replan",
+                    self._record_replan(
+                        task_id, worker_id, state, step,
+                        f"step-{step}-decision-{decisions}",
+                        trigger="plan_rejected",
                         reason=f"plan rejected: {exc.reason}",
-                        next_tool=None,
-                        next_arguments=None,
+                        detail={"code": exc.code},
+                        dedupe=False,
                     )
                     if rejections >= _MAX_PLANNER_REJECTIONS:
                         return self._finish_failed(
@@ -308,6 +335,17 @@ class AgentRuntime:
                     tracker.record_await_action()
                 else:
                     tracker.record_action()
+                # Gap 3 meaningful replanning (9 Dec 2026): a
+                # failed planned step, or new evidence
+                # contradicting the plan's assumption, revises
+                # the plan — recorded as an explicit REPLAN
+                # decision with a new plan version, never a
+                # silent retry of the same step. Runs before the
+                # checkpoint so the revised state (failed step,
+                # plan version, history) is durable with it.
+                self._check_replan_triggers(
+                    task_id, worker_id, state, action, envelope, step,
+                )
                 self._checkpoint(
                     task_id, worker_id, f"step-{step}", step,
                     state, objective,
@@ -371,6 +409,13 @@ class AgentRuntime:
         checkpoints and re-raises so WS1 recovery can resume the
         task. (The LLM planner never raises for provider errors —
         it falls back to deterministic planning internally.)
+
+        Gap 3 (9 Dec 2026): the returned plan is stamped with
+        the run's current plan version. The first plan of a new
+        version carries the replan reason, what it supersedes,
+        and the reason in its known_gaps — so the revised plan
+        is visible as a new version in the task record, not just
+        as another single-action plan.
         """
         planner = self.planner
         try:
@@ -382,7 +427,198 @@ class AgentRuntime:
             plan = planner.plan(state, budgets=validator.budgets)
         if not isinstance(plan, Plan) or not plan.actions:
             return None
+        plan.plan_version = state.plan_version
+        if state.replan_note is not None:
+            plan.replan_reason = state.replan_note
+            plan.revised_from = state.plan_version - 1 or None
+            if state.replan_note not in plan.known_gaps:
+                plan.known_gaps = list(plan.known_gaps) + [
+                    state.replan_note
+                ]
+            state.replan_note = None
         return plan
+
+    # -- replanning (Gap 3, 9 Dec 2026) -------------------------------------
+
+    def _record_replan(self, task_id, worker_id, state, step,
+                       action_id, *, trigger, reason, detail=None,
+                       dedupe=True) -> bool:
+        """Record one replan: new plan version + decision record.
+
+        ``state.plan_version`` is the version of the *next* plan
+        the runtime will produce: it starts at 1 (the first plan
+        is v1), and a replan bumps it before the revised plan is
+        planned, so the next ``_plan()`` stamps the new version.
+        The checkpoint written after the failed action therefore
+        still carries the just-executed plan at its old version
+        alongside the bumped ``plan_version`` — that is the
+        convention, not a mismatch: the executed plan executed
+        under the old version; the revision applies from the
+        next plan on.
+
+        The trigger key (``failed:<tool>``,
+        ``conflict:<kind>``, or a caller-supplied key) fires at
+        most once per run — a repeat of the same failure does
+        not create another plan version; the failure is already
+        recorded and the planner already routes around it.
+        ``dedupe=False`` is for plan rejections, where each
+        rejection is a distinct invalid plan (bounded separately
+        by ``_MAX_PLANNER_REJECTIONS``).
+
+        Returns True when a new plan version was created. False
+        when the replan cap (``_MAX_REPLANS``) was reached: no
+        new version is created, but the cap is noted once in
+        ``plan_history`` so the blocked revision is visible,
+        never silent — and the failure itself stays recorded in
+        ``failed_steps`` / the observations / the terminal gaps.
+        """
+        key = trigger if dedupe else None
+        if key is not None and key in state.replanned_for:
+            return False
+        if state.replans >= _MAX_REPLANS:
+            if not state.cap_noted:
+                state.cap_noted = True
+                state.plan_history.append({
+                    "version": state.plan_version,
+                    "step": step,
+                    "trigger": "replan_cap_reached",
+                    "reason": (
+                        f"replan cap ({_MAX_REPLANS}) reached; "
+                        f"trigger {trigger!r} did not create a new "
+                        "plan version — the failure is still "
+                        "recorded and the planner routes around it"
+                    ),
+                    "detail": detail or {},
+                    "revised_from": None,
+                })
+            return False
+        revised_from = state.plan_version
+        state.replans += 1
+        state.plan_version += 1
+        if dedupe:
+            state.replanned_for.add(key)
+        state.replan_note = reason
+        state.plan_history.append({
+            "version": state.plan_version,
+            "step": step,
+            "trigger": trigger,
+            "reason": reason,
+            "detail": detail or {},
+            "revised_from": revised_from,
+        })
+        self._record_decision(
+            task_id, worker_id, action_id, step,
+            decision="replan",
+            reason=reason,
+            next_tool=None,
+            next_arguments=None,
+            extra={
+                "plan_version": state.plan_version,
+                "revised_from": revised_from,
+                "trigger": trigger,
+                "detail": detail or {},
+            },
+        )
+        return True
+
+    def _check_replan_triggers(self, task_id, worker_id, state,
+                               action, envelope, step) -> None:
+        """Check a just-executed action for replan triggers.
+
+        Runs after the observation is recorded and before the
+        checkpoint, so the revised state is durable with it.
+        Two triggers (DESIGN.md §3):
+
+        - T1 — a planned read step failed definitively: its
+          attempt budget (3 executions — initial + 2 retries,
+          mirroring the default max_retries_per_action) is
+          exhausted. Before that the step is re-planned
+          identically (the A5 continuation rule, D-A5-C1: a
+          failed follow-up is retried on the same ref, not
+          abandoned while its gap is genuinely closable).
+          Investigate / await failures are excluded: the
+          planner's bounded investigate retry owns those, and
+          re-executing the same step there is the plan, not a
+          plan failure.
+        - T2 — new evidence contradicts the plan's assumption:
+          a conflict the evaluator's detection finds now that
+          was not present before this action.
+
+        A trigger fires only while the run continues — this
+        check runs mid-loop, after execution; the loop evaluates
+        before the next plan, and a terminal evaluation ends
+        the run with no further replan. Best-effort: a store
+        failure recording the decision must never fail the run
+        (the failure itself is already in the observations).
+        """
+        tool_name = action["tool_name"]
+        if (
+            envelope.get("status") == "failed"
+            and tool_name in _REPLAN_FAILURE_TOOLS
+        ):
+            # Retry-then-replan (A5 / D-A5-C1 preserved): a
+            # failed step is re-planned identically while its
+            # attempt budget remains — a genuinely closable gap
+            # is not abandoned after one failure. Only when the
+            # budget is exhausted is the step recorded as failed
+            # (the planner routes around it) and the plan
+            # revised, with the replan decision recorded.
+            entry = state.record_failed_attempt(action, envelope, step)
+            if not entry["exhausted"]:
+                return
+            error = (envelope.get("error") or {})
+            self._record_replan(
+                task_id, worker_id, state, step,
+                f"step-{step}-replan-failed-{tool_name}",
+                trigger=f"failed:{tool_name}",
+                reason=(
+                    f"planned step {tool_name} failed "
+                    f"{entry['attempts']} times "
+                    f"(last: {error.get('code', 'internal_error')}: "
+                    f"{error.get('message', '')}); retry budget "
+                    "exhausted; revised plan removes it and "
+                    "proceeds with the next step that can still "
+                    "add evidence"
+                ),
+                detail={
+                    "tool": tool_name,
+                    "arguments": action["arguments"],
+                    "error_code": error.get("code"),
+                    "attempts": entry["attempts"],
+                    "failed_step_key": (
+                        f"{tool_name}:"
+                        f"{json.dumps(action['arguments'], sort_keys=True)}"
+                    ),
+                },
+            )
+        # T2 runs on every action (success or failure): a
+        # conflict can only appear once both sides of it have
+        # been observed, which is after a successful read.
+        try:
+            conflicts = detect_conflicts(state.observations)
+        except Exception:  # noqa: BLE001 - a detection failure
+            # must never fail the run; the conflict, if any,
+            # is still visible in the next evaluation.
+            conflicts = []
+        for conflict in conflicts:
+            signature = (
+                f"{conflict.get('kind')}: {conflict.get('detail')}"
+            )
+            if signature in state.known_conflicts:
+                continue
+            state.record_known_conflict(signature)
+            self._record_replan(
+                task_id, worker_id, state, step,
+                f"step-{step}-replan-conflict-{conflict.get('kind')}",
+                trigger=f"conflict:{conflict.get('kind')}",
+                reason=(
+                    "evidence contradicts the plan's assumption: "
+                    f"{conflict.get('detail')} Revised plan "
+                    "continues with the contradiction recorded, "
+                    "not silently reconciled."
+                ),
+                detail={"kind": conflict.get("kind")},
+            )
 
     # -- execution ----------------------------------------------------------
 
@@ -457,7 +693,7 @@ class AgentRuntime:
 
     def _record_decision(self, task_id, worker_id, action_id, step,
                          *, decision, reason, next_tool=None,
-                         next_arguments=None) -> None:
+                         next_arguments=None, extra: dict | None = None) -> None:
         """Persist one evaluation decision as a WS1 action record.
 
         G3 (autonomous-agent spec, step 11): every evaluation
@@ -467,18 +703,22 @@ class AgentRuntime:
         next action. The record itself is ``completed`` (the
         decision was made); the decision value lives in the
         payload. Best-effort: a store failure here must never
-        fail the run.
+        fail the run. ``extra`` carries replan metadata
+        (plan version, trigger) on ``replan`` records.
         """
         try:
+            payload = {
+                "decision": decision,
+                "reason": reason,
+                "next_tool": next_tool,
+                "next_arguments": next_arguments,
+                "step": step,
+            }
+            if extra:
+                payload.update(extra)
             self.service.record_action(
                 task_id, worker_id, action_id, "decision", "completed",
-                payload={
-                    "decision": decision,
-                    "reason": reason,
-                    "next_tool": next_tool,
-                    "next_arguments": next_arguments,
-                    "step": step,
-                },
+                payload=payload,
                 result=None,
                 error=None,
             )
@@ -662,6 +902,13 @@ class AgentRuntime:
             "investigation_id": state.investigation_id,
             "investigation_status": state.investigation_status,
             "action_trace": classification["action_trace"],
+            # Gap 3 (9 Dec 2026): the plan-version lineage, so a
+            # replan is visible on the finished task result
+            # without digging into checkpoints — each entry is
+            # one recorded revision with its trigger and reason.
+            "plan_history": [dict(entry) for entry in state.plan_history],
+            "plan_version": state.plan_version,
+            "replans": state.replans,
             "classification": classification,
             "memory": {
                 "loaded": bool(
