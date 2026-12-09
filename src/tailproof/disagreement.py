@@ -78,6 +78,12 @@ _RPC_MINT_SOURCE = "Solana RPC `getAccountInfo` (mint account)"
 _GECKOTERMINAL_SOURCE = (
     "GeckoTerminal token→pools cross-check (free keyless endpoint)"
 )
+# Route 3 invariant: the report markdown must never name
+# GeckoTerminal unless a cross-check actually ran. When no
+# cross-check ran at all (``geckoterminal_pools`` is None) the
+# pool-set pair's second side is labelled neutrally instead —
+# the pair still renders as unmeasured, with the absence visible.
+_CROSS_CHECK_SOURCE = "Pool-list cross-check (second source)"
 _OVERVIEW_SOURCE = "Market overview (identified pools)"
 _MEASURED_SOURCE = "Liquidity observations (Route C measurements)"
 
@@ -356,6 +362,11 @@ def _pool_set_pair(resolution, geckoterminal_pools, *,
     gt_status = None
     gt_error = None
     gt_observed_at = None
+    # A cross-check record exists only when the cross-check
+    # actually ran (ok, failed, or empty after retries). When it
+    # is None no cross-check ran, and nothing in this record may
+    # name the provider (Route 3 "no GT copy" invariant).
+    gt_ran = isinstance(geckoterminal_pools, dict)
     if isinstance(geckoterminal_pools, dict):
         gt_status = geckoterminal_pools.get("status")
         gt_error = geckoterminal_pools.get("error")
@@ -383,7 +394,10 @@ def _pool_set_pair(resolution, geckoterminal_pools, *,
             complete=cg_complete,
         ),
         _source(
-            source=_GECKOTERMINAL_SOURCE,
+            source=(
+                _GECKOTERMINAL_SOURCE if gt_ran
+                else _CROSS_CHECK_SOURCE
+            ),
             measured=gt_measured,
             value=gt_addresses if gt_measured else None,
             value_text=(
@@ -408,9 +422,14 @@ def _pool_set_pair(resolution, geckoterminal_pools, *,
             classification="UNKNOWN",
             sources=sources,
             note=(
-                "Neither CoinGecko nor GeckoTerminal produced a "
-                "pool list in this check. Nothing is established "
-                "about the pool list."
+                "Neither CoinGecko nor "
+                + (
+                    "GeckoTerminal"
+                    if gt_ran
+                    else "the pool-list cross-check"
+                )
+                + " produced a pool list in this check. Nothing "
+                "is established about the pool list."
             ),
         )
     if cg_measured and gt_measured and cg_complete and gt_complete:
@@ -465,7 +484,8 @@ def _pool_set_pair(resolution, geckoterminal_pools, *,
         "CoinGecko" if cg_measured and not cg_complete
         else "GeckoTerminal" if gt_measured and not gt_complete
         else "CoinGecko" if not cg_measured
-        else "GeckoTerminal"
+        else "GeckoTerminal" if gt_ran
+        else "cross-check"
     )
     return _record(
         pair_id="pool_set",
