@@ -74,16 +74,28 @@ function MetricCell({
   label,
   value,
   title,
+  noTruncate,
 }: {
   label: string;
   value: string;
   title?: string;
+  // Timestamp only: the formatted value ("8 Dec 2026, 20:26 UTC")
+  // needs ~172 px at 14 px but its sm:grid-cols-5 column is ~132 px,
+  // so truncate cut the time off ("8 Dec 2026, 20:…") with no title
+  // to recover it on hover. Without truncate it wraps to two lines
+  // and the full time is visible; the other values are short enough
+  // that they never wrap in practice.
+  noTruncate?: boolean;
 }) {
   return (
     <span className="min-w-0">
       <EyebrowLabel>{label}</EyebrowLabel>
       <span
-        className="tabular-data mt-1 block truncate text-sm text-ink"
+        className={
+          noTruncate
+            ? "tabular-data mt-1 block text-sm text-ink"
+            : "tabular-data mt-1 block truncate text-sm text-ink"
+        }
         title={title}
       >
         {value}
@@ -308,6 +320,8 @@ export function HistoryList({ items }: { items: InvestigationSummary[] }) {
                     <MetricCell
                       label="Timestamp"
                       value={formatGeneratedAt(inv.created_at)}
+                      title={formatGeneratedAt(inv.created_at)}
+                      noTruncate
                     />
                   </span>
                   {inv.verdict_reason && (
