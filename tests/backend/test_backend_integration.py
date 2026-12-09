@@ -581,6 +581,17 @@ def test_liquidity_observation_locators_in_to_dict():
     assert data["token_vault"] == TOK_VAULT
 
 
+def test_liquidity_observation_walk_rows_examined_in_to_dict():
+    # Validator-584-fact: the vault-walk row count rides on the
+    # observation as walk_rows_examined — None when no walk ran
+    # (failed measurement, or a record predating the field), the
+    # count when one did.
+    obs = _observation()
+    assert obs.to_dict()["walk_rows_examined"] is None
+    obs.walk_rows_examined = 584
+    assert obs.to_dict()["walk_rows_examined"] == 584
+
+
 class _StubCoinGecko:
     """Minimal CoinGecko-shaped stub for resolve + market + measure."""
 

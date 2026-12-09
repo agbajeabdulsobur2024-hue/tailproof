@@ -2404,6 +2404,9 @@ def check_mint(
                 walk.boundary_verified_onchain_last if walk else None),
             lp_event_count=walk.lp_event_count if walk else None,
             unknown_event_count=walk.unknown_count if walk else None,
+            # Vault-walk row count (validator-584-fact): the walk ran
+            # here, so its row count is known; None when no walk ran.
+            walk_rows_examined=walk.rows_seen if walk else None,
             # On-chain locators (BEI-2026-12-04-01): carried into
             # the report JSON so the UI/AI can show and link them
             # instead of digging them out of the raw-tx file.
