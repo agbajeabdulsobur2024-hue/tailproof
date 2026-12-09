@@ -188,6 +188,7 @@ from backend.comparison import (
     build_comparison,
     load_completed_investigation,
 )
+from backend.time_comparison import build_time_comparison_for_mint
 from backend.config import BackendConfig, load_backend_config
 from backend.deployment import build_deployment_info
 from backend.response_contract import envelope
@@ -2339,6 +2340,57 @@ def create_app(
             ),
             "coingecko_budget": check_coingecko_budget(config),
         })
+
+    def _time_comparison_meta(record: dict) -> dict:
+        """Envelope meta for a time-comparison record.
+
+        First/latest-aware, not a reuse of ``_comparison_meta``:
+        a time record carries ``first``/``latest`` slots (not
+        ``slot_a``/``slot_b``) and no ``comparability_warnings``
+        list, so the Tier 1 meta builder would yield empty
+        evidence and limitations here. The record is never
+        persisted — this GET endpoint builds it from stored
+        reports and returns it; the comparison store keys on
+        ``comparison_id``, which a time record does not carry.
+        """
+        evidence = []
+        for slot in (record.get("first") or {}, record.get("latest") or {}):
+            evidence.append({
+                "ref": slot.get("investigation_id"),
+                "source": "stored investigation report",
+            })
+        return {
+            "as_of": record.get("created_at"),
+            "coverage": (
+                "Two stored investigation reports for the same mint "
+                "compared as measured — the first completed run and "
+                "the latest completed run; no fresh data was fetched "
+                "and no investigation was re-run."
+            ),
+            "limitations": [],
+            "evidence": evidence,
+            "coingecko_budget": check_coingecko_budget(config),
+        }
+
+    @app.get("/api/time-comparison")
+    def get_time_comparison(mint: str):
+        """First-vs-latest stored runs for one mint (Insight 06).
+
+        ``TimeComparisonError`` extends ``ComparisonError`` with
+        the same 404/400 contract, so the existing mapping below
+        applies: fewer than two completed runs for the mint is a
+        404, anything else a 400. No persistence: the record is
+        built from stored reports and returned, never saved.
+        """
+        try:
+            record = build_time_comparison_for_mint(store, mint)
+        except ComparisonError as exc:
+            raise HTTPException(
+                status_code=exc.status_code, detail=str(exc)
+            )
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(record, _time_comparison_meta(record))
 
     @app.get("/api/investigations/{investigation_id}/transcript")
     def get_investigation_transcript(investigation_id: str):

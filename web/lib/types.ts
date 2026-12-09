@@ -258,6 +258,35 @@ export interface RiskFact {
   does_not_establish: string;
 }
 
+/** One source of one disagreement pair (report.py: §11 —
+ *  `disagreements[]`, Insight 03). Copied from
+ *  `web/components/DisagreementSection.tsx`, the component that
+ *  renders these records; the two shapes mirror the Python
+ *  detector output (`src/tailproof/disagreement.py`). */
+export type DisagreementOutcome =
+  | "agree"
+  | "disagree"
+  | "one_side_unmeasured"
+  | "both_unmeasured";
+
+export interface DisagreementSource {
+  source: string;
+  measured: boolean;
+  value: string | number | string[] | null;
+  value_text: string;
+  observed_at_utc: string | null;
+  complete?: boolean;
+}
+
+export interface DisagreementRecord {
+  pair_id: string;
+  subject: string;
+  outcome: DisagreementOutcome;
+  classification: "VERIFIED" | "OBSERVED" | "INFERRED" | "UNKNOWN" | null;
+  sources: DisagreementSource[];
+  note: string;
+}
+
 /** The deployer/creator record (report.py: `creator` — from
  *  tailproof.identity.creator). Only "complete" names a creator;
  *  every other status renders as UNKNOWN with its reason.
@@ -572,6 +601,9 @@ export interface CheckReport {
   /** Route 4 risk-relevant facts (report.py: `risk_facts`,
    *  §10). Absent on records completed before Route 4. */
   risk_facts?: RiskFact[] | null;
+  /** Source disagreements (report.py: `disagreements`, §11).
+   *  Absent on records completed before Insight 03. */
+  disagreements?: DisagreementRecord[] | null;
   /** Deployer/creator record (report.py: `creator`, §10).
    *  Absent on records completed before the creator fact. */
   creator?: CreatorRecord | null;

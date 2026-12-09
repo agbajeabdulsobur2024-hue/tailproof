@@ -9,6 +9,11 @@ import { AssistantPanel } from "@/components/AssistantPanel";
 import { AgentTaskProgress } from "@/components/AgentTaskProgress";
 import { DetailPanel, type WorkspaceSelection } from "@/components/DetailPanel";
 import { InvestigationWorkspace } from "@/components/InvestigationWorkspace";
+import { TimeComparisonView } from "@/components/TimeComparisonView";
+import {
+  fetchTimeComparison,
+  type TimeComparison,
+} from "@/lib/time-comparison";
 import {
   UnderstandVerifyProvider,
   useUnderstandVerify,
@@ -333,6 +338,31 @@ function InvestigationPageInner({
   const [retrying, setRetrying] = useState(false);
   /** Deep-dive / evidence-detail selection (the detail panel). */
   const [selection, setSelection] = useState<WorkspaceSelection | null>(null);
+  /** Time comparison (Insight 06): first vs latest completed run
+   *  for this mint, rendered below the report. Null while loading
+   *  and when the mint has fewer than two completed runs — a 404
+   *  is the normal single-run case, so it renders nothing, not
+   *  an error banner. The render below gates on the completed
+   *  status and the mint, so a value fetched for a previous
+   *  investigation never shows under a different one (no
+   *  synchronous reset in the effect: that would be a cascading
+   *  render). */
+  const [timeComparison, setTimeComparison] =
+    useState<TimeComparison | null>(null);
+  useEffect(() => {
+    if (inv?.status !== "completed" || !inv.mint) return;
+    let cancelled = false;
+    fetchTimeComparison(inv.mint)
+      .then((comparison) => {
+        if (!cancelled) setTimeComparison(comparison);
+      })
+      .catch(() => {
+        if (!cancelled) setTimeComparison(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [inv?.status, inv?.mint]);
 
   /* ---- Verdict/Evidence mode: controlled when the parent passes
      `mode`, otherwise owned by UnderstandVerifyProvider (default
@@ -940,6 +970,18 @@ function InvestigationPageInner({
                   onSelectRecord={selectRecord}
                 />
               )}
+              {/* Time comparison (Insight 06): what changed since
+                  the first memo for this mint — the first completed
+                  run next to the latest one, below the report.
+                  Renders only for a completed investigation whose
+                  mint matches the fetched comparison; a single-run
+                  mint shows nothing here. */}
+              {inv.status === "completed" &&
+              timeComparison?.mint === inv.mint ? (
+                <div className="mt-12">
+                  <TimeComparisonView comparison={timeComparison} />
+                </div>
+              ) : null}
             </div>
 
             <div

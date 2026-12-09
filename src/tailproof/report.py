@@ -42,6 +42,10 @@ from .executability import render_executability_lines
 from .identity.lineage import Confidence
 from .identity.owner_scan import OWNER_SCAN_COVERAGE
 from .identity.resolve import TokenResolution
+from .disagreement import (
+    detect_disagreements,
+    render_disagreement_section,
+)
 from .market import DEFAULT_TRADES_PAGE_BUDGET, MarketSummary, TRADES_PER_PAGE
 
 __all__ = ["CheckReport", "build_report"]
@@ -4738,6 +4742,21 @@ def build_report(
         lines.append("")
     lines.append("")
 
+    # 11. Source disagreements (Insight 03) — both values for
+    # every compared pair; a disagreement is UNKNOWN, never
+    # resolved silently.
+    disagreements = detect_disagreements(
+        resolution=resolution,
+        solana_mint=solana_mint,
+        geckoterminal_pools=gt_result,
+        observations=observations,
+        generated_at=generated_at,
+    )
+    disagreement_lines, disagreement_records = (
+        render_disagreement_section(disagreements)
+    )
+    lines.extend(disagreement_lines)
+
     # Attribution footer (founder decision 3, FD-2026-12-04-05):
     # "Powered by CoinGecko" with a link wherever CoinGecko-derived
     # market data is presented, and Solana evidence distinguished
@@ -4844,6 +4863,7 @@ def build_report(
             "8. Evidence references",
             "9. Suggested next investigations",
             "10. Risk-relevant facts",
+            "11. Source disagreements",
         ],
         "identity": resolution.to_dict(),
         "market": [s.to_dict() for s in market_summaries],
@@ -4851,6 +4871,7 @@ def build_report(
         "executability": executability,
         "findings": structured_findings,
         "risk_facts": risk_facts,
+        "disagreements": disagreement_records,
         "errors": errors,
         "evidence_entries": evidence_entries,
     }
