@@ -621,6 +621,28 @@ export interface AgentTask {
 }
 
 /** WS6: §13.2 progress view for one task. */
+export interface TaskPlanStep {
+  action_id: string | null;
+  tool: string | null;
+  purpose: string | null;
+  /** done: a completed tool record matches this step's tool +
+   *  arguments. in_progress: the step the agent is executing
+   *  now. planned: neither yet. */
+  status: "done" | "in_progress" | "planned";
+}
+
+/** Gap 1: the agent's current plan, from the stored task
+ *  checkpoint (backend/progress.py build_plan_view). Null until
+ *  the agent has planned its first step. */
+export interface TaskPlan {
+  reasoning_summary: string | null;
+  planner: string | null;
+  steps: TaskPlanStep[];
+  expected_evidence: string[];
+  known_gaps: string[];
+  stop_conditions: string[];
+}
+
 export interface TaskProgress {
   task_id: string;
   state: string;
@@ -628,9 +650,11 @@ export interface TaskProgress {
   objective: string | null;
   trying_to_establish: string[];
   purpose: string | null;
+  plan: TaskPlan | null;
   completed_actions: {
     action_id: string | null;
     tool: string | null;
+    arguments: Record<string, unknown> | null;
     status: string | null;
   }[];
   actions_completed: number;
