@@ -48,6 +48,7 @@ export function AgentTaskProgress({
   turnState,
   objective,
   investigationHref,
+  liveInvestigationStatus,
 }: {
   /** The linked task view from the turn poll, or null while the
    *  turn has started no task yet. */
@@ -61,9 +62,24 @@ export function AgentTaskProgress({
   /** Link to the investigation this task produced, when known
    *  and the caller is not already on that page. */
   investigationHref: string | null;
+  /** The investigation's live status as polled by the owning
+   *  page, when it has the record (the investigation page
+   *  does; the pending page does not). See the note on
+   *  investigationStatus below. */
+  liveInvestigationStatus?: string | null;
 }) {
   const progress = linked?.progress ?? null;
   const summary = linked?.result_summary ?? null;
+  /** The investigation's status for the Stage line. The task's
+   *  own snapshot freezes at task end — a task that ended
+   *  while the engine was still running keeps "running" in
+   *  the stored progress forever, while the investigation
+   *  itself can complete afterwards and the report renders
+   *  below this panel. Prefer the live status so the panel
+   *  never contradicts the report on the same page; fall back
+   *  to the snapshot when the caller has no live record. */
+  const investigationStatus =
+    liveInvestigationStatus ?? progress?.investigation_status ?? null;
   const turnTerminal = ["completed", "failed", "cancelled"].includes(
     turnState,
   );
@@ -103,8 +119,8 @@ export function AgentTaskProgress({
           <p>
             <span className="font-medium text-fg">Stage:</span>{" "}
             {progress?.stage ?? linked.state}
-            {progress?.investigation_status
-              ? ` · investigation ${progress.investigation_status}`
+            {investigationStatus
+              ? ` · investigation ${investigationStatus}`
               : ""}
             {progress
               ? ` · ${progress.actions_completed} action(s) completed`
@@ -156,6 +172,16 @@ export function AgentTaskProgress({
           )}
           {summary ? (
             <div className="space-y-2">
+              {/* The stored summary is a snapshot written when
+                  the task ended — its "Investigation: running"
+                  line can be stale once the engine finishes
+                  afterwards. Label it as of task end so it never
+                  reads as the live state; the Stage line above
+                  carries the live status. The stored text itself
+                  is never rewritten. */}
+              <p className="font-mono text-xs text-fg-faint">
+                Result when the task ended
+              </p>
               {summary.summary && (
                 <p className="text-fg">{summary.summary}</p>
               )}

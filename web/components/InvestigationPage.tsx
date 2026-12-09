@@ -793,6 +793,13 @@ function InvestigationPageInner({
               turnState={turn?.state ?? "queued"}
               objective={turn?.message ?? null}
               investigationHref={null}
+              /* Panel-freeze fix: the task's stored progress
+                 freezes at task end, so the panel's
+                 "investigation …" line would stay "running"
+                 after the engine finishes. The page polls the
+                 investigation record itself — pass its live
+                 status so the panel agrees with the report. */
+              liveInvestigationStatus={inv.status}
             />
           )}
 
