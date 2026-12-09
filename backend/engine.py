@@ -43,6 +43,7 @@ from tailproof.config.client import load_config
 from tailproof.experiments.evidence import EvidenceStore
 from tailproof.providers.coingecko.client import build_client
 from tailproof.providers.geckoterminal.client import GeckoTerminalClient
+from tailproof.providers.jupiter.client import JupiterClient
 from tailproof.providers.solana_rpc.client import SolanaRpcClient
 from tailproof.service import check_mint
 
@@ -607,6 +608,11 @@ def run_investigation(
         # CoinGecko cost. Built only on the non-blocked path: in
         # degraded mode there is no CoinGecko list to cross-check.
         gt = GeckoTerminalClient()
+        # Insight 04: the Jupiter exit simulation — a keyless
+        # client against the Swap API v1 quote endpoint, zero
+        # cost. Built only on the non-blocked path: in degraded
+        # mode there is no CoinGecko spot price to size the tiers.
+        jup = JupiterClient()
         # Per-request accounting (WS7 GAP 52): attribute this run's
         # CoinGecko requests to the investigation.
         inv_id = investigation_id or current_investigation_id()
@@ -625,6 +631,7 @@ def run_investigation(
             prior_trace_record=prior_trace_record,
             progress=_progress,
             geckoterminal=gt,
+            jupiter=jup,
         )
         calls_this_run = cg.usage_summary()["total_calls"] - before
         request_records = _client_request_records(

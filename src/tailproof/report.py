@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
 
+from .executability import render_executability_lines
 from .identity.lineage import Confidence
 from .identity.owner_scan import OWNER_SCAN_COVERAGE
 from .identity.resolve import TokenResolution
@@ -2459,6 +2460,7 @@ def build_report(
     holder_census: dict | None = None,
     owner_scan: dict | None = None,
     transfer_trace: dict | None = None,
+    executability: dict | None = None,
 ) -> CheckReport:
     """Render the Markdown + JSON report for one mint check.
 
@@ -2578,6 +2580,20 @@ def build_report(
     stated bounded windows). Observed transfers are transfers
     only: they do not establish a relationship, common control,
     or coordination.
+
+    ``executability`` carries the exit-simulation record from
+    ``tailproof.executability`` (or None when no simulation ran):
+    Jupiter Swap API v1 exit quotes at $500 / $2,500 / $10,000
+    for the measured pool, each an OBSERVED measurement with its
+    quote time, plus the CoinGecko-spot-vs-Jupiter gap in bps
+    per tier. It is stored verbatim as ``executability`` in the
+    report data and rendered as a subsection of §4 (the
+    liquidity section — the exit simulation is a measurement of
+    the measured pool, not a separate verdict). When no
+    measurable pool exists the record is UNKNOWN with the reason
+    — never a simulated number from an unmeasured pool. No
+    score, risk tier, or safe/scam language is ever rendered
+    from it.
     """
     errors = list(errors or [])
     identity_evidence_refs = list(identity_evidence_refs or [])
@@ -3437,6 +3453,12 @@ def build_report(
             if refs:
                 lines.append("- Evidence: " + "; ".join(refs))
         lines.append("")
+    # Exit simulation (insight 04): Jupiter exit quotes for the
+    # measured pool, rendered as a §4 subsection — the simulation
+    # is a measurement of the measured pool, not a separate
+    # verdict. UNKNOWN (no measurable pool / no quote) states its
+    # reason and reports no figure.
+    lines.extend(render_executability_lines(executability))
     lines.append("")
 
     # 5. Relevant on-chain evidence
@@ -4769,6 +4791,13 @@ def build_report(
             "Pool list cross-check: GeckoTerminal (free endpoint, "
             "second source for the CoinGecko pool list)."
         )
+    if executability is not None:
+        # Insight 04: the exit simulation quotes Jupiter; no swap
+        # was executed and no token was bought or sold.
+        lines.append(
+            "Exit simulation: Jupiter Swap API v1 quote endpoint "
+            "(keyless; quotes only, no swap executed)."
+        )
     lines.append("")
 
     markdown = "\n".join(lines)
@@ -4819,6 +4848,7 @@ def build_report(
         "identity": resolution.to_dict(),
         "market": [s.to_dict() for s in market_summaries],
         "liquidity_observations": [o.to_dict() for o in observations],
+        "executability": executability,
         "findings": structured_findings,
         "risk_facts": risk_facts,
         "errors": errors,
