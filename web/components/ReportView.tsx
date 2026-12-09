@@ -79,6 +79,7 @@ import {
 } from "@/components/EvidenceIndex";
 import DisagreementSection from "@/components/DisagreementSection";
 import { ExecutabilitySection } from "@/components/ExecutabilitySection";
+import { UnknownsPanel } from "@/components/UnknownsPanel";
 import {
   ClaimFreshness,
   FindingFreshness,
@@ -2419,6 +2420,10 @@ export function ReportView({
         holderCensus={holderCensus}
         market={market}
       />
+
+      {/* Unknowns panel: every UNKNOWN the report itself states,
+          deduplicated, with reason + what was tried per item. */}
+      <UnknownsPanel investigation={investigation} />
 
       {/* A — Overview: identity, what was checked, findings, C1,
           what remains unknown for the whole investigation. The
