@@ -19,6 +19,7 @@ import { ExternalLink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { CopyButton } from "@/components/CopyButton";
 import { EvidenceExplorer } from "@/components/EvidenceExplorer";
+import { EvidenceFreshness } from "@/components/FreshnessLabel";
 import type { WorkspaceMode } from "@/components/ReportView";
 import type { CheckReport, EvidenceEntry } from "@/lib/types";
 /* Beginner readability (slice 3): the plain-language layer —
@@ -277,6 +278,9 @@ function StoredFileLine({
           {entry.timestamp_utc ? (
             <span>Stored {formatUtc(entry.timestamp_utc)}</span>
           ) : null}
+          {/* Freshness M4: the file's own retrieval time, beside
+              the Stored timestamp. */}
+          <EvidenceFreshness entry={entry} />
           {typeof entry.size_bytes === "number" ? (
             <span>{entry.size_bytes.toLocaleString("en-US")} bytes</span>
           ) : null}
@@ -287,6 +291,9 @@ function StoredFileLine({
           {entry.timestamp_utc ? (
             <span>Stored {formatUtc(entry.timestamp_utc)}</span>
           ) : null}
+          {/* Freshness M4: the file's own retrieval time, beside
+              the Stored timestamp. */}
+          <EvidenceFreshness entry={entry} />
           {typeof entry.size_bytes === "number" ? (
             <span>{entry.size_bytes.toLocaleString("en-US")} bytes</span>
           ) : null}

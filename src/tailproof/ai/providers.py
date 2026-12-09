@@ -244,16 +244,24 @@ def _post_json(url: str, payload: dict, headers: dict, *, provider: str) -> dict
     ``User-Agent`` is always sent (a caller-supplied one wins);
     the urllib default is never exposed on the wire.
 
-    Rate limits (HTTP 429) are retried ONCE after the server's
-    Retry-After (default 10s, capped at 30s): the Groq free tier
-    allows 8,000 tokens/min, and a tool-calling turn sends two
-    large rounds back-to-back, so round 2 routinely 429s even in
-    isolation (observed live 4 Dec 2026: round 1 used 1,955
-    tokens, round 2 requested 6,537 — over the minute budget).
-    Without the retry the investigator could never complete a
-    tool-calling turn live on the free tier; with it, the turn
-    costs a few seconds of latency. A second 429 raises as before
-    and the caller degrades to the deterministic fallback.
+    Rate limits (HTTP 429) are NOT retried (Gap 2, 9 Dec 2026):
+    the retry slept Retry-After + 2s (up to 30s) per 429, and a
+    rate-limited follow-up turn measured 26.5s (one 429) and
+    47.2s (two 429s) against the <5s follow-up target — the
+    sleeps were 87–94% of the turn. The retry's premise (4 Dec
+    2026: round 2 routinely 429d even in isolation, round 1
+    1,955 + round 2 6,537 tokens over the 8,000/min budget) is
+    obsolete: the 6 Dec per-turn budget (6,000 estimated tokens)
+    plus tool-result caps keep one turn at ~5,400–6,300 actual
+    tokens, inside 8,000 alone — a clean turn measures ~2.9s
+    with no 429. The 429s that remain are cross-turn
+    accumulation (two turns ≈ 12,000 tokens in one rolling
+    minute > 8,000), which no in-turn wait can fix: waiting
+    only burns the turn budget. So a 429 raises immediately
+    and the caller degrades to the deterministic fallback,
+    which answers the same stored-evidence question from the
+    report in ~10ms. The hit is still recorded in usage
+    (``rate_limit_hits``) so GET /api/llm/health surfaces it.
     """
     body = json.dumps(payload).encode("utf-8")
     headers = {"User-Agent": _USER_AGENT, **headers}
@@ -285,56 +293,22 @@ def _post_json(url: str, payload: dict, headers: dict, *, provider: str) -> dict
             _record(provider, too_large=True, count_request=False)
             raise _http_error(exc, provider) from exc
         if exc.code == 429:
-            # A rate-limit hit is recorded in usage even when the
-            # retry then succeeds: the hit is the signal the free
-            # tier's token budget was exceeded, and the counter is
-            # what GET /api/llm/health reports. It is not a
-            # separate request (count_request=False): one logical
-            # call that 429d and retried counts once.
+            # Gap 2 (9 Dec 2026): no retry — see the _post_json
+            # docstring. The hit is recorded in usage (the
+            # signal the free tier's token budget was exceeded,
+            # and the counter GET /api/llm/health reports) and
+            # the error raises at once, so the caller degrades
+            # to the deterministic fallback instead of sleeping
+            # out the token-bucket refill (18–21s observed).
+            # It is not a separate request (count_request=False):
+            # the caller's error record counts the failed
+            # request once.
             _record(provider, rate_limited=True, count_request=False)
-            wait = _retry_after_seconds(exc)
-            if wait is not None:
-                time.sleep(wait)
-                try:
-                    with urllib.request.urlopen(
-                        _build_request(), timeout=_TIMEOUT_SECONDS
-                    ) as resp:
-                        raw = resp.read()
-                except urllib.error.HTTPError as exc2:
-                    raise _http_error(exc2, provider) from exc2
-                except (urllib.error.URLError, TimeoutError, OSError) as exc2:
-                    raise LLMError(
-                        f"{provider} request failed: {exc2}"
-                    ) from exc2
-                return _parse_json_response(raw, provider)
             raise _http_error(exc, provider) from exc
         raise _http_error(exc, provider) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise LLMError(f"{provider} request failed: {exc}") from exc
     return _parse_json_response(raw, provider)
-
-
-def _retry_after_seconds(exc: urllib.error.HTTPError) -> float | None:
-    """Seconds to wait for a 429, from Retry-After (capped at 30s).
-
-    A 2s margin is added: Groq's retry-after is a lower bound
-    computed from its token-bucket refill, and a retry landing
-    exactly on it 429d again live twice (4 Dec 2026, Q1/Q3 —
-    210ms and 585ms waits). +2s buys ~266 tokens of headroom
-    at the 8,000/min refill rate.
-    """
-    raw = None
-    try:
-        raw = exc.headers.get("Retry-After") if exc.headers else None
-    except Exception:  # noqa: BLE001 - a malformed header means default
-        raw = None
-    try:
-        wait = float(raw) if raw is not None else 10.0
-    except (TypeError, ValueError):
-        wait = 10.0
-    if wait < 0:
-        wait = 10.0
-    return min(wait + 2.0, 30.0)
 
 
 def _http_error(exc: urllib.error.HTTPError, provider: str) -> LLMError:

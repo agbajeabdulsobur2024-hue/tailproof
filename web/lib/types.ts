@@ -258,6 +258,35 @@ export interface RiskFact {
   does_not_establish: string;
 }
 
+/** One source of one disagreement pair (report.py: §11 —
+ *  `disagreements[]`, Insight 03). Copied from
+ *  `web/components/DisagreementSection.tsx`, the component that
+ *  renders these records; the two shapes mirror the Python
+ *  detector output (`src/tailproof/disagreement.py`). */
+export type DisagreementOutcome =
+  | "agree"
+  | "disagree"
+  | "one_side_unmeasured"
+  | "both_unmeasured";
+
+export interface DisagreementSource {
+  source: string;
+  measured: boolean;
+  value: string | number | string[] | null;
+  value_text: string;
+  observed_at_utc: string | null;
+  complete?: boolean;
+}
+
+export interface DisagreementRecord {
+  pair_id: string;
+  subject: string;
+  outcome: DisagreementOutcome;
+  classification: "VERIFIED" | "OBSERVED" | "INFERRED" | "UNKNOWN" | null;
+  sources: DisagreementSource[];
+  note: string;
+}
+
 /** The deployer/creator record (report.py: `creator` — from
  *  tailproof.identity.creator). Only "complete" names a creator;
  *  every other status renders as UNKNOWN with its reason.
@@ -488,6 +517,49 @@ export interface TransferTrace {
   error?: string | null;
 }
 
+/** Exit simulation (insight 04, report.py: `executability`, §B).
+ *  One quoted exit tier: what a sell of `sell_usd` would realise,
+ *  quoted on the Jupiter Swap API v1 endpoint (quote only — no
+ *  swap executed). All money figures are exact decimal strings.
+ *  Absent on records completed before the exit simulation. */
+export interface ExitTier {
+  sell_usd: string;
+  token_amount_raw: string;
+  token_amount_ui: string;
+  out_amount_sol: string;
+  realised_usd: string;
+  slippage_pct: string;
+  jupiter_price_usd: string;
+  gap_bps: string;
+  price_impact_pct: string | null;
+  price_impact_raw: string | null;
+  route_pool_addresses: string[];
+  route_uses_measurable_pool: boolean;
+  jupiter_swap_usd_value: string | null;
+  quoted_at_utc: string;
+  endpoint: string;
+}
+
+/** Exit simulation record (insight 04). `status` is "ok" (all
+ *  tiers quoted), "partial" (some quoted, the rest failed — see
+ *  `failed_tiers`) or "unknown" (nothing quoted — see `reason`).
+ *  `classification` is OBSERVED when at least one tier was quoted,
+ *  else UNKNOWN. Never a score, risk tier, or safe/scam verdict. */
+export interface ExecutabilityResult {
+  mint: string;
+  pool: string | null;
+  status: "ok" | "partial" | "unknown" | string;
+  classification: string;
+  spot_price_usd: string | null;
+  spot_source: string | null;
+  sol_price_usd: string | null;
+  decimals: number | null;
+  tiers: ExitTier[];
+  failed_tiers: { sell_usd: string; reason: string }[];
+  reason: string | null;
+  evidence_refs: string[];
+}
+
 /** The engine's JSON report (src/tailproof/report.py::build_report). */
 export interface CheckReport {
   mint: string;
@@ -523,9 +595,15 @@ export interface CheckReport {
   /** Transfer trace (report.py: `transfer_trace`, §E/§10).
    *  Absent on records completed before the trace. */
   transfer_trace?: TransferTrace | null;
+  /** Exit simulation (report.py: `executability`, §B). Absent
+   *  on records completed before the exit simulation. */
+  executability?: ExecutabilityResult | null;
   /** Route 4 risk-relevant facts (report.py: `risk_facts`,
    *  §10). Absent on records completed before Route 4. */
   risk_facts?: RiskFact[] | null;
+  /** Source disagreements (report.py: `disagreements`, §11).
+   *  Absent on records completed before Insight 03. */
+  disagreements?: DisagreementRecord[] | null;
   /** Deployer/creator record (report.py: `creator`, §10).
    *  Absent on records completed before the creator fact. */
   creator?: CreatorRecord | null;
@@ -621,6 +699,28 @@ export interface AgentTask {
 }
 
 /** WS6: §13.2 progress view for one task. */
+export interface TaskPlanStep {
+  action_id: string | null;
+  tool: string | null;
+  purpose: string | null;
+  /** done: a completed tool record matches this step's tool +
+   *  arguments. in_progress: the step the agent is executing
+   *  now. planned: neither yet. */
+  status: "done" | "in_progress" | "planned";
+}
+
+/** Gap 1: the agent's current plan, from the stored task
+ *  checkpoint (backend/progress.py build_plan_view). Null until
+ *  the agent has planned its first step. */
+export interface TaskPlan {
+  reasoning_summary: string | null;
+  planner: string | null;
+  steps: TaskPlanStep[];
+  expected_evidence: string[];
+  known_gaps: string[];
+  stop_conditions: string[];
+}
+
 export interface TaskProgress {
   task_id: string;
   state: string;
@@ -628,9 +728,11 @@ export interface TaskProgress {
   objective: string | null;
   trying_to_establish: string[];
   purpose: string | null;
+  plan: TaskPlan | null;
   completed_actions: {
     action_id: string | null;
     tool: string | null;
+    arguments: Record<string, unknown> | null;
     status: string | null;
   }[];
   actions_completed: number;

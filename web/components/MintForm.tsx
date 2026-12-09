@@ -49,8 +49,11 @@ const INVESTIGATION_QUESTIONS: {
   },
   {
     question: "Where is its liquidity?",
+    // Rule 4: the pool-coverage numbers (17 identified, 1
+    // measured) live in the hero report slice on this page, so
+    // this coverage line states the shape without restating them.
     coverage:
-      "Partial — in the worked example, 17 pools identified, 1 measured.",
+      "Partial — measured pools and only-identified pools, kept apart.",
   },
   {
     question: "Who holds it?",

@@ -120,6 +120,7 @@ def _stub_run(monkeypatch, outcome, client):
 
     def _fake_check_mint(mint, *, coingecko, rpc, store, pool, progress,
                          market_checkpoint_dir=None, geckoterminal=None,
+                         jupiter=None,
                          creator_checkpoint_dir=None,
                          prior_creator_record=None,
                          prior_census_record=None,
@@ -130,6 +131,9 @@ def _stub_run(monkeypatch, outcome, client):
         # Route 3: the engine passes a real GeckoTerminal client on
         # the non-blocked path (zero CoinGecko cost cross-check).
         assert geckoterminal is not None
+        # Insight 04: the engine passes a real Jupiter client on
+        # the non-blocked path (keyless exit-quote simulation).
+        assert jupiter is not None
         coingecko.calls = 25  # 15 calls during the run
         return outcome
 

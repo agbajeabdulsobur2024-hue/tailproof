@@ -77,10 +77,19 @@ import {
   EvidenceIndex,
   type EvidenceRefId,
 } from "@/components/EvidenceIndex";
+import DisagreementSection from "@/components/DisagreementSection";
+import { ExecutabilitySection } from "@/components/ExecutabilitySection";
+import {
+  ClaimFreshness,
+  FindingFreshness,
+  FreshnessLegend,
+} from "@/components/FreshnessLabel";
+import { resolveEvidenceAsOf } from "@/lib/freshness";
 import type {
   CheckReport,
   DiscoveredPool,
   EvidenceEntry,
+  HolderCensus,
   Investigation,
   LiquidityObservation,
   MarketSummary,
@@ -320,6 +329,17 @@ interface Finding {
    *  modes. The engine's own structured findings carry none — that
    *  list is shown verbatim. */
   soWhat?: string;
+  /** Freshness (Insight 01, mount M2-local): the recorded
+   *  observation time behind this finding, threaded through at
+   *  construction by the mount — boundary liquidity resolves its
+   *  evidence refs against the ledger; trading / pool-set /
+   *  identity use the recorded check time `generatedAt`;
+   *  originality uses `report.creator?.observed_at_utc`;
+   *  unmeasured findings pass null ("Freshness unknown").
+   *  `undefined` means the mount supplies no time (the engine
+   *  findings list, which mounts its own FindingFreshness node
+   *  instead) — no label renders. */
+  observedAt?: string | null;
 }
 
 /** One finding row of the numbered table: number, level tag, title,
@@ -331,7 +351,9 @@ function FindingRow({
   body,
   evidence,
   soWhat,
-}: Finding & { index: number }) {
+  observedAt,
+  freshness,
+}: Finding & { index: number; freshness?: React.ReactNode }) {
   return (
     <li className="border-t border-line py-3 first:border-t-0 first:pt-0">
       <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
@@ -350,6 +372,16 @@ function FindingRow({
       {evidence && (
         <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           {evidence}
+          {/* Freshness beside the evidence refs (Insight 01,
+              mount M2): the locally-derived findings carry their
+              time as `observedAt`; the engine findings list passes
+              its FindingFreshness node as `freshness`. Exactly one
+              of the two is set for any row. */}
+          {observedAt !== undefined ? (
+            <ClaimFreshness observedAt={observedAt} />
+          ) : (
+            freshness
+          )}
         </p>
       )}
     </li>
@@ -1143,7 +1175,14 @@ export function ReportHeader({
         <span className="font-mono text-xs text-faint">
           Generated {formatGeneratedAt(generatedAt)}
         </span>
+        {/* Freshness M1: the report-level label beside the
+            Generated timestamp — the check time is the as-of for
+            the report as a whole. */}
+        <ClaimFreshness observedAt={generatedAt} />
       </div>
+
+      {/* Freshness M1: the threshold, stated once per report. */}
+      <FreshnessLegend />
 
       {/* Row 4 — seeded-record notice (conditional). */}
       {isSeededJob ? (
@@ -1666,6 +1705,290 @@ function TransferTraceList({
   );
 }
 
+/**
+ * At-a-glance strip — a one-screen summary rendered at the top of
+ * the report spine, immediately after the header block (verdict
+ * card + provenance, rendered by ReportHeader) and above Section A.
+ * Placement: the verdict card lives in ReportHeader while Section A
+ * lives in ReportView, composed by InvestigationWorkspace, so the
+ * top of ReportView is the first spot that is both below the
+ * verdict card and above Section A; the derivations the strip
+ * needs (measured observation, market, holder census) are already
+ * in scope here, so nothing is duplicated into the header.
+ *
+ * Every item reads the SAME record fields the sections read (passed
+ * in from ReportView, never hardcoded copies), and every item is a
+ * link to the section where that figure is established — the strip
+ * summarises and links; it never re-establishes a figure, never
+ * adds a score, rating, or verdict language, and never changes a
+ * section's content. Rule 4 in spirit: each figure's authoritative
+ * place stays its section; the strip is a navigational index to
+ * those places, not a second establishment.
+ *
+ * Non-interactive text gets no hover state (rule 3); the anchor
+ * items carry hover feedback only, with exact transition
+ * properties, gated behind @media (hover:hover).
+ */
+function AtAGlanceStrip({
+  confidence,
+  measuredObs,
+  measuredCount,
+  poolCount,
+  measurableCount,
+  identifiedOnlyCount,
+  holderCensus,
+  market,
+}: {
+  confidence: string | null;
+  measuredObs: LiquidityObservation | null;
+  measuredCount: number;
+  poolCount: number;
+  measurableCount: number;
+  identifiedOnlyCount: number;
+  holderCensus: HolderCensus | null;
+  market: MarketSummary | null;
+}) {
+  /* Pill derivations — the same logic as ReportHeader's KPI grid,
+     from the same fields. */
+  const boundaryPill =
+    measuredObs?.classification === "EXACT"
+      ? { label: "EXACT AT T", tone: "exact" as const }
+      : measuredObs?.classification === "APPROXIMATE"
+        ? { label: "APPROXIMATE AT T", tone: "partial" as const }
+        : measuredObs?.classification
+          ? {
+              label: `${measuredObs.classification} AT T`,
+              tone: "neutral" as const,
+            }
+          : { label: "UNKNOWN", tone: "neutral" as const };
+  const volumeComplete = market?.volume_complete ?? false;
+  const volumePill = !market
+    ? { label: "UNKNOWN", tone: "neutral" as const }
+    : volumeComplete
+      ? { label: "COMPLETE", tone: "neutral" as const }
+      : { label: "PARTIAL · LOWER BOUND", tone: "partial" as const };
+  /* Route 2 point-in-time read, same as §B: null means no read
+     ran — honest Unknown, never zero-filled. */
+  const current = measuredObs?.current_liquidity ?? null;
+
+  /* One item = one link. Items size to their content and wrap
+     (flex-wrap), so the strip never overflows at 390px; a long
+     value wraps at spaces inside its item (min-w-0 + max-w-full). */
+  const itemClass =
+    "group flex min-w-0 max-w-full flex-col items-start gap-1 rounded-[var(--radius-control)] px-2 py-1.5 transition-[background-color] duration-[160ms] ease-out-strong motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [@media(hover:hover)]:hover:bg-surface-hover";
+  const labelClass =
+    "font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-faint";
+  const valueClass =
+    "tabular-data text-[15px] font-semibold leading-snug text-ink [@media(hover:hover)]:group-hover:underline underline-offset-4";
+  const subClass = "text-xs leading-relaxed text-fg-muted";
+
+  return (
+    <section aria-label="At a glance">
+      <SurfaceCard>
+        <EyebrowLabel>At a glance</EyebrowLabel>
+        <p className="mt-1 text-xs leading-relaxed text-faint">
+          The figures below, each linked to the section where it is
+          established.
+        </p>
+        <div className="mt-4 flex flex-wrap gap-x-6 gap-y-4">
+          {/* 1 — Boundary liquidity, §B figure with its EXACT
+              classification. */}
+          <a href="#liquidity" className={itemClass}>
+            <span className={labelClass}>Boundary liquidity</span>
+            <span className={valueClass}>
+              {measuredObs
+                ? formatBoundaryLiquidity(
+                    measuredObs.boundary_liquidity_usd,
+                    measuredObs.classification,
+                  )
+                : "Unknown"}
+            </span>
+            <ClassificationPill
+              label={boundaryPill.label}
+              tone={boundaryPill.tone}
+            />
+          </a>
+          {/* 2 — Current liquidity, Route 2 OBSERVED read; Unknown
+              when no read ran or the read failed. */}
+          <a href="#liquidity" className={itemClass}>
+            <span className={labelClass}>Current liquidity</span>
+            {current === null ? (
+              <>
+                <span className={valueClass}>Unknown</span>
+                <span className={subClass}>No current read ran</span>
+              </>
+            ) : "error" in current ? (
+              <>
+                <span className={valueClass}>Unknown</span>
+                <span className={subClass}>{current.error}</span>
+              </>
+            ) : (
+              <>
+                <span className={valueClass}>
+                  {current.liquidity_usd != null ? (
+                    formatUsd(current.liquidity_usd)
+                  ) : (
+                    <>
+                      {formatTokenAmount(
+                        current.sol_amount,
+                        current.sol_decimals,
+                      )}{" "}
+                      SOL ·{" "}
+                      {formatTokenAmount(
+                        current.token_amount,
+                        current.token_decimals,
+                      )}{" "}
+                      {current.token_symbol ?? "token units"}
+                    </>
+                  )}
+                </span>
+                <FindingLevelTag level="OBSERVED" />
+              </>
+            )}
+          </a>
+          {/* 3 — Pool coverage: measured of identified, per the §A
+              pool-set finding. */}
+          <a href="#overview-section" className={itemClass}>
+            <span className={labelClass}>Pool coverage</span>
+            <span className={valueClass}>
+              {measuredCount} of {poolCount} measured
+            </span>
+            <span className={subClass}>
+              {measurableCount} measurable candidate
+              {measurableCount === 1 ? "" : "s"} · {identifiedOnlyCount}{" "}
+              identified only
+            </span>
+          </a>
+          {/* 4 — Identity confidence, neutral ConfidenceBadge. */}
+          <a href="#overview-section" className={itemClass}>
+            <span className={labelClass}>Identity confidence</span>
+            <ConfidenceBadge confidence={confidence} />
+          </a>
+          {/* 5 — Original/copycat: the §A finding is UNKNOWN in
+              both branches; no originality claim is made. */}
+          <a href="#overview-section" className={itemClass}>
+            <span className={labelClass}>Original or copycat</span>
+            <Badge variant="muted">UNKNOWN</Badge>
+            <span className={subClass}>No originality claim is made.</span>
+          </a>
+          {/* 6 — Holder count: the census distinct-owner count
+              when a census exists, else the §C fallback — never an
+              invented count. */}
+          <a href="#holders" className={itemClass}>
+            <span className={labelClass}>Holders</span>
+            {holderCensus?.holder_count != null ? (
+              <>
+                <span className={valueClass}>
+                  {formatInt(holderCensus.holder_count)} holders
+                </span>
+                <span className={subClass}>Distinct owners</span>
+              </>
+            ) : (
+              <>
+                <Badge variant="muted">Not yet established</Badge>
+                <span className={subClass}>No holder census exists.</span>
+              </>
+            )}
+          </a>
+          {/* 7 — First-24h volume with its completeness pill. */}
+          <a href="#trading" className={itemClass}>
+            <span className={labelClass}>First-24h volume</span>
+            <span className={valueClass}>
+              {market?.volume_usd != null
+                ? formatUsd(market.volume_usd)
+                : "Unknown"}
+            </span>
+            <ClassificationPill
+              label={volumePill.label}
+              tone={volumePill.tone}
+            />
+          </a>
+        </div>
+      </SurfaceCard>
+    </section>
+  );
+}
+
+/** CoinGecko attribution (founder decision 3, FD-2026-12-04-05):
+ *  the literal "Powered by CoinGecko" badge with a link, wherever
+ *  CoinGecko-derived market data is presented. Same strings as the
+ *  engine (`src/tailproof/report.py::COINGECKO_ATTRIBUTION` /
+ *  `COINGECKO_ATTRIBUTION_URL`); the footer badge in AppShell uses
+ *  the same literal and URL. */
+const COINGECKO_ATTRIBUTION_URL = "https://www.coingecko.com";
+const COINGECKO_ATTRIBUTION_TEXT =
+  "Powered by CoinGecko (https://www.coingecko.com)";
+const SOLANA_ATTRIBUTION_TEXT = "Independent Solana RPC observations";
+const COINGECKO_UNAVAILABLE_TEXT =
+  "CoinGecko data unavailable in this check";
+
+/**
+ * Attribution for records that predate the stored `attribution`
+ * field (added 5 Dec 2026, commit 2ad967e; the seeded JOB record
+ * was generated 3 Dec 2026, so its `report.attribution` is absent
+ * and the section would otherwise not render at all). The values
+ * are derived from the record's own data, using the backend's own
+ * rules — never assumed:
+ *
+ * - Market data: CoinGecko when the check was not degraded and the
+ *   record carries CoinGecko-sourced market data (market summaries,
+ *   a token-endpoint name, or discovered pools — the same
+ *   `has_coingecko_data` rule as
+ *   `backend/agent_classification.py::_attribution_status` and
+ *   `src/tailproof/report.py::build_report`). Degraded mode never
+ *   yields a CoinGecko claim: pools there were discovered via
+ *   independent Solana RPC, so the unavailable line is shown
+ *   instead — the same guard the stored attribution carries.
+ * - On-chain evidence: the Solana RPC line when the record carries
+ *   on-chain evidence entries (the `evidence_entries` leg of
+ *   `build_report`'s `has_solana_evidence`).
+ *
+ * Returns null for a leg whose provenance the record does not
+ * establish; the caller keeps the stored "Not recorded" /
+ * "None recorded" fallback for that leg.
+ */
+function derivedAttribution(report: CheckReport): {
+  marketData: string | null;
+  onChainEvidence: string | null;
+} {
+  const marketData = report.degraded_mode
+    ? COINGECKO_UNAVAILABLE_TEXT
+    : (report.market?.length ?? 0) > 0 ||
+        report.identity?.name != null ||
+        (report.identity?.pools?.length ?? 0) > 0
+      ? COINGECKO_ATTRIBUTION_TEXT
+      : null;
+  const onChainEvidence =
+    (report.evidence_entries?.length ?? 0) > 0
+      ? SOLANA_ATTRIBUTION_TEXT
+      : null;
+  return { marketData, onChainEvidence };
+}
+
+/** Render an attribution value, linking the literal "Powered by
+ *  CoinGecko" badge to coingecko.com when the value is the
+ *  CoinGecko attribution string. The text stays verbatim — only
+ *  the badge words become the link. Any other value renders as
+ *  plain text. */
+function renderAttributionValue(value: string | null, fallback: string) {
+  if (value === COINGECKO_ATTRIBUTION_TEXT) {
+    return (
+      <>
+        <a
+          href={COINGECKO_ATTRIBUTION_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="text-accent underline-offset-4 hover:underline"
+        >
+          Powered by CoinGecko
+        </a>{" "}
+        ({COINGECKO_ATTRIBUTION_URL})
+      </>
+    );
+  }
+  return <>{value ?? fallback}</>;
+}
+
 export function ReportView({
   investigation,
   mode,
@@ -1713,6 +2036,25 @@ export function ReportView({
   const measuredPool = measuredPair?.pool ?? null;
   const measuredObs = measuredPair?.observation ?? null;
   const hasUsableMeasurement = measuredPair !== undefined;
+  /* Distinct pools with a usable, classified boundary measurement
+     — the same derivation as ReportHeader's KPI grid (measured of
+     identified), from the same fields. */
+  const measuredCount = new Set(
+    report.liquidity_observations
+      .filter(
+        (observation) =>
+          !observation.error &&
+          Boolean(observation.classification) &&
+          observation.classification !== "UNAVAILABLE" &&
+          observation.boundary_liquidity_usd !== null &&
+          pools.some(
+            (pool) =>
+              pool.address === observation.pool &&
+              pool.measurable_candidate,
+          ),
+      )
+      .map((observation) => observation.pool),
+  ).size;
   const selectedCandidate = measuredPool ?? pools.find((pool) => pool.measurable_candidate) ?? null;
   const selectedCandidateObservation = selectedCandidate
     ? (measuredPair?.pool?.address === selectedCandidate.address
@@ -1728,6 +2070,22 @@ export function ReportView({
      fields, so a missing count means "not retrieved". */
   const hasPriceSeries = (market?.ohlcv_candles_received ?? 0) > 0;
   const generatedAt = report.generated_at_utc;
+  /* Attribution (M-08): the stored values, quoted verbatim when
+     present. Records that predate the stored field carry no
+     `attribution` at all — for those, the provenance is derived
+     from the record's own data (see derivedAttribution), so the
+     section still credits the source instead of vanishing. */
+  const storedAttribution = report.attribution ?? null;
+  const derived = storedAttribution ? null : derivedAttribution(report);
+  const attributionMarketData =
+    storedAttribution?.market_data ?? derived?.marketData ?? null;
+  const attributionOnChain =
+    storedAttribution?.on_chain_evidence ?? derived?.onChainEvidence ?? null;
+  const attributionDerived = derived !== null;
+  const showAttribution =
+    storedAttribution !== null ||
+    attributionMarketData !== null ||
+    attributionOnChain !== null;
   /* Route 1: the largest token accounts (report.largest_accounts)
      and the on-chain mint facts (report.solana_mint). Both are
      absent on records completed before Route 1. */
@@ -1777,6 +2135,9 @@ export function ReportView({
         title: `Liquidity — ${shortAddress(obs.pool, 8, 6)}`,
         body: "We couldn't measure liquidity for this pool, so no figure is reported for it.",
         soWhat: soWhatForFinding("liquidity-unmeasured", report),
+        // Freshness M2-local: nothing was measured, so no time
+        // was recorded — "Freshness unknown", never guessed.
+        observedAt: null,
         evidence: (
           <a
             href="#liquidity"
@@ -1795,6 +2156,13 @@ export function ReportView({
           figure: obs.boundary_liquidity_usd,
           classification: "EXACT",
         }),
+        // Freshness M2-local: the boundary measurement's as-of is
+        // the earliest retrieval time its evidence refs resolve
+        // to in the stored ledger.
+        observedAt: resolveEvidenceAsOf(
+          obs.evidence_refs,
+          report.evidence_entries,
+        ),
         evidence: (
           <>
             {obs.boundary_tx_hash && (
@@ -1841,6 +2209,12 @@ export function ReportView({
             classification: obs.classification,
           },
         ),
+        // Freshness M2-local: as the EXACT branch — the earliest
+        // retrieval time its evidence refs resolve to.
+        observedAt: resolveEvidenceAsOf(
+          obs.evidence_refs,
+          report.evidence_entries,
+        ),
         evidence: (
           <>
             {obs.boundary_tx_hash && (
@@ -1874,6 +2248,9 @@ export function ReportView({
       soWhat: soWhatForFinding("trading", report, {
         volumeComplete: market.volume_complete,
       }),
+      // Freshness M2-local: a CoinGecko market observation — the
+      // recorded check time is its as-of.
+      observedAt: generatedAt,
       evidence: (
         <>
           <a
@@ -1899,6 +2276,9 @@ export function ReportView({
       soWhat: soWhatForFinding("trading", report, {
         noMarket: true,
       }),
+      // Freshness M2-local: no market summary was produced, so no
+      // observation time was recorded.
+      observedAt: null,
       evidence: (
         <a
           href="#evidence"
@@ -1916,6 +2296,9 @@ export function ReportView({
       title: "Pool set",
       body: `${pools.length} pool(s) discovered; ${measurableCandidates.length} selected as measurable candidate(s). The search covers the sources Tailproof can reach; an incomplete search is not proof no other pools exist.`,
       soWhat: soWhatForFinding("pool-set", report),
+      // Freshness M2-local: the pool discovery is a provider
+      // observation at check time.
+      observedAt: generatedAt,
       evidence: (
         <a
           href="#liquidity"
@@ -1932,6 +2315,9 @@ export function ReportView({
       title: "Token identity",
       body: "The mint could not be resolved to a single token with attested pools. No downstream conclusion is possible.",
       soWhat: soWhatForFinding("identity", report, { unresolved: true }),
+      // Freshness M2-local: the resolution attempt is a provider
+      // observation at check time, even when it resolves nothing.
+      observedAt: generatedAt,
       evidence: (
         <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
           Mint on Solscan
@@ -1949,6 +2335,9 @@ export function ReportView({
       // hard-code "at most MEDIUM".
       body: `The mint address is the token's identity, with ${pools.filter((p) => p.is_base_side).length} base-side pool(s) returned by CoinGecko. Name/symbol matching is not identity proof${identity.confidence === "MEDIUM" ? "; the pools have no creation signature of their own, so confidence is at most MEDIUM" : identity.confidence ? `; confidence is ${identity.confidence}` : ""}.`,
       soWhat: soWhatForFinding("identity", report),
+      // Freshness M2-local: the identity resolution is a provider
+      // observation at check time.
+      observedAt: generatedAt,
       evidence: (
         <>
           <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
@@ -1992,6 +2381,9 @@ export function ReportView({
       ? `Whether this mint is the original token or a copycat is UNKNOWN. The token's creator is identified: ${creatorWallet} (creation transaction ${creatorSignature}, slot ${creatorComplete.creation_slot ?? "UNKNOWN"}, block time ${creatorComplete.creation_block_time ?? "UNKNOWN"}); see §10. LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.`
       : "Whether this mint is the original token or a copycat is UNKNOWN. Deployer and creator are not established by this investigation — both are UNKNOWN — and LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.",
     soWhat: soWhatForFinding("originality", report),
+    // Freshness M2-local: the creator record's own observation
+    // time; null when no creator was established.
+    observedAt: report.creator?.observed_at_utc ?? null,
     evidence: (
       <>
         <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
@@ -2015,6 +2407,19 @@ export function ReportView({
 
   return (
     <div className="space-y-12 sm:space-y-14 xl:max-w-3xl">
+      {/* At-a-glance strip: immediately after the header block
+          (verdict card + provenance) and above Section A. */}
+      <AtAGlanceStrip
+        confidence={identity.confidence ?? null}
+        measuredObs={measuredObs}
+        measuredCount={measuredCount}
+        poolCount={pools.length}
+        measurableCount={measurableCandidates.length}
+        identifiedOnlyCount={identifiedOnlyCount}
+        holderCensus={holderCensus}
+        market={market}
+      />
+
       {/* A — Overview: identity, what was checked, findings, C1,
           what remains unknown for the whole investigation. The
           #overview anchor belongs to the KPI telemetry grid in
@@ -2164,7 +2569,14 @@ export function ReportView({
             degraded, and the attribution is quoted verbatim
             instead of the hard-coded CoinGecko prose used before
             (which would still claim CoinGecko data on a
-            Solana-only run). */}
+            Solana-only run). Records that predate the stored
+            attribution field render the derived values instead
+            (see derivedAttribution) with their basis stated, so
+            the section credits the source instead of vanishing;
+            degraded runs still never claim CoinGecko data. The
+            market-data value links the literal "Powered by
+            CoinGecko" badge to coingecko.com when it is the
+            CoinGecko attribution string. */}
         {report.degraded_mode && (
           <div className="border border-warn/50 p-4">
             <p className="text-sm font-medium text-warn">
@@ -2178,24 +2590,36 @@ export function ReportView({
           </div>
         )}
 
-        {report.attribution && (
+        {showAttribution && (
           <div>
             <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
               Attribution
             </h3>
             <p className="text-sm leading-relaxed text-fg-muted">
               Market data:{" "}
-              {report.attribution.market_data ?? "Not recorded"}
+              {renderAttributionValue(attributionMarketData, "Not recorded")}
             </p>
             <p className="mt-1 text-sm leading-relaxed text-fg-muted">
               On-chain evidence:{" "}
-              {report.attribution.on_chain_evidence ?? "None recorded"}
+              {attributionOnChain ?? "None recorded"}
             </p>
             {/* Beginner readability (glossary render coverage):
                 "On-chain evidence" needs its plain line beside it. */}
             <p className="mt-1 text-xs leading-relaxed text-fg-muted">
               On-chain evidence: {plainLine("On-chain evidence")}
             </p>
+            {/* Pre-attribution records: the values above are
+                derived from the report's own market data and
+                on-chain evidence, not quoted from a stored
+                attribution field — stated here so the badge is
+                never mistaken for a stored record. */}
+            {attributionDerived && (
+              <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+                Attribution not stored on this record — shown from
+                the report&apos;s own market data and on-chain
+                evidence.
+              </p>
+            )}
           </div>
         )}
 
@@ -2294,6 +2718,18 @@ export function ReportView({
                   key={`${f.subject ?? "finding"}-${i}`}
                   index={i + 1}
                   {...structuredFindingToRow(f, mode)}
+                  // Freshness M2 (engine findings): the as-of
+                  // resolves from the finding's evidence refs
+                  // against the ledger, falling back to the
+                  // recorded check time when no ref matches a
+                  // stored file.
+                  freshness={
+                    <FindingFreshness
+                      finding={f}
+                      evidenceEntries={report.evidence_entries}
+                      checkTime={generatedAt}
+                    />
+                  }
                 />
               ))}
             </ol>
@@ -2489,6 +2925,18 @@ export function ReportView({
               : "No pool was selected for a liquidity measurement in this check."}
           </p>
         )}
+
+        {/* Exit simulation (report.executability, insight 04):
+            Jupiter exit quotes for the measured pool — what a
+            $500 / $2,500 / $10,000 sell would actually realise,
+            each OBSERVED with its quote time, plus the
+            CoinGecko-spot-vs-Jupiter gap in bps. Renders in both
+            modes; older records without the field keep the
+            explicit UNKNOWN fallback. */}
+        <ExecutabilitySection
+          executability={report.executability}
+          mode={mode}
+        />
 
         {/* Owner scan (report.owner_scan): every in-scope pool
             found on-chain, each marked "in provider lists" or
@@ -3328,7 +3776,10 @@ export function ReportView({
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-fg-muted">
                   Evidence: {fact.evidence} — observed{" "}
-                  {formatGeneratedAt(fact.observed_at_utc)}.
+                  {formatGeneratedAt(fact.observed_at_utc)}.{" "}
+                  {/* Freshness M3: the fact's own recorded
+                      observation time. */}
+                  <ClaimFreshness observedAt={fact.observed_at_utc} />
                 </p>
                 <p className="mt-1 text-sm leading-relaxed text-fg-muted">
                   What this means: {fact.means}
@@ -3358,6 +3809,31 @@ export function ReportView({
             risky — that conclusion is not drawn.
           </p>
         )}
+      </SpineSection>
+
+      {/* H — Source disagreements (report §11): both values for
+          every compared pair; a disagreement is UNKNOWN, never
+          resolved silently. Older records predate the section and
+          render the explicit not-recorded state. */}
+      <SpineSection
+        id="source-disagreements"
+        letter="H"
+        title="Source disagreements"
+        question="Do the sources agree?"
+        description="Where two sources report the same fact, both values with their source and observation time — disagreements stay UNKNOWN."
+        soWhat={soWhatForSection("H", report)}
+        state={
+          report.disagreements ? (
+            <Badge variant="muted">Both values shown</Badge>
+          ) : (
+            <Badge variant="muted">Not recorded</Badge>
+          )
+        }
+      >
+        <DisagreementSection
+          disagreements={report.disagreements}
+          mode={mode}
+        />
       </SpineSection>
     </div>
   );
