@@ -552,7 +552,8 @@ def test_provider_failure_run_still_completes_on_the_fallback():
     task, outcome = _run_objective(
         service, runtime, f"Investigate {MINT}")
     assert outcome.outcome == "completed"
-    assert outcome.tool_calls == 5
+    assert outcome.tool_calls == 4  # Gap 1 budget fix: priced only;
+    # the await poll is unpriced (await_tool_calls == 1).
     assert provider.calls == 1
     checkpoint = (service.get_task(task["task_id"]).get("checkpoint")
                   or {}).get("data") or {}

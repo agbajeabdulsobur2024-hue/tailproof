@@ -133,6 +133,39 @@ def test_budget_tracker_counts_and_blocks():
     assert not tracker.can_call_tool()
 
 
+def test_budget_tracker_await_polls_do_not_consume_priced_budget():
+    """Gap 1 budget fix (9 Dec 2026): await polls are counted
+    separately and never spend the priced budget, while the
+    await phase itself is bounded by wall clock (max_seconds)."""
+    clock = [1000.0]
+    tracker = BudgetTracker(
+        {"max_actions": 1, "max_tool_calls": 1, "max_seconds": 60,
+         "max_retries_per_action": 1},
+        clock=lambda: clock[0],
+    )
+    tracker.record_tool_call()
+    tracker.record_action()
+    assert not tracker.can_call_tool(), "priced budget is spent"
+    # ...but awaiting is still allowed: it costs no priced budget.
+    assert tracker.can_await()
+    assert tracker.can_retry_await("a-await#r2")
+    tracker.record_await_tool_call()
+    tracker.record_await_action()
+    assert tracker.await_tool_calls == 1
+    assert tracker.await_actions == 1
+    assert tracker.tool_calls == 1, "awaits must not inflate priced counts"
+    assert tracker.actions == 1
+    used = tracker.used()
+    assert used["await_tool_calls"] == 1
+    assert used["await_actions"] == 1
+    assert used["total_tool_calls"] == 2
+    assert used["total_actions"] == 2
+    # The wall-clock bound bites: past max_seconds, even awaits stop.
+    clock[0] = 1060.0
+    assert not tracker.can_await()
+    assert not tracker.can_retry_await("a-await#r2")
+
+
 # -- policy validation (acceptance 4, 5, 6, 7) ------------------------------
 
 def test_policy_accepts_valid_action():

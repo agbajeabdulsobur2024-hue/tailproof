@@ -193,7 +193,14 @@ def test_full_investigation_completes_beyond_two_rounds():
     assert outcome.terminal_state == "completed"
     # investigate -> await -> market -> liquidity -> evidence:
     # five tool calls — the old two-round ceiling is gone.
-    assert outcome.tool_calls == 5
+    # Gap 1 budget fix (9 Dec 2026): the await poll is pacing,
+    # not priced work, so the priced count is 4 and the await is
+    # reported separately — the full trace is still 5 tools.
+    assert outcome.tool_calls == 4
+    assert outcome.await_tool_calls == 1
+    assert outcome.await_actions == 1
+    assert outcome.result["budgets_used"]["await_tool_calls"] == 1
+    assert outcome.result["budgets_used"]["total_tool_calls"] == 5
     assert _tool_trace(service, task["task_id"]) == [
         "investigate_token", "await_investigation",
         "get_market_overview", "get_liquidity_observations",
@@ -216,7 +223,7 @@ def test_agent_stops_when_criteria_met_despite_remaining_budget():
         budgets={"max_tool_calls": 12, "max_actions": 12},
     )
     assert outcome.outcome == "completed"
-    assert outcome.tool_calls == 5
+    assert outcome.tool_calls == 4  # priced only; +1 await poll
     assert outcome.tool_calls < 12
 
 
@@ -284,16 +291,45 @@ def test_tool_call_budget_stops_the_run_as_partial():
 
 
 def test_task_budget_above_ceiling_is_clamped():
+    # Gap 1 budget fix (9 Dec 2026): the priced ceilings (24)
+    # still clamp a task that asks for more — but a
+    # never-completing engine is no longer bounded by them,
+    # because await polls are unpriced. The bound for the await
+    # phase is the wall-clock max_seconds, so the fake clock
+    # advances 3.05 s per await poll (the live ~3 s cadence) and
+    # the run must end PARTIAL on the time budget, with exactly
+    # 1 priced tool call (investigate) and the awaits counted
+    # separately — far past the old 12-action envelope.
+    clock = [1000.0]
+
+    def _clock():
+        return clock[0]
+
+    def _advance(seconds):
+        clock[0] += 3.05  # live await cadence, not the sleep arg
+
     service, store, starter, runtime = _setup(
-        complete_after_reads=10 ** 9)
+        complete_after_reads=10 ** 9, clock=_clock)
+    runtime._sleep = _advance
+    runtime.poll_interval_s = 3.05
     task, outcome = _run_objective(
         service, runtime, f"Investigate {MINT}",
         budgets={"max_tool_calls": 1000, "max_actions": 1000},
     )
-    # Investigation never completes; the ceiling (24), not the
-    # requested 1000, bounds the run.
+    # Investigation never completes; the run ends on max_seconds.
     assert outcome.outcome == "partial"
-    assert outcome.tool_calls == 24
+    assert "budget" in outcome.result["termination_reason"].lower()
+    # Priced work: investigate only — the ceiling (24), not the
+    # requested 1000, is what the task record carries.
+    assert outcome.tool_calls == 1
+    assert outcome.result["budgets_used"]["budgets"]["max_tool_calls"] == 24
+    assert outcome.result["budgets_used"]["budgets"]["max_actions"] == 24
+    # Awaits: unpriced, but counted — and far beyond the old
+    # 12-action envelope that used to kill such a run at ~34 s.
+    assert outcome.await_tool_calls > 12
+    assert outcome.result["budgets_used"]["await_tool_calls"] == \
+        outcome.await_tool_calls
+    assert outcome.result["budgets_used"]["elapsed_seconds"] >= 240
 
 
 def test_time_budget_stops_the_run():
@@ -345,7 +381,8 @@ def test_empty_report_is_partial_with_gaps_not_completed():
     task, outcome = _run_objective(
         service, runtime, f"Investigate {MINT}")
     assert outcome.outcome == "partial"
-    assert outcome.tool_calls == 4  # investigate, await, market, liquidity
+    assert outcome.tool_calls == 3  # priced: investigate, market, liquidity
+    assert outcome.await_tool_calls == 1
     assert outcome.result["gaps"], "gaps must be explicit"
     assert not any(
         info["status"] == "satisfied"
@@ -360,7 +397,8 @@ def test_failed_investigation_fails_after_bounded_retries():
         service, runtime, f"Investigate {MINT}")
     assert outcome.outcome == "failed"
     assert starter.calls == [MINT, MINT, MINT]
-    assert outcome.tool_calls == 6  # 3x (investigate + await)
+    assert outcome.tool_calls == 3  # priced: 3x investigate
+    assert outcome.await_tool_calls == 3  # 3x await poll, unpriced
 
 
 # -- acceptance 8: prompt injection -------------------------------------
@@ -401,7 +439,7 @@ def test_provider_failure_falls_back_to_deterministic_plan():
     task, outcome = _run_objective(
         service, runtime, f"Investigate {MINT}")
     assert outcome.outcome == "completed"
-    assert outcome.tool_calls == 5
+    assert outcome.tool_calls == 4  # priced only; +1 await poll
 
 
 # -- resume after worker crash (WS1 recovery + WS2 checkpoint) ----------
@@ -615,7 +653,7 @@ def test_risk_objective_plans_risk_tool_but_stays_partial():
         "get_market_overview", "get_liquidity_observations",
         "get_risk_findings", "get_evidence",
     ]
-    assert outcome.tool_calls == 6
+    assert outcome.tool_calls == 5  # priced only; +1 await poll
     assert _tool_trace(service, task["task_id"]).count(
         "get_risk_findings") == 1, "no re-run of a succeeded tool"
     risk = outcome.result["criteria"]["risk"]
@@ -644,7 +682,7 @@ def test_volume_and_liquidity_objective_plans_relationship_tool_but_stays_partia
         "get_market_overview", "get_liquidity_observations",
         "analyse_volume_liquidity_relationship", "get_evidence",
     ]
-    assert outcome.tool_calls == 6
+    assert outcome.tool_calls == 5  # priced only; +1 await poll
     assert _tool_trace(service, task["task_id"]).count(
         "analyse_volume_liquidity_relationship") == 1, \
         "no re-run of a succeeded tool"
@@ -666,7 +704,7 @@ def test_plain_objective_has_no_risk_or_relationship_step():
     task, outcome = _run_objective(
         service, runtime, f"Investigate {MINT}")
     assert outcome.outcome == "completed"
-    assert outcome.tool_calls == 5
+    assert outcome.tool_calls == 4  # priced only; +1 await poll
     assert "risk" not in outcome.result["criteria"]
     assert "volume_liquidity_relationship" not in outcome.result["criteria"]
 
@@ -885,3 +923,133 @@ def test_fast_path_run_over_completed_investigation_makes_zero_provider_calls():
         r for r in outcome.result["evidence_refs"]
         if r != outcome.result["investigation_id"]
     ]
+
+# -- Gap 1 budget fix (9 Dec 2026): await polls are unpriced -------
+# The live failure (PROD_VERIFY_GAP1.md): the fast-path made each
+# await poll cost ~3 s, so the 12-action budget was consumed by
+# 11 await polls in ~34 s and the task ended PARTIAL with
+# "(execution budget exhausted)" — 34 s BEFORE the 68 s engine
+# run finished, never reaching the market/liquidity/evidence
+# reads. The fix excludes await polls from the priced
+# max_actions / max_tool_calls budgets and bounds the await
+# phase by the wall-clock max_seconds instead. These tests prove
+# the three required properties at runtime level, with the fake
+# clock advancing one live-cadence poll (3.05 s) per sleep.
+
+
+def _setup_advancing_clock(complete_after_reads, *, seconds_per_poll=3.05):
+    """(service, store, starter, runtime, clock) with a fake
+    clock that advances ``seconds_per_poll`` per runtime sleep —
+    the production shape, where each await cycle costs real
+    wall-clock time. The TaskService lease still runs on real
+    time; only the budget clock is fake."""
+    clock = [1000.0]
+
+    def _clock():
+        return clock[0]
+
+    def _advance(seconds):
+        clock[0] += seconds_per_poll
+
+    service, store, starter, runtime = _setup(
+        complete_after_reads=complete_after_reads, clock=_clock)
+    runtime._sleep = _advance
+    runtime.poll_interval_s = seconds_per_poll
+    return service, store, starter, runtime, clock
+
+
+def test_long_engine_run_completes_with_all_reads():
+    """(a) The observed live failure, replayed: a 68 s engine run
+    (~22 await polls at the ~3 s live cadence) must COMPLETE with
+    all three post-completion reads — not end PARTIAL on budget
+    exhaustion after 11 polls. Priced work is 4 tool calls;
+    the 22 awaits are counted separately, not hidden."""
+    service, store, starter, runtime, clock = _setup_advancing_clock(21)
+    task, outcome = _run_objective(
+        service, runtime, f"Investigate {MINT}")
+    assert outcome.outcome == "completed"
+    assert outcome.terminal_state == "completed"
+    trace = _tool_trace(service, task["task_id"])
+    assert trace.count("await_investigation") == 22
+    assert trace[0] == "investigate_token"
+    assert trace[-3:] == [
+        "get_market_overview", "get_liquidity_observations",
+        "get_evidence",
+    ]
+    assert outcome.tool_calls == 4  # priced only
+    assert outcome.actions == 4
+    assert outcome.await_tool_calls == 22
+    assert outcome.await_actions == 22
+    used = outcome.result["budgets_used"]
+    assert used["await_tool_calls"] == 22
+    assert used["total_tool_calls"] == 26
+    # ~67 s of awaiting (22 sleeps x 3.05 s) — far past the old
+    # ~24 s envelope, still inside max_seconds 240.
+    assert used["elapsed_seconds"] == pytest.approx(67.1, abs=0.1)
+    assert used["budgets"]["max_seconds"] == 240
+    # The reads happened: the terminal summary carries the
+    # investigation's figures (the live run's panel said 0/0/0).
+    assert "Pools discovered: 1." in outcome.result["summary"]
+    assert "Market sections returned: 1." in outcome.result["summary"]
+    assert "Liquidity observations: 1." in outcome.result["summary"]
+
+
+def test_never_completing_engine_terminates_on_time_budget():
+    """(b) The await-phase bound: an engine that never completes
+    still terminates — on max_seconds (240 s), not by looping
+    forever. 78 polls at 3.05 s: the loop-top check fails once
+    the clock passes 1000 + 240 (78th poll at 1237.9 s, next
+    check at 1240.95 s). Priced work stays at 1 (investigate);
+    the awaits are counted, not hidden."""
+    service, store, starter, runtime, clock = _setup_advancing_clock(
+        10 ** 9)
+    task, outcome = _run_objective(
+        service, runtime, f"Investigate {MINT}")
+    assert outcome.outcome == "partial"
+    assert service.get_task(task["task_id"])["state"] == "partial"
+    assert "budget" in outcome.result["termination_reason"].lower()
+    assert outcome.tool_calls == 1
+    assert outcome.await_tool_calls == 78
+    assert outcome.await_actions == 78
+    used = outcome.result["budgets_used"]
+    assert used["await_tool_calls"] == 78
+    assert used["total_tool_calls"] == 79
+    assert used["elapsed_seconds"] == pytest.approx(240.95, abs=0.1)
+
+
+def test_priced_step_budget_still_binds_on_non_await_steps():
+    """(c) The priced budget is still a safety control: with
+    max_actions 3 the run ends budget-exhausted after market +
+    liquidity, before get_evidence — even though the await poll
+    that preceded them was free. Awaits being unpriced must not
+    become an unlimited priced budget."""
+    service, store, starter, runtime = _setup()
+    task, outcome = _run_objective(
+        service, runtime, f"Investigate {MINT}",
+        budgets={"max_actions": 3})
+    assert outcome.outcome == "partial"
+    assert "budget" in outcome.result["termination_reason"].lower()
+    assert outcome.tool_calls == 3  # investigate, market, liquidity
+    assert outcome.await_tool_calls == 1
+    trace = _tool_trace(service, task["task_id"])
+    assert "get_evidence" not in trace
+    assert trace == [
+        "investigate_token", "await_investigation",
+        "get_market_overview", "get_liquidity_observations",
+    ]
+
+
+def test_priced_tool_call_budget_still_binds_despite_free_awaits():
+    """(c, tool-call side): with max_tool_calls 2 the run ends
+    budget-exhausted after market — the free await poll does not
+    let a priced step slip past the tool-call ceiling."""
+    service, store, starter, runtime = _setup()
+    task, outcome = _run_objective(
+        service, runtime, f"Investigate {MINT}",
+        budgets={"max_tool_calls": 2})
+    assert outcome.outcome == "partial"
+    assert "budget" in outcome.result["termination_reason"].lower()
+    assert outcome.tool_calls == 2  # investigate, market
+    assert outcome.await_tool_calls == 1
+    assert "get_liquidity_observations" not in _tool_trace(
+        service, task["task_id"])
