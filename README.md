@@ -6,8 +6,11 @@ know — in plain language, with the evidence next to every claim.
 
 **Live app:** https://accomplished-optimism-production-d09a7522.up.railway.app
 
-**Repo:** public, `agbajeabdulsobur2024-hue/tailproof`, branch `main`
-(289 commits, 2–6 Dec 2026; HEAD `8554a5b` at the time of writing).
+**Repo:** public, `agbajeabdulsobur2024-hue/tailproof`, branch `main`.
+
+**Live build:** `7faa1dd` (9 Dec 2026). Dated status and verification
+figures below are as of 6 Dec 2026 at `8554a5b` unless a later date is
+stated.
 
 **Track:** AI Agents — CoinGecko × Superteam Long Tail hackathon.
 
@@ -23,6 +26,19 @@ are all on `main`. The proper frontend rework is merged (`600d688`,
 6 Dec 2026) and deployed, and the Precision spec rework is merged
 (`d0cde4a`) and deployed — the deployed app serves the current
 frontend.
+
+**Since 6 Dec 2026 (merged on `main` at `7faa1dd`, 9 Dec 2026):**
+landing polish and its caveats fix; deterministic fast-path for forced
+planner steps (panel lag); market-overview data-path fix; P0
+web-to-agent entry; evaluator P0 fix; pump.fun create/create_v2
+decoder; transfer trace; owner scan (DAS census + vault-owner scan);
+holder census via Helius DAS; census-cache DEFECT-1 fix; deployer /
+creator fact; budget-await exclusion; GeckoTerminal hourly OHLCV for
+PumpSwap pools. These are merged on `main`;
+they have not been re-verified end to end for this README, and the
+verification figures below still describe the 6 Dec 2026 state at
+`8554a5b`.
+
 No safety score, no trading, no signal. Signal A is UNVALIDATED; the
 experiment verdict is INCONCLUSIVE — see `docs/RESEARCH_STATUS.md`.
 
@@ -34,8 +50,12 @@ Powered by CoinGecko (https://www.coingecko.com).
 1. **Paste a mint.** One Solana token mint address is the whole starting point.
    No account, no wallet connection.
 2. **Identity resolution.** CoinGecko resolves the token (name, symbol,
-   decimals, pools). Identity confidence caps at MEDIUM — deployer, creator
-   and mint/freeze authority are not established by an investigation.
+   decimals, pools). The mint address itself is VERIFIED as the token's
+   identity; confidence that this mint is the *original* rather than a
+   copycat caps at MEDIUM — originality is UNKNOWN beyond name/symbol
+   and metadata-authority checks. The engine also reads on-chain mint
+   facts (supply, decimals, mint/freeze authority) and identifies the
+   creator (bounded earliest-signature walk, Helius RPC only).
 3. **Pool discovery.** CoinGecko lists the token's pools; the engine keeps
    measured pools apart from pools that were only identified.
 4. **Market data.** CoinGecko supplies trading activity for the first 24
@@ -52,9 +72,35 @@ Powered by CoinGecko (https://www.coingecko.com).
    context; answers cite the stored report and say when the evidence is not
    stored.
 
-What it cannot answer is stated up front: price history, holder
-distribution and wallet relationships are unavailable — no holder retrieval
-exists, and no picture of data that was never retrieved is ever drawn.
+What it cannot answer is stated up front: full price history is
+unavailable (hourly OHLCV covers the first 24 hours only — CoinGecko's
+endpoint serves Raydium pools and returns empty for PumpSwap pools,
+which are covered instead by the keyless GeckoTerminal fallback,
+probe-verified 8 Dec 2026), and holder distribution and wallet
+relationships are reported only as far as the lookups that ran — the
+holder census and creator walk need a Helius RPC endpoint, and the
+transfer trace covers only traced wallets. No picture of data that was
+never retrieved is ever drawn.
+
+## Limitations — read before judging
+
+- **Pool coverage is partial.** Only D-19-eligible pools are measured
+  on-chain (Route C scope: Raydium AMM V4 / PumpSwap SOL-quote). JOB,
+  live run 7 Dec 2026: 26 pools discovered; the rest are identified,
+  not measured. The exact measured count for that 26-pool run is not
+  recorded in this repo — the 3 Dec 2026 JOB check measured 1 of 17
+  pools discovered then.
+- **Identity is MEDIUM on originality.** The mint is the token
+  (VERIFIED); whether it is the original rather than a copycat is
+  UNKNOWN beyond name/symbol and metadata-authority checks, and
+  LaunchLab lineage is UNKNOWN by design.
+- **No safety score, no safe/scam verdict.** The verdict is always
+  "Checks run as described below; no risk conclusion is drawn."
+  Signal A is UNVALIDATED and its experiment verdict is INCONCLUSIVE.
+- **Live verification of the newest merges is outstanding.** The
+  merges listed under "Since 6 Dec 2026" above are on `main` at
+  `7faa1dd`; end-to-end live re-verification of those paths has not
+  been run for this README.
 
 ## How CoinGecko API is used
 
@@ -127,9 +173,21 @@ complements CoinGecko, it does not replace it.
 - **Capture:** a `logsSubscribe` filter records PumpSwap `create_pool` events.
   Raydium `initialize2` is not identifiable from logs — the filter is
   PumpSwap-only, and the asymmetry is stated wherever capture is described.
-- **Not available:** no on-chain mint read, so mint/freeze authority is
-  UNKNOWN; no holder distribution; no wallet relationships; no price history.
-  Identity stays at MEDIUM for exactly these reasons.
+- **On-chain mint read:** the engine reads supply, decimals and
+  mint/freeze authority from Solana RPC (`getAccountInfo`) on the
+  normal path and in degraded mode. **Holder census:** a full holder
+  census via Helius DAS `getTokenAccounts` runs when the RPC endpoint
+  is a Helius host; otherwise no census runs and holder distribution
+  is UNKNOWN. **Creator:** the bounded earliest-signature walk
+  identifies the creator (Helius RPC only). **Transfer trace:**
+  observed direct transfers for traced wallets only — wallet
+  relationships beyond the trace are UNKNOWN.
+- **Not available:** full price history (hourly OHLCV covers the first
+  24 hours only: CoinGecko's endpoint serves Raydium pools and returns
+  empty for PumpSwap pools, which are covered instead by the keyless
+  GeckoTerminal fallback, probe-verified 8 Dec 2026). Identity
+  confidence on originality stays at MEDIUM for exactly the reasons in
+  "Limitations" above.
 
 ## The AI investigator
 
@@ -205,8 +263,21 @@ is set on both the Worker and API services (6 Dec ~02:11 WAT). Full detail:
   0 failures. Zero live CoinGecko calls in either run — the two
   live files `tests/integration/test_route_c_live.py` and
   `test_route_c_accuracy_live.py` are always excluded from routine runs.
-  The known pre-existing flaky websocket-proxy test is intermittent and
-  passes on re-run. Frontend: `tsc` / `eslint` / `next build` clean on the
+- **Backend suite (9 Dec 2026, `main` `7faa1dd`, this README):**
+  standard run (live files excluded) 2,230 passed, 19 skipped,
+  1 failed, in 19m37s. The single failure is the known pre-existing
+  websocket-proxy test
+  (`tests/unit/test_websocket_capture.py::test_connect_via_proxy_issues_connect_and_tunnels`);
+  neither the test nor `src/tailproof/capture/websocket_logs.py`
+  changed between `8554a5b` and `7faa1dd`, so it is not a regression
+  in the live build. It failed 5/5 runs on this VM: when the fake
+  proxy's `200` response and the origin's first bytes arrive in one
+  TCP segment, `_connect_via_proxy` consumes both and drops the
+  origin bytes, so the test's `recv` sees an empty close. The
+  "passes on re-run" wording in earlier revisions of this file is
+  withdrawn for this VM — it did not pass on re-run here. Zero live
+  CoinGecko calls in this run. No live-Postgres run was done at
+  `7faa1dd` for this README. Frontend: `tsc` / `eslint` / `next build` clean on the
   proper-frontend branch (verified in the integration closure, 6 Dec 2026,
   14/14 pages, all 14 routes 200 via dev server); no frontend test suite.
   The proper frontend is merged (`600d688`) and deployed, and the
@@ -394,6 +465,7 @@ Backend (Python 3.12):
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r backend/requirements.txt
 pip install -e .
+pip install pytest   # not in requirements.txt; the test run below needs it
 cp .env.example .env   # fill in COINGECKO_API_KEY; never commit .env
 python3 -m pytest -q --ignore=tests/integration/test_route_c_live.py --ignore=tests/integration/test_route_c_accuracy_live.py
 ```
