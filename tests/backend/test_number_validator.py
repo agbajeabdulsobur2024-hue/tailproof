@@ -240,6 +240,168 @@ def test_evidence_filename_digits_are_not_numbers(facts):
     assert result.checked == 0
 
 
+# -- unit: acceptance-case reproductions (0dc99a3, check 9) -----------------
+# Live K1/J values from the autonomous-runtime acceptance lane
+# (investigation bb551ef6e60546e1be637667710035ab): the stored
+# report carries full-precision figures, and the LLM quoted them
+# with space-separated thousands, slash/en-dash version strings
+# and bare times. Before the fix both follow-ups fell back to
+# the deterministic quote on every turn.
+
+_LIVE_BOUNDARY = "131859.8152311924669298374029"
+_LIVE_VOLUME = "903181.4792070998999720388575"
+_LIVE_PRICE = (
+    "0.00358850736091339073274097416403959030651279302901396426943998025"
+)
+
+
+def _live_facts():
+    return collect_fact_numbers(
+        {
+            "boundary_liquidity_usd": _LIVE_BOUNDARY,
+            "volume_usd": _LIVE_VOLUME,
+            "trade_count": 16910,
+            "current_price_usd": _LIVE_PRICE,
+            "pools_total": 26,
+            "measurable_count": 1,
+        }
+    )
+
+
+def test_acceptance_k1_exact_figures_do_not_fall_back():
+    # K1 boundary question, as the LLM drafted it: comma-separated
+    # thousands, a bare time, a slash-date rules version, and the
+    # rounded $131,860 form.
+    result = validate_prose_numbers(
+        "Boundary liquidity for JOB is $131,859.82 (classification EXACT). "
+        "The boundary was measured at 19:13:28 UTC on 2026-10-28 "
+        "under rules 2026/12/03.3. First-24h volume was $903,181.48 "
+        "across 16,910 trades; roughly $131,860.",
+        _live_facts(),
+    )
+    assert result.ok, result.to_dict()
+    assert result.mismatches == []
+
+
+def test_acceptance_k1_space_separated_thousands():
+    result = validate_prose_numbers(
+        "Boundary liquidity is $131 859.82. Volume $903 181.48 "
+        "across 16 910 trades.",
+        _live_facts(),
+    )
+    assert result.ok, result.to_dict()
+
+
+def test_acceptance_k1_comma_space_separator():
+    result = validate_prose_numbers(
+        "Boundary liquidity is $131, 859.82; volume $903, 181.48.",
+        _live_facts(),
+    )
+    assert result.ok, result.to_dict()
+
+
+def test_acceptance_j_full_precision_price_matches_identical_fact():
+    # J full-report question: the LLM quoted the stored price at
+    # full precision and the volume rounded at 10 decimals.
+    result = validate_prose_numbers(
+        f"The current price is {_LIVE_PRICE}. "
+        "Boundary liquidity $131,859.8152311924669298374029; "
+        "volume $903,181.4792070999.",
+        _live_facts(),
+    )
+    assert result.ok, result.to_dict()
+
+
+def test_acceptance_wrong_long_figure_still_fails():
+    # A long figure wrong in its last displayed digit is a
+    # genuine mismatch: 903181.4792070998 is one unit in the
+    # 10th decimal below the fact's rounding (…0999).
+    assert not validate_prose_numbers(
+        "Volume $903,181.4792070998.", _live_facts()
+    ).ok
+    assert not validate_prose_numbers(
+        "Boundary liquidity $131,859.8152311924669298374028.",
+        _live_facts(),
+    ).ok
+
+
+def test_acceptance_wrong_short_figure_still_fails():
+    # The strict rounding rule stands below 6 displayed decimals.
+    assert not validate_prose_numbers(
+        "Boundary liquidity $131,859.81.", _live_facts()
+    ).ok
+    assert not validate_prose_numbers(
+        "Volume $903,181.49.", _live_facts()
+    ).ok
+
+
+# -- unit: tokenizer — separators, masks, fragments --------------------------
+
+def test_space_separated_thousands_are_one_token():
+    numbers, skipped = extract_numbers(
+        "Liquidity $131 859.82 and volume $903 181.48 across 16 910 trades."
+    )
+    assert [n.raw for n in numbers] == [
+        "$131 859.82",
+        "$903 181.48",
+        "16 910",
+    ]
+    assert numbers[0].value == Decimal("131859.82")
+    assert numbers[1].value == Decimal("903181.48")
+    assert numbers[2].value == Decimal("16910")
+    assert skipped == 0
+
+
+def test_comma_space_and_nbsp_separators_are_one_token():
+    numbers, _ = extract_numbers("Liquidity $131, 859.82.")
+    assert [n.raw for n in numbers] == ["$131, 859.82"]
+    numbers, _ = extract_numbers("Liquidity $131\u00a0859.82.")
+    assert [n.raw for n in numbers] == ["$131\u00a0859.82"]
+    numbers, _ = extract_numbers("Liquidity $131\uff0c859.82.")
+    assert [n.raw for n in numbers] == ["$131\uff0c859.82"]
+
+
+def test_space_before_letter_magnitude():
+    numbers, _ = extract_numbers("About $132 k.")
+    assert len(numbers) == 1
+    assert numbers[0].value == Decimal("132000")
+
+
+def test_times_and_datetimes_are_masked():
+    for text in (
+        "Boundary time 19:13:28 UTC.",
+        "Pool created 2026-12-03T19:18:01Z.",
+        "Measured on 2026-10-28 19:13:28 UTC.",
+        "As of 2026-12-09 13:56 UTC.",
+    ):
+        numbers, _ = extract_numbers(text)
+        assert numbers == [], text
+
+
+def test_slash_en_dash_and_short_versions_are_masked():
+    for text in (
+        "Under rules 2026/12/03.3.",
+        "Under rules 2026\u201312\u201303.3.",
+        "Rules 12-03.3 apply.",
+    ):
+        numbers, _ = extract_numbers(text)
+        assert numbers == [], text
+
+
+def test_zero_padded_fragments_are_skipped():
+    numbers, skipped = extract_numbers("Version 03.3 and 09 pools.")
+    assert numbers == []
+    assert skipped == 2
+    # A plain zero and a leading-decimal are still real numbers.
+    numbers, _ = extract_numbers("0 pools measured and .5 SOL.")
+    assert [n.raw for n in numbers] == ["0", ".5"]
+
+
+def test_numbers_do_not_merge_across_lines():
+    numbers, _ = extract_numbers("Volume 903\n181 trades.")
+    assert [n.raw for n in numbers] == ["903", "181"]
+
+
 # -- unit: facts collection -----------------------------------------------------
 
 def test_facts_from_numeric_strings(facts):
@@ -403,6 +565,38 @@ def test_assistant_right_number_passes_through(client, monkeypatch):
     assert "131859.82" in body["reply"]
     assert body["number_validation"]["ok"] is True
     assert body["number_validation"]["checked"] == 1
+
+
+def test_assistant_exact_figures_in_live_forms_pass_through(client, monkeypatch):
+    # The K1 follow-up as drafted live: space-separated thousands,
+    # a bare time, a slash-date rules version. Before the fix this
+    # fell back to the deterministic quote on every turn.
+    record = _completed_investigation(client)
+    inv = record["investigation_id"]
+    body = _ask_with_final_text(
+        client,
+        monkeypatch,
+        inv,
+        "Boundary liquidity is $131 859.82 (classification EXACT). "
+        "Measured at 19:13:28 UTC under rules 2026/12/03.3. "
+        "Volume $53 796.66 across 999 trades.",
+    )
+    assert body["fallback"] is False
+    assert body["number_validation"]["ok"] is True
+
+
+def test_assistant_wrong_space_separated_figure_falls_back(client, monkeypatch):
+    record = _completed_investigation(client)
+    inv = record["investigation_id"]
+    body = _ask_with_final_text(
+        client,
+        monkeypatch,
+        inv,
+        "Boundary liquidity is $131 859.81.",
+    )
+    assert body["fallback"] is True
+    assert body["fallback_reason"] == "number_validation"
+    assert "$131,859.82" in body["reply"]
 
 
 def test_assistant_prose_with_no_numbers_unaffected(client, monkeypatch):

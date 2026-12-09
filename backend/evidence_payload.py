@@ -29,16 +29,12 @@ change how evidence is stored. It adds:
   ``GET /api/investigations/{id}/citations`` and
   ``GET /api/investigations/{id}/evidence/{filename}``.
 
-WIRING (deferred — see IMPLEMENT_REPORT.md): ``backend/main.py``
-is owned by the in-flight judge-path lane, so this lane does not
-edit it. Wiring is two lines in the app factory::
-
-    from backend.evidence_payload import build_evidence_router
-    app.include_router(build_evidence_router(store, config.evidence_dir))
-
-The router is tested standalone (mounted on a fresh FastAPI app
-in ``tests/backend/test_evidence_payload.py``) so the deferred
-wiring is the only untested step.
+WIRING (live since fe98f82, verified): ``backend/main.py``
+imports :func:`build_evidence_router` and includes it in the
+app factory (``app.include_router(build_evidence_router(store,
+config.evidence_dir))``). The router is also tested standalone
+(mounted on a fresh FastAPI app in
+``tests/backend/test_evidence_payload.py``).
 """
 
 from __future__ import annotations
@@ -320,7 +316,7 @@ def resolve_citations(record: dict, evidence_dir: str | Path) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
-# Router (wiring deferred — see module docstring)
+# Router (wired into backend/main.py since fe98f82)
 # ---------------------------------------------------------------------------
 
 def build_evidence_router(store, evidence_dir: str | Path) -> APIRouter:
