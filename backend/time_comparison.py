@@ -378,12 +378,15 @@ def _not_measured_row(
     measured_at_latest: str | None,
     classification_first: str = "UNKNOWN",
     classification_latest: str = "UNKNOWN",
+    note: str | None = None,
 ) -> dict:
     """Row for a figure measured in one run and not the other.
 
     ``missing`` is ``"first"`` or ``"latest"``; the reason names
     the unmeasured run and its timestamp — the figure is never
-    imputed or carried forward silently.
+    imputed or carried forward silently. ``note`` is appended to
+    the reason verbatim (provenance that qualifies the measured
+    side, e.g. a carried-in census — see ``_carried_in_note``).
     """
     return _time_row(
         field,
@@ -399,8 +402,32 @@ def _not_measured_row(
             f"Not measured in the {missing} run "
             f"({missing_run_generated_at}); a missing measurement "
             "is never zero and cannot be compared."
+            + (note or "")
         ),
         not_measured_in=missing,
+    )
+
+
+def _carried_in_note(census: dict | None, side: str) -> str:
+    """Provenance note for a census a run carried in from a prior
+    record (``retrieved_from == "prior_investigation_record"``).
+
+    The census's own measurement timestamp then predates the run
+    that carries it, and the row must say why — otherwise the
+    reader sees an old timestamp with no explanation. Empty
+    string when the census was measured by the run itself (or
+    when there is no census). ``side`` is ``"first"`` or
+    ``"latest"``, the run the census belongs to.
+    """
+    if not census:
+        return ""
+    if census.get("retrieved_from") != "prior_investigation_record":
+        return ""
+    return (
+        f" The {side} run carried this census in from a prior "
+        "record, so its measurement timestamp "
+        f"({census.get('observed_at_utc')}) predates the "
+        f"{side} run."
     )
 
 
@@ -512,17 +539,17 @@ def _time_specific_rows(
                 classification_latest="OBSERVED"
                 if census_latest
                 else "UNKNOWN",
+                # The measured side's census may itself have been
+                # carried in from a prior record — say so, so the
+                # census timestamp predating the run is explained.
+                note=_carried_in_note(
+                    measured,
+                    "first" if census_first is not None else "latest",
+                ),
             )
         )
     else:
-        carried = ""
-        if census_latest.get("retrieved_from") == "prior_investigation_record":
-            carried = (
-                " The latest run carried this census in from a prior "
-                "record, so its measurement timestamp "
-                f"({census_latest['observed_at_utc']}) predates the "
-                "latest run."
-            )
+        carried = _carried_in_note(census_latest, "latest")
         source_note = None
         comparable = "yes"
         if census_first.get("source") != census_latest.get("source"):
@@ -606,6 +633,12 @@ def _time_specific_rows(
                 classification_latest="OBSERVED"
                 if census_latest
                 else "UNKNOWN",
+                # As the top-10 row above: a carried-in census on
+                # the measured side gets its provenance stated.
+                note=_carried_in_note(
+                    measured,
+                    "first" if census_first is not None else "latest",
+                ),
             )
         )
     else:
@@ -988,8 +1021,9 @@ def build_time_comparison_for_mint(
 
     The store lookup is the only impure step; the comparison
     itself is :func:`build_time_comparison`. Nothing is saved:
-    persistence stays the existing investigation records (and,
-    when the endpoint is wired, the existing comparison store).
+    the endpoint is a GET over stored reports and persists no
+    record (the existing comparison store keys on
+    ``comparison_id``, which a time record does not carry).
     """
     first, latest = find_first_and_latest(store, mint)
     return build_time_comparison(first, latest, basis=basis)

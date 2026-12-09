@@ -682,7 +682,7 @@ export function soWhatForFinding(
 /* line (§A) and the unknowns-list line (§A).                         */
 /* ------------------------------------------------------------------ */
 
-export type SectionLetter = "A" | "B" | "C" | "D" | "E" | "F" | "G";
+export type SectionLetter = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H";
 
 /** The "so what" line for one report section (plan §3.4). */
 export function soWhatForSection(
@@ -762,6 +762,8 @@ export function soWhatForSection(
         : "So what: this is where you check a claim yourself. Each row says what it does and does not establish — start with the row behind the finding you care about.";
     case "G":
       return "So what: each fact here carries its evidence and its limit. Read the fact and its evidence — the section does not add a conclusion of its own.";
+    case "H":
+      return "So what: where the sources disagree, this report does not pick a winner — the claim stays unknown until a further check settles it.";
   }
 }
 

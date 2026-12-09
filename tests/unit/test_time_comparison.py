@@ -139,6 +139,11 @@ def test_real_job_pair_unmeasured_figures_are_labelled_not_imputed():
         "comparability_reason"
     ]
     assert "2026-12-03T11:06:37Z" in top10["comparability_reason"]
+    # The latest run's census was carried in from a prior record
+    # (observed 2026-12-08T11:28:31Z, ~19h before the latest run):
+    # the reason must say so, not just show the older timestamp.
+    assert "carried" in (top10["comparability_reason"] or "")
+    assert "2026-12-08T11:28:31Z" in (top10["comparability_reason"] or "")
     assert top10["difference"] is None
     assert top10["comparable"] == "no"
 
@@ -146,6 +151,7 @@ def test_real_job_pair_unmeasured_figures_are_labelled_not_imputed():
     assert accounts["not_measured_in"] == "first"
     assert accounts["value_first"] is None
     assert accounts["value_latest"] == 10093
+    assert "carried" in (accounts["comparability_reason"] or "")
 
     mint_auth = rows["mint.mint_authority"]
     assert mint_auth["not_measured_in"] == "first"
@@ -387,6 +393,29 @@ def test_synthetic_incomplete_census_counts_as_not_measured():
     rows = _rows_by_field(record)
     assert rows["holders.top_10_share_pct"]["not_measured_in"] == "first"
     assert rows["holders.top_10_share_pct"]["value_first"] is None
+
+
+def test_synthetic_not_measured_census_carried_in_is_noted():
+    # Mirror image of the real JOB pair: the FIRST run's census
+    # was carried in from a prior record and the latest run
+    # measured none — the not-measured rows must still state the
+    # carried-in provenance of the side that did measure it.
+    first, latest = _synthetic_pair()
+    first["report"]["holder_census"]["retrieved_from"] = (
+        "prior_investigation_record"
+    )
+    del latest["report"]["holder_census"]
+    record = build_time_comparison(first, latest)
+    rows = _rows_by_field(record)
+    top10 = rows["holders.top_10_share_pct"]
+    assert top10["not_measured_in"] == "latest"
+    assert top10["value_first"] == "12.5"
+    assert top10["value_latest"] is None
+    assert "carried" in (top10["comparability_reason"] or "")
+    assert "first run" in (top10["comparability_reason"] or "")
+    accounts = rows["holders.account_count"]
+    assert accounts["not_measured_in"] == "latest"
+    assert "carried" in (accounts["comparability_reason"] or "")
 
 
 def test_compute_time_rows_row_shape_is_stable():

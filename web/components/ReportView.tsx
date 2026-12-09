@@ -77,6 +77,13 @@ import {
   EvidenceIndex,
   type EvidenceRefId,
 } from "@/components/EvidenceIndex";
+import DisagreementSection from "@/components/DisagreementSection";
+import {
+  ClaimFreshness,
+  FindingFreshness,
+  FreshnessLegend,
+} from "@/components/FreshnessLabel";
+import { resolveEvidenceAsOf } from "@/lib/freshness";
 import type {
   CheckReport,
   DiscoveredPool,
@@ -320,6 +327,17 @@ interface Finding {
    *  modes. The engine's own structured findings carry none — that
    *  list is shown verbatim. */
   soWhat?: string;
+  /** Freshness (Insight 01, mount M2-local): the recorded
+   *  observation time behind this finding, threaded through at
+   *  construction by the mount — boundary liquidity resolves its
+   *  evidence refs against the ledger; trading / pool-set /
+   *  identity use the recorded check time `generatedAt`;
+   *  originality uses `report.creator?.observed_at_utc`;
+   *  unmeasured findings pass null ("Freshness unknown").
+   *  `undefined` means the mount supplies no time (the engine
+   *  findings list, which mounts its own FindingFreshness node
+   *  instead) — no label renders. */
+  observedAt?: string | null;
 }
 
 /** One finding row of the numbered table: number, level tag, title,
@@ -331,7 +349,9 @@ function FindingRow({
   body,
   evidence,
   soWhat,
-}: Finding & { index: number }) {
+  observedAt,
+  freshness,
+}: Finding & { index: number; freshness?: React.ReactNode }) {
   return (
     <li className="border-t border-line py-3 first:border-t-0 first:pt-0">
       <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
@@ -350,6 +370,16 @@ function FindingRow({
       {evidence && (
         <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           {evidence}
+          {/* Freshness beside the evidence refs (Insight 01,
+              mount M2): the locally-derived findings carry their
+              time as `observedAt`; the engine findings list passes
+              its FindingFreshness node as `freshness`. Exactly one
+              of the two is set for any row. */}
+          {observedAt !== undefined ? (
+            <ClaimFreshness observedAt={observedAt} />
+          ) : (
+            freshness
+          )}
         </p>
       )}
     </li>
@@ -1143,7 +1173,14 @@ export function ReportHeader({
         <span className="font-mono text-xs text-faint">
           Generated {formatGeneratedAt(generatedAt)}
         </span>
+        {/* Freshness M1: the report-level label beside the
+            Generated timestamp — the check time is the as-of for
+            the report as a whole. */}
+        <ClaimFreshness observedAt={generatedAt} />
       </div>
+
+      {/* Freshness M1: the threshold, stated once per report. */}
+      <FreshnessLegend />
 
       {/* Row 4 — seeded-record notice (conditional). */}
       {isSeededJob ? (
@@ -1777,6 +1814,9 @@ export function ReportView({
         title: `Liquidity — ${shortAddress(obs.pool, 8, 6)}`,
         body: "We couldn't measure liquidity for this pool, so no figure is reported for it.",
         soWhat: soWhatForFinding("liquidity-unmeasured", report),
+        // Freshness M2-local: nothing was measured, so no time
+        // was recorded — "Freshness unknown", never guessed.
+        observedAt: null,
         evidence: (
           <a
             href="#liquidity"
@@ -1795,6 +1835,13 @@ export function ReportView({
           figure: obs.boundary_liquidity_usd,
           classification: "EXACT",
         }),
+        // Freshness M2-local: the boundary measurement's as-of is
+        // the earliest retrieval time its evidence refs resolve
+        // to in the stored ledger.
+        observedAt: resolveEvidenceAsOf(
+          obs.evidence_refs,
+          report.evidence_entries,
+        ),
         evidence: (
           <>
             {obs.boundary_tx_hash && (
@@ -1841,6 +1888,12 @@ export function ReportView({
             classification: obs.classification,
           },
         ),
+        // Freshness M2-local: as the EXACT branch — the earliest
+        // retrieval time its evidence refs resolve to.
+        observedAt: resolveEvidenceAsOf(
+          obs.evidence_refs,
+          report.evidence_entries,
+        ),
         evidence: (
           <>
             {obs.boundary_tx_hash && (
@@ -1874,6 +1927,9 @@ export function ReportView({
       soWhat: soWhatForFinding("trading", report, {
         volumeComplete: market.volume_complete,
       }),
+      // Freshness M2-local: a CoinGecko market observation — the
+      // recorded check time is its as-of.
+      observedAt: generatedAt,
       evidence: (
         <>
           <a
@@ -1899,6 +1955,9 @@ export function ReportView({
       soWhat: soWhatForFinding("trading", report, {
         noMarket: true,
       }),
+      // Freshness M2-local: no market summary was produced, so no
+      // observation time was recorded.
+      observedAt: null,
       evidence: (
         <a
           href="#evidence"
@@ -1916,6 +1975,9 @@ export function ReportView({
       title: "Pool set",
       body: `${pools.length} pool(s) discovered; ${measurableCandidates.length} selected as measurable candidate(s). The search covers the sources Tailproof can reach; an incomplete search is not proof no other pools exist.`,
       soWhat: soWhatForFinding("pool-set", report),
+      // Freshness M2-local: the pool discovery is a provider
+      // observation at check time.
+      observedAt: generatedAt,
       evidence: (
         <a
           href="#liquidity"
@@ -1932,6 +1994,9 @@ export function ReportView({
       title: "Token identity",
       body: "The mint could not be resolved to a single token with attested pools. No downstream conclusion is possible.",
       soWhat: soWhatForFinding("identity", report, { unresolved: true }),
+      // Freshness M2-local: the resolution attempt is a provider
+      // observation at check time, even when it resolves nothing.
+      observedAt: generatedAt,
       evidence: (
         <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
           Mint on Solscan
@@ -1949,6 +2014,9 @@ export function ReportView({
       // hard-code "at most MEDIUM".
       body: `The mint address is the token's identity, with ${pools.filter((p) => p.is_base_side).length} base-side pool(s) returned by CoinGecko. Name/symbol matching is not identity proof${identity.confidence === "MEDIUM" ? "; the pools have no creation signature of their own, so confidence is at most MEDIUM" : identity.confidence ? `; confidence is ${identity.confidence}` : ""}.`,
       soWhat: soWhatForFinding("identity", report),
+      // Freshness M2-local: the identity resolution is a provider
+      // observation at check time.
+      observedAt: generatedAt,
       evidence: (
         <>
           <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
@@ -1992,6 +2060,9 @@ export function ReportView({
       ? `Whether this mint is the original token or a copycat is UNKNOWN. The token's creator is identified: ${creatorWallet} (creation transaction ${creatorSignature}, slot ${creatorComplete.creation_slot ?? "UNKNOWN"}, block time ${creatorComplete.creation_block_time ?? "UNKNOWN"}); see §10. LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.`
       : "Whether this mint is the original token or a copycat is UNKNOWN. Deployer and creator are not established by this investigation — both are UNKNOWN — and LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.",
     soWhat: soWhatForFinding("originality", report),
+    // Freshness M2-local: the creator record's own observation
+    // time; null when no creator was established.
+    observedAt: report.creator?.observed_at_utc ?? null,
     evidence: (
       <>
         <EvidenceAnchor href={solscanAccountUrl(report.mint)}>
@@ -2294,6 +2365,18 @@ export function ReportView({
                   key={`${f.subject ?? "finding"}-${i}`}
                   index={i + 1}
                   {...structuredFindingToRow(f, mode)}
+                  // Freshness M2 (engine findings): the as-of
+                  // resolves from the finding's evidence refs
+                  // against the ledger, falling back to the
+                  // recorded check time when no ref matches a
+                  // stored file.
+                  freshness={
+                    <FindingFreshness
+                      finding={f}
+                      evidenceEntries={report.evidence_entries}
+                      checkTime={generatedAt}
+                    />
+                  }
                 />
               ))}
             </ol>
@@ -3327,7 +3410,10 @@ export function ReportView({
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-fg-muted">
                   Evidence: {fact.evidence} — observed{" "}
-                  {formatGeneratedAt(fact.observed_at_utc)}.
+                  {formatGeneratedAt(fact.observed_at_utc)}.{" "}
+                  {/* Freshness M3: the fact's own recorded
+                      observation time. */}
+                  <ClaimFreshness observedAt={fact.observed_at_utc} />
                 </p>
                 <p className="mt-1 text-sm leading-relaxed text-fg-muted">
                   What this means: {fact.means}
@@ -3357,6 +3443,31 @@ export function ReportView({
             risky — that conclusion is not drawn.
           </p>
         )}
+      </SpineSection>
+
+      {/* H — Source disagreements (report §11): both values for
+          every compared pair; a disagreement is UNKNOWN, never
+          resolved silently. Older records predate the section and
+          render the explicit not-recorded state. */}
+      <SpineSection
+        id="source-disagreements"
+        letter="H"
+        title="Source disagreements"
+        question="Do the sources agree?"
+        description="Where two sources report the same fact, both values with their source and observation time — disagreements stay UNKNOWN."
+        soWhat={soWhatForSection("H", report)}
+        state={
+          report.disagreements ? (
+            <Badge variant="muted">Both values shown</Badge>
+          ) : (
+            <Badge variant="muted">Not recorded</Badge>
+          )
+        }
+      >
+        <DisagreementSection
+          disagreements={report.disagreements}
+          mode={mode}
+        />
       </SpineSection>
     </div>
   );
