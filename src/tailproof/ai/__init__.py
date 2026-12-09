@@ -43,11 +43,14 @@ from .providers import (
     GroqProvider,
     OpenRouterProvider,
     check_provider_health,
+    get_last_provider_error,
     get_llm_health,
     get_provider,
     get_provider_chain,
+    get_recent_provider_errors,
     get_usage_snapshot,
     reset_health_cache,
+    reset_provider_errors,
     reset_usage,
 )
 
@@ -63,11 +66,14 @@ __all__ = [
     "ToolCall",
     "check_provider_health",
     "complete_with_tools",
+    "get_last_provider_error",
     "get_llm_health",
     "get_provider",
     "get_provider_chain",
+    "get_recent_provider_errors",
     "get_usage_snapshot",
     "reset_health_cache",
+    "reset_provider_errors",
     "reset_usage",
 ]
 
