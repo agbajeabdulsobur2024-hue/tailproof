@@ -575,6 +575,60 @@ def test_prose_only_walk_row_count_still_falls_back():
     ).ok
 
 
+def test_walk_rows_examined_fact_matches_restatement():
+    # Validator-584-fact (founder decision 9 Dec 2026): the
+    # vault-walk row count is now a stored fact — field
+    # walk_rows_examined on LiquidityObservation
+    # (src/tailproof/report.py), populated from walk.rows_seen
+    # (src/tailproof/service.py). A NEW record carrying it must let
+    # a correct "584 rows examined" restatement pass. The old-record
+    # behaviour is pinned by
+    # test_prose_only_walk_row_count_still_falls_back above: stored
+    # records keep falling back on the restatement, by design.
+    record = _record()
+    record["report"] = dict(record["report"])
+    record["report"]["liquidity_observations"] = [
+        dict(
+            record["report"]["liquidity_observations"][0],
+            walk_rows_examined=584,
+        )
+    ]
+    facts = facts_from_record(record)
+    assert facts["liquidity_observations[0].walk_rows_examined"] == Decimal(
+        584
+    )
+    assert validate_prose_numbers(
+        "The vault walk is complete: 584 rows examined, "
+        "0 LP events, 0 unknown events.",
+        facts,
+    ).ok
+
+
+def test_walk_rows_examined_wrong_count_still_fails():
+    # The tripwire is unchanged: a wrong row count must still fail
+    # even now that the true count is a fact. No epsilon, no
+    # tolerance — 585 and 583 are not 584.
+    record = _record()
+    record["report"] = dict(record["report"])
+    record["report"]["liquidity_observations"] = [
+        dict(
+            record["report"]["liquidity_observations"][0],
+            walk_rows_examined=584,
+        )
+    ]
+    facts = facts_from_record(record)
+    result = validate_prose_numbers(
+        "The vault walk examined 585 rows.", facts
+    )
+    assert not result.ok
+    assert [m.prose.raw for m in result.mismatches] == ["585"]
+    result = validate_prose_numbers(
+        "The vault walk examined 583 rows.", facts
+    )
+    assert not result.ok
+    assert [m.prose.raw for m in result.mismatches] == ["583"]
+
+
 def test_round_matches_direct():
     numbers, _ = extract_numbers("$131859.82")
     assert round_matches(numbers[0], Decimal("131859.8152"))

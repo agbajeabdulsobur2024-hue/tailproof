@@ -2350,6 +2350,14 @@ class LiquidityObservation:
     boundary_verified_onchain_last: bool | None = None
     lp_event_count: int | None = None
     unknown_event_count: int | None = None
+    # Vault-walk row count (validator-584-fact, 2026-12-09): how many
+    # vault rows the intervening walk examined. The count was stated
+    # only in the limitation prose ("584 rows examined"), so no stored
+    # fact existed and a correct restatement fell back. It is carried
+    # here now (None when no walk ran, e.g. a failed measurement, or
+    # on a record predating this field) so future records expose it
+    # as a numeric fact the validator can match.
+    walk_rows_examined: int | None = None
     error: str | None = None
     evidence_refs: list[str] = field(default_factory=list)
     # On-chain locators (BEI-2026-12-04-01): the boundary slot,
@@ -2390,6 +2398,7 @@ class LiquidityObservation:
             "boundary_verified_onchain_last": self.boundary_verified_onchain_last,
             "lp_event_count": self.lp_event_count,
             "unknown_event_count": self.unknown_event_count,
+            "walk_rows_examined": self.walk_rows_examined,
             "error": self.error,
             "evidence_refs": list(self.evidence_refs),
             "boundary_slot": self.boundary_slot,
