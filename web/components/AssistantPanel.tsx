@@ -752,7 +752,11 @@ export function AssistantPanel({
   // answer — see send()). Transcripts written before the reason
   // field existed default to "not_configured".
   const [fallbackReason, setFallbackReason] = useState<
-    "not_configured" | "provider_failed" | "guided_question" | null
+    | "not_configured"
+    | "provider_failed"
+    | "guided_question"
+    | "number_validation"
+    | null
   >(() => {
     const stored = [...readTranscript(investigationId)]
       .reverse()
@@ -762,6 +766,8 @@ export function AssistantPanel({
       return "provider_failed";
     if (stored.fallbackReason === "guided_question")
       return "guided_question";
+    if (stored.fallbackReason === "number_validation")
+      return "number_validation";
     return "not_configured";
   });
   const [sessionId, setSessionId] = useState<string | null>(() => {
@@ -913,7 +919,9 @@ export function AssistantPanel({
               ? "provider_failed"
               : latestAssistant.fallbackReason === "guided_question"
                 ? "guided_question"
-                : "not_configured"
+                : latestAssistant.fallbackReason === "number_validation"
+                  ? "number_validation"
+                  : "not_configured"
             : null,
         );
         restoredForRef.current = investigationId;
@@ -1233,7 +1241,9 @@ export function AssistantPanel({
               ? "The language model is unavailable — answers are quoted from the stored report, not generated."
               : fallbackReason === "guided_question"
                 ? "Guided answer — a plain-language summary written from the stored report, the same whether the language model is available or not."
-                : "No language model is configured — answers are quoted from the stored report, not generated."}
+                : fallbackReason === "number_validation"
+                  ? "A figure the language model wrote did not match the stored report, so this reply quotes the report directly instead."
+                  : "No language model is configured — answers are quoted from the stored report, not generated."}
           </p>
         )}
         {sessionReset && (
@@ -1353,6 +1363,11 @@ export function AssistantPanel({
               {m.fallback && m.fallbackReason === "guided_question" && (
                 <span className="font-mono">
                   Guided answer — written from the stored report
+                </span>
+              )}
+              {m.fallback && m.fallbackReason === "number_validation" && (
+                <span className="font-mono">
+                  Figure check failed — quoted from the stored report
                 </span>
               )}
               <span className="ml-auto tabular-nums">
