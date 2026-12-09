@@ -65,6 +65,17 @@ crosses a newline, so a number at the end of one line never
 merges with a 3-digit number starting the next. A single-letter
 magnitude may follow a space (``$132 k`` = $132,000).
 
+Digit-grouped fractions: when the integer part is itself
+thousands-grouped, the fraction may continue in 3-digit groups
+(``131 859.815 231 192 466 929 837 4029`` is one number — the
+stored boundary figure rendered grouped across the decimal
+point). The continuation needs at least one full 3-digit group
+after the decimal point, with an optional final ragged group of
+1–4 digits (left-to-right grouping leaves the tail ragged).
+An ungrouped decimal never takes a grouped continuation:
+``1.5 231`` and ``0.0035 231 trades`` stay two numbers — the
+grouped integer part is what signals a grouped rendering.
+
 Skipped (documented, deliberate — these are not measured claims):
 
 - ISO dates, datetimes and rules-version strings (``2026-12-03``,
@@ -72,7 +83,14 @@ Skipped (documented, deliberate — these are not measured claims):
   extraction — with ``-``, ``/`` or en/em-dash separators, so a
   version quoted as ``2026/12/03.3`` or ``2026–12–03.3`` is
   masked too, as is the short month-day form (``12-03.3``).
-- Bare times (``19:13:28``, ``13:56``), masked before extraction.
+- Bare times (``19:13:28``, ``13:56``), masked before extraction —
+  including a bare ``T``-prefixed time (``T19:13:28Z``) and a
+  trailing ``Z`` / numeric zone (``19:13:28Z``).
+- Month-name dates, with or without a year (``October 28, 2026``,
+  ``28 October 2026``, ``Oct 28``, ``12 Dec 2026``), and
+  day-first numeric dates (``28/10/2026``, ``28-10-2026``),
+  masked before extraction — their day/month digits are date
+  fragments, never measurements.
 - Zero-padded fragments (``03``, ``09``, ``03.3``): an integer
   part with a leading zero and more than one digit is a
   date/time/version fragment, never a measurement.
@@ -150,15 +168,55 @@ _TIME_UNITS = (
 # times ("19:13:28") and ISO datetimes ("2026-12-03T19:18:01Z")
 # leaked "19", "13", "18", "28" (acceptance check 9, build
 # 0dc99a3). Masks are applied datetime-first so a date never
-# leaves its time behind.
+# leaves its time behind. The follow-up lane (bc7fcbf prod-verify)
+# added the residual leaks: a bare T-prefixed time ("T19:13:28Z",
+# where the T defeats the \b in _TIME_RE and only "13" escapes),
+# month-name dates ("October 28, 2026", "Oct 28") and day-first
+# numeric dates ("28/10/2026") all leaked their day/month.
 _SEP_DATE = r"[-/\u2013\u2014]"
 _DATETIME_RE = re.compile(
     r"\d{4}" + _SEP_DATE + r"\d{1,2}" + _SEP_DATE + r"\d{1,2}"
     r"(?:[T ]\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?"
     r"(?:\.\d+)?"
 )
-_TIME_RE = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?\b")
+# A time with no date in front of it, with an optional T prefix
+# ("T19:13:28Z" as quoted from a timestamp) and an optional
+# trailing Z / numeric zone ("19:13:28Z"). The Z matters: without
+# it the trailing \b fails on "28Z" and the match backtracks to
+# "19:13", leaving ":28Z" behind.
+_T_TIME_RE = re.compile(
+    r"T\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?"
+)
+_TIME_RE = re.compile(
+    r"\b\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b"
+)
 _SHORT_VERSION_RE = re.compile(r"\b\d{1,2}[-/]\d{1,2}\.\d+\b")
+
+# Month-name dates, month-first or day-first, with or without a
+# year ("October 28, 2026", "28 October 2026", "Oct 28",
+# "12 Dec 2026", "Dec 12, 2026", "October 28th, 2026"). A month
+# name followed by a day number is a date in this domain; the
+# day it would otherwise leak is a date fragment, never a
+# measurement.
+_MONTHS = (
+    r"(?:January|February|March|April|May|June|July|August|September|"
+    r"October|November|December|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|"
+    r"Sept|Sep|Oct|Nov|Dec)"
+)
+_MONTH_DATE_RE = re.compile(
+    r"\b" + _MONTHS + r"\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:\s*,?\s*\d{4})?\b"
+    r"|\b\d{1,2}(?:st|nd|rd|th)?\s+" + _MONTHS + r"\.?(?:\s*,?\s*\d{4})?\b",
+    re.IGNORECASE,
+)
+
+# Day-first numeric dates ("28/10/2026", "28-10-2026", and the
+# slash form with a 2-digit year, "28/10/26"). Slash-only for the
+# 2-digit year: a "a/b/c" in prose is a date, while a dashed
+# "a-b-cc" is too easily a range or version fragment.
+_DAY_FIRST_DATE_RE = re.compile(
+    r"\b\d{1,2}[/-]\d{1,2}[/-]\d{4}\b"
+    r"|\b\d{1,2}/\d{1,2}/\d{2}\b"
+)
 
 # Separator characters stripped from a thousands-grouped integer
 # part when computing the mantissa.
@@ -171,6 +229,18 @@ _SEPARATOR_STRIP_RE = re.compile(r"[,\s\uFF0C]")
 # the next; every group after the first is exactly 3 digits, so
 # "1 2" never merges.
 _THOUSANDS_SEP = r"(?:[,\uFF0C][ \t\u00a0]?|[ \t\u00a0\u202f\u2009])"
+
+# Continuation of a digit-grouped fraction: after the decimal
+# point, one or more separator + exactly-3-digit groups, with an
+# optional final separator + 1-4 digit ragged group. Each 3-digit
+# group must not be followed by another digit, so a ragged tail
+# ("...837 4029") is never eaten 3 digits at a time. Applied
+# only when the integer part is itself thousands-grouped (see
+# extract_numbers): an ungrouped decimal never takes this.
+_GROUPED_FRAC_CONT_RE = re.compile(
+    r"(?:" + _THOUSANDS_SEP + r"\d{3}(?!\d))+"
+    r"(?:" + _THOUSANDS_SEP + r"\d{1,4})?"
+)
 
 # A standalone number: optional $, digits with optional thousands
 # separators or a leading-decimal form, optional decimals, optional
@@ -295,6 +365,14 @@ def _is_zero_padded_fragment(int_part: str) -> bool:
     return len(digits) > 1 and digits.startswith("0")
 
 
+def _is_grouped_int(int_part: str) -> bool:
+    """True when the integer part carries a thousands separator
+    ("131 859", "131,859") — the signal of a digit-grouped
+    rendering, as opposed to a plain integer ("131859", "1.5").
+    """
+    return any(not ch.isdigit() for ch in int_part)
+
+
 def _is_horizon(text: str, number: ProseNumber) -> bool:
     tail = text[number.end:]
     return bool(_TIME_SUFFIX_RE.match(tail))
@@ -305,11 +383,15 @@ def _mask_non_figures(text: str) -> str:
 
     Each match is replaced by spaces of the same length so token
     positions are preserved. Datetime first (so a date never
-    leaves its time behind), then bare times, then short
+    leaves its time behind), then T-prefixed times, then bare
+    times, then month-name and day-first dates, then short
     month-day versions.
     """
     masked = _DATETIME_RE.sub(lambda m: " " * len(m.group(0)), text or "")
+    masked = _T_TIME_RE.sub(lambda m: " " * len(m.group(0)), masked)
     masked = _TIME_RE.sub(lambda m: " " * len(m.group(0)), masked)
+    masked = _MONTH_DATE_RE.sub(lambda m: " " * len(m.group(0)), masked)
+    masked = _DAY_FIRST_DATE_RE.sub(lambda m: " " * len(m.group(0)), masked)
     masked = _SHORT_VERSION_RE.sub(lambda m: " " * len(m.group(0)), masked)
     return masked
 
@@ -326,19 +408,43 @@ def extract_numbers(text: str) -> tuple[list[ProseNumber], int]:
     masked = _mask_non_figures(text)
     numbers: list[ProseNumber] = []
     skipped = 0
-    for match in _NUMBER_RE.finditer(masked):
+    # A manual scan (not finditer): a digit-grouped fraction
+    # extends the match past its end (see below), and the next
+    # search must start after the extension, not after the
+    # regex match — otherwise the continuation groups are
+    # re-tokenised as separate numbers.
+    pos = 0
+    while True:
+        match = _NUMBER_RE.search(masked, pos)
+        if match is None:
+            break
         int_part = match.group("int")
         frac_part = match.group("frac") or ""
+        end = match.end()
+        # Digit-grouped fraction: when the integer part is itself
+        # thousands-grouped, separator + 3-digit groups after the
+        # decimal point continue the same number (the live K1
+        # rendering "131 859.815 231 192 466 929 837 4029"). An
+        # ungrouped decimal never extends: "1.5 231" stays two
+        # numbers, and the continuation needs at least one full
+        # 3-digit group, so "$903 181.48 16 910 trades" does not
+        # swallow the following count.
+        if frac_part and _is_grouped_int(int_part):
+            cont = _GROUPED_FRAC_CONT_RE.match(masked, end)
+            if cont:
+                frac_part += cont.group(0)
+                end = cont.end()
         if int_part.startswith("."):
             mantissa_text = int_part  # ".5" -> 0.5, decimals from frac
             decimals = len(int_part) - 1
             mantissa = Decimal(mantissa_text)
         else:
             digits_only = _SEPARATOR_STRIP_RE.sub("", int_part)
+            frac_digits = _SEPARATOR_STRIP_RE.sub("", frac_part)
             mantissa_text = digits_only + (
-                f".{frac_part}" if frac_part else ""
+                f".{frac_digits}" if frac_digits else ""
             )
-            decimals = len(frac_part)
+            decimals = len(frac_digits)
             mantissa = Decimal(mantissa_text)
         magnitude = match.group("magnitude") or ""
         word_magnitude = match.group("word_magnitude") or ""
@@ -346,13 +452,13 @@ def extract_numbers(text: str) -> tuple[list[ProseNumber], int]:
             (magnitude or word_magnitude).lower(), Decimal("1")
         )
         number = ProseNumber(
-            raw=match.group(0),
+            raw=masked[match.start():end],
             mantissa=mantissa,
             decimals=decimals,
             multiplier=multiplier,
             is_percent=bool(match.group("percent")),
             start=match.start(),
-            end=match.end(),
+            end=end,
         )
         if (
             _is_zero_padded_fragment(int_part)
@@ -360,8 +466,10 @@ def extract_numbers(text: str) -> tuple[list[ProseNumber], int]:
             or _is_horizon(masked, number)
         ):
             skipped += 1
+            pos = end
             continue
         numbers.append(number)
+        pos = end
     return numbers, skipped
 
 
