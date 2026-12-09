@@ -9,7 +9,12 @@ import json
 
 import pytest
 
-from backend.agent_planner import DeterministicPlanner, LLMPlanner
+from backend.agent_objective import interpret_objective
+from backend.agent_planner import (
+    DeterministicPlanner,
+    LLMPlanner,
+    WorkingState,
+)
 from backend.agent_runtime import AgentRuntime
 from backend.agent_service import build_runtime, submit_objective
 from backend.store import MemoryStore
@@ -664,3 +669,219 @@ def test_plain_objective_has_no_risk_or_relationship_step():
     assert outcome.tool_calls == 5
     assert "risk" not in outcome.result["criteria"]
     assert "volume_liquidity_relationship" not in outcome.result["criteria"]
+
+
+# -- Gap 1 (report gaps, 9 Dec 2026): deterministic fast-path ---------
+# Forced steps must not pay a provider round-trip: the await loop
+# polled ~1/30 s under Groq rate limiting because every iteration
+# paid one full LLM planner call. The fast-path returns the
+# deterministic plan for forced steps with planner
+# "deterministic-fast-path" and zero provider calls; genuinely
+# open decisions still consult the model.
+
+
+class _NeverCalledProvider:
+    """Provider that fails loudly if consulted: the fast-path
+    must never reach it."""
+
+    name = "never-called"
+
+    def __init__(self):
+        self.calls = 0
+
+    def complete(self, messages, tools=None):
+        self.calls += 1
+        raise AssertionError(
+            "fast-path step must not call the provider")
+
+
+class _RecordingProvider:
+    """Scripted provider: returns the queued replies in order
+    and records how many times it was consulted."""
+
+    name = "fake"
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = 0
+
+    def complete(self, messages, tools=None):
+        from tailproof.ai.protocol import AssistantReply
+
+        self.calls += 1
+        if isinstance(self.replies[0], Exception):
+            raise self.replies.pop(0)
+        return AssistantReply(text=self.replies.pop(0), provider=self.name)
+
+
+def _investigate_plan_json():
+    return json.dumps({
+        "plan_version": 1, "objective_id": "obj",
+        "reasoning_summary": "Start an investigation for the mint.",
+        "actions": [{
+            "action_id": "m1", "tool_name": "investigate_token",
+            "purpose": "Start an evidence-backed investigation.",
+            "arguments": {"mint": MINT},
+            "success_signal": "Investigation started with an id",
+            "closes_gap": "resolve_identity",
+        }],
+        "expected_evidence": ["investigation_id"],
+        "known_gaps": [], "stop_conditions": [],
+    })
+
+
+def _state_with_status(status, *, request=None):
+    objective = interpret_objective(
+        request or f"Investigate {MINT}", "obj-gap1")
+    state = WorkingState(objective)
+    state.investigation_id = "inv-1"
+    state.investigation_status = status
+    return state
+
+
+def test_fast_path_await_while_running_skips_provider():
+    provider = _NeverCalledProvider()
+    plan = LLMPlanner(provider).plan(
+        _state_with_status("running"),
+        registry=build_tools(MemoryStore(), FakeStarter(MemoryStore())),
+    )
+    assert provider.calls == 0
+    assert plan.planner == "deterministic-fast-path"
+    assert [a["tool_name"] for a in plan.actions] == [
+        "await_investigation"]
+
+
+def test_fast_path_post_completion_read_skips_provider():
+    provider = _NeverCalledProvider()
+    plan = LLMPlanner(provider).plan(
+        _state_with_status("completed"),
+        registry=build_tools(MemoryStore(), FakeStarter(MemoryStore())),
+    )
+    assert provider.calls == 0
+    assert plan.planner == "deterministic-fast-path"
+    assert [a["tool_name"] for a in plan.actions] == [
+        "get_market_overview"]
+
+
+def test_non_forced_state_still_consults_llm_planner():
+    """Starting an investigation is a genuinely open decision —
+    no forced step applies — so the model is consulted and its
+    plan is used as-is."""
+    provider = _RecordingProvider([_investigate_plan_json()])
+    plan = LLMPlanner(provider).plan(
+        WorkingState(interpret_objective(
+            f"Investigate {MINT}", "obj-gap1")),
+        registry=build_tools(MemoryStore(), FakeStarter(MemoryStore())),
+    )
+    assert provider.calls == 1
+    assert plan.planner == "llm"
+    assert plan.planner_error is None
+    assert [a["tool_name"] for a in plan.actions] == ["investigate_token"]
+    assert plan.actions[0]["arguments"] == {"mint": MINT}
+
+
+def test_fast_path_await_polls_without_provider_calls():
+    """Gap 1: while the engine runs, every await poll is a
+    forced step — the loop must re-poll without a provider call
+    per iteration, or the ~30 s Groq toll returns."""
+    provider = _RecordingProvider([_investigate_plan_json()])
+    service, store, starter, runtime = _setup(complete_after_reads=2)
+    runtime.planner = LLMPlanner(provider)
+    task, outcome = _run_objective(
+        service, runtime, f"Investigate {MINT}")
+    assert outcome.outcome == "completed"
+    trace = _tool_trace(service, task["task_id"])
+    assert trace.count("await_investigation") == 3
+    assert trace[-1] == "get_evidence"
+    assert provider.calls == 1, (
+        "only the initial investigate decision consults the model")
+
+
+def _seed_completed_investigation(service, store, task, report=None):
+    """Store a completed investigation and checkpoint the task's
+    working state over it, so the run starts after the engine
+    finished — the shape a resumed run has, and the shape the
+    panel lag was measured over."""
+    record = {
+        "investigation_id": "inv-1",
+        "status": "completed",
+        "mint": MINT,
+        "created_at": "2026-12-05T00:00:00Z",
+        "updated_at": "2026-12-05T00:00:00Z",
+        "report": report if report is not None else _full_report(),
+        "evidence_entries": [{"filename": "ev1.json", "sha256": "abc"}],
+    }
+    store.save_investigation(record)
+    objective = interpret_objective(
+        task.get("objective") or "",
+        task["task_id"],
+        subject=task.get("subject") or {},
+        success_criteria=task.get("success_criteria") or None,
+        constraints=task.get("constraints") or {},
+        budgets=task.get("budgets") or {},
+        requested_output=task.get("requested_output"),
+    )
+    state = WorkingState(objective)
+    state.investigation_id = "inv-1"
+    state.investigation_status = "completed"
+    data = state.to_dict()
+    data["objective"] = objective.to_dict()
+    service.checkpoint(task["task_id"], "worker-1", "seed-completed", 0,
+                       data)
+    return record
+
+
+def test_fast_path_run_over_completed_investigation_makes_zero_provider_calls():
+    """Gap 1: a full run over an already-completed investigation
+    reaches terminal with ZERO provider calls and the same
+    terminal result as the deterministic full run — the three
+    post-completion reads are forced steps."""
+    # Reference run: deterministic planner, full flow.
+    service, store, starter, runtime = _setup()
+    task, outcome = _run_objective(
+        service, runtime, f"Investigate {MINT}")
+    assert outcome.outcome == "completed"
+
+    # Fast-path run: same mint, investigation already completed
+    # before the run starts; the provider must never be called.
+    provider = _NeverCalledProvider()
+    real_store = MemoryStore()
+    service2 = TaskService(real_store)
+    runtime2 = AgentRuntime(
+        service2, build_tools(real_store, FakeStarter(real_store)),
+        planner=LLMPlanner(provider),
+        sleep_fn=lambda seconds: None, poll_interval_s=0,
+    )
+    task2 = submit_objective(service2, f"Investigate {MINT}", "web:test")
+    claimed = service2.claim_next("worker-1")
+    assert claimed is not None
+    _seed_completed_investigation(service2, real_store, task2)
+    outcome2 = runtime2.run_task(task2["task_id"], "worker-1")
+    assert provider.calls == 0, (
+        "a forced step must not call the provider")
+    assert outcome2.outcome == "completed"
+    assert outcome2.terminal_state == "completed"
+    assert outcome2.tool_calls == 3
+    assert _tool_trace(service2, task2["task_id"]) == [
+        "get_market_overview", "get_liquidity_observations",
+        "get_evidence",
+    ]
+    # Same terminal result as the full deterministic run: the
+    # summary, criteria, gaps, unknowns and evidence refs are
+    # composed from the same three read observations. (The
+    # action trace and budgets used differ by construction —
+    # three tool calls, not five — so they are not compared.
+    # The full run's evidence_refs also carry its investigation
+    # id, a trace ref from its investigate_token envelope that
+    # a run over an already-completed investigation never
+    # produces; it is filtered from both sides here.)
+    for key in ("criteria", "summary", "gaps", "unknowns",
+                "investigation_status", "termination"):
+        assert outcome2.result[key] == outcome.result[key], key
+    assert [
+        r for r in outcome2.result["evidence_refs"]
+        if r != outcome2.result["investigation_id"]
+    ] == [
+        r for r in outcome.result["evidence_refs"]
+        if r != outcome.result["investigation_id"]
+    ]
