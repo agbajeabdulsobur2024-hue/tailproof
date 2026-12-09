@@ -86,9 +86,15 @@ export function observationAgeMs(
 ): number | null {
   const observed = parseObservationTime(observedAt);
   if (observed === null) return null;
+  // A numeric `now` is epoch milliseconds (Date.now()); stringifying
+  // it would make `new Date("1765268246000")` an Invalid Date.
   const moment =
-    now instanceof Date ? now : parseObservationTime(String(now));
-  if (moment === null) return null;
+    now instanceof Date
+      ? now
+      : typeof now === "number"
+        ? new Date(now)
+        : parseObservationTime(now);
+  if (moment === null || Number.isNaN(moment.getTime())) return null;
   return Math.max(0, moment.getTime() - observed.getTime());
 }
 

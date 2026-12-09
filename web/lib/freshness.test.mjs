@@ -9,7 +9,7 @@
  * new dependency.
  *
  * The seeded-JOB fixture below is REAL data, not invented: the
- * six evidence entries of the live seeded JOB investigation
+ * five evidence entries of the live seeded JOB investigation
  * aa440eb7c9ec487884b20011717af3f9 (mint
  * 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump), fetched from the
  * live API on 2026-12-09, with the ref strings in the exact
@@ -94,6 +94,20 @@ describe("classifyFreshness", () => {
     assert.equal(
       classifyFreshness("2026-12-09T07:17:26Z", NOW_DEC9),
       "fresh",
+    );
+  });
+
+  it("accepts a numeric `now` as epoch milliseconds (Date.now())", () => {
+    // D1: a numeric now was stringified, so new Date("1765268246000")
+    // was Invalid Date and every claim read "unknown". A number is
+    // epoch ms, the same form Date.now() returns.
+    assert.equal(
+      classifyFreshness("2026-12-09T07:17:26Z", NOW_DEC9.getTime()),
+      "fresh",
+    );
+    assert.equal(
+      observationAgeMs("2026-12-09T07:17:26Z", NOW_DEC9.getTime()),
+      60 * 60 * 1000,
     );
   });
 
