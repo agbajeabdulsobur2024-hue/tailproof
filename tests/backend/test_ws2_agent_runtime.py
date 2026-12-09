@@ -1053,3 +1053,287 @@ def test_priced_tool_call_budget_still_binds_despite_free_awaits():
     assert outcome.await_tool_calls == 1
     assert "get_liquidity_observations" not in _tool_trace(
         service, task["task_id"])
+
+# -- Gap 3 (meaningful replanning, 9 Dec 2026) -------------------------
+# Audit P1 C2: evaluate() never returns replan, and the runtime
+# recorded replan only on plan rejection — a failed planned step
+# was re-planned identically until the budget ran out, and
+# evidence contradicting the plan changed nothing. These tests
+# prove the replan trigger + behaviour: a failing step records
+# an explicit REPLAN decision with reason and a new plan version,
+# the revised plan executes (routing around the failed step),
+# replans are bounded, and a run with nothing failing is
+# unchanged (see the untouched tests above).
+
+from backend.tools import Tool
+
+
+def _failing_tool(registry, tool_name, error_text):
+    """Registry copy whose named tool always fails (non-transient)."""
+    original = registry[tool_name]
+    failing = Tool(
+        name=original.name,
+        description=original.description,
+        parameters=original.parameters,
+        function=lambda **kwargs: {"error": error_text},
+    )
+    return {**registry, tool_name: failing}
+
+
+def _replan_payloads(service, task_id):
+    return [
+        a.get("payload") or {}
+        for a in service.list_actions(task_id)
+        if a.get("kind") == "decision"
+        and (a.get("payload") or {}).get("decision") == "replan"
+    ]
+
+
+def _checkpoint_plans(service, task_id):
+    """(tool_name, plan dict, checkpoint data) per checkpointed plan."""
+    plans = []
+    for action in service.list_actions(task_id):
+        if action.get("kind") != "checkpoint":
+            continue
+        data = (action.get("result") or {}).get("data") or {}
+        plan = data.get("plan") or {}
+        actions = plan.get("actions") or []
+        if actions:
+            plans.append((actions[0].get("tool_name"), plan, data))
+    return plans
+
+
+def test_failing_market_step_replans_and_revised_plan_executes():
+    # (a)+(b): get_market_overview fails non-transiently. A5
+    # (D-A5-C1) is preserved first — the step is retried
+    # identically twice (attempts 1-3) — and only when its
+    # attempt budget is exhausted does the run record a REPLAN
+    # decision naming the step, bump to plan v2, and execute
+    # the revised plan, which routes around the failure —
+    # liquidity, then evidence — ending partial with the market
+    # criteria blocked and explicit gaps. No silent retry past
+    # the budget: the step is attempted exactly three times.
+    service, store, starter, runtime = _setup()
+    runtime.tools = _failing_tool(
+        runtime.tools, "get_market_overview", "upstream read failed")
+    task, outcome = _run_objective(
+        service, runtime, f"Investigate {MINT}")
+    assert outcome.outcome == "partial"
+    trace = _tool_trace(service, task["task_id"])
+    assert trace == [
+        "investigate_token", "await_investigation",
+        "get_market_overview", "get_market_overview",
+        "get_market_overview", "get_liquidity_observations",
+        "get_evidence",
+    ]
+    assert trace.count("get_market_overview") == 3, \
+        "a failed step is retried to its attempt budget, then revised away"
+    assert outcome.tool_calls == 6
+    replans = _replan_payloads(service, task["task_id"])
+    assert len(replans) == 1
+    assert replans[0]["trigger"] == "failed:get_market_overview"
+    assert "get_market_overview" in replans[0]["reason"]
+    assert "3 times" in replans[0]["reason"]
+    assert "retry budget exhausted" in replans[0]["reason"]
+    assert replans[0]["plan_version"] == 2
+    assert replans[0]["revised_from"] == 1
+    assert replans[0]["detail"]["attempts"] == 3
+    assert outcome.result["replans"] == 1
+    assert outcome.result["plan_version"] == 2
+    history = outcome.result["plan_history"]
+    assert len(history) == 1
+    assert history[0]["version"] == 2
+    assert history[0]["trigger"] == "failed:get_market_overview"
+    assert history[0]["revised_from"] == 1
+    # The revised plan was stamped v2 with its reason, and the
+    # checkpoint keeps it.
+    checkpoint = (service.get_task(task["task_id"])
+                  .get("checkpoint") or {}).get("data") or {}
+    assert checkpoint["plan_version"] == 2
+    assert checkpoint["plan_history"] == history
+    assert checkpoint["failed_steps"], "failed step must be recorded"
+    failed_key = next(iter(checkpoint["failed_steps"]))
+    assert "get_market_overview" in failed_key
+    liquidity_plans = [
+        plan for tool, plan, _ in _checkpoint_plans(
+            service, task["task_id"])
+        if tool == "get_liquidity_observations"
+    ]
+    assert liquidity_plans, "no revised plan was checkpointed"
+    assert liquidity_plans[0]["plan_version"] == 2
+    assert liquidity_plans[0]["replan_reason"] is not None
+    assert "get_market_overview" in liquidity_plans[0]["replan_reason"]
+    assert "get_market_overview" in " ".join(
+        liquidity_plans[0]["known_gaps"])
+    # The failure is reported, not hidden: the market criteria
+    # are blocked, the run is partial (never complete), and the
+    # gaps name them.
+    assert outcome.result["criteria"]["market_context"]["status"] \
+        == "blocked"
+    assert outcome.result["criteria"]["resolve_identity"]["status"] \
+        == "blocked"
+    assert outcome.result["criteria"]["solana_evidence"]["status"] \
+        == "satisfied"
+    assert any(g["criterion"] == "market_context"
+               for g in outcome.result["gaps"])
+    assert "failed" in " ".join(outcome.result["unknowns"]).lower()
+
+
+def test_conflicting_evidence_replans_and_continues():
+    # (e): the liquidity observations cover a different pool set
+    # than the market overview — the plan's assumption is
+    # contradicted. The run records a REPLAN decision naming the
+    # pool_set_mismatch, continues with the revised plan
+    # (evidence retrieval), and reaches its normal terminal
+    # outcome with the conflict still on the record.
+    report = _full_report()
+    report["liquidity_observations"] = [{
+        "pool": "OtherPool1111111111111111111111111111111",
+        "boundary_liquidity_usd": "500",
+        "boundary_tx_hash": TX, "classification": "EXACT",
+        "evidence_refs": ["ev1.json"],
+    }]
+    service, store, starter, runtime = _setup(report=report)
+    task, outcome = _run_objective(
+        service, runtime, f"Investigate {MINT}")
+    assert outcome.outcome == "completed"
+    replans = _replan_payloads(service, task["task_id"])
+    assert len(replans) == 1
+    assert replans[0]["trigger"] == "conflict:pool_set_mismatch"
+    assert "pool" in replans[0]["reason"].lower()
+    assert replans[0]["plan_version"] == 2
+    assert outcome.result["replans"] == 1
+    assert outcome.result["plan_history"][0]["trigger"] == \
+        "conflict:pool_set_mismatch"
+    # The conflict is still on the terminal record — the replan
+    # named it, it did not reconcile it away.
+    assert outcome.result["conflicts"]
+    assert outcome.result["conflicts"][0]["kind"] == "pool_set_mismatch"
+    assert _tool_trace(service, task["task_id"])[-1] == "get_evidence"
+
+
+def test_repeatedly_failing_plan_terminates_bounded():
+    # (c): market AND liquidity fail. Each is retried to its
+    # attempt budget first (3 attempts), then the run replans
+    # once per failed tool (v2, v3), routes around both, still
+    # retrieves the evidence ref the await summary already
+    # surfaced (that step can still add evidence), finds no
+    # further closable step, and ends partial — never loops.
+    service, store, starter, runtime = _setup()
+    registry = _failing_tool(
+        runtime.tools, "get_market_overview", "upstream read failed")
+    registry = _failing_tool(
+        registry, "get_liquidity_observations", "upstream read failed")
+    runtime.tools = registry
+    task, outcome = _run_objective(
+        service, runtime, f"Investigate {MINT}")
+    assert outcome.outcome == "partial"
+    assert _tool_trace(service, task["task_id"]) == [
+        "investigate_token", "await_investigation",
+        "get_market_overview", "get_market_overview",
+        "get_market_overview", "get_liquidity_observations",
+        "get_liquidity_observations", "get_liquidity_observations",
+        "get_evidence",
+    ]
+    assert outcome.result["replans"] == 2
+    assert outcome.result["plan_version"] == 3
+    assert [h["version"] for h in outcome.result["plan_history"]] == \
+        [2, 3]
+    assert outcome.tool_calls == 8  # investigate, market x3, liquidity x3, evidence
+    assert outcome.result["criteria"]["evidence_references"]["status"] \
+        == "satisfied"
+    assert outcome.result["criteria"]["solana_evidence"]["status"] \
+        == "blocked"
+
+
+def test_stub_planner_repeating_a_failed_step_ends_on_budget():
+    # (c, planner malfunction): a planner that keeps proposing
+    # the same failed step forever must still terminate — one
+    # replan for that tool, then the priced budget ends the run
+    # partial. The replan cap is never the only bound: budgets
+    # bind a plan the replan logic cannot fix.
+    from backend.agent_planner import Plan
+
+    class _RepeatFailedStep:
+        def plan(self, state, budgets=None, registry=None):
+            return Plan(
+                objective_id="obj",
+                reasoning_summary="stub: always market",
+                actions=[{
+                    "action_id": "stub-market",
+                    "tool_name": "get_market_overview",
+                    "purpose": "stub",
+                    "arguments": {"investigation_id": "inv-1"},
+                    "success_signal": "market returned",
+                    "closes_gap": "market_context",
+                }],
+                planner="stub",
+            )
+
+    service, store, starter, runtime = _setup()
+    runtime.planner = _RepeatFailedStep()
+    task, outcome = _run_objective(
+        service, runtime, f"Investigate {MINT}")
+    assert outcome.outcome == "partial"
+    assert "budget" in outcome.result["termination_reason"].lower()
+    assert outcome.tool_calls == 12  # the default priced ceiling
+    assert outcome.result["replans"] == 1, \
+        "one replan per failed tool, not one per failed attempt"
+    assert outcome.result["plan_version"] == 2
+
+
+def test_failed_investigation_retries_record_no_replan():
+    # A failed investigation is a retry of the same plan, not a
+    # revision of it: the planner's bounded retry owns the
+    # failure and no REPLAN decision is recorded.
+    service, store, starter, runtime = _setup(fail=True)
+    task, outcome = _run_objective(
+        service, runtime, f"Investigate {MINT}")
+    assert outcome.outcome == "failed"
+    assert _replan_payloads(service, task["task_id"]) == []
+    assert outcome.result["replans"] == 0
+    assert outcome.result["plan_history"] == []
+    assert outcome.result["plan_version"] == 1
+
+
+def test_plan_rejection_replan_also_creates_a_new_plan_version():
+    # The pre-existing rejection path (G3) keeps its behaviour —
+    # the run still completes — and now also creates a plan
+    # version, so every recorded replan has a version.
+    from backend.agent_planner import DeterministicPlanner, Plan
+
+    class _PoisonOnce:
+        def __init__(self):
+            self.calls = 0
+
+        def plan(self, state, budgets=None, registry=None):
+            self.calls += 1
+            if self.calls == 1:
+                return Plan(
+                    objective_id="obj",
+                    reasoning_summary="injected",
+                    actions=[{
+                        "action_id": "bad-1",
+                        "tool_name": "delete_everything",
+                        "purpose": "injected",
+                        "arguments": {},
+                        "success_signal": "gone",
+                        "closes_gap": "resolve_identity",
+                    }],
+                    planner="stub",
+                )
+            return DeterministicPlanner().plan(state, budgets=budgets)
+
+    service, store, starter, runtime = _setup()
+    runtime.planner = _PoisonOnce()
+    task, outcome = _run_objective(
+        service, runtime, f"Investigate {MINT}")
+    assert outcome.outcome == "completed"
+    replans = _replan_payloads(service, task["task_id"])
+    assert len(replans) == 1
+    assert replans[0]["trigger"] == "plan_rejected"
+    assert "rejected" in replans[0]["reason"]
+    assert outcome.result["replans"] == 1
+    assert outcome.result["plan_version"] == 2
+    assert outcome.result["plan_history"][0]["trigger"] == \
+        "plan_rejected"

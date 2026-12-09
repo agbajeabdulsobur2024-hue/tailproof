@@ -81,6 +81,12 @@ class Plan:
     stop_conditions: list[str] = field(default_factory=list)
     planner: str = "deterministic"
     planner_error: str | None = None
+    # Gap 3 meaningful replanning (9 Dec 2026): a plan that
+    # supersedes an earlier plan version carries why it exists
+    # and what it supersedes. Stamped by the runtime, never by
+    # the model; None on an original (v1) plan.
+    replan_reason: str | None = None
+    revised_from: int | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -93,6 +99,8 @@ class Plan:
             "stop_conditions": list(self.stop_conditions),
             "planner": self.planner,
             "planner_error": self.planner_error,
+            "replan_reason": self.replan_reason,
+            "revised_from": self.revised_from,
         }
 
 
@@ -112,6 +120,19 @@ def _action(action_id: str, tool_name: str, purpose: str,
 
 def _completed_key(tool_name: str, arguments: dict) -> str:
     return f"{tool_name}:{json.dumps(arguments, sort_keys=True)}"
+
+
+# Gap 3 (9 Dec 2026): attempts allowed per planned step before
+# the step is recorded as failed and the plan is revised.
+# Initial attempt + 2 retries — mirroring the default
+# ``max_retries_per_action`` (2) that bounds transient-error
+# retries inside the executor. A step that fails fewer times
+# than this is re-planned identically (the A5 continuation
+# rule, D-A5-C1: a failed follow-up is retried on the same
+# ref, not abandoned); only when the budget is exhausted does
+# the plan change. The bound is per (tool, arguments) step, so
+# a different evidence ref gets its own attempts.
+_MAX_STEP_ATTEMPTS = 3
 
 
 class WorkingState:
@@ -144,6 +165,41 @@ class WorkingState:
         self.unretrieved_refs: list[str] = list(
             data.get("unretrieved_refs") or []
         )
+        # Gap 3 meaningful replanning (9 Dec 2026): the runtime
+        # records a definitively failed step here — a (tool,
+        # arguments) key the planner must never propose again —
+        # plus the plan-version lineage the replan creates.
+        # All of it is persisted in to_dict(), so a resumed run
+        # keeps the revised plan instead of re-planning the
+        # failed step. Old checkpoints (without these keys)
+        # resume with the v1 defaults, unchanged.
+        # ``failed_attempts`` counts failed executions per step
+        # (A5 retry: a step is re-planned identically until
+        # _MAX_STEP_ATTEMPTS, and only then recorded here).
+        self.failed_attempts: dict[str, dict] = dict(
+            data.get("failed_attempts") or {}
+        )
+        self.failed_steps: dict[str, dict] = dict(
+            data.get("failed_steps") or {}
+        )
+        self.plan_version: int = int(data.get("plan_version", 1) or 1)
+        self.plan_history: list[dict] = list(
+            data.get("plan_history") or []
+        )
+        # Reason for the current plan version, awaiting its
+        # first plan: the runtime sets it on a replan and the
+        # next _plan() stamps it onto the revised plan, then
+        # clears it. Persisted so a crash between the replan
+        # decision and the next plan does not lose it.
+        self.replan_note: str | None = data.get("replan_note")
+        self.replans: int = int(data.get("replans", 0) or 0)
+        self.replanned_for: set[str] = set(
+            data.get("replanned_for") or []
+        )
+        self.known_conflicts: list[str] = list(
+            data.get("known_conflicts") or []
+        )
+        self.cap_noted: bool = bool(data.get("cap_noted", False))
         # WS3 memory (§8): the token profile + prior investigations
         # loaded by the runtime at task start. A read view only —
         # deliberately NOT serialised into to_dict()/checkpoints
@@ -161,7 +217,79 @@ class WorkingState:
             "observations": self.observations,
             "evidence_refs": list(self.evidence_refs),
             "unretrieved_refs": list(self.unretrieved_refs),
+            "failed_attempts": {
+                key: dict(entry)
+                for key, entry in self.failed_attempts.items()
+            },
+            "failed_steps": dict(self.failed_steps),
+            "plan_version": self.plan_version,
+            "plan_history": [dict(entry) for entry in self.plan_history],
+            "replan_note": self.replan_note,
+            "replans": self.replans,
+            "replanned_for": sorted(self.replanned_for),
+            "known_conflicts": list(self.known_conflicts),
+            "cap_noted": self.cap_noted,
         }
+
+    def record_failed_attempt(self, action: dict, envelope: dict,
+                              step: int) -> dict:
+        """Record one failed execution of a step.
+
+        Returns the attempt entry: ``{"tool", "arguments",
+        "attempts", "last_error_code", "last_message", "step",
+        "exhausted"}``. The entry is ``exhausted`` (and the step
+        recorded in ``failed_steps``, so the planner routes
+        around it) only when the step has failed
+        ``_MAX_STEP_ATTEMPTS`` times. Before that the step is
+        deliberately NOT in ``failed_steps``: the planner
+        re-proposes it identically — the A5 continuation rule
+        (D-A5-C1): a failed follow-up is retried on the same
+        ref, not abandoned while its gap is genuinely closable.
+        Recording an already-exhausted step again only bumps
+        its count; it never creates a second failed record and
+        never re-triggers a replan (a model-proposed repeat of
+        an exhausted step is bounded by budget, not by replan).
+        """
+        key = _completed_key(action["tool_name"], action["arguments"])
+        error = (envelope or {}).get("error") or {}
+        entry = self.failed_attempts.get(key)
+        if entry is None:
+            entry = {
+                "tool": action["tool_name"],
+                "arguments": dict(action["arguments"]),
+                "attempts": 0,
+                "last_error_code": None,
+                "last_message": "",
+                "step": step,
+                "exhausted": False,
+            }
+            self.failed_attempts[key] = entry
+        entry["attempts"] += 1
+        entry["last_error_code"] = error.get(
+            "code", "internal_error")
+        entry["last_message"] = error.get("message", "")
+        entry["step"] = step
+        if entry["attempts"] >= _MAX_STEP_ATTEMPTS:
+            entry["exhausted"] = True
+            if key not in self.failed_steps:
+                self.failed_steps[key] = {
+                    "tool": action["tool_name"],
+                    "arguments": dict(action["arguments"]),
+                    "error_code": entry["last_error_code"],
+                    "message": entry["last_message"],
+                    "step": step,
+                    "attempts": entry["attempts"],
+                }
+        return entry
+
+    def failed(self, tool_name: str, arguments: dict) -> bool:
+        """Whether this exact step already failed definitively
+        (its attempt budget is exhausted)."""
+        return _completed_key(tool_name, arguments) in self.failed_steps
+
+    def record_known_conflict(self, signature: str) -> None:
+        if signature not in self.known_conflicts:
+            self.known_conflicts.append(signature)
 
     def record_observation(self, envelope: dict) -> None:
         self.observations.append(envelope)
@@ -216,6 +344,29 @@ class DeterministicPlanner:
     """Rule-based planner: next action from observed evidence."""
 
     name = "deterministic"
+
+    def _failed_note(self, state: WorkingState) -> str:
+        """Reasoning suffix naming steps removed from the plan.
+
+        Gap 3 (9 Dec 2026): a step recorded in
+        ``state.failed_steps`` is never proposed again — the
+        plan that follows a failure is a *revised* plan, and
+        its reasoning says so, naming the removed step(s). The
+        removed step's criterion stays open and is reported as
+        a gap by the evaluator; the note never claims it was
+        satisfied.
+        """
+        if not state.failed_steps:
+            return ""
+        tools = sorted({
+            entry["tool"] for entry in state.failed_steps.values()
+        })
+        return (
+            " Revised plan: failed step(s) "
+            + ", ".join(tools)
+            + " removed from the plan; their criteria stay open "
+            "and are reported as gaps."
+        )
 
     def plan(self, state: WorkingState, *, budgets=None) -> Plan:
         objective = state.objective
@@ -304,8 +455,16 @@ class DeterministicPlanner:
                 planner=self.name,
             )
         # Investigation completed: read the stored report, in order.
+        # Gap 3 (9 Dec 2026): a step recorded in failed_steps is
+        # never proposed again — the plan routes around it to the
+        # next step that can still add evidence, instead of
+        # re-planning the identical failed step until the budget
+        # runs out. The skipped step's criterion stays open and
+        # ends the task partial with an explicit gap.
         inv = state.investigation_id
         if not state.already_done(
+            "get_market_overview", {"investigation_id": inv}
+        ) and not state.failed(
             "get_market_overview", {"investigation_id": inv}
         ):
             return Plan(
@@ -313,7 +472,7 @@ class DeterministicPlanner:
                 reasoning_summary=(
                     "The investigation completed; read its market and "
                     "identity sections."
-                ),
+                ) + self._failed_note(state),
                 actions=[_action(
                     "a-market", "get_market_overview",
                     "Read token identity and market context.",
@@ -326,13 +485,15 @@ class DeterministicPlanner:
             )
         if not state.already_done(
             "get_liquidity_observations", {"investigation_id": inv}
+        ) and not state.failed(
+            "get_liquidity_observations", {"investigation_id": inv}
         ):
             return Plan(
                 objective_id=objective.objective_id,
                 reasoning_summary=(
                     "Market context is in hand; collect the independent "
                     "Solana liquidity observations."
-                ),
+                ) + self._failed_note(state),
                 actions=[_action(
                     "a-liquidity", "get_liquidity_observations",
                     "Read the Solana liquidity observations.",
@@ -352,13 +513,15 @@ class DeterministicPlanner:
         # Both run after liquidity, before evidence retrieval.
         if asks_about_risk(objective.request) and not state.already_done(
             "get_risk_findings", {"investigation_id": inv}
+        ) and not state.failed(
+            "get_risk_findings", {"investigation_id": inv}
         ):
             return Plan(
                 objective_id=objective.objective_id,
                 reasoning_summary=(
                     "The objective asks about risk; read what the "
                     "investigation establishes about it."
-                ),
+                ) + self._failed_note(state),
                 actions=[_action(
                     "a-risk", "get_risk_findings",
                     "Read the investigation's risk findings.",
@@ -375,13 +538,17 @@ class DeterministicPlanner:
                 "analyse_volume_liquidity_relationship",
                 {"investigation_id": inv},
             )
+            and not state.failed(
+                "analyse_volume_liquidity_relationship",
+                {"investigation_id": inv},
+            )
         ):
             return Plan(
                 objective_id=objective.objective_id,
                 reasoning_summary=(
                     "The objective asks about volume and liquidity; "
                     "read them side by side from the same report."
-                ),
+                ) + self._failed_note(state),
                 actions=[_action(
                     "a-volume-liquidity",
                     "analyse_volume_liquidity_relationship",
@@ -400,6 +567,9 @@ class DeterministicPlanner:
             if state.already_done(
                 "get_evidence",
                 {"investigation_id": inv, "ref": ref},
+            ) or state.failed(
+                "get_evidence",
+                {"investigation_id": inv, "ref": ref},
             ):
                 continue
             return Plan(
@@ -407,7 +577,7 @@ class DeterministicPlanner:
                 reasoning_summary=(
                     "Liquidity observations carry evidence reference "
                     f"{ref}; retrieve it."
-                ),
+                ) + self._failed_note(state),
                 actions=[_action(
                     "a-evidence", "get_evidence",
                     f"Retrieve the stored evidence for {ref}.",
@@ -420,8 +590,15 @@ class DeterministicPlanner:
             )
         return Plan(
             objective_id=objective.objective_id,
-            reasoning_summary="No further tool can add evidence.",
-            known_gaps=["no_further_action"],
+            reasoning_summary="No further tool can add evidence."
+            + self._failed_note(state),
+            known_gaps=["no_further_action"] + [
+                f"failed_step:{tool}"
+                for tool in sorted({
+                    entry["tool"]
+                    for entry in state.failed_steps.values()
+                })
+            ],
             stop_conditions=["all readable evidence collected"],
             planner=self.name,
         )
