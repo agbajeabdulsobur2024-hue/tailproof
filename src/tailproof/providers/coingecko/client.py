@@ -44,6 +44,7 @@ import os
 import random
 import re
 import time
+import urllib.parse
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -69,6 +70,7 @@ logger = logging.getLogger(__name__)
 BASE_PATH = "/onchain"
 PAGE_SIZE = 100  # documented CoinGecko trades/range page size
 TOKEN_POOLS_PAGE_SIZE = 20  # verified live 3 Dec 2026: token->pools returns 20/page
+SEARCH_POOLS_PAGE_SIZE = 20  # verified live 9 Dec 2026: search/pools returns 20/page
 WSOL_MINT = "So11111111111111111111111111111111111111112"
 MIN_INTERVAL_S = 60.0 / RATE_LIMIT_PER_MINUTE  # 0.12 s between requests
 _ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:?\d{2})?$")
@@ -190,6 +192,39 @@ class TokenPoolsResult:
     @property
     def quote_side_pools(self) -> list[TokenPool]:
         return [p for p in self.pools if not p.is_base_side]
+
+
+@dataclass
+class SearchPoolsResult:
+    """Result of an ``onchain/search/pools`` fetch.
+
+    ``pages`` are the raw response bodies in fetch order (each with
+    ``data`` pool items and ``included`` token/dex resources) —
+    the caller (``tailproof.identity.originality``) resolves base
+    tokens through the ``included`` map and filters by exact
+    name+symbol. ``complete`` is False when the page cap was hit
+    with a full last page: the candidate set is then incomplete
+    and must never support a "no earlier mint exists" claim. A
+    capped search returns ``complete=False`` instead of raising
+    :class:`TruncatedError` (unlike :meth:`get_token_pools`):
+    the search is advisory ordering evidence, never a hard
+    failure, and the incompleteness is the fact the caller
+    records.
+    """
+
+    query: str
+    pages: list[dict]
+    pages_fetched: int
+    complete: bool = True
+
+    @property
+    def pool_count(self) -> int:
+        """Total pool items across all fetched pages."""
+        return sum(
+            len(page.get("data") or [])
+            for page in self.pages
+            if isinstance(page, dict)
+        )
 
 
 def _strip_network_prefix(token_id: str | None) -> str | None:
@@ -675,6 +710,85 @@ class CoinGeckoClient:
                 )
         return TokenPoolsResult(
             mint=mint, pools=pools, pages_fetched=pages, complete=True,
+        )
+
+    def search_pools(
+        self,
+        query: str,
+        *,
+        network: str = "solana",
+        include: str = "base_token,quote_token,dex",
+        max_pages: int | None = None,
+    ) -> SearchPoolsResult:
+        """``GET /onchain/search/pools`` — pools matching a query.
+
+        Searches pools by token name, symbol, or address on one
+        network. Each result carries its base token (mint, name,
+        symbol — via the ``included`` token resources when
+        ``include`` names ``base_token``) and ``pool_created_at``,
+        which is what the same-symbol ordering in
+        :mod:`tailproof.identity.originality` consumes.
+
+        Verified live 9 Dec 2026 (query ``JOB``, network
+        ``solana``):
+
+        - 20 pools per page, ``?page=N``; the response carries no
+          ``meta`` pagination object, so the last page is the one
+          returning fewer than 20 items. The full ``JOB`` search
+          ran 28 pages / 554 pools — a short symbol matches
+          hundreds of pools, so callers must cap pages and record
+          completeness.
+        - Results are relevance-ordered, not creation-ordered:
+          exact-match candidates can appear on any page, so a
+          capped search is an incomplete candidate set, never
+          proof no earlier mint exists.
+
+        No silent truncation: with ``max_pages`` set and the last
+        fetched page still full (20 items), the result carries
+        ``complete=False`` instead of raising — the caller records
+        the incompleteness as its fact. Without ``max_pages``
+        pagination runs to the short final page.
+        """
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("query must be a non-empty search string")
+        query = query.strip()
+        if max_pages is not None and max_pages < 1:
+            raise ValueError("max_pages must be >= 1")
+        encoded = urllib.parse.quote(query, safe="")
+        pages: list[dict] = []
+        page_no = 0
+        complete = True
+        while True:
+            page_no += 1
+            body = self._request(
+                "GET",
+                f"/onchain/search/pools?query={encoded}"
+                f"&network={network}&include={include}&page={page_no}",
+            )
+            if not isinstance(body, dict):
+                raise MissingDataError(
+                    "search pools endpoint returned a non-object body"
+                )
+            data = body.get("data")
+            if data is None:
+                raise MissingDataError(
+                    "search pools endpoint returned no 'data' field"
+                )
+            if not isinstance(data, list):
+                raise MissingDataError("search pools 'data' is not a list")
+            pages.append(body)
+            logger.info(
+                "search/pools query=%s page=%d pools=%d",
+                query[:8], page_no, len(data),
+            )
+            if len(data) < SEARCH_POOLS_PAGE_SIZE:
+                break
+            if max_pages is not None and page_no >= max_pages:
+                complete = False
+                break
+        return SearchPoolsResult(
+            query=query, pages=pages, pages_fetched=page_no,
+            complete=complete,
         )
 
     # -- trades/range ----------------------------------------------------

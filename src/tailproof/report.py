@@ -825,6 +825,7 @@ def _build_risk_facts(
     holder_census: dict | None = None,
     owner_scan: dict | None = None,
     transfer_trace: dict | None = None,
+    originality: dict | None = None,
 ) -> list[dict]:
     """Build the §10 risk-relevant facts from data the report
     already holds — no new data path, no new inference.
@@ -871,6 +872,20 @@ def _build_risk_facts(
     reason otherwise. Every transfer fact states plainly that
     observed transfers are transfers only: they do not establish
     a relationship, common control, or coordination.
+
+    ``originality`` is the same-symbol ordering record from
+    :mod:`tailproof.identity.originality` (or None when no search
+    ran): the originality fact is OBSERVED from it when the
+    search is complete — "earliest-created among N
+    same-name/same-symbol mints found" or "an earlier
+    same-symbol mint exists" — with the provider-bounded caveat
+    in ``does_not_establish``. It is NEVER VERIFIED original:
+    earliest-among-found is the strongest observable proxy, not
+    an absolute originality proof, and a residual UNKNOWN is
+    kept for the absolute "original vs copycat" phrasing. An
+    incomplete or failed search leaves the fact UNKNOWN with its
+    reason; an incomplete search never supports a "no earlier
+    mint exists" claim.
     """
     mint_evidence = f"Solana RPC `getAccountInfo` for `{mint}`"
     facts: list[dict] = []
@@ -2080,29 +2095,140 @@ def _build_risk_facts(
             ),
         ))
 
-    # 12. Copycat / originality — NO verdict. A clean authority
-    # audit does not distinguish originals from copycats; the
-    # identity section already states what can and cannot be
-    # established (§6).
-    facts.append(_risk_fact(
-        fact_id="originality",
-        subject="Originality (original token or copycat)",
-        classification="UNKNOWN",
-        value="UNKNOWN",
-        evidence=(
+    # 12. Copycat / originality — OBSERVED ordering when a complete
+    # same-symbol search ran, else UNKNOWN. A clean authority audit
+    # does not distinguish originals from copycats; the identity
+    # section already states what can and cannot be established
+    # (§6). "Earliest-created among found" is the strongest
+    # observable proxy — it refutes the same-symbol-copycat
+    # hypothesis within the searched set only — and it is never
+    # upgraded to VERIFIED original: the search is
+    # provider-bounded, and different-symbol copying is out of
+    # scope. The absolute "original vs copycat" phrasing keeps a
+    # residual UNKNOWN in the means line.
+    _ordering_complete = (
+        isinstance(originality, dict)
+        and originality.get("status") == "complete"
+        and originality.get("complete") is True
+    )
+    _ordering_earliest = (
+        _ordering_complete
+        and originality.get("is_earliest") is True
+    )
+    _ordering_earlier = (
+        _ordering_complete
+        and originality.get("is_earliest") is False
+        and isinstance(originality.get("earlier_mint"), str)
+        and originality.get("earlier_mint")
+    )
+    _own_candidate = None
+    if isinstance(originality, dict):
+        for _candidate in originality.get("candidate_mints") or []:
+            if isinstance(_candidate, dict) \
+                    and _candidate.get("mint") == mint:
+                _own_candidate = _candidate
+                break
+    _ordering_evidence = (
+        f"CoinGecko onchain search for "
+        f"'{originality.get('query')}' on "
+        f"{originality.get('network') or 'solana'} "
+        f"({originality.get('pages_fetched', 0)} page(s), search "
+        f"{'complete' if originality.get('complete') else 'incomplete'}; "
+        f"{originality.get('candidate_count', 0)} same-name/same-symbol "
+        f"mint(s) found)"
+        if isinstance(originality, dict)
+        else (
             "Identity finding in §6 (confidence capped at MEDIUM: "
             "the pools have no creation signature of their own)."
-        ),
-        observed_at=generated_at,
-        means=(
-            "The facts in this section do not establish whether this "
-            "mint is the original token or a copycat."
-        ),
-        does_not_establish=(
-            "A clean authority audit does not distinguish originals "
-            "from copycats; no originality claim is made."
-        ),
-    ))
+            if resolution.confidence is Confidence.MEDIUM
+            else "Identity finding in §6 (no same-symbol search ran "
+                 "in this check)."
+        )
+    )
+    if _ordering_earliest and _own_candidate is not None:
+        facts.append(_risk_fact(
+            fact_id="originality",
+            subject="Originality (original token or copycat)",
+            classification="OBSERVED",
+            value=(
+                f"earliest-created among "
+                f"{originality.get('candidate_count')} same-name/"
+                f"same-symbol mints found"
+            ),
+            evidence=(
+                f"{_ordering_evidence}; this mint's earliest pool "
+                f"was created "
+                f"{_own_candidate.get('earliest_pool_created_at')}."
+            ),
+            observed_at=generated_at,
+            means=(
+                "No earlier same-name/same-symbol mint was found in "
+                "the searched set, so the same-symbol-copycat "
+                "hypothesis is not supported within that set. The "
+                "absolute original-vs-copycat question stays open "
+                "(see what this does not establish)."
+            ),
+            does_not_establish=(
+                "This does not establish the token is the original "
+                "in any absolute sense: the search is "
+                "provider-bounded (an earlier same-symbol mint "
+                "outside CoinGecko's index is not ruled out), and "
+                "copying of a different-symbol original is out of "
+                "scope. A clean authority audit does not distinguish "
+                "originals from copycats; no absolute originality "
+                "claim is made."
+            ),
+        ))
+    elif _ordering_earlier:
+        facts.append(_risk_fact(
+            fact_id="originality",
+            subject="Originality (original token or copycat)",
+            classification="OBSERVED",
+            value=(
+                "an earlier same-symbol mint exists: "
+                f"{originality.get('earlier_mint')}, created "
+                f"{originality.get('earlier_mint_created_at')}"
+            ),
+            evidence=_ordering_evidence,
+            observed_at=generated_at,
+            means=(
+                "An earlier same-name/same-symbol mint exists in the "
+                "searched set, so this mint is not the "
+                "earliest-created of its name and symbol."
+            ),
+            does_not_establish=(
+                "This does not establish this mint is a copycat: an "
+                "earlier same-symbol mint may be unrelated, and the "
+                "search is provider-bounded. No absolute originality "
+                "claim is made either way."
+            ),
+        ))
+    else:
+        _originality_reason = (
+            originality.get("error")
+            if isinstance(originality, dict) and originality.get("error")
+            else None
+        )
+        facts.append(_risk_fact(
+            fact_id="originality",
+            subject="Originality (original token or copycat)",
+            classification="UNKNOWN",
+            value="UNKNOWN",
+            evidence=(
+                _ordering_evidence
+                if _originality_reason is None
+                else f"{_ordering_evidence} ({_originality_reason})"
+            ),
+            observed_at=generated_at,
+            means=(
+                "The facts in this section do not establish whether this "
+                "mint is the original token or a copycat."
+            ),
+            does_not_establish=(
+                "A clean authority audit does not distinguish originals "
+                "from copycats; no originality claim is made."
+            ),
+        ))
     return facts
 
 
@@ -2459,6 +2585,8 @@ def build_report(
     holder_census: dict | None = None,
     owner_scan: dict | None = None,
     transfer_trace: dict | None = None,
+    pool_creations: dict | None = None,
+    originality: dict | None = None,
 ) -> CheckReport:
     """Render the Markdown + JSON report for one mint check.
 
@@ -2578,6 +2706,27 @@ def build_report(
     stated bounded windows). Observed transfers are transfers
     only: they do not establish a relationship, common control,
     or coordination.
+
+    ``pool_creations`` carries the pool-creation record from
+    :mod:`tailproof.identity.pool_creation` (or None when no
+    lookup ran): the per-pool creation signatures the identity
+    confidence was assessed from. It is stored verbatim as
+    ``pool_creations`` in the report data — that stored record is
+    the durable per-pool cache: a later investigation reuses
+    completed per-pool entries instead of re-walking the pools'
+    histories, and resumes incomplete entries from their stored
+    cursors. The §6 identity finding, §7 unknowns and §9 next
+    steps render from it (which pools are attested, which are
+    not, and why).
+
+    ``originality`` carries the same-symbol ordering record from
+    :mod:`tailproof.identity.originality` (or None when no search
+    ran): the §10 originality fact renders from it (OBSERVED
+    when the search is complete, UNKNOWN otherwise — never
+    VERIFIED original). It is stored verbatim as ``originality``
+    in the report data — that stored record is the durable
+    ordering cache: a later investigation reuses a complete
+    record observed within 24 hours instead of re-searching.
     """
     errors = list(errors or [])
     identity_evidence_refs = list(identity_evidence_refs or [])
@@ -2713,6 +2862,7 @@ def build_report(
         holder_census=census,
         owner_scan=scan,
         transfer_trace=trace,
+        originality=originality,
     )
     for forbidden in FORBIDDEN_VERDICTS:
         assert forbidden not in "\n".join(
@@ -2986,6 +3136,23 @@ def build_report(
             + _launchpad_hint_prose(resolution.launchpad_hint)
         )
     lines.append(f"- LaunchLab lineage: {resolution.launchpad_note}")
+    # Attested pump.fun migration links (Slice 1): a bonding-curve
+    # pool whose creation transaction also contains a pump.fun
+    # `migrate` instruction naming the PumpSwap pool. This is a
+    # pump.fun migration, not a LaunchLab graduation — the
+    # "LaunchLab lineage" line above is unchanged (the label is a
+    # founder decision; see the Gap 3 implementation report).
+    for pool in resolution.record.pools:
+        if pool.migration is not None and pool.migration.is_attested():
+            lines.append(
+                "- Pump.fun migration link attested: "
+                f"`{pool.migration.source_pool}` → "
+                f"`{pool.migration.destination_pool}` (slot "
+                f"{pool.migration.slot}, signature "
+                f"`{pool.migration.signature}`). The bonding-curve "
+                "pool migrated to PumpSwap in the pool's creation "
+                "transaction."
+            )
     lines.append(
         "- Claim: the token's identity is its mint address. No claim "
         "is made here that the token is original or authentic."
@@ -3781,6 +3948,80 @@ def build_report(
             f"{creator.get('creation_block_time') or 'UNKNOWN'}); "
             "see §10."
         )
+    # The originality finding (F2) text, composed once so the
+    # Markdown line and the structured finding carry the same
+    # sentence. The label stays UNKNOWN in every case: the finding
+    # is about originality, not confidence. At HIGH confidence the
+    # MEDIUM-cap sentence would be false, so the text states the
+    # attested confidence and what the ordering did or did not
+    # establish; at MEDIUM it keeps the cap sentence and names
+    # the unattested pools when the pool-creation record says
+    # which they are.
+    ordering_earliest = (
+        isinstance(originality, dict)
+        and originality.get("status") == "complete"
+        and originality.get("complete") is True
+        and originality.get("is_earliest") is True
+    )
+    ordering_earlier = (
+        isinstance(originality, dict)
+        and originality.get("status") == "complete"
+        and originality.get("complete") is True
+        and originality.get("is_earliest") is False
+    )
+    unattested_pool_addresses = [
+        p.address for p in resolution.record.pools
+        if p.creation_signature is None
+    ]
+    _confidence = (
+        resolution.confidence.value if resolution.confidence else "UNKNOWN"
+    )
+    if resolution.confidence is Confidence.HIGH:
+        if ordering_earliest:
+            _ordering_sentence = (
+                " No earlier same-name/same-symbol mint was found in "
+                "the searched set (see §10); the absolute "
+                "original-vs-copycat question stays open."
+            )
+        elif ordering_earlier:
+            _ordering_sentence = (
+                " An earlier same-name/same-symbol mint exists in the "
+                "searched set (see §10)."
+            )
+        else:
+            _ordering_sentence = (
+                " Originality cannot be verified from identity "
+                "evidence alone — no same-symbol ordering was "
+                "established in this check (see §10)."
+            )
+        originality_finding_text = (
+            "confidence HIGH — every base-side pool carries a "
+            "creation signature (see §1)."
+            f"{_ordering_sentence}"
+            f"{creator_sentence}"
+        )
+    else:
+        if resolution.confidence is Confidence.MEDIUM:
+            _cap_reason = (
+                "it is capped at MEDIUM because the pools have no "
+                "creation signature of their own"
+            )
+        else:
+            _cap_reason = f"confidence is {_confidence}"
+        _unattested_text = (
+            " Unattested pool(s): "
+            + ", ".join(f"`{a}`" for a in unattested_pool_addresses)
+            + "."
+            if unattested_pool_addresses and pool_creations is not None
+            else ""
+        )
+        originality_finding_text = (
+            f"confidence {_confidence}; {_cap_reason}, so originality "
+            "cannot be verified from the available evidence. No "
+            "originality claim is made."
+            f"{_unattested_text}"
+            f"{creator_sentence}"
+        )
     findings: list[str] = []
     if resolution.confidence is Confidence.UNRESOLVED:
         unresolved_evidence = (
@@ -3852,11 +4093,7 @@ def build_report(
             )
         findings.append(
             "- UNKNOWN — whether this mint is the original token or a "
-            f"copycat: confidence {confidence}; it is capped at MEDIUM "
-            "because the pools have no creation signature of their "
-            "own, so originality cannot be verified from the "
-            "available evidence. No originality claim is made."
-            f"{creator_sentence}"
+            f"copycat: {originality_finding_text}"
         )
     if degraded_mode:
         coverage = coingecko_coverage or {}
@@ -4047,24 +4284,15 @@ def build_report(
         # at MEDIUM with no creation signature for the pools
         # (unknown). When the creator is identified, the finding
         # names the wallet (same sentence as the Markdown line
-        # above); originality itself stays UNKNOWN.
-        confidence = (
-            resolution.confidence.value
-            if resolution.confidence
-            else "UNKNOWN"
-        )
+        # above); originality itself stays UNKNOWN. The text is
+        # composed once above (``originality_finding_text``) so the
+        # Markdown line and this structured finding cannot drift.
         structured_findings.append({
             "label": "UNKNOWN",
             "subject": (
                 "whether this mint is the original token or a copycat"
             ),
-            "text": (
-                f"confidence {confidence}; it is capped at MEDIUM "
-                "because the pools have no creation signature of their "
-                "own, so originality cannot be verified from the "
-                "available evidence. No originality claim is made."
-                f"{creator_sentence}"
-            ),
+            "text": originality_finding_text,
             "evidence_refs": [],
             "limitation": None,
         })
@@ -4455,10 +4683,38 @@ def build_report(
     ):
         specifics.append("- OHLCV was not available in this check (see §3).")
     if resolution.confidence is Confidence.MEDIUM:
+        _unattested = [
+            p.address for p in resolution.record.pools
+            if p.creation_signature is None
+        ]
         specifics.append(
             "- Identity confidence is capped at MEDIUM: the pools have "
             "no creation signature of their own."
+            + (
+                " Unattested pool(s): "
+                + ", ".join(f"`{a}`" for a in _unattested)
+                + "."
+                if _unattested and pool_creations is not None
+                else ""
+            )
         )
+    if isinstance(pool_creations, dict) and pool_creations.get("status") in (
+        "partial", "incomplete",
+    ):
+        _failed = [
+            _entry.get("pool")
+            for _entry in (pool_creations.get("pools") or {}).values()
+            if isinstance(_entry, dict)
+            and _entry.get("status") == "failed"
+            and _entry.get("pool")
+        ]
+        if _failed:
+            specifics.append(
+                "- Pool creation lookup FAILED for: "
+                + ", ".join(f"`{a}`" for a in _failed)
+                + " — the lookup failed (see §6); no creation "
+                "signature is claimed for those pools."
+            )
     if specifics:
         lines.extend(specifics)
     else:
@@ -4573,9 +4829,43 @@ def build_report(
             "another pool's candles."
         )
     if resolution.confidence is Confidence.MEDIUM:
+        _unattested = [
+            p.address for p in resolution.record.pools
+            if p.creation_signature is None
+        ]
+        _unattested_text = (
+            " Unattested pool(s): "
+            + ", ".join(f"`{a}`" for a in _unattested)
+            + "."
+            if _unattested and pool_creations is not None
+            else ""
+        )
         next_steps.append(
             "- Obtain a creation signature to lift the identity "
             "confidence cap (one per pool)."
+            f"{_unattested_text}"
+        )
+    # Pool-creation lookup gap: a record that exists but is not
+    # complete is a named next step with its blocker (an
+    # incomplete walk resumes in a later investigation).
+    if isinstance(pool_creations, dict) \
+            and pool_creations.get("status") == "incomplete":
+        next_steps.append(
+            "- Complete the pool-creation lookup. Blocker: the "
+            "oldest-signature walk is incomplete "
+            f"({pool_creations.get('pages_walked', 0)} page(s) walked "
+            "at the per-run budget; resume in a later investigation)."
+        )
+    # Same-symbol ordering gap: an incomplete or failed search is a
+    # named next step — it never supports a "no earlier mint
+    # exists" claim, so the ordering stays UNKNOWN until a
+    # complete search runs.
+    if isinstance(originality, dict) \
+            and originality.get("status") in ("incomplete", "failed"):
+        next_steps.append(
+            "- Complete the same-symbol first-creation search. "
+            f"Blocker: {originality.get('error') or 'the search did not complete'} "
+            "(see §10)."
         )
     # The creator gap: a creator record that exists but is not
     # complete is a named next step with its blocker (an
@@ -4800,6 +5090,8 @@ def build_report(
         "owner_scan": scan,
         "transfer_trace": trace,
         "creator": creator,
+        "pool_creations": pool_creations,
+        "originality": originality,
         "degraded_mode": degraded_mode,
         "coingecko_coverage": coingecko_coverage,
         "solana_pools": solana_pool_facts,

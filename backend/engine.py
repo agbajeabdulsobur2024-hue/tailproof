@@ -490,6 +490,8 @@ def run_investigation(
     prior_census_record: dict | None = None,
     prior_owner_scan_record: dict | None = None,
     prior_trace_record: dict | None = None,
+    prior_pool_creations_record: dict | None = None,
+    prior_originality_record: dict | None = None,
 ) -> dict:
     """Run one investigation through the shared engine.
 
@@ -555,6 +557,25 @@ def run_investigation(
     is reused with zero RPC calls; when complete but stale it
     refreshes incrementally; when incomplete it resumes from its
     cursor.
+
+    ``prior_pool_creations_record`` is a pool-creation record
+    from a stored investigation for this mint (the durable path
+    — the backend looks it up from the Postgres-backed store
+    before the run; see ``backend.main``). Like the trace lookup
+    it returns the latest structurally valid record whether
+    complete or incomplete: a heavy pool cannot complete its
+    oldest-signature walk in one run, so the durable resume
+    state (per-pool cursors + attested entries so far) must
+    survive a deploy. Completed per-pool entries are reused with
+    zero RPC calls; incomplete entries resume from their stored
+    cursors.
+
+    ``prior_originality_record`` is a same-symbol ordering record
+    from a stored investigation for this mint (the durable path —
+    the backend looks it up from the Postgres-backed store
+    before the run; see ``backend.main``). When complete AND
+    observed within 24 hours it is reused with zero CoinGecko
+    calls; when older, absent, or invalid the search re-runs.
     """
     cfg = load_config()
     rpc = SolanaRpcClient(cfg.solana_rpc_url)
@@ -593,6 +614,7 @@ def run_investigation(
             prior_census_record=prior_census_record,
             prior_owner_scan_record=prior_owner_scan_record,
             prior_trace_record=prior_trace_record,
+            prior_pool_creations_record=prior_pool_creations_record,
             progress=_progress,
             coingecko_block_reason=coingecko_block_reason,
         )
@@ -623,6 +645,8 @@ def run_investigation(
             prior_census_record=prior_census_record,
             prior_owner_scan_record=prior_owner_scan_record,
             prior_trace_record=prior_trace_record,
+            prior_pool_creations_record=prior_pool_creations_record,
+            prior_originality_record=prior_originality_record,
             progress=_progress,
             geckoterminal=gt,
         )
