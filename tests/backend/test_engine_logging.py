@@ -28,6 +28,8 @@ def _stub_engine(monkeypatch, progress_lines):
         prior_census_record=None,
                          prior_owner_scan_record=None,
                          prior_trace_record=None,
+                         prior_pool_creations_record=None,
+                         prior_originality_record=None,
     ):
         assert callable(progress), "progress callback must be passed"
         assert market_checkpoint_dir is not None, (

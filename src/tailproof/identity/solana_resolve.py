@@ -44,7 +44,7 @@ data (acceptance 48).
 from __future__ import annotations
 
 from .lineage import Confidence, PoolRecord, TokenRecord, assess_confidence
-from .resolve import DiscoveredPool, TokenResolution
+from .resolve import DiscoveredPool, TokenResolution, apply_pool_creations
 
 __all__ = ["build_degraded_resolution"]
 
@@ -56,6 +56,7 @@ def build_degraded_resolution(
     solana_mint: dict | None = None,
     discovery=None,
     coingecko_block_reason: str | None = None,
+    pool_creations: dict | None = None,
 ) -> TokenResolution:
     """Build the degraded-mode resolution for one mint.
 
@@ -65,7 +66,11 @@ def build_degraded_resolution(
     ``solana_mint`` is the on-chain mint info dict (or
     ``{"error": ...}`` / None when the lookup failed).
     ``discovery`` is a ``SolanaPoolDiscovery`` (or None when pool
-    discovery was not attempted). Never raises.
+    discovery was not attempted). ``pool_creations`` is the record
+    from :mod:`tailproof.identity.pool_creation`; completed
+    entries are applied to the on-chain-discovered pools (RPC-only,
+    so they run in degraded mode too) and the confidence is
+    re-assessed. Never raises.
     """
     cg = coingecko_resolution
     mint_verified = bool(
@@ -130,7 +135,7 @@ def build_degraded_resolution(
         # CoinGecko metadata — the report labels the source).
         raw_decimals = solana_mint.get("decimals")
         decimals = raw_decimals if isinstance(raw_decimals, int) else None
-    return TokenResolution(
+    resolution = TokenResolution(
         mint=mint,
         name=name,
         symbol=symbol,
@@ -147,3 +152,6 @@ def build_degraded_resolution(
         pages_fetched=None,
         pools_response=None,
     )
+    if pool_creations is not None:
+        apply_pool_creations(resolution, pool_creations)
+    return resolution
