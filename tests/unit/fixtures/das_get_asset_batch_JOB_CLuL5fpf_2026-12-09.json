@@ -1,0 +1,157 @@
+[
+  {
+    "authorities": [],
+    "burnt": false,
+    "compression": {
+      "asset_hash": "",
+      "compressed": false,
+      "creator_hash": "",
+      "data_hash": "",
+      "eligible": false,
+      "leaf_id": 0,
+      "seq": 0,
+      "tree": ""
+    },
+    "content": {
+      "$schema": "https://schema.metaplex.com/nft1.0.json",
+      "category": "image",
+      "files": [
+        {
+          "cdn_uri": "https://cdn.helius-rpc.com/cdn-cgi/image//https://sumo-ipfs.quicknode-ipfs.com/ipfs/Qmc6hJFNBg2aBjoAho7zWyuB2p4GKHqSD95UV8SyWQUobj",
+          "mime": "image/png",
+          "uri": "https://sumo-ipfs.quicknode-ipfs.com/ipfs/Qmc6hJFNBg2aBjoAho7zWyuB2p4GKHqSD95UV8SyWQUobj"
+        }
+      ],
+      "json_uri": "https://sumo-ipfs.quicknode-ipfs.com/ipfs/QmYipKxs7TzPP4NUS5oviSXEwVqDbQ1H3hSXD7BNTGPgda",
+      "links": {
+        "external_url": "https://dogwifjob.com",
+        "image": "https://sumo-ipfs.quicknode-ipfs.com/ipfs/Qmc6hJFNBg2aBjoAho7zWyuB2p4GKHqSD95UV8SyWQUobj"
+      },
+      "metadata": {
+        "description": "IT'S\nLITERALLY\nJUST A DOG\nWIF A JOB.",
+        "json_name": "DogWifJob",
+        "name": "DogWifJob",
+        "symbol": "JOB"
+      }
+    },
+    "creators": [],
+    "grouping": [],
+    "id": "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+    "interface": "FungibleToken",
+    "mint_extensions": {
+      "metadata": {
+        "additional_metadata": [],
+        "mint": "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+        "name": "DogWifJob",
+        "symbol": "JOB",
+        "update_authority": null,
+        "uri": "https://sumo-ipfs.quicknode-ipfs.com/ipfs/QmYipKxs7TzPP4NUS5oviSXEwVqDbQ1H3hSXD7BNTGPgda"
+      },
+      "metadata_pointer": {
+        "authority": null,
+        "metadata_address": "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump"
+      }
+    },
+    "mutable": true,
+    "ownership": {
+      "delegate": null,
+      "delegated": false,
+      "frozen": false,
+      "owner": "",
+      "ownership_model": "token"
+    },
+    "royalty": {
+      "basis_points": 0,
+      "locked": false,
+      "percent": 0.0,
+      "primary_sale_happened": false,
+      "royalty_model": "creators",
+      "target": null
+    },
+    "supply": null,
+    "token_info": {
+      "decimals": 6,
+      "price_info": {
+        "currency": "USDC",
+        "price_per_token": 0.0035213812
+      },
+      "supply": 974087362501499,
+      "symbol": "JOB",
+      "token_program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+    }
+  },
+  {
+    "authorities": [],
+    "burnt": false,
+    "compression": {
+      "asset_hash": "",
+      "compressed": false,
+      "creator_hash": "",
+      "data_hash": "",
+      "eligible": false,
+      "leaf_id": 0,
+      "seq": 0,
+      "tree": ""
+    },
+    "content": {
+      "$schema": "https://schema.metaplex.com/nft1.0.json",
+      "files": [
+        {
+          "cdn_uri": "https://cdn.helius-rpc.com/cdn-cgi/image//https://n5rf7stblpyiu7ongwvh4yihttfff52tswpcopz7npsokvnhpzxq.turbo-gateway.com/b2JfymFb8Ip9zTWqfmEHnMpS91OVnic_P2vk5VWnfm8?ext=png",
+          "mime": "image/png",
+          "uri": "https://n5rf7stblpyiu7ongwvh4yihttfff52tswpcopz7npsokvnhpzxq.turbo-gateway.com/b2JfymFb8Ip9zTWqfmEHnMpS91OVnic_P2vk5VWnfm8?ext=png"
+        }
+      ],
+      "json_uri": "https://turbo-gateway.com/FePcIm07lwOTaWDmlmcqjQiue6Z8LPTV8o2zaDWZyNA?ext=json",
+      "links": {
+        "image": "https://n5rf7stblpyiu7ongwvh4yihttfff52tswpcopz7npsokvnhpzxq.turbo-gateway.com/b2JfymFb8Ip9zTWqfmEHnMpS91OVnic_P2vk5VWnfm8?ext=png"
+      },
+      "metadata": {
+        "description": "IT'S\nLITERALLY\nJUST A DOG\nWIF A JOB.",
+        "json_name": "DogWifJob",
+        "name": "DogWifJob",
+        "symbol": "JOB"
+      }
+    },
+    "creators": [],
+    "grouping": [],
+    "id": "CLuL5fpfQds1RrREz5ZVDoM1frETjj5pfeVc55xupump",
+    "interface": "FungibleToken",
+    "mint_extensions": {
+      "metadata": {
+        "additional_metadata": [],
+        "mint": "CLuL5fpfQds1RrREz5ZVDoM1frETjj5pfeVc55xupump",
+        "name": "DogWifJob",
+        "symbol": "JOB",
+        "update_authority": null,
+        "uri": "https://turbo-gateway.com/FePcIm07lwOTaWDmlmcqjQiue6Z8LPTV8o2zaDWZyNA?ext=json"
+      },
+      "metadata_pointer": {
+        "authority": null,
+        "metadata_address": "CLuL5fpfQds1RrREz5ZVDoM1frETjj5pfeVc55xupump"
+      }
+    },
+    "mutable": true,
+    "ownership": {
+      "delegate": null,
+      "delegated": false,
+      "frozen": false,
+      "owner": "",
+      "ownership_model": "token"
+    },
+    "royalty": {
+      "basis_points": 0,
+      "locked": false,
+      "percent": 0.0,
+      "primary_sale_happened": false,
+      "royalty_model": "creators",
+      "target": null
+    },
+    "supply": null,
+    "token_info": {
+      "decimals": 6,
+      "supply": 962675173119956,
+      "token_program": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
+    }
+  }
+]

@@ -121,6 +121,7 @@ def _stub_run(monkeypatch, outcome, client):
     def _fake_check_mint(mint, *, coingecko, rpc, store, pool, progress,
                          market_checkpoint_dir=None, geckoterminal=None,
                          jupiter=None,
+                         jupiter_tokens=None,
                          creator_checkpoint_dir=None,
                          prior_creator_record=None,
                          prior_census_record=None,

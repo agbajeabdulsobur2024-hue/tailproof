@@ -2593,6 +2593,7 @@ def build_report(
     executability: dict | None = None,
     pool_creations: dict | None = None,
     originality: dict | None = None,
+    candidate_discovery: dict | None = None,
 ) -> CheckReport:
     """Render the Markdown + JSON report for one mint check.
 
@@ -2747,6 +2748,22 @@ def build_report(
     in the report data — that stored record is the durable
     ordering cache: a later investigation reuses a complete
     record observed within 24 hours instead of re-searching.
+
+    ``candidate_discovery`` carries the CandidateDiscovery record
+    from :mod:`tailproof.identity.originality` (or None when no
+    discovery ran): the competing mints found across CoinGecko,
+    Jupiter, and Helius DAS, each with match reasons, a metadata
+    summary, verification status, and ``pool_created_at`` — with
+    ``mint_created_at`` left null until D-19C(i) attests mint
+    creation. It is stored verbatim as ``candidate_discovery``
+    in the report data. It is NOT rendered into the Markdown in
+    D-19A: the candidate table + assessment rendering is D-19D
+    work (after the second merge lands). The record is the
+    per-investigation output — candidates, never copycat
+    verdicts — and a verifier can re-derive it from the stored
+    sources. An incomplete discovery (``complete: False``) states
+    its coverage boundaries; it never supports a "no competing
+    token found" claim.
     """
     errors = list(errors or [])
     identity_evidence_refs = list(identity_evidence_refs or [])
@@ -5140,6 +5157,7 @@ def build_report(
         "creator": creator,
         "pool_creations": pool_creations,
         "originality": originality,
+        "candidate_discovery": candidate_discovery,
         "degraded_mode": degraded_mode,
         "coingecko_coverage": coingecko_coverage,
         "solana_pools": solana_pool_facts,

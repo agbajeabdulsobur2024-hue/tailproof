@@ -45,7 +45,10 @@ from .identity.creator import (
     resolve_creator,
     resolve_creator_holding,
 )
-from .identity.originality import resolve_originality
+from .identity.originality import (
+    discover_candidates,
+    resolve_originality,
+)
 from .identity.owner_scan import resolve_owner_scan
 from .identity.pool_creation import resolve_pool_creations
 from .identity.transfer_trace import resolve_transfer_trace
@@ -398,6 +401,66 @@ def _collect_originality(
                 "%Y-%m-%dT%H:%M:%SZ"
             ),
             "retrieved_from": None,
+        }
+
+
+def _collect_candidate_discovery(
+    coingecko,
+    jupiter_tokens,
+    das,
+    *,
+    mint: str,
+    name: str | None,
+    symbol: str | None,
+    submitted_metadata: dict | None = None,
+) -> dict | None:
+    """Candidate discovery (D-19A): competing mints, never verdicts.
+
+    Runs after identity resolution and the same-symbol ordering,
+    once the token name/symbol are known: the CoinGecko ordering
+    is reused as the enumeration source, Jupiter Token API v2
+    adds verification/links/dev per candidate, and one Helius DAS
+    ``getAssetBatch`` (10 credits) enriches the whole candidate
+    set with Metaplex metadata. Never raises: a provider failure
+    is returned as a discovery record with the status and
+    boundary stated (``complete: False`` — an incomplete search
+    never becomes "no competing token found"). A missing
+    name/symbol returns None (no discovery ran). ``jupiter_tokens``
+    may be None (the Jupiter source is then recorded
+    not-attempted — the service layer never auto-builds a live
+    client inside a check, so tests with stub clients make no
+    network calls); ``das`` may be None (DAS recorded
+    not-attempted — the caller passes the DAS client it built
+    from the RPC URL, or None when there is none).
+    """
+    if coingecko is None and jupiter_tokens is None and das is None:
+        return None
+    if not name or not symbol:
+        return None
+    try:
+        return discover_candidates(
+            coingecko, jupiter_tokens, das,
+            mint=mint, name=name, symbol=symbol,
+            submitted_metadata=submitted_metadata,
+        )
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "Candidate discovery failed for mint %s: %s", mint, exc,
+        )
+        return {
+            "status": "incomplete",
+            "mint": mint,
+            "name": name,
+            "symbol": symbol,
+            "observed_at_utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "complete": False,
+            "coverage_boundaries": ["candidate discovery failed"],
+            "sources": {},
+            "candidate_count": 0,
+            "candidates": [],
+            "error": "candidate discovery failed",
         }
 
 
@@ -1348,6 +1411,7 @@ def check_mint(
     coingecko_block_reason: str | None = None,
     geckoterminal: GeckoTerminalClient | None = None,
     jupiter: JupiterClient | None = None,
+    jupiter_tokens=None,
     creator_checkpoint_dir: str | Path | None = None,
     prior_creator_record: dict | None = None,
     prior_census_record: dict | None = None,
@@ -1455,6 +1519,19 @@ def check_mint(
     reason — never a simulated number from an unmeasured pool.
     Each quoted tier's raw Jupiter response is stored write-once
     in the evidence store.
+
+    ``jupiter_tokens`` may be None (the default): the Jupiter
+    source of candidate discovery is recorded not-attempted and
+    the discovery record states ``complete: False`` with that
+    boundary. When provided (D-19A), the keyless Jupiter Token
+    API v2 search endpoint is called once per investigation
+    (name/symbol search, zero cost) and the report carries the
+    CandidateDiscovery record with the Jupiter-sourced
+    candidates (verification, links, dev). It runs on the normal
+    path only. The service layer never auto-builds a live token
+    client inside a check, so tests with stub clients make no
+    network calls; the engine builds it (like the quote client)
+    on the non-blocked path.
 
     ``prior_pool_creations_record`` is a pool-creations record
     from a stored investigation (the durable path — Postgres);
@@ -1653,6 +1730,37 @@ def check_mint(
                 else ""
             )
         )
+    # Candidate discovery (D-19A): competing mints with match
+    # reasons, metadata, verification status, and pool chronology
+    # — candidates, never copycat verdicts. Runs after the
+    # ordering (it reuses the CoinGecko candidate set) and after
+    # the DAS client exists: Jupiter Token API v2 adds
+    # verification/links/dev, one Helius DAS getAssetBatch (10
+    # credits) enriches the whole set with Metaplex metadata.
+    # ``jupiter_tokens`` may be None (Jupiter recorded
+    # not-attempted); ``das_client`` is the same client the
+    # census below reuses (None for stubs / non-Helius hosts).
+    # mint_created_at stays null on every candidate until
+    # D-19C(i). Normal path only.
+    das_client = das if das is not None else _build_das_client(rpc)
+    candidate_discovery = _collect_candidate_discovery(
+        coingecko, jupiter_tokens, das_client,
+        mint=mint,
+        name=resolution.name,
+        symbol=resolution.symbol,
+    )
+    if candidate_discovery is not None:
+        _say(
+            "candidate discovery: "
+            f"{candidate_discovery.get('status')}"
+            + (
+                f" ({candidate_discovery.get('candidate_count', 0)} "
+                "candidate(s))"
+                if candidate_discovery.get("candidate_count")
+                is not None
+                else ""
+            )
+        )
     # Holder census (Helius DAS getTokenAccounts): the full
     # holder census for this mint, grouped by owner. Collected
     # here — after the largest-accounts read, so the supply for
@@ -1664,8 +1772,8 @@ def check_mint(
     # per-run budget is hit. ``das`` is an injected DAS client
     # (a test seam, like ``coingecko`` / ``geckoterminal``);
     # otherwise the client is built from the RPC URL — the DAS
-    # endpoint is the same Helius host.
-    das_client = das if das is not None else _build_das_client(rpc)
+    # endpoint is the same Helius host. (``das_client`` was built
+    # above for candidate discovery and is reused here.)
     holder_census = _collect_holder_census(
         das_client, mint,
         checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
@@ -1832,6 +1940,7 @@ def check_mint(
             ).to_dict(),
             pool_creations=pool_creations,
             originality=originality,
+            candidate_discovery=candidate_discovery,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -1871,6 +1980,7 @@ def check_mint(
             ).to_dict(),
             pool_creations=pool_creations,
             originality=originality,
+            candidate_discovery=candidate_discovery,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -2119,6 +2229,7 @@ def check_mint(
         executability=executability,
         pool_creations=pool_creations,
         originality=originality,
+        candidate_discovery=candidate_discovery,
     )
     entries = store_report(store, mint, report)
     return CheckOutcome(
