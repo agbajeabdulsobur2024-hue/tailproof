@@ -210,7 +210,11 @@ def _record(
     surfaces prompt-size failures distinctly from rate limits.
     ``last_error`` keeps 500 chars: Groq's 413 body puts the
     diagnostic tail ("Limit 8000, Requested 9521 …") past the old
-    200-char clip, so the health endpoint cut it off.
+    200-char clip, so the health endpoint cut it off. It is also
+    sanitised (see :func:`_sanitize_detail`): the raw exception
+    string can carry a secret-bearing body, and ``last_error`` is
+    surfaced on GET /api/llm/health next to the already-redacted
+    ``last_error_detail``.
     """
     entry = _usage_entry(name)
     if count_request and not health_check:
@@ -228,7 +232,7 @@ def _record(
             pass
     if error:
         entry["errors"] += 1
-        entry["last_error"] = str(error)[:500]
+        entry["last_error"] = _sanitize_detail(str(error))
     if rate_limited:
         entry["rate_limit_hits"] += 1
     if too_large:
@@ -824,7 +828,18 @@ def _get_json(url: str, headers: dict, *, provider: str) -> dict:
     except urllib.error.HTTPError as exc:
         raise _http_error(exc, provider) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise LLMError(f"{provider} request failed: {exc}") from exc
+        # Health-probe transport failure (9 Dec 2026): capture it
+        # like the chat path's transport failures, so the ring and
+        # the usage entry record the probe failure instead of
+        # leaving only the flat "request failed: ..." string.
+        err = LLMError(f"{provider} request failed: {exc}")
+        err.provider_error_detail = _capture_error(
+            provider,
+            error_type=type(exc).__name__,
+            status=None,
+            message=str(exc) or type(exc).__name__,
+        )
+        raise err from exc
     return _parse_json_response(raw, provider)
 
 

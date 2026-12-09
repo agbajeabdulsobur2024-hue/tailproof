@@ -120,6 +120,7 @@ from backend.agent_budgets import SYSTEM_CEILINGS
 from tailproof.ai.interpreter import interpret_tool_results, pool_inventory_lines
 from tailproof.ai.planner import InvestigationPlan, PlanContext, build_plan
 from tailproof.ai.protocol import PromptTooLargeError
+from tailproof.ai.providers import _sanitize_detail
 
 logger = logging.getLogger("tailproof.backend")
 
@@ -772,9 +773,13 @@ def _provider_error_detail(provider_name: str, exc: Exception) -> dict:
     from the exception itself when the provider layer recorded
     nothing (a mock provider, or a failure raised outside the
     HTTP layer such as the turn-budget refusal). The message is
-    truncated to 500 chars; the provider layer sanitises
-    captured bodies, and the fallback carries only the exception
-    string — never a key, header, or request payload.
+    truncated to 500 chars and sanitised the same way as
+    provider-layer bodies (see
+    ``tailproof.ai.providers._sanitize_detail``): the fallback is
+    built from the exception string, and an exception raised
+    outside the HTTP layer can carry anything in its string, so
+    it is redacted before it is logged or stored — never a key,
+    header, or request payload.
     """
     detail = getattr(exc, "provider_error_detail", None)
     if isinstance(detail, dict) and detail:
@@ -783,7 +788,7 @@ def _provider_error_detail(provider_name: str, exc: Exception) -> dict:
         "provider": provider_name,
         "error_type": type(exc).__name__,
         "status": None,
-        "message": str(exc)[:500],
+        "message": _sanitize_detail(str(exc)),
         "at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -2854,7 +2859,9 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
             )
             reply = _normalise_reply(raw, provider_name)
         except Exception as exc:
-            failed_providers.append(f"{provider_name} ({exc})")
+            failed_providers.append(
+                f"{provider_name} ({_sanitize_detail(str(exc))})"
+            )
             failed_provider_details.append(
                 _provider_error_detail(provider_name, exc)
             )
@@ -2883,7 +2890,8 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
                         reply = _normalise_reply(raw, provider_name)
                     except Exception as exc2:
                         failed_providers.append(
-                            f"{provider_name} ({exc2})"
+                            f"{provider_name} "
+                            f"({_sanitize_detail(str(exc2))})"
                         )
                         failed_provider_details.append(
                             _provider_error_detail(provider_name, exc2)

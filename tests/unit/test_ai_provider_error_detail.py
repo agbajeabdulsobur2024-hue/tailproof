@@ -265,3 +265,62 @@ def test_usage_snapshot_copy_protects_last_error_detail(
     assert snapshot["groq"]["last_error_detail"]["status"] == 429
     snapshot["groq"]["last_error_detail"]["status"] = 999
     assert get_usage_snapshot()["groq"]["last_error_detail"]["status"] == 429
+
+
+def test_health_check_transport_error_captured(monkeypatch, no_keys):
+    """D3 (9 Dec 2026): a transport failure on the /models health
+    probe used to raise a bare LLMError with no capture — the ring
+    stayed empty and the health payload carried no detail. The
+    failure is now captured like the chat path's transport
+    failures."""
+    from tailproof.ai.providers import (
+        _get_json,
+        check_provider_health,
+    )
+
+    def _raise(request, timeout=None):
+        raise urllib.error.URLError("[Errno 111] Connection refused")
+
+    monkeypatch.setattr("urllib.request.urlopen", _raise)
+    with pytest.raises(Exception) as excinfo:
+        _get_json(
+            "https://api.groq.com/openai/v1/models",
+            {"Authorization": "Bearer x"},
+            provider="groq",
+        )
+    detail = excinfo.value.provider_error_detail
+    assert detail["provider"] == "groq"
+    assert detail["status"] is None
+    assert detail["error_type"] == "URLError"
+    assert "Connection refused" in detail["message"]
+    datetime.fromisoformat(detail["at"])
+    assert get_last_provider_error("groq") == detail
+    assert get_usage_snapshot()["groq"]["last_error_detail"] == detail
+    # Same failure through the health-check entry point: the
+    # probe reports not-ok, and the capture survives it.
+    result = check_provider_health(GroqProvider(api_key=FAKE_KEY))
+    assert result["ok"] is False
+    assert result["error"] is not None
+    assert "Connection refused" in result["error"]
+    assert get_recent_provider_errors("groq") != []
+    assert (
+        get_last_provider_error("groq")["error_type"] == "URLError"
+    )
+
+
+def test_usage_last_error_redacts_secrets(monkeypatch, no_keys):
+    """D2 (9 Dec 2026): usage ``last_error`` was the pre-existing
+    raw exception string surfaced on /api/llm/health — a
+    secret-bearing body reached the health payload through it
+    even though the new ``last_error_detail`` beside it was
+    clean. It is sanitised with the same helper now."""
+    body = (
+        b'{"error": "auth failed for Bearer ' + FAKE_KEY.encode() +
+        b' and \\"api_key\\": \\"' + FAKE_KEY.encode() + b'\\"}'
+    )
+    _fail_complete(monkeypatch, _http_error(500, body))
+    last_error = get_usage_snapshot()["groq"]["last_error"]
+    assert last_error is not None
+    assert FAKE_KEY not in last_error
+    assert "Bearer " + FAKE_KEY not in last_error
+    assert "[REDACTED]" in last_error
