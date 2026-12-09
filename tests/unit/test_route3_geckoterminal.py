@@ -302,7 +302,13 @@ def test_no_cross_check_keeps_solana_pools_empty_and_no_gt_copy():
     report = _report(geckoterminal_pools=None)
     assert report.data["solana_pools"] == []
     assert report.data["geckoterminal_pools"] is None
-    assert "GeckoTerminal" not in report.markdown
+    # Insight 08: the §10 pool-trade-flow fact names its source
+    # endpoint (GeckoTerminal pool trades) even when the lookup
+    # did not run — that is the fact's evidence, not a pool-list
+    # cross-check. No cross-check copy exists outside §10.
+    before_section_10 = report.markdown.split(
+        "## 10. Risk-relevant facts")[0]
+    assert "GeckoTerminal" not in before_section_10
 
 
 # -- report: degraded-mode RPC facts are not confused with GT ---------------
@@ -327,7 +333,12 @@ def test_degraded_rpc_facts_still_render_as_vault_observations():
     md = report.markdown
     assert "Pools discovered on-chain (Solana RPC" in md
     assert "500,000,000,000 raw units" in md
-    assert "GeckoTerminal" not in md
+    # Insight 08: the §10 pool-trade-flow fact names its source
+    # endpoint (GeckoTerminal pool trades) even when the lookup
+    # did not run — that is the fact's evidence, not a pool-list
+    # cross-check. The RPC pool facts above it carry no GT copy.
+    before_section_10 = md.split("## 10. Risk-relevant facts")[0]
+    assert "GeckoTerminal" not in before_section_10
     _assert_no_forbidden(md, data)
 
 

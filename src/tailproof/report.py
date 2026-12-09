@@ -42,6 +42,10 @@ from .executability import render_executability_lines
 from .identity.lineage import Confidence
 from .identity.owner_scan import OWNER_SCAN_COVERAGE
 from .identity.resolve import TokenResolution
+from .identity.underused_evidence import (
+    UNDERUSED_EVIDENCE_DISCLAIMER,
+    build_underused_evidence_facts,
+)
 from .disagreement import (
     detect_disagreements,
     render_disagreement_section,
@@ -2465,6 +2469,10 @@ def build_report(
     owner_scan: dict | None = None,
     transfer_trace: dict | None = None,
     executability: dict | None = None,
+    token_extensions: dict | None = None,
+    top_trader_flow: dict | None = None,
+    dev_holding: dict | None = None,
+    wash_tape: dict | None = None,
 ) -> CheckReport:
     """Render the Markdown + JSON report for one mint check.
 
@@ -2598,6 +2606,22 @@ def build_report(
     — never a simulated number from an unmeasured pool. No
     score, risk tier, or safe/scam language is ever rendered
     from it.
+
+    ``token_extensions``, ``top_trader_flow``, ``dev_holding``
+    and ``wash_tape`` carry the four insight-08 underused-
+    evidence records (or None when the read did not run): the
+    Token-2022 extensions audit, the top-trader flow, the
+    developer holding, and the recent pool-trade flow. Their
+    facts are appended to ``risk_facts`` (so the §10 loop and
+    the JSON record render them, and the forbidden-verdict
+    assertion below covers them), the section disclaimer is
+    added to the §10 intro, and the four records are stored
+    verbatim in the report data under ``underused_evidence``.
+    An unrun or failed read renders as an UNKNOWN fact with
+    the reason — never a crash and never a guessed value. No
+    score, risk tier, or safe/scam language is ever rendered
+    from them, and no verdict changes: there is no verdict in
+    this section.
     """
     errors = list(errors or [])
     identity_evidence_refs = list(identity_evidence_refs or [])
@@ -2734,6 +2758,18 @@ def build_report(
         owner_scan=scan,
         transfer_trace=trace,
     )
+    # Insight 08: the underused-evidence facts, appended in lane
+    # order after the Route 4 facts and BEFORE the
+    # forbidden-verdict assertion below, so the assertion covers
+    # them too. A read that did not run renders as an UNKNOWN
+    # fact with the reason.
+    risk_facts.extend(build_underused_evidence_facts(
+        token_extensions=token_extensions,
+        top_trader_flow=top_trader_flow,
+        dev_holding=dev_holding,
+        wash_tape=wash_tape,
+        generated_at=generated_at,
+    ))
     for forbidden in FORBIDDEN_VERDICTS:
         assert forbidden not in "\n".join(
             f"{f['subject']} {f['value']} {f['means']} "
@@ -4721,6 +4757,9 @@ def build_report(
         "observation time and classification. This section states "
         "facts only; it draws no risk conclusion."
     )
+    # Insight 08: the written disclaimer for the underused-
+    # evidence checks — passing them proves nothing about risk.
+    lines.append(UNDERUSED_EVIDENCE_DISCLAIMER)
     lines.append("")
     for fact in risk_facts:
         value_text = fact["value"]
@@ -4848,6 +4887,12 @@ def build_report(
         "owner_scan": scan,
         "transfer_trace": trace,
         "creator": creator,
+        "underused_evidence": {
+            "token_extensions": token_extensions,
+            "top_trader_flow": top_trader_flow,
+            "dev_holding": dev_holding,
+            "wash_tape": wash_tape,
+        },
         "degraded_mode": degraded_mode,
         "coingecko_coverage": coingecko_coverage,
         "solana_pools": solana_pool_facts,

@@ -537,7 +537,7 @@ def test_section_4_no_read_is_unknown_with_reason():
 def test_section_10_pool_concentration_carries_current_figure():
     report = _report()
     facts = {f["id"]: f for f in report.data["risk_facts"]}
-    assert len(report.data["risk_facts"]) == 14
+    assert len(report.data["risk_facts"]) == 18
     fact = facts["pool_concentration"]
     assert fact["classification"] == "OBSERVED"
     assert "Boundary liquidity $131,859.82 (EXACT)" in fact["value"]

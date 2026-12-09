@@ -87,6 +87,10 @@ EXPECTED_FACT_IDS = (
     "pool_list_completeness",
     "transfer_trace",
     "originality",
+    "token_extensions",
+    "top_trader_flow",
+    "dev_holding",
+    "wash_tape",
 )
 
 
@@ -300,10 +304,11 @@ def _finding_05_structured(report):
 # -- section shape ----------------------------------------------------------
 
 def test_section_now_has_thirteen_facts_in_order():
-    """§10 exists with all fourteen facts (the ten Route 4 facts
+    """§10 exists with all eighteen facts (the ten Route 4 facts
     plus deployer / creator and creator holding, after deployer
     share, plus pool-list completeness from the owner scan and
-    the transfer trace), each carrying value + evidence +
+    the transfer trace, plus the four insight-08 underused-
+    evidence facts), each carrying value + evidence +
     observation time + classification + both plain-language
     lines, in Markdown and in JSON from the same list."""
     report = _full_report()
