@@ -80,6 +80,7 @@ import {
 import DisagreementSection from "@/components/DisagreementSection";
 import { ExecutabilitySection } from "@/components/ExecutabilitySection";
 import { InvestigationMap } from "@/components/InvestigationMap";
+import { RelationshipGraph } from "@/components/RelationshipGraph";
 import { UnknownsPanel } from "@/components/UnknownsPanel";
 import {
   ClaimFreshness,
@@ -1602,6 +1603,15 @@ export function ReportHeader({
             sits after the KPI grid (max-sm:order-4), never before
             the Tabs/Verdict. */}
         <InvestigationMap report={report} className="max-sm:order-4" />
+
+        {/* R2 (readability programme, Phase 2): the full visual
+            relationship system — token → pools → venues → wallets
+            → activity, navigable, every relationship labelled
+            verified / inferred / unverified / unresolved with a
+            route to its supporting evidence. Sits alongside L4's
+            coverage visual, after the KPI grid. The conclusion
+            block is untouched. */}
+        <RelationshipGraph report={report} className="max-sm:order-4" />
 
         {/* Radix Tabs segmented control (spec §6.1 item 3): after the
             KPI grid, before the Verdict & Reason card. The Tabs are
