@@ -825,6 +825,55 @@ def _normalise_reply(raw, provider_name: str) -> AssistantReply:
     )
 
 
+def _validator_guided_retry(
+    reply_provider, messages, draft_text, validation, validation_records
+):
+    """One validator-guided retry (R7, founder decision 9 Dec 2026).
+
+    The validator rejected ``draft_text`` for figure mismatches.
+    Retry the provider ONCE with the exact stored figures as the
+    correction (see ``retry_correction_text`` in
+    ``backend/number_validator.py``), then re-validate the
+    rewrite. Returns ``(reply, validation)`` for the rewrite, or
+    ``(None, None)`` when the retry call itself failed — the
+    caller then keeps the deterministic fallback. A rewrite that
+    still mismatches is returned with its failing validation, so
+    the caller falls back exactly as it would on a first-draft
+    mismatch: the tripwire's blocking behaviour is unchanged, and
+    a mismatch never reaches the user as a natural answer.
+
+    The retry is a plain completion, never a tool loop: the draft
+    already ran the tools, and no new data is needed to restate
+    figures. A rewrite's tool calls, if any, are never executed.
+    """
+    from backend.number_validator import (
+        retry_correction_text,
+        validate_llm_prose,
+    )
+
+    correction = retry_correction_text(validation.mismatches)
+    retry_messages = list(messages) + [
+        {"role": "assistant", "content": draft_text},
+        {"role": "system", "content": correction},
+    ]
+    try:
+        raw = reply_provider.complete(retry_messages)
+    except Exception as exc:  # noqa: BLE001 - retry failure keeps fallback
+        logger.warning(json.dumps({
+            "event": "assistant_validator_retry_failed",
+            "provider": getattr(reply_provider, "name", "llm"),
+            "detail": _sanitize_detail(str(exc)),
+        }))
+        return None, None
+    retry_reply = _normalise_reply(
+        raw, getattr(reply_provider, "name", "llm")
+    )
+    retry_validation = validate_llm_prose(
+        retry_reply.text or "", validation_records
+    )
+    return retry_reply, retry_validation
+
+
 # -- bounded report summary (LLM path) --------------------------------------
 
 def _comparison_slot_label(record: dict) -> str:
@@ -1215,6 +1264,79 @@ def _attach_evidence_refs(
         "to cite for it — treat that claim as uncited.",
         [],
     )
+
+
+def _apply_prose_appendices(
+    reply_text, store, session, message, plan,
+    current_record, comparison_records, primary,
+):
+    """Pool-list appendix + evidence refs for LLM prose.
+
+    The deterministic appendices (pool list, evidence refs) are
+    quoted from the record, not model prose, so they are not
+    validated — and are discarded with the prose on a mismatch,
+    since the fallback template is self-contained. Applied once
+    to the first draft, and again to a validator-guided rewrite
+    (R7) when one succeeds; the current investigation is
+    re-read from the store each time, so a tool call that
+    rebound it mid-turn is honoured. Returns the (possibly
+    re-read) current record alongside the text and refs.
+
+    Defect 1 (Groq evaluation, 4 Dec 2026): the reply
+    identified 16 pools but listed only 4. When the question
+    asks about pools and the plan read the market overview,
+    append the complete pool list quoted from the stored record
+    — the model may summarise, the delivered reply may not.
+    Evidence refs come from the current investigation's stored
+    report, when one exists and is complete — restricted to the
+    asked-about section(s), with the VERIFIED-claim rule
+    enforced (see ``_attach_evidence_refs``): no VERIFIED claim
+    goes out without refs while the record holds evidence.
+    M-01: on a comparison turn the other report's refs are
+    unioned in, so the reply is attributed to both reports.
+    """
+    evidence_refs: list = []
+    current = session.get("current_investigation_id")
+    if current:
+        current_record = store.get_investigation(current)
+        if current_record and current_record.get("status") == "completed":
+            if (
+                _POOL_RE.search(message or "")
+                and any(
+                    step.tool == "get_market_overview"
+                    for step in plan.steps
+                )
+            ):
+                reply_text += _pool_list_appendix(current_record)
+            extra_records = None
+            if comparison_records is not None:
+                # Records are store copies, so compare by id, not
+                # identity: union every comparison report other
+                # than the current one.
+                extra_records = [
+                    r for r in comparison_records
+                    if r.get("investigation_id")
+                    != current_record.get("investigation_id")
+                ] or None
+            reply_text, evidence_refs = _attach_evidence_refs(
+                current_record,
+                current_record.get("report") or {},
+                primary,
+                reply_text,
+                extra_records=extra_records,
+            )
+    elif comparison_records is not None:
+        # M-01: no primary investigation in context, but the turn
+        # named two completed reports — the reply is still
+        # attributed, to both of them.
+        reply_text, evidence_refs = _attach_evidence_refs(
+            comparison_records[0],
+            comparison_records[0].get("report") or {},
+            primary,
+            reply_text,
+            extra_records=[comparison_records[1]],
+        )
+    return reply_text, evidence_refs, current_record
 
 
 # -- deterministic investigation: shared tool executor ---------------------
@@ -2742,6 +2864,10 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
     # set inside the provider branch when a completed report is
     # in context, else None (no facts JSON to check against).
     number_validation: dict | None = None
+    # R7 (founder decision 9 Dec 2026): one validator-guided
+    # retry per turn, recorded here when validation ran (and
+    # failed); None when no validation ran.
+    validator_retry: dict | None = None
     # D-V-1: True only when the LLM turn's tool budget cut the
     # turn off with the model still wanting tools. The
     # deterministic path never sets it.
@@ -2910,6 +3036,10 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
 
         from tailproof.ai.tools import complete_with_tools
 
+        # R7: the provider that produced the reply — the retry,
+        # if one runs, goes back to this provider, not to the
+        # first provider in the chain.
+        reply_provider = provider
         reply = None
         failed_providers: list[str] = []
         try:
@@ -2948,6 +3078,7 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
                             max_tool_calls=QA_MAX_TOOL_CALLS,
                         )
                         reply = _normalise_reply(raw, provider_name)
+                        reply_provider = nxt
                     except Exception as exc2:
                         failed_providers.append(
                             f"{provider_name} "
@@ -2981,63 +3112,18 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
                     "may be incomplete. Ask a narrower follow-up "
                     "for the missing part."
                 )
-            current = session.get("current_investigation_id")
-            if current:
-                current_record = store.get_investigation(current)
-                if current_record and current_record.get("status") == "completed":
-                    # Defect 1 (Groq evaluation, 4 Dec 2026): the
-                    # reply identified 16 pools but listed only 4.
-                    # When the question asks about pools and the
-                    # plan read the market overview, append the
-                    # complete pool list quoted from the stored
-                    # record — the model may summarise, the
-                    # delivered reply may not.
-                    if (
-                        _POOL_RE.search(message or "")
-                        and any(
-                            step.tool == "get_market_overview"
-                            for step in plan.steps
-                        )
-                    ):
-                        reply_text += _pool_list_appendix(current_record)
-                    # Evidence refs come from the current
-                    # investigation's stored report, when one
-                    # exists and is complete — restricted to the
-                    # asked-about section(s), with the
-                    # VERIFIED-claim rule enforced (see
-                    # ``_attach_evidence_refs``): no VERIFIED
-                    # claim goes out without refs while the record
-                    # holds evidence. M-01: on a comparison turn
-                    # the other report's refs are unioned in, so
-                    # the reply is attributed to both reports.
-                    extra_records = None
-                    if comparison_records is not None:
-                        # Records are store copies, so compare by
-                        # id, not identity: union every comparison
-                        # report other than the current one.
-                        extra_records = [
-                            r for r in comparison_records
-                            if r.get("investigation_id")
-                            != current_record.get("investigation_id")
-                        ] or None
-                    reply_text, evidence_refs = _attach_evidence_refs(
-                        current_record,
-                        current_record.get("report") or {},
-                        primary,
-                        reply_text,
-                        extra_records=extra_records,
-                    )
-            elif comparison_records is not None:
-                # M-01: no primary investigation in context, but
-                # the turn named two completed reports — the reply
-                # is still attributed, to both of them.
-                reply_text, evidence_refs = _attach_evidence_refs(
-                    comparison_records[0],
-                    comparison_records[0].get("report") or {},
-                    primary,
+            reply_text, evidence_refs, current_record = (
+                _apply_prose_appendices(
                     reply_text,
-                    extra_records=[comparison_records[1]],
+                    store,
+                    session,
+                    message,
+                    plan,
+                    current_record,
+                    comparison_records,
+                    primary,
                 )
+            )
             # Insight 05 — LLM number validator: every number the
             # model wrote in prose (reply.text, before the
             # deterministic appendices above) must round-match the
@@ -3073,6 +3159,76 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
                     reply.text or "", validation_records
                 )
                 number_validation = validation.to_dict()
+                # R7 (founder decision 9 Dec 2026): one
+                # validator-guided retry. When the first draft
+                # mismatches, retry the provider once with the
+                # exact stored figures as the correction, then
+                # re-validate the rewrite. A rewrite that passes
+                # replaces the draft (with the deterministic
+                # appendices re-applied to it); a rewrite that
+                # still mismatches — or a retry call that fails —
+                # falls through to the exact-quote fallback below,
+                # naming the FINAL draft's rejected figures. The
+                # tripwire is unchanged: a mismatch never reaches
+                # the user as a natural answer.
+                validator_retry = {"attempted": False, "succeeded": False}
+                if not validation.ok:
+                    retry_reply, retry_validation = (
+                        _validator_guided_retry(
+                            reply_provider,
+                            messages,
+                            reply.text or "",
+                            validation,
+                            validation_records,
+                        )
+                    )
+                    if retry_reply is not None:
+                        validator_retry = {
+                            "attempted": True,
+                            "succeeded": bool(retry_validation.ok),
+                        }
+                        validation = retry_validation
+                        number_validation = validation.to_dict()
+                        if validation.ok:
+                            reply_text = retry_reply.text or (
+                                "The provider returned no text. The "
+                                "executed tool calls are listed in "
+                                "this reply."
+                            )
+                            if bool(
+                                getattr(
+                                    retry_reply, "budget_truncated", False
+                                )
+                            ):
+                                # D-V-1, as on the first draft.
+                                reply_text += (
+                                    "\n\nNote: the assistant reached "
+                                    "its tool-call budget "
+                                    f"({QA_MAX_TOOL_CALLS} calls) while "
+                                    "it still wanted more information, "
+                                    "so this answer may be incomplete. "
+                                    "Ask a narrower follow-up for the "
+                                    "missing part."
+                                )
+                            (
+                                reply_text,
+                                evidence_refs,
+                                current_record,
+                            ) = _apply_prose_appendices(
+                                reply_text,
+                                store,
+                                session,
+                                message,
+                                plan,
+                                current_record,
+                                comparison_records,
+                                primary,
+                            )
+                    else:
+                        validator_retry = {
+                            "attempted": True,
+                            "succeeded": False,
+                        }
                 if not validation.ok:
                     fallback_record = (
                         current_record
@@ -3221,6 +3377,9 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
         # turn, when a completed report was in context (None
         # otherwise — no facts JSON existed to check against).
         "number_validation": number_validation,
+        # R7: the one validator-guided retry's outcome, when
+        # validation ran (None when no validation ran).
+        "validator_retry": validator_retry,
         "plan": plan.to_dict(),
         "tool_results": tool_results_compact,
     }
@@ -3284,6 +3443,7 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
             "fallback": fallback,
             "fallback_reason": fallback_reason,
             "number_validation": number_validation,
+            "validator_retry": validator_retry,
             "plan": plan.to_dict(),
         }
         if failed_provider_details:

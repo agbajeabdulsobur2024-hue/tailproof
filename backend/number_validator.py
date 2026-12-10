@@ -138,6 +138,7 @@ __all__ = [
     "validate_prose_numbers",
     "validate_llm_prose",
     "deterministic_fallback_text",
+    "retry_correction_text",
 ]
 
 # ---------------------------------------------------------------------------
@@ -698,6 +699,90 @@ def validate_llm_prose(
         for path, value in facts_from_record(record).items():
             facts[f"record{index}.{path}"] = value
     return validate_prose_numbers(prose, facts)
+
+
+# ---------------------------------------------------------------------------
+# Validator-guided retry (R7)
+# ---------------------------------------------------------------------------
+# Founder decision 9 Dec 2026: when the validator rejects a draft
+# for figure mismatches, retry ONCE with the exact stored figures
+# as the correction, then re-validate. A rewrite that still
+# mismatches keeps the exact-quote fallback — the tripwire is
+# unchanged; only the correction text lives here, never the retry
+# loop itself (that is the caller's job, in backend/assistant.py).
+
+# A nearest stored figure is offered as the correction only when
+# it is this close to the figure the draft wrote (relative
+# distance): close enough to plausibly be the figure the draft
+# meant — a slip, a rounding error, a one-row miscount. A figure
+# farther away is NOT offered, so the model cannot swap in an
+# unrelated stored figure for a claim the report does not support
+# (the old-record 584 restatement: the nearest stored figure is
+# the 999 trade count, 71% away, so no substitute is offered and
+# the correction says to drop the figure). The threshold shapes
+# the hint only; validation itself has no tolerance.
+_RETRY_CLOSE_RELATIVE = Decimal("0.01")
+
+
+def _relative_distance(prose_value: Decimal, fact_value: Decimal) -> Decimal:
+    """``|fact - prose| / |prose|`` (exact Decimal arithmetic).
+
+    A prose value of zero has no relative scale, so the distance
+    is the fact's own magnitude (zero only when both are zero).
+    """
+    precision = _wide_precision(prose_value, fact_value, extra=4)
+    with localcontext() as ctx:
+        ctx.prec = precision
+        if prose_value == 0:
+            return abs(fact_value)
+        return abs(fact_value - prose_value) / abs(prose_value)
+
+
+def retry_correction_text(mismatches: list[Mismatch]) -> str:
+    """Correction message for one validator-guided retry (R7).
+
+    One line per mismatched figure: the figure as written, and —
+    only when the nearest stored figure is close (see
+    ``_RETRY_CLOSE_RELATIVE``) — that figure at its exact stored
+    precision with its facts path, to be used only if the sentence
+    was about that stored figure. A mismatch with no close stored
+    figure is told to drop the figure, never to substitute
+    another. Every other number in the draft is to be kept
+    exactly as written. No new facts are introduced: the nearest
+    fact is a stored figure the validator already computed.
+    """
+    lines = [
+        "Your previous reply was set aside because these figures in it "
+        "did not match the stored investigation report. Rewrite the same "
+        "answer, keeping every other number exactly as you wrote it, "
+        "with the figures below corrected:",
+    ]
+    for mismatch in mismatches:
+        prose = mismatch.prose
+        nearest = mismatch.nearest_fact
+        if (
+            nearest is not None
+            and mismatch.nearest_path is not None
+            and _relative_distance(prose.value, nearest)
+            <= _RETRY_CLOSE_RELATIVE
+        ):
+            lines.append(
+                f"- You wrote {prose.raw}. The closest stored figure is "
+                f"{mismatch.nearest_path}: {nearest}. Use exactly this "
+                "figure if your sentence was about that stored figure; "
+                "otherwise remove the figure."
+            )
+        else:
+            lines.append(
+                f"- You wrote {prose.raw}. It matches no stored figure. "
+                "Remove the figure from your answer; do not substitute "
+                "a different figure."
+            )
+    lines.append(
+        "Use only figures from the stored report, at the exact "
+        "precision given above. Do not invent any figure."
+    )
+    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------
