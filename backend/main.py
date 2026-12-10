@@ -224,6 +224,7 @@ from backend.evidence_payload import build_evidence_router
 from backend.store import create_store, new_investigation, new_session
 from backend.task_service import recover_tasks
 from backend.tools import build_tools
+from tailproof.report import conclusion_from_report_data
 from tailproof.service import validate_mint_address
 
 logger = logging.getLogger("tailproof.backend")
@@ -1296,6 +1297,31 @@ def create_app(
                 status_code=404,
                 detail=f"unknown investigation: {investigation_id}",
             )
+        # L1 conclusion block (readability programme, founder D0):
+        # records completed before the conclusion existed gain it at
+        # serve time, derived from their own stored report dict by
+        # the same builder build_report uses — one implementation,
+        # so the served conclusion can never disagree with a fresh
+        # report's. The stored record is never rewritten (copy on
+        # write); the frozen judge fixture route below is untouched.
+        # Best-effort: a record too malformed to derive from is
+        # still served as stored, without a conclusion.
+        report = record.get("report") if isinstance(record, dict) else None
+        if isinstance(report, dict) and "conclusion" not in report:
+            try:
+                record = {
+                    **record,
+                    "report": {
+                        **report,
+                        "conclusion": conclusion_from_report_data(report),
+                    },
+                }
+            except Exception as exc:  # noqa: BLE001 - serve as stored
+                logger.warning(json.dumps({
+                    "event": "conclusion_derive_failed",
+                    "investigation_id": investigation_id,
+                    "error": str(exc) or exc.__class__.__name__,
+                }))
         return record
 
     # Judge verification (insights-programme lane 7): the frozen
