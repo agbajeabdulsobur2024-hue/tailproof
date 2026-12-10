@@ -221,7 +221,7 @@ def test_to_dict_omits_unattested_migration_link():
         _pool_record(BONDING, launchpad="pump-fun",
                      migration=unattested),
     ])
-    assert resolution.to_dict()["migration_links"] == []
+    assert "migration_links" not in resolution.to_dict()
 
 
 # -- F3-1/F3-3: Markdown §1 and §7 follow the note --------------------------

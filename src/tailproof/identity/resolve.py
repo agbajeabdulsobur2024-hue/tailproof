@@ -361,7 +361,18 @@ class TokenResolution:
         return len(self.pools) - len(self.measurable_candidates)
 
     def to_dict(self) -> dict:
-        return {
+        attested_links = [
+            {
+                "source_pool": p.migration.source_pool,
+                "destination_pool": p.migration.destination_pool,
+                "slot": p.migration.slot,
+                "signature": p.migration.signature,
+                "evidence_ref": p.migration.evidence_ref,
+            }
+            for p in self.record.pools
+            if p.migration is not None and p.migration.is_attested()
+        ]
+        result = {
             "mint": self.mint,
             "name": self.name,
             "symbol": self.symbol,
@@ -380,19 +391,8 @@ class TokenResolution:
             # Attested migration links (F3): the pump.fun migration
             # link(s) Gap 3 records on the pool record, as structured
             # data — the Markdown §1 line alone cannot be rendered
-            # by the frontend. Absent (empty list) when nothing is
-            # attested; never invented.
-            "migration_links": [
-                {
-                    "source_pool": p.migration.source_pool,
-                    "destination_pool": p.migration.destination_pool,
-                    "slot": p.migration.slot,
-                    "signature": p.migration.signature,
-                    "evidence_ref": p.migration.evidence_ref,
-                }
-                for p in self.record.pools
-                if p.migration is not None and p.migration.is_attested()
-            ],
+            # by the frontend. Omitted entirely when nothing is
+            # attested (F3-2/F3-6); never invented.
             "token_lookup_error": self.token_lookup_error,
             "token_error_kind": self.token_error_kind,
             "pools_error": self.pools_error,
@@ -400,6 +400,9 @@ class TokenResolution:
             "pools_source": self.pools_source,
             "pools_complete": self.pools_complete,
         }
+        if attested_links:
+            result["migration_links"] = attested_links
+        return result
 
 
 def _discovered(pool: TokenPool) -> DiscoveredPool:
