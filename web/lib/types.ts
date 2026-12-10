@@ -687,6 +687,17 @@ export interface Investigation extends InvestigationSummary {
    *  (claims, coverage matrix, completion status, action trace).
    *  Absent on records completed before WS6 attached it. */
   classification?: ReportClassification | null;
+  /** F4 (readability programme, Phase 2): the agent task that
+   *  produced this investigation, when one did — written by the
+   *  runtime when the investigation reaches a terminal state
+   *  (with finish-path backstops). Absent on direct engine
+   *  checks and on records completed before F4; absence is
+   *  honest, never backfilled. */
+  task_id?: string | null;
+  /** F4: the objective as the agent understood it (the task's
+   *  objective request, verbatim), when the producing task had
+   *  one. Absent on direct engine checks and pre-F4 records. */
+  objective?: string | null;
 }
 
 /** WS6: WS3 report-level classification (backend/agent_classification.py).

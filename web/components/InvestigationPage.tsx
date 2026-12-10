@@ -986,9 +986,9 @@ function InvestigationPageInner({
                   no linked turn — the two never duplicate. The
                   strip renders only what the stored record
                   carries (action trace when present, engine-run
-                  facts otherwise) and states the recorded gaps
-                  (no task link on the record, no stored
-                  objective) instead of filling them in. */}
+                  facts otherwise; the stored task link and
+                  objective when present, F4 Phase 2) and states
+                  the recorded gaps instead of filling them in. */}
               {inv.status === "completed" && !turnId ? (
                 <div className="mt-12">
                   <AgentStrip

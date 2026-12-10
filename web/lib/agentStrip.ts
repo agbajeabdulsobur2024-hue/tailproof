@@ -11,10 +11,10 @@
  * and the frozen seeded JOB fixture
  * evidence/judge/job-fixture-aa440eb7.json):
  *
- * - The stored investigation record carries NO task link. The
- *   `Investigation` type has no `task_id` field, and
+ * - The stored investigation record carried NO task link. The
+ *   `Investigation` type had no `task_id` field, and
  *   `GET /api/tasks` accepts only `limit`/`state` — there is no
- *   investigation→task lookup. The only task id lives on the
+ *   investigation→task lookup. The only task id lived on the
  *   assistant turn (`AssistantTurn.linked_task.task_id`), which
  *   the investigation page already polls; the live-run panel
  *   (`AgentTaskProgress`) is wired to that and is untouched here.
@@ -32,12 +32,27 @@
  *   only the engine-run facts (started 2026-12-03T11:06:31Z,
  *   6.4 s, 15 CoinGecko calls). Its strip is the engine-only
  *   form, with the missing-link gap stated, not filled.
- * - No objective is stored on any investigation record (tracker
- *   C3). Objective persistence needs a backend change outside
- *   this lane's files, so it is recorded as a Phase 2 gap; the
- *   strip states the absence instead of inventing an objective.
- *   When a caller does have an objective (the linked turn's
- *   message on live runs), it is rendered verbatim.
+ * - No objective was stored on any investigation record (tracker
+ *   C3). Objective persistence needed a backend change outside
+ *   this lane's files, so it was recorded as a Phase 2 gap; the
+ *   strip stated the absence instead of inventing an objective.
+ *   When a caller did have an objective (the linked turn's
+ *   message on live runs), it was rendered verbatim.
+ *
+ * F4 (readability programme, Phase 2, 10 Dec 2026) closes the
+ * two L5 gaps without a migration: investigation records are a
+ * JSONB `data` dict, so `task_id` / `objective` are plain new
+ * keys. The agent runtime stamps them on the record when the
+ * investigation reaches a terminal state, with finish-path
+ * backstops for runs that end while it is still running or
+ * resume from a pre-F4 checkpoint
+ * (`backend/agent_runtime.py::link_investigation_to_task`) —
+ * first writer wins, verbatim objective only, best-effort.
+ * Records completed before F4, and direct engine checks (which
+ * have no task), still carry neither field, and the strip still
+ * states that honestly. The seeded JOB record is unchanged: a
+ * direct engine check with no agent task and no stored
+ * objective.
  *
  * Pure function, no I/O: the component test
  * (web/lib/agentStrip.test.mjs) asserts this derivation from
@@ -83,13 +98,20 @@ export interface AgentStripModel {
    *   the engine-run facts and states the missing-link gap.
    */
   source: "stored-trace" | "engine-only";
-  /** The objective as the agent understood it, when the caller
-   *  has one (the linked turn's message). Null on stored reports:
-   *  no objective is stored on the record (C3). */
+  /** The objective as the agent understood it: the record's
+   *  stored objective when present (F4), else the caller's
+   *  (the linked turn's message on live runs). Null on stored
+   *  reports with neither: no objective is stored on the record
+   *  (C3, pre-F4 records and direct engine checks), and the
+   *  strip says so instead of inventing one. */
   objective: string | null;
   /** True when no objective is available anywhere reachable —
    *  the strip states the gap instead of inventing one. */
   objectiveMissing: boolean;
+  /** The agent task that produced this investigation, from the
+   *  record's stored `task_id` (F4). Null on direct engine
+   *  checks and pre-F4 records. */
+  taskId: string | null;
   /** Tools used, from the stored action trace (empty when the
    *  record carries no trace). */
   tools: AgentStripToolStep[];
@@ -108,8 +130,9 @@ export interface AgentStripModel {
   /** Unknowns from the stored classification, when present. */
   unknowns: string[];
   /** The recorded gap: the stored record carries no task link,
-   *  so `GET /api/tasks/{id}` cannot be reached from it. Always
-   *  true — the record shape has no task field. */
+   *  so `GET /api/tasks/{id}` cannot be reached from it. True
+   *  on direct engine checks and pre-F4 records; false when
+   *  the record carries a task id (F4). */
   taskLinkMissing: boolean;
   /** Engine-run facts from the stored record. */
   engine: AgentStripEngineFacts;
@@ -165,8 +188,9 @@ function traceSteps(
 /**
  * Derive the strip's view model from a stored investigation
  * record. `objective` is the linked turn/task objective when the
- * caller has one; pass null for stored/seeded reports, where no
- * objective exists on the record.
+ * caller has one; pass null for stored/seeded reports, where the
+ * record's own stored objective (F4) is used when present and
+ * the absence is stated honestly when it is not.
  */
 export function agentStripFromInvestigation(
   inv: Investigation,
@@ -175,10 +199,23 @@ export function agentStripFromInvestigation(
   const classification = inv.classification ?? null;
   const tools = traceSteps(classification?.action_trace);
   const completion = classification?.completion ?? null;
+  // F4: the stored objective is the record's own; the caller's
+  // (linked turn's message) is the fallback for records that
+  // predate it. A blank stored objective is no objective.
+  const storedObjective =
+    typeof inv.objective === "string" && inv.objective.trim()
+      ? inv.objective
+      : null;
+  const resolvedObjective = storedObjective ?? objective ?? null;
+  const taskId =
+    typeof inv.task_id === "string" && inv.task_id.trim()
+      ? inv.task_id
+      : null;
   return {
     source: tools.length > 0 ? "stored-trace" : "engine-only",
-    objective: objective ?? null,
-    objectiveMissing: objective === null || objective === undefined,
+    objective: resolvedObjective,
+    objectiveMissing: resolvedObjective === null,
+    taskId,
     tools,
     termination:
       inv.status === "completed"
@@ -190,10 +227,10 @@ export function agentStripFromInvestigation(
     completionStatus: completion?.status ?? null,
     completionReason: completion?.reason ?? null,
     unknowns: [...(classification?.unknowns ?? [])],
-    // Open-check outcome: the stored record has no task field,
-    // so no task id can be recovered from it. Recorded, not
-    // worked around — there is no investigation→task lookup.
-    taskLinkMissing: true,
+    // F4: the record carries a task id when an agent task
+    // produced it; direct engine checks and pre-F4 records
+    // carry none, and the strip states that gap, not a link.
+    taskLinkMissing: taskId === null,
     engine: {
       startedAt: inv.created_at ?? null,
       durationS: inv.duration_s ?? null,

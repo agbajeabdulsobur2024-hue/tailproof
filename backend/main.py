@@ -1376,11 +1376,12 @@ def create_app(
                 # legacy unclassified record) — never computed
                 # on the fly here, and never zero-filled: a
                 # missing classification is missing, not empty
-                # coverage. No "objective" field: no objective is
-                # stored on an investigation record (the objective
-                # lives on the agent task that started it, when
-                # one did; direct investigations have none), so a
-                # list field for it would be invented data.
+                # coverage. No "objective" field: the list does
+                # not project one (F4 stores the objective on
+                # the investigation record itself, for task-backed
+                # runs; direct investigations have none), so a
+                # list field for it would be invented data on
+                # most rows.
                 "evidence_coverage": _evidence_coverage_summary(
                     classification
                 ),
