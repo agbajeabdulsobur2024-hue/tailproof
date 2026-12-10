@@ -79,6 +79,7 @@ import {
 } from "@/components/EvidenceIndex";
 import DisagreementSection from "@/components/DisagreementSection";
 import { ExecutabilitySection } from "@/components/ExecutabilitySection";
+import { InvestigationMap } from "@/components/InvestigationMap";
 import { UnknownsPanel } from "@/components/UnknownsPanel";
 import {
   ClaimFreshness,
@@ -1394,6 +1395,16 @@ export function ReportHeader({
             </p>
           </SurfaceCard>
         </div>
+
+        {/* L4 coverage visual + timeline (readability programme) —
+            after the KPI grid, before the Tabs/Verdict: the
+            Investigation Map idea from the design reference, built
+            only from this report's JSON (token → pools, 1 measured
+            of 17; market window; wallet relationships where the
+            evidence supports them; no LP identities). On mobile it
+            sits after the KPI grid (max-sm:order-4), never before
+            the Tabs/Verdict. */}
+        <InvestigationMap report={report} className="max-sm:order-4" />
 
         {/* Radix Tabs segmented control (spec §6.1 item 3): after the
             KPI grid, before the Verdict & Reason card. The Tabs are
