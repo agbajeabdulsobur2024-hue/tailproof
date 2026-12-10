@@ -3678,7 +3678,13 @@ def _r1_extensions_complete(audit: dict | None) -> bool:
 def _r1_all_restrictive_absent(audit: dict | None) -> bool:
     """Whether the complete audit shows all four restrictive
     extensions absent (§5 R3). An entry whose state is
-    "unmeasurable" is not established absent."""
+    "unmeasurable" is not established absent. Default account
+    state is restrictive only when the extension is present AND
+    new accounts start frozen (§2 A6: ``details.state ==
+    "frozen"``) — present with state "initialized" is not
+    restrictive, as the audit's own fact states ("New token
+    accounts start initialized (not frozen)"), so it counts as
+    absent-as-restrictive here."""
     if audit is None or audit.get("status") != "complete":
         return False
     audited = audit.get("audited") or {}
@@ -3686,13 +3692,20 @@ def _r1_all_restrictive_absent(audit: dict | None) -> bool:
         "permanent_delegate",
         "transfer_hook",
         "transfer_fee_config",
-        "default_account_state",
     ):
         entry = audited.get(name) or {}
         if entry.get("present"):
             return False
         if entry.get("state") not in (None, "absent"):
             return False
+    entry = audited.get("default_account_state") or {}
+    if entry.get("state") == "unmeasurable":
+        return False
+    details = entry.get("details") or {}
+    if entry.get("present") and details.get("state") == "frozen":
+        return False
+    if entry.get("state") not in (None, "absent", "present"):
+        return False
     return True
 
 
@@ -5061,8 +5074,21 @@ def conclusion_from_report_data(data: dict) -> dict:
             )
         else:
             prefix = ""
+        # A gap detail that repeats the verdict reason or a driving
+        # finding sentence verbatim is dropped (V2, CASH
+        # dc5def94: the 0-pool verdict reason and the liquidity
+        # gap's detail are the same sentence — served twice in
+        # the summary before this dedup). Order is preserved.
+        seen_sentences = set()
+        if prefix:
+            seen_sentences.add(_conclusion_ensure_period(reason))
+        for t in driving_texts:
+            seen_sentences.add(_conclusion_ensure_period(t))
         gap_details = " ".join(
-            _conclusion_ensure_period(g["detail"]) for g in gaps[:3]
+            _conclusion_ensure_period(g["detail"])
+            for g in gaps[:3]
+            if _conclusion_ensure_period(g["detail"])
+            not in seen_sentences
         )
         why_caution = (
             prefix

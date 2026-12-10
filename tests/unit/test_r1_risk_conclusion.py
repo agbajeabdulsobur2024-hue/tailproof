@@ -67,6 +67,12 @@ _FRESH_JOB_JSON = (
     / "fixtures"
     / "fresh-job-aedc5622-report.json"
 )
+_CASH_JSON = (
+    _REPO_ROOT
+    / "evidence"
+    / "r1-validation"
+    / "01-CASH-dc5def94cebb49a496de2f35ca868f8d.json"
+)
 
 SUPPLY = 1_000_000_000_000  # raw units, 6 decimals
 
@@ -194,6 +200,7 @@ def _extensions_record(
     hook=False,
     fee_bps=None,
     frozen=False,
+    initialized=False,
 ) -> dict:
     return {
         "status": status,
@@ -213,8 +220,14 @@ def _extensions_record(
                 ),
             },
             "default_account_state": {
-                "present": frozen,
-                "details": {"state": "frozen"} if frozen else None,
+                "present": frozen or initialized,
+                "details": (
+                    {"state": "frozen"}
+                    if frozen
+                    else {"state": "initialized"}
+                    if initialized
+                    else None
+                ),
             },
         },
         "extensions": [],
@@ -1515,3 +1528,82 @@ def test_build_report_stores_r1_conclusion_without_changing_verdict():
     )
     assert conclusion_from_report_data(report.data) == conclusion
     _check_no_forbidden(conclusion, where="build_report R1")
+
+
+# -- V2 defects found on genuine records -------------------------------------
+
+def test_default_account_state_initialized_is_not_restrictive():
+    """§2 A6 / §5 R3 (V2 defect, CASH dc5def94): a
+    default-account-state extension present with state
+    "initialized" is NOT the restrictive extension — the A6
+    finding requires details.state == "frozen" — so the
+    complete audit still counts as all-four-restrictive-absent
+    and the audit finding is reassuring. Before the fix the
+    builder treated any present entry as restrictive and
+    dropped the reassuring finding."""
+    record = _with_extensions(
+        _base_record(), _extensions_record(initialized=True)
+    )
+    conclusion = conclusion_from_report_data(record)
+    assert not any(
+        f["finding"] == "Default account state frozen"
+        for f in conclusion["severity"]
+    )
+    assert [r["text"] for r in conclusion["reassuring"]] == [
+        "The Token-2022 extensions audit is complete and none of "
+        "the four restrictive extensions is present: no permanent "
+        "delegate, no transfer hook, no transfer fee, and new "
+        "accounts do not start frozen.",
+    ]
+
+
+def test_cash_genuine_record_high_risk_with_mixed_evidence():
+    """V2 golden fixture (genuine investigation dc5def94, CASH,
+    10 Dec 2026, 67 CoinGecko calls): mint + freeze authority
+    present VERIFIED (two independent Class A mechanisms) →
+    row 1 High risk; the complete extensions audit with all
+    four restrictive extensions absent (default account state
+    present-initialized, not frozen) is reassuring, so the
+    direction is not_established (genuinely mixed, §7) with
+    the X3 sentence — reassurance does not cancel the
+    findings. Hand-computed from the record before comparing
+    with the model output; the model matched exactly after
+    the two V2 fixes (R3 initialized-state, summary dedup)."""
+    record = json.loads(_CASH_JSON.read_text())
+    report = record["report"]
+    conclusion = conclusion_from_report_data(report)
+    assert conclusion["assessment"] == "High risk"
+    assert conclusion["direction"] == "not_established"
+    assert conclusion["confidence"]["level"] == "limited"
+    assert [f["finding"] for f in conclusion["severity"]] == [
+        "Mint authority present",
+        "Freeze authority present",
+    ]
+    assert [r["text"] for r in conclusion["reassuring"]] == [
+        "The Token-2022 extensions audit is complete and none of "
+        "the four restrictive extensions is present: no permanent "
+        "delegate, no transfer hook, no transfer fee, and new "
+        "accounts do not start frozen.",
+    ]
+    assert conclusion["coverage"] == {
+        "pools_measured": 0,
+        "pools_discovered": 72,
+        "volume_complete": False,
+        "material_unknown_count": 2,
+    }
+    assert (
+        "These reassuring findings do not cancel the findings "
+        "above, because they concern different mechanisms."
+        in conclusion["summary"]
+    )
+    # The 0-pool verdict reason and the liquidity gap's detail
+    # are the same sentence — it is served once, not twice.
+    assert conclusion["summary"].count(
+        "No pool was measured: no base-side Raydium AMM V4 or "
+        "PumpSwap SOL-quote pool was available to measure, so "
+        "there is no liquidity observation to report."
+    ) == 1
+    assert conclusion["stance"].startswith(
+        "Avoid this token. The verified findings support avoiding it."
+    )
+    _check_no_forbidden(conclusion, where="CASH genuine record")
