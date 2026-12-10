@@ -1334,6 +1334,45 @@ export function ReportHeader({
               {" — "}
               {report.conclusion.confidence.basis}
             </p>
+            {/* D4 evidence lean (founder decision, 10 Dec 2026) —
+                what the available evidence suggests, under the
+                verdict: the direction, the specific findings
+                behind it with their evidence refs, and what
+                prevents a firmer conclusion. Rendered only when
+                the report carries a lean; absence renders nothing,
+                never a fallback lean. No score, no risk tier. */}
+            {report.conclusion.lean && (
+              <div>
+                <EyebrowLabel>What the evidence suggests</EyebrowLabel>
+                <p className="mt-2 text-sm leading-relaxed text-muted">
+                  <span className="font-semibold text-ink">
+                    {report.conclusion.lean.statement}
+                  </span>
+                </p>
+                {report.conclusion.lean.reasoning.length > 0 && (
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-muted">
+                    {report.conclusion.lean.reasoning.map((reason) => (
+                      <li key={reason.text}>
+                        {reason.text}
+                        {reason.evidence_refs.length > 0 && (
+                          <span className="mt-1 block font-mono text-xs leading-relaxed text-faint">
+                            Evidence: {reason.evidence_refs.join(" · ")}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {report.conclusion.lean.unresolved.length > 0 && (
+                  <p className="mt-2 text-sm leading-relaxed text-muted">
+                    <span className="font-semibold text-ink">
+                      What would settle it:{" "}
+                    </span>
+                    {report.conclusion.lean.unresolved.join("; ")}.
+                  </p>
+                )}
+              </div>
+            )}
             {report.conclusion.meaning.established.length > 0 && (
               <div>
                 <EyebrowLabel>What was established</EyebrowLabel>
