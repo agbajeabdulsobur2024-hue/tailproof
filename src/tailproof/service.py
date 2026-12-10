@@ -1465,6 +1465,12 @@ def _run_degraded_investigation(
             "token extensions: "
             f"{token_extensions.get('status')}"
         )
+    # Liquidity lock (R4): collected after pool discovery
+    # below, whose pools carry the LP mint. It stays None on
+    # the legacy path (no pool discovery): no pools means no
+    # check ran, and the §10 fact stays UNKNOWN with the
+    # reason.
+    liquidity_lock = None
     if not callable(getattr(rpc, "get_program_accounts", None)):
         # Legacy WS4 path (founder decision 4): the RPC cannot
         # discover pools, so only the on-chain mint facts are
@@ -1482,6 +1488,7 @@ def _run_degraded_investigation(
             holder_census=holder_census,
             transfer_trace=transfer_trace,
             token_extensions=token_extensions,
+            liquidity_lock=liquidity_lock,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -1549,6 +1556,33 @@ def _run_degraded_investigation(
         f"vault balances read for {discovery.vault_balance_pools_read} "
         f"pool(s)"
     )
+    # Liquidity lock (R4): per-pool lock status from the LP
+    # mint, read here — after pool discovery, whose pools
+    # carry the LP mint — on the same terms as the normal
+    # path. The creator wallet is passed only when the creator
+    # lookup completed.
+    liquidity_lock = _collect_liquidity_lock(
+        rpc, das_client, mint,
+        pools=[p.to_dict() for p in discovery.pools],
+        creator_wallet=(
+            creator.get("creator")
+            if isinstance(creator, dict)
+            and creator.get("status") == "complete"
+            else None
+        ),
+    )
+    if liquidity_lock is not None:
+        _say(
+            "liquidity lock: "
+            f"{liquidity_lock.get('status')}"
+            + (
+                f" ({liquidity_lock.get('pools_determined', 0)} of "
+                f"{liquidity_lock.get('pools_attempted', 0)} "
+                "pool(s) determined)"
+                if liquidity_lock.get("pools_attempted")
+                else ""
+            )
+        )
     artifact = _store_solana_discovery_artifact(store, mint, discovery)
     evidence_entries.append(artifact)
     identity_evidence_refs = [
@@ -1572,6 +1606,7 @@ def _run_degraded_investigation(
         transfer_trace=transfer_trace,
         token_extensions=token_extensions,
         pool_creations=pool_creations,
+        liquidity_lock=liquidity_lock,
     )
     entries = store_report(store, mint, report)
     mint_verified = bool(
@@ -2094,6 +2129,40 @@ def check_mint(
                 else ""
             )
         )
+    # Liquidity lock (R4): per-pool lock status from the LP
+    # mint, read here — after the owner scan, whose pools
+    # carry the LP mint — and carried into every normal-path
+    # report below. The creator wallet is passed only when the
+    # creator lookup completed, so LP holders are flagged
+    # against an identified wallet, never a guessed one. No
+    # pools (no scan, or an incomplete one) means no check ran:
+    # the collector returns None and the §10 fact stays UNKNOWN
+    # with the reason.
+    liquidity_lock = _collect_liquidity_lock(
+        rpc, das_client, mint,
+        pools=(
+            owner_scan.get("pools")
+            if isinstance(owner_scan, dict) else None
+        ),
+        creator_wallet=(
+            creator.get("creator")
+            if isinstance(creator, dict)
+            and creator.get("status") == "complete"
+            else None
+        ),
+    )
+    if liquidity_lock is not None:
+        _say(
+            "liquidity lock: "
+            f"{liquidity_lock.get('status')}"
+            + (
+                f" ({liquidity_lock.get('pools_determined', 0)} of "
+                f"{liquidity_lock.get('pools_attempted', 0)} "
+                "pool(s) determined)"
+                if liquidity_lock.get("pools_attempted")
+                else ""
+            )
+        )
     # Transfer trace (observed direct token transfers): the
     # traced wallets' transfers for this mint, decoded from
     # their transactions. Runs here — after the creator
@@ -2248,6 +2317,7 @@ def check_mint(
             pool_creations=pool_creations,
             originality=originality,
             candidate_discovery=candidate_discovery,
+            liquidity_lock=liquidity_lock,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -2292,6 +2362,7 @@ def check_mint(
             pool_creations=pool_creations,
             originality=originality,
             candidate_discovery=candidate_discovery,
+            liquidity_lock=liquidity_lock,
         )
         entries = store_report(store, mint, report)
         return CheckOutcome(
@@ -2548,6 +2619,7 @@ def check_mint(
         pool_creations=pool_creations,
         originality=originality,
         candidate_discovery=candidate_discovery,
+        liquidity_lock=liquidity_lock,
     )
     entries = store_report(store, mint, report)
     return CheckOutcome(
