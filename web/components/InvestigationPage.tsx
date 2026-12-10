@@ -6,7 +6,6 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowLeft, Loader2, MessageSquareText, X } from "lucide-react";
 import Link from "next/link";
 import { AssistantPanel } from "@/components/AssistantPanel";
-import { AgentStrip } from "@/components/AgentStrip";
 import { AgentTaskProgress } from "@/components/AgentTaskProgress";
 import { DetailPanel, type WorkspaceSelection } from "@/components/DetailPanel";
 import { InvestigationWorkspace } from "@/components/InvestigationWorkspace";
@@ -179,14 +178,19 @@ function AssistantRailExtras({
       : PROMPT_CHIPS.map((q) => ({ label: q, question: q }));
   return (
     <div className="space-y-2 border-b border-border pb-3">
-      <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+      {/* F1 (readability programme): the chips wrap instead of
+          scrolling horizontally — in the 380px rail the row
+          clipped the last chip ("What is still…") at the panel
+          edge with no affordance that more was off-screen. Every
+          chip is now visible without swiping. */}
+      <div className="flex flex-wrap gap-1.5">
         {chips.map((c) => (
           <button
             key={c.label}
             type="button"
             onClick={() => onAsk(c.question)}
             disabled={disabled}
-            className="shrink-0 rounded-[var(--radius-chip)] border border-border bg-ground px-3 py-1 text-xs whitespace-nowrap text-muted hover:border-accent hover:text-accent disabled:opacity-50 cursor-pointer"
+            className="rounded-[var(--radius-chip)] border border-border bg-ground px-3 py-1 text-xs text-muted hover:border-accent hover:text-accent disabled:opacity-50 cursor-pointer"
           >
             {c.label}
           </button>
@@ -733,23 +737,27 @@ function InvestigationPageInner({
       ?.scrollIntoView({ behavior: "auto", block: "start" });
   }, [isXl]);
 
-  /* Walkthrough readiness: the tour runs only on a completed
-     investigation with a report. The provider wraps the whole page
-     so the card and demo link (in the workspace header slot) share
-     its state; stage 4's try-it buttons drive the mode through
-     the UnderstandVerify setter. */
-  const walkthroughReady =
-    inv?.status === "completed" && inv?.report !== null;
+  /* Walkthrough: the tour runs only on a completed investigation
+     with a report (live data derives from the report; with no
+     report the tour has nothing to teach from). The provider
+     wraps the whole page so the card and demo link (in the
+     workspace header slot) share its state; stage 4's try-it
+     buttons drive the mode through the UnderstandVerify setter.
+     The tour never auto-opens (F1, 10 Dec 2026). */
   const walkthroughReport = inv?.report ?? null;
 
   return (
     <WalkthroughProvider
       investigationId={id}
       report={walkthroughReport}
-      ready={walkthroughReady}
       onRequestModeChange={setMode}
     >
-    <div className="mx-auto w-full max-w-4xl space-y-4 xl:max-w-[1440px]">
+    {/* F1 D-F2-3: bottom clearance on phones for the full-width
+        "Ask assistant" bottom bar (see the Dialog trigger below):
+        the bar is ~52–70px tall with safe-area padding, so the
+        page reserves 80px at the bottom and the last content can
+        always scroll clear of it. */}
+    <div className="mx-auto w-full max-w-4xl space-y-4 max-sm:pb-20 xl:max-w-[1440px]">
       {/* The page-level breadcrumb shows only while the report has
           not landed; for a completed investigation the compact
           command header in ReportHeader owns Row 1 (spec §6.1.1). */}
@@ -943,21 +951,27 @@ function InvestigationPageInner({
           >
             <div
               id="investigation-report"
-              // O8 fix, companion spacing (6 Dec 2026): on phones
-              // the "Ask assistant" trigger docks below the header
-              // (top-16, y 64–104), so the first content — the demo
-              // link, top y 85 — ran under it. pt-8 moves the report
-              // down 32px on phones only, leaving the demo link
-              // ~13px clear of the trigger; the Verdict heading and
-              // statement stay above the 844px fold. Desktop and
+              // F1 (readability programme): the O8 companion
+              // spacing (max-sm:pt-8) is gone with the top-docked
+              // mobile trigger it cleared — the trigger is now a
+              // bottom bar on phones (see the Dialog trigger
+              // below), so nothing docks over the top of the
+              // report and no top clearance is needed. Desktop and
               // tablet geometry unchanged.
-              className="min-w-0 scroll-mt-24 max-sm:pt-8"
+              className="min-w-0 scroll-mt-24"
             >
               {inv.status === "completed" && (
                 <InvestigationWorkspace
                   investigation={inv}
                   mode={mode}
                   onModeChange={handleModeChange}
+                  /* F1 (d): the agent strip moved up into the
+                     workspace, directly after the header — the
+                     gate is unchanged (no linked turn; live runs
+                     already show the linked task above the
+                     header), only the position moved. */
+                  showAgentStrip={inv.status === "completed" && !turnId}
+                  agentObjective={turn?.message ?? null}
                   walkthrough={
                     walkthrough ?? (
                       <>
@@ -978,25 +992,6 @@ function InvestigationPageInner({
                   onSelectRecord={selectRecord}
                 />
               )}
-              {/* L5 (readability programme, Phase 1): "How this was
-                  investigated" strip for stored/seeded reports.
-                  Live runs already show the linked task through
-                  AgentTaskProgress above (mounted when a turn
-                  exists), so the strip mounts only when there is
-                  no linked turn — the two never duplicate. The
-                  strip renders only what the stored record
-                  carries (action trace when present, engine-run
-                  facts otherwise) and states the recorded gaps
-                  (no task link on the record, no stored
-                  objective) instead of filling them in. */}
-              {inv.status === "completed" && !turnId ? (
-                <div className="mt-12">
-                  <AgentStrip
-                    investigation={inv}
-                    objective={turn?.message ?? null}
-                  />
-                </div>
-              ) : null}
               {/* Time comparison (Insight 06): what changed since
                   the first memo for this mint — the first completed
                   run next to the latest one, below the report.
@@ -1067,6 +1062,12 @@ function InvestigationPageInner({
                   onCite={jumpToEvidence}
                   guidedQuestions={guided}
                   report={inv.report}
+                  /* F1 (c): the plain-English summary (deriveIntro)
+                     already renders on the report itself, directly
+                     under the conclusion — the panel must not show
+                     a second verbatim copy beside it. The panel
+                     keeps its guided questions and answers. */
+                  showIntro={false}
                   onClose={() => {
                     setPanelDismissed(true);
                   }}
@@ -1082,16 +1083,18 @@ function InvestigationPageInner({
               is shared through the persisted store, so either
               instance restores it. The in-flow instance keeps
               externalAsk only at xl, so a question is never sent
-              twice. O8 fix (6 Dec 2026): on phones (< 640px) the
-              trigger docks below the sticky 64px header (top-16)
-              instead of bottom-right — bottom-right covered the
-              right side of the Verdict card's Reason prose at
-              390px, while the heading and statement sit below the
-              header zone, clear of it. Companion spacing: the
-              max-sm:pt-8 on #investigation-report keeps the demo
-              link (first content, y 85) clear of this docked
-              trigger (y 64–104). Tablet (sm–xl) keeps the
-              bottom-right dock; desktop (xl+) keeps the rail. */}
+              twice. F1 D-F2-3 (readability programme): on phones
+              (< 640px) the trigger is a full-width bottom bar, not
+              a floating button — the O8 top-docked button (top-16)
+              covered the right-hand end of whichever block's top
+              lines sat under it while scrolling, and the earlier
+              bottom-right dock covered the Verdict card's Reason
+              prose. A full-width bar with an opaque background
+              never partially covers a line's end: text scrolls
+              under its top edge whole, and the page's
+              max-sm:pb-20 clearance (outer container below) keeps
+              the last content clear of it. Tablet (sm–xl) keeps
+              the bottom-right dock; desktop (xl+) keeps the rail. */}
           <Dialog.Root open={assistantOpen} onOpenChange={setAssistantOpen}>
             {!assistantOpen && (
               <Dialog.Trigger asChild>
@@ -1099,7 +1102,7 @@ function InvestigationPageInner({
                   variant="primary"
                   size="lg"
                   disabled={askDisabledReason !== null}
-                  className="fixed right-4 bottom-4 z-40 xl:hidden max-sm:top-16 max-sm:bottom-auto"
+                  className="fixed inset-x-0 bottom-0 z-40 w-full justify-center max-sm:h-auto max-sm:rounded-none max-sm:py-4 max-sm:[padding-bottom:calc(1rem+env(safe-area-inset-bottom))] sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-auto xl:hidden"
                 >
                   <MessageSquareText className="h-4 w-4" aria-hidden />
                   Ask assistant
@@ -1140,6 +1143,10 @@ function InvestigationPageInner({
                     onCite={jumpToEvidence}
                     guidedQuestions={guided}
                     report={inv.report}
+                    /* F1 (c): as the rail instance above — no
+                       second copy of the report-page summary in
+                       the Dialog panel either. */
+                    showIntro={false}
                     onClose={() => setAssistantOpen(false)}
                   />
                 </div>

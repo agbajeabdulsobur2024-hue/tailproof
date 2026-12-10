@@ -724,6 +724,7 @@ export function AssistantPanel({
   onCite,
   guidedQuestions,
   report,
+  showIntro = true,
 }: {
   mint: string;
   investigationId: string;
@@ -769,6 +770,16 @@ export function AssistantPanel({
    *  its current empty state. The intro is a view, never a
    *  server turn: it re-derives identically on reload. */
   report?: CheckReport | null;
+  /** F1 (readability programme, fix c): hide the proactive
+   *  intro in this panel. The investigation page renders the
+   *  same summary (deriveIntro) on the report itself, directly
+   *  under the conclusion, so a panel beside the report must
+   *  not show a second verbatim copy of it. Defaults to true:
+   *  the standalone /assistant page keeps the intro, because
+   *  no report-page copy sits beside it there. Hiding the
+   *  intro never hides the guided questions — they render on
+   *  their own, with the same answers. */
+  showIntro?: boolean;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
     // Lazy initializer: restore the persisted transcript once.
@@ -1260,6 +1271,34 @@ export function AssistantPanel({
   const showFollowUps =
     !sending && lastMessage?.role === "assistant" && ready && askDisabledReason == null;
 
+  /* F1 (c): the intro block is shown only when the caller wants
+     it. The guided questions are a separate element: they render
+     with the intro when it shows, and on their own when it does
+     not, so hiding the duplicated summary never hides the
+     guided answers. */
+  const showIntroBlock = showIntro && intro !== null;
+  const guidedList =
+    guided.length > 0 ? (
+      <div className="space-y-1.5">
+        <p className="text-xs text-fg-faint">Ask about this report:</p>
+        <ul className="divide-y divide-line border-y border-line">
+          {guided.map((g) => (
+            <li key={g.chip}>
+              <button
+                type="button"
+                onClick={() => void send(g.question)}
+                disabled={askDisabled}
+                className="flex min-h-11 w-full touch-manipulation items-center gap-2 py-2 text-left text-sm text-fg select-none disabled:opacity-50"
+              >
+                <span aria-hidden className="text-fg-faint">›</span>
+                {g.chip}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : null;
+
   return (
     <div
       className={cn(
@@ -1341,19 +1380,19 @@ export function AssistantPanel({
             last 10 turns are kept.
           </p>
         )}
-        {intro && (
+        {showIntroBlock && intro && (
           /* Beginner readability (slice 2): the proactive intro —
              the top 3 things about THIS token, in plain English,
              with the guided questions directly beneath it as
-             tappable chips. It is the first thing in the panel, not
+             tappable rows. It is the first thing in the panel, not
              a chat reply: a view derived from the report, never
              stored as a server turn, so it re-derives identically
              on reload and renders above any stored transcript
              (the seeded report's transcript is non-empty, so an
              empty-only intro would never show there). It renders
-             whenever a completed report exists; running/failed
-             investigations have no report and keep the empty state
-             below. */
+             whenever a completed report exists and the caller
+             wants it (showIntro); running/failed investigations
+             have no report and keep the empty state below. */
           <div className="space-y-3 border-b border-line pb-4">
             <p className="text-xs font-semibold uppercase tracking-widest text-fg">
               {intro.heading}
@@ -1363,28 +1402,16 @@ export function AssistantPanel({
                 <li key={i}>{line}</li>
               ))}
             </ol>
-            {guided.length > 0 && (
-              <div className="space-y-1.5">
-                <p className="text-xs text-fg-faint">
-                  Ask about this report:
-                </p>
-                <ul className="divide-y divide-line border-y border-line">
-                  {guided.map((g) => (
-                    <li key={g.chip}>
-                      <button
-                        type="button"
-                        onClick={() => void send(g.question)}
-                        disabled={askDisabled}
-                        className="flex min-h-11 w-full touch-manipulation items-center gap-2 py-2 text-left text-sm text-fg select-none disabled:opacity-50"
-                      >
-                        <span aria-hidden className="text-fg-faint">›</span>
-                        {g.chip}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            {guidedList}
+          </div>
+        )}
+        {!showIntroBlock && guidedList !== null && (
+          /* F1 (c): the intro is hidden beside the report page
+             (its summary already renders there), but the guided
+             questions stay — same list, same answers, first thing
+             in the panel. */
+          <div className="space-y-3 border-b border-line pb-4">
+            {guidedList}
           </div>
         )}
         {messages.length === 0 && !sending && !intro && (

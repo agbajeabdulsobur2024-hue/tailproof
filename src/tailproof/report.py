@@ -3076,6 +3076,379 @@ def _collect_conclusion_gaps(
     return gaps
 
 
+# ---------------------------------------------------------------------------
+# Evidence lean (readability programme — D4, founder decision 10 Dec 2026).
+#
+# D4: "Tailproof must tell users what the evidence suggests, not just
+# what it cannot prove. But it must never turn uncertainty into
+# evidence of danger or safety."
+#
+# The conclusion must not stop at Inconclusive: it says what the
+# available evidence suggests, with the evidence below. The verdict
+# is untouched (assessment stays "Inconclusive"); the lean is a
+# separate ``lean`` object on the conclusion:
+#
+# - ``direction``: "towards_risk" | "away_from_identified_risk" |
+#   "not_established".
+# - ``statement``: the direction in one plain-English sentence.
+# - ``reasoning``: the specific findings behind the direction, each
+#   {"text", "evidence_refs"} tied to an existing report field.
+# - ``unresolved``: what prevents a firmer conclusion (the gaps'
+#   unknowns, plus direction-specific open questions).
+#
+# LEAN RULES (explicit; the direction comes from verified findings
+# only, never from missing evidence alone — no score, no risk tier,
+# no D1 risk methodology, no new engine check, no new measurement,
+# no new data source, no LLM):
+#
+# Suspicious findings (each is a VERIFIED on-chain fact the engine
+# already states in §10 / the underused-evidence facts):
+#   S1. Mint authority present — solana_mint has no error and
+#       mint_authority is set. The holder can create new tokens.
+#   S2. Freeze authority present — solana_mint has no error and
+#       freeze_authority is set. The holder can freeze accounts.
+#   S3. A restrictive Token-2022 extension is present on a
+#       COMPLETE extensions audit (underused_evidence.token_extensions,
+#       status "complete"): permanent delegate present (the delegate
+#       can move or burn tokens from any holder); transfer hook
+#       present (every transfer calls the hook program); transfer
+#       fee configured with a fee above zero basis points;
+#       default account state "frozen" (new accounts start frozen).
+#       An incomplete / failed / unrun audit establishes nothing.
+#
+# Reassuring findings (each is a VERIFIED on-chain fact):
+#   R1. Mint authority disabled — solana_mint has no error and
+#       mint_authority is unset. No new tokens can be created
+#       through a mint authority.
+#   R2. Freeze authority disabled — solana_mint has no error and
+#       freeze_authority is unset. Accounts cannot be frozen
+#       through a freeze authority.
+#
+# Direction:
+#   - suspicious findings only  -> "towards_risk".
+#   - reassuring findings only  -> "away_from_identified_risk"
+#     (the lean is away from the identified risk only; the
+#     unresolved list states what remains unchecked).
+#   - both kinds present        -> "not_established" (mixed evidence
+#     points in both directions; neither side wins by default).
+#   - neither kind present      -> "not_established" (no directional
+#     finding was recorded). In particular, unmeasured pools and a
+#     partial volume are uncertainty, not evidence of risk: they
+#     never fire a direction on their own, and the reasoning says
+#     so explicitly.
+#
+# Conservative default: "not_established". A direction is set ONLY
+# when the findings above are present in the record. A missing or
+# failed lookup is unknown, never a finding either way.
+# ---------------------------------------------------------------------------
+
+_LEAN_STATEMENTS = {
+    "towards_risk": "The evidence leans towards risk.",
+    "away_from_identified_risk": (
+        "The evidence leans away from the identified risk."
+    ),
+    "not_established": "The direction cannot yet be established.",
+}
+
+
+def _lean_mint_lookup(data: dict) -> dict | None:
+    """The solana_mint record when its lookup succeeded, else None.
+
+    A failed or unrun mint lookup establishes nothing about either
+    authority — it is unknown, never a finding either way."""
+    mint = data.get("solana_mint")
+    if not isinstance(mint, dict) or mint.get("error"):
+        return None
+    return mint
+
+
+def _lean_suspicious_findings(data: dict) -> list[dict]:
+    """Verified findings indicating suspicious activity (rules S1–S3)."""
+    findings: list[dict] = []
+    mint = _lean_mint_lookup(data)
+    if mint is not None:
+        if mint.get("mint_authority"):
+            findings.append({
+                "text": (
+                    "The mint authority is present, so the holder of "
+                    "that authority can create new tokens."
+                ),
+                "evidence_refs": ["solana_mint.mint_authority: present"],
+            })
+        if mint.get("freeze_authority"):
+            findings.append({
+                "text": (
+                    "The freeze authority is present, so the holder of "
+                    "that authority can freeze token accounts."
+                ),
+                "evidence_refs": ["solana_mint.freeze_authority: present"],
+            })
+    underused = data.get("underused_evidence")
+    extensions = (
+        underused.get("token_extensions")
+        if isinstance(underused, dict)
+        else None
+    )
+    if (
+        isinstance(extensions, dict)
+        and extensions.get("status") == "complete"
+    ):
+        audited = extensions.get("audited") or {}
+        delegate = audited.get("permanent_delegate") or {}
+        if delegate.get("present"):
+            findings.append({
+                "text": (
+                    "A permanent delegate is present on this "
+                    "Token-2022 mint, so the delegate can move or "
+                    "burn tokens from any holder."
+                ),
+                "evidence_refs": [
+                    "underused_evidence.token_extensions.audited."
+                    "permanent_delegate: present"
+                ],
+            })
+        hook = audited.get("transfer_hook") or {}
+        if hook.get("present"):
+            findings.append({
+                "text": (
+                    "A transfer hook is present on this Token-2022 "
+                    "mint, so every transfer calls the hook program."
+                ),
+                "evidence_refs": [
+                    "underused_evidence.token_extensions.audited."
+                    "transfer_hook: present"
+                ],
+            })
+        fee = audited.get("transfer_fee_config") or {}
+        fee_details = fee.get("details") or {}
+        newer_fee = fee_details.get("newer_transfer_fee") or {}
+        bps = newer_fee.get("transfer_fee_basis_points")
+        if fee.get("present") and isinstance(bps, (int, float)) and bps > 0:
+            findings.append({
+                "text": (
+                    f"A transfer fee is configured on this "
+                    f"Token-2022 mint: transfers carry a fee of "
+                    f"{bps} basis points ({bps / 100:.2f}%)."
+                ),
+                "evidence_refs": [
+                    "underused_evidence.token_extensions.audited."
+                    f"transfer_fee_config: present ({bps} basis points)"
+                ],
+            })
+        state_entry = audited.get("default_account_state") or {}
+        state_details = state_entry.get("details") or {}
+        if (
+            state_entry.get("present")
+            and state_details.get("state") == "frozen"
+        ):
+            findings.append({
+                "text": (
+                    "New token accounts start frozen on this "
+                    "Token-2022 mint."
+                ),
+                "evidence_refs": [
+                    "underused_evidence.token_extensions.audited."
+                    "default_account_state: present (frozen)"
+                ],
+            })
+    return findings
+
+
+def _lean_reassuring_findings(data: dict) -> list[dict]:
+    """Verified findings that are reassuring (rules R1–R2)."""
+    findings: list[dict] = []
+    mint = _lean_mint_lookup(data)
+    if mint is not None:
+        if not mint.get("mint_authority"):
+            findings.append({
+                "text": (
+                    "The mint authority is disabled (none), so no new "
+                    "tokens can be created through a mint authority."
+                ),
+                "evidence_refs": [
+                    "solana_mint.mint_authority: disabled (none)"
+                ],
+            })
+        if not mint.get("freeze_authority"):
+            findings.append({
+                "text": (
+                    "The freeze authority is disabled (none), so token "
+                    "accounts cannot be frozen through a freeze "
+                    "authority."
+                ),
+                "evidence_refs": [
+                    "solana_mint.freeze_authority: disabled (none)"
+                ],
+            })
+    return findings
+
+
+def _lean_no_direction_reasoning(
+    data: dict,
+    *,
+    discovered: int,
+    measured: int,
+    market: dict | None,
+    suspicious: list[dict],
+    reassuring: list[dict],
+) -> list[dict]:
+    """Reasoning for "not_established": mixed evidence, or no
+    directional finding at all. Uncertainty is named as
+    uncertainty — it never becomes evidence of risk."""
+    if suspicious and reassuring:
+        return [
+            *suspicious,
+            *reassuring,
+            {
+                "text": (
+                    "The evidence points in both directions, so no "
+                    "direction can yet be established."
+                ),
+                "evidence_refs": [],
+            },
+        ]
+    # No directional finding: say explicitly that no verified
+    # finding indicates suspicious activity, and name what the
+    # uncertainty actually comes from (unmeasured pools and/or
+    # partial volume — never risk by themselves).
+    unmeasured = discovered - measured if discovered > 0 else 0
+    partial_volume = (
+        isinstance(market, dict)
+        and not market.get("volume_complete")
+        and market.get("trade_count") is not None
+    )
+    sources: list[str] = []
+    if unmeasured > 0:
+        sources.append("the unmeasured pools")
+    if partial_volume:
+        sources.append("the partial volume")
+    if sources:
+        if len(sources) == 2:
+            uncertainty = (
+                "the unmeasured pools and the partial volume"
+            )
+        else:
+            uncertainty = sources[0]
+        first_text = (
+            "No verified finding indicates suspicious activity; "
+            f"the uncertainty comes from {uncertainty}."
+        )
+    else:
+        first_text = (
+            "No verified finding indicates suspicious activity, "
+            "and no verified reassuring finding was recorded; the "
+            "checks that ran establish what they measured and "
+            "nothing beyond them."
+        )
+    refs: list[str] = []
+    if unmeasured > 0:
+        refs.append(f"identity.pools: {discovered} discovered")
+        refs.append(f"liquidity_observations: {measured} measured")
+    if partial_volume:
+        trades = market.get("trade_count")
+        pages = market.get("pages_fetched")
+        refs.append(
+            "market: volume_complete=false, "
+            f"{trades} trades"
+            + (
+                f", {pages} pages fetched"
+                if isinstance(pages, int)
+                else ""
+            )
+        )
+    reasoning = [{"text": first_text, "evidence_refs": refs}]
+    if sources:
+        mint = data.get("solana_mint")
+        if isinstance(mint, dict) and mint.get("error"):
+            mint_ref = "solana_mint: lookup failed"
+        elif not isinstance(mint, dict):
+            mint_ref = "solana_mint: not recorded"
+        else:
+            mint_ref = "solana_mint: no directional finding recorded"
+        reasoning.append({
+            "text": (
+                "No verified reassuring finding was recorded in "
+                "this check."
+            ),
+            "evidence_refs": [mint_ref],
+        })
+    return reasoning
+
+
+def _conclusion_lean(
+    data: dict,
+    *,
+    gaps: list[dict],
+    discovered: int,
+    measured: int,
+    market: dict | None,
+) -> dict:
+    """The D4 evidence lean for one report's JSON dict.
+
+    Deterministic from existing report fields only (solana_mint,
+    underused_evidence.token_extensions, identity pools, market
+    volume completeness, and the gaps derived from them). The
+    verdict and the assessment are untouched.
+    """
+    suspicious = _lean_suspicious_findings(data)
+    reassuring = _lean_reassuring_findings(data)
+    if suspicious and not reassuring:
+        direction = "towards_risk"
+        reasoning = list(suspicious)
+    elif reassuring and not suspicious:
+        direction = "away_from_identified_risk"
+        reasoning = list(reassuring)
+    else:
+        direction = "not_established"
+        reasoning = _lean_no_direction_reasoning(
+            data,
+            discovered=discovered,
+            measured=measured,
+            market=market,
+            suspicious=suspicious,
+            reassuring=reassuring,
+        )
+    # What prevents a firmer conclusion: the gaps' unknowns, in
+    # priority order, deduplicated, plus the open question each
+    # directional finding carries.
+    unresolved: list[str] = []
+    for gap in gaps:
+        for phrase in gap["unknowns"]:
+            if phrase not in unresolved:
+                unresolved.append(phrase)
+    if direction == "towards_risk":
+        mint = _lean_mint_lookup(data)
+        if mint is not None and mint.get("mint_authority"):
+            unresolved.append(
+                "who holds the mint authority, and whether it will "
+                "be renounced"
+            )
+        if mint is not None and mint.get("freeze_authority"):
+            unresolved.append(
+                "who holds the freeze authority, and whether it will "
+                "be renounced"
+            )
+        if any(
+            "Token-2022" in finding["text"] for finding in suspicious
+        ):
+            unresolved.append(
+                "how the present Token-2022 extension is used in "
+                "practice, and whether it can change"
+            )
+    if direction == "away_from_identified_risk":
+        unresolved.append(
+            "liquidity lock status — no liquidity-lock check runs "
+            "in this check, so whether the pool's LP tokens are "
+            "locked or burned is unknown"
+        )
+    return {
+        "direction": direction,
+        "statement": _LEAN_STATEMENTS[direction],
+        "reasoning": reasoning,
+        "unresolved": unresolved,
+    }
+
+
 def conclusion_from_report_data(data: dict) -> dict:
     """Build the conclusion object for one report's JSON dict.
 
@@ -3100,6 +3473,16 @@ def conclusion_from_report_data(data: dict) -> dict:
       support a reliable overall assessment).
     - ``reasons`` (list): top 3 gaps by materiality, each
       {"title", "detail", "evidence_refs"}.
+    - ``lean`` (dict, D4): the evidence lean — ``direction``
+      ("towards_risk" | "away_from_identified_risk" |
+      "not_established"), ``statement`` (the direction in one
+      plain-English sentence), ``reasoning`` (the specific
+      findings behind it, each {"text", "evidence_refs"}), and
+      ``unresolved`` (what prevents a firmer conclusion). Derived
+      deterministically from the dict's own fields only
+      (solana_mint authorities, the Token-2022 extensions audit,
+      pool coverage, volume completeness, gaps); the assessment
+      stays "Inconclusive" and the verdict is untouched.
 
     Derived ONLY from the dict's own fields — verdict,
     verdict_reason, identity (confidence, pools), market, liquidity
@@ -3287,6 +3670,14 @@ def conclusion_from_report_data(data: dict) -> dict:
             + why_caution
         )
 
+    lean = _conclusion_lean(
+        data,
+        gaps=gaps,
+        discovered=discovered,
+        measured=measured,
+        market=market,
+    )
+
     return {
         "assessment": _CONCLUSION_ASSESSMENT,
         "summary": summary,
@@ -3305,6 +3696,7 @@ def conclusion_from_report_data(data: dict) -> dict:
             }
             for gap in gaps[:3]
         ],
+        "lean": lean,
     }
 
 
@@ -5985,6 +6377,16 @@ def build_report(
         "degraded_mode": degraded_mode,
         "coingecko_coverage": coingecko_coverage,
         "errors": errors,
+        # D4 lean inputs — existing report fields only, passed
+        # through so the stored-dict builder and build_report
+        # derive the same lean from the same data.
+        "solana_mint": solana_mint,
+        "underused_evidence": {
+            "token_extensions": token_extensions,
+            "top_trader_flow": top_trader_flow,
+            "dev_holding": dev_holding,
+            "wash_tape": wash_tape,
+        },
     })
 
     markdown = "\n".join(lines)
