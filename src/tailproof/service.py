@@ -41,6 +41,7 @@ from .executability import simulate_exit, unknown_executability
 from .experiments.eligibility import save_boundary_trade
 from .experiments.evidence import EvidenceStore
 from .identity.census import resolve_holder_census
+from .identity.liquidity_lock import resolve_liquidity_lock
 from .identity.creator import (
     resolve_creator,
     resolve_creator_holding,
@@ -569,6 +570,61 @@ def _collect_holder_census(
             ),
             "retrieved_from": None,
             "error": "holder-census lookup failed",
+        }
+    if record.get("status") == "not_attempted":
+        return None
+    return record
+
+
+def _collect_liquidity_lock(
+    rpc,
+    das,
+    mint: str,
+    *,
+    pools: list | None = None,
+    creator_wallet: str | None = None,
+) -> dict | None:
+    """Liquidity-lock status per pool, from on-chain evidence (R4).
+
+    Runs after the owner scan on the normal path (the scan's pools
+    carry the LP mint) or after pool discovery in degraded mode.
+    A per-pool determination — locked / unlocked / unresolved —
+    with evidence references and observation time; never a
+    guessed status. Never raises: a lookup failure is returned
+    as a lock record with the status and reason stated (the
+    report renders UNKNOWN, never a crash), and no usable
+    clients — or no pools supplied — returns None (no check
+    ran). ``creator_wallet`` is the identified creator wallet
+    when the engine established one; LP holders equal to it are
+    flagged on the pool result.
+    """
+    if not pools:
+        return None
+    if rpc is None and das is None:
+        return None
+    try:
+        record = resolve_liquidity_lock(
+            rpc, das, mint,
+            pools=pools,
+            creator_wallet=creator_wallet,
+        )
+    except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        logger.warning(
+            "Liquidity-lock lookup failed for mint %s: %s", mint, exc,
+        )
+        return {
+            "status": "failed",
+            "mint": mint,
+            "pools": [],
+            "pools_attempted": 0,
+            "pools_determined": 0,
+            "pools_unresolved": 0,
+            "pools_skipped": 0,
+            "observed_at_utc": datetime.now(timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
+            "retrieved_from": None,
+            "error": "liquidity-lock lookup failed",
         }
     if record.get("status") == "not_attempted":
         return None
