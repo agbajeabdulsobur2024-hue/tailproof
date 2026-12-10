@@ -44,7 +44,12 @@ data (acceptance 48).
 from __future__ import annotations
 
 from .lineage import Confidence, PoolRecord, TokenRecord, assess_confidence
-from .resolve import DiscoveredPool, TokenResolution, apply_pool_creations
+from .resolve import (
+    DiscoveredPool,
+    TokenResolution,
+    apply_pool_creations,
+    launchpad_note_for_pools,
+)
 
 __all__ = ["build_degraded_resolution"]
 
@@ -143,6 +148,9 @@ def build_degraded_resolution(
         record=record,
         pools=pools,
         launchpad_hint=launchpad_hint,
+        # F3: same lineage rule as the live resolver — a pump.fun
+        # bonding-curve pool makes LaunchLab not applicable.
+        launchpad_note=launchpad_note_for_pools(pool_records),
         token_lookup_error=token_lookup_error,
         token_error_kind=token_error_kind,
         pools_error="Pool discovery failed",

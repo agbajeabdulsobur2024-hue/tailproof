@@ -87,6 +87,12 @@ import {
   FreshnessLegend,
 } from "@/components/FreshnessLabel";
 import { resolveEvidenceAsOf } from "@/lib/freshness";
+import {
+  LAUNCHLAB_NOT_APPLICABLE,
+  attestedMigrationLinks,
+  launchedOnPumpFun,
+  lineageSentence,
+} from "@/lib/launchpad";
 import type {
   CheckReport,
   DiscoveredPool,
@@ -2776,12 +2782,16 @@ export function ReportView({
       ? shortAddress(creatorComplete.creation_signature ?? "", 8, 8)
       : (creatorComplete.creation_signature ?? "")
     : null;
+  /* F3: the lineage sentence follows the report's own evidence —
+     a Pump.fun launch is "not applicable", anything else UNKNOWN —
+     so the finding can never contradict the Overview row above it. */
+  const lineage = lineageSentence(identity);
   findings.push({
     level: "UNKNOWN",
     title: "Whether this mint is the original token or a copycat",
     body: creatorComplete
-      ? `Whether this mint is the original token or a copycat is UNKNOWN. The token's creator is identified: ${creatorWallet} (creation transaction ${creatorSignature}, slot ${creatorComplete.creation_slot ?? "UNKNOWN"}, block time ${creatorComplete.creation_block_time ?? "UNKNOWN"}); see §10. LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.`
-      : "Whether this mint is the original token or a copycat is UNKNOWN. Deployer and creator are not established by this investigation — both are UNKNOWN — and LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.",
+      ? `Whether this mint is the original token or a copycat is UNKNOWN. The token's creator is identified: ${creatorWallet} (creation transaction ${creatorSignature}, slot ${creatorComplete.creation_slot ?? "UNKNOWN"}, block time ${creatorComplete.creation_block_time ?? "UNKNOWN"}); see §10. ${lineage} No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.`
+      : `Whether this mint is the original token or a copycat is UNKNOWN. Deployer and creator are not established by this investigation — both are UNKNOWN — and ${lineage} No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.`,
     soWhat: soWhatForFinding("originality", report),
     // Freshness M2-local: the creator record's own observation
     // time; null when no creator was established.
@@ -2880,12 +2890,73 @@ export function ReportView({
                 )}
               </span>
             </Rowline>
+            {/* F3: the lineage label follows the report's own
+                evidence — the backend note on fresh records, the
+                pools list on frozen records (whose note predates
+                the fix). Never hardcoded per token. The attested
+                migration link, when the JSON carries one, is shown
+                as its own row below, separately from the label. */}
             <Rowline
               label="LaunchLab lineage"
               note={plainLine("LaunchLab lineage")}
             >
-              Not applicable — launched on Pump.fun
+              {launchedOnPumpFun(identity)
+                ? LAUNCHLAB_NOT_APPLICABLE
+                : "Unknown"}
             </Rowline>
+            {attestedMigrationLinks(identity).map((link) => (
+              <Rowline
+                key={link.destination_pool}
+                label="Pump.fun migration"
+                stack
+                note={plainLine("Migration relationship")}
+              >
+                {mode === "verify" ? (
+                  <span className="flex flex-wrap items-center gap-1">
+                    <a
+                      href={solscanAccountUrl(link.source_pool)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono text-xs text-accent underline-offset-4 hover:underline"
+                    >
+                      {link.source_pool}
+                    </a>
+                    {" → "}
+                    <a
+                      href={solscanAccountUrl(link.destination_pool)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono text-xs text-accent underline-offset-4 hover:underline"
+                    >
+                      {link.destination_pool}
+                    </a>
+                    {link.slot != null ? ` · slot ${link.slot}` : null}
+                    {link.signature ? (
+                      <>
+                        {" · signature "}
+                        <a
+                          href={solscanTxUrl(link.signature)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-mono text-xs text-accent underline-offset-4 hover:underline"
+                        >
+                          {link.signature}
+                        </a>
+                      </>
+                    ) : null}
+                  </span>
+                ) : (
+                  <span>
+                    {shortAddress(link.source_pool)} →{" "}
+                    {shortAddress(link.destination_pool)}
+                    {link.slot != null ? ` · slot ${link.slot}` : null}
+                    {link.signature
+                      ? ` · signature ${shortAddress(link.signature, 8, 8)}`
+                      : null}
+                  </span>
+                )}
+              </Rowline>
+            ))}
             <Rowline label="Decimals" note={plainLine("Decimals")}>
               {identity.decimals ?? "Unknown"}
             </Rowline>
@@ -3472,9 +3543,17 @@ export function ReportView({
             {identifiedOnlyCount} pools were identified but not
             measured. No liquidity figures are shown for them, because
             none were retrieved — their venue and creation time were
-            retrieved and are shown above. No migration relationship is
-            asserted for{" "}
-            {identity.symbol ?? "this token"} — none has been verified.
+            retrieved and are shown above.
+            {/* F3: the "none has been verified" claim is false on
+                records where the migration link is attested — the
+                link is shown in the Overview above instead. */}
+            {attestedMigrationLinks(identity).length === 0 ? (
+              <>
+                {" "}
+                No migration relationship is asserted for{" "}
+                {identity.symbol ?? "this token"} — none has been verified.
+              </>
+            ) : null}
             {!hasUsableCurrentLiquidityRead ? (
               <>
                 {" "}
