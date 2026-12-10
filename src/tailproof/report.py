@@ -420,6 +420,140 @@ def _normalize_holder_census(
     return base
 
 
+def _normalize_liquidity_lock(liquidity_lock, *, observed_at) -> dict | None:
+    """Normalize the raw liquidity-lock record for the report.
+
+    Returns None when no lookup ran, else a record with
+    ``{"status", "mint", "observed_at_utc", "source",
+    "pools", "pools_attempted", "pools_determined",
+    "pools_unresolved", "pools_skipped", "retrieved_from",
+    "error"}``. Each pool carries its address, program, LP
+    mint, status, LP mint supply and authorities, holder
+    count, walk record, top LP holders, supply
+    reconciliation, evidence references, reason and the
+    locker-registry limitation. Only a "complete" record has
+    every attempted pool determined; an "incomplete" record
+    carries the determined pools alongside the unresolved
+    ones with their reasons; a "failed" record carries its
+    pools with their reasons and no determination. No pool
+    status is ever guessed: "locked" means the LP mint
+    supply is 0 with a reconciled empty holder walk,
+    "unlocked" means LP tokens are held by one or more
+    wallets, and anything else is "unresolved" with the
+    reason stated. The LP mint authority is recorded as
+    evidence, never the decider: both in-scope programs
+    (Raydium AMM V4, PumpSwap) hold it under normal
+    operation, so its presence or absence is not a lock
+    signal.
+    """
+    if liquidity_lock is None:
+        return None
+    if not isinstance(liquidity_lock, dict):
+        return {
+            "status": "failed",
+            "mint": None,
+            "observed_at_utc": observed_at,
+            "source": (
+                "Solana RPC getAccountInfo + "
+                "Helius DAS getTokenAccounts"
+            ),
+            "pools": [],
+            "pools_attempted": 0,
+            "pools_determined": 0,
+            "pools_unresolved": 0,
+            "pools_skipped": 0,
+            "retrieved_from": None,
+            "error": "liquidity-lock record is not an object",
+        }
+    status = liquidity_lock.get("status")
+    error = liquidity_lock.get("error")
+    if status not in ("complete", "incomplete", "failed",
+                      "not_attempted"):
+        status = "failed"
+        error = error or "liquidity-lock record has no status"
+    observed = liquidity_lock.get("observed_at_utc") or observed_at
+    base = {
+        "status": status,
+        "mint": liquidity_lock.get("mint"),
+        "observed_at_utc": observed,
+        "source": (
+            "Solana RPC getAccountInfo + "
+            "Helius DAS getTokenAccounts"
+        ),
+        "pools": [],
+        "pools_attempted": 0,
+        "pools_determined": 0,
+        "pools_unresolved": 0,
+        "pools_skipped": liquidity_lock.get("pools_skipped") or 0,
+        "retrieved_from": liquidity_lock.get("retrieved_from"),
+        "error": error,
+    }
+    if status == "not_attempted":
+        return base
+    pools: list[dict] = []
+    for entry in liquidity_lock.get("pools") or []:
+        if not isinstance(entry, dict):
+            continue
+        address = entry.get("pool")
+        if not isinstance(address, str) or not address:
+            continue
+        pool_status = entry.get("status")
+        if pool_status not in ("locked", "unlocked", "unresolved"):
+            pool_status = "unresolved"
+        top_holders: list[dict] = []
+        for holder in entry.get("lp_top_holders") or []:
+            if not isinstance(holder, dict):
+                continue
+            owner = holder.get("owner")
+            amount = holder.get("amount_raw")
+            if not isinstance(owner, str) or not isinstance(amount, int):
+                continue
+            top_holders.append({
+                "owner": owner,
+                "amount_raw": amount,
+                "share_of_lp_supply_pct": holder.get(
+                    "share_of_lp_supply_pct"
+                ),
+                "account_addresses": list(
+                    holder.get("account_addresses") or []
+                ),
+                "is_creator": bool(holder.get("is_creator")),
+            })
+        pools.append({
+            "pool": address,
+            "dex": entry.get("dex"),
+            "lp_mint": entry.get("lp_mint"),
+            "status": pool_status,
+            "lp_mint_supply": entry.get("lp_mint_supply"),
+            "lp_mint_decimals": entry.get("lp_mint_decimals"),
+            "lp_mint_authority": entry.get("lp_mint_authority"),
+            "lp_mint_freeze_authority": entry.get(
+                "lp_mint_freeze_authority"
+            ),
+            "lp_holder_count": entry.get("lp_holder_count"),
+            "lp_accounts_walked": entry.get("lp_accounts_walked") or 0,
+            "lp_pages_walked": entry.get("lp_pages_walked") or 0,
+            "lp_walk_complete": bool(entry.get("lp_walk_complete")),
+            "lp_top_holders": top_holders,
+            "lp_non_zero_sum_raw": entry.get("lp_non_zero_sum_raw") or 0,
+            "lp_supply_reconciled": entry.get("lp_supply_reconciled"),
+            "evidence": list(entry.get("evidence") or []),
+            "observed_at_utc": entry.get("observed_at_utc") or observed,
+            "reason": entry.get("reason"),
+            "limitation": entry.get("limitation"),
+        })
+    base["pools"] = pools
+    attempted = liquidity_lock.get("pools_attempted")
+    base["pools_attempted"] = (
+        attempted if isinstance(attempted, int) else len(pools)
+    )
+    base["pools_determined"] = sum(
+        1 for p in pools if p["status"] in ("locked", "unlocked")
+    )
+    base["pools_unresolved"] = len(pools) - base["pools_determined"]
+    return base
+
+
 # The holder-census caveat: a census is a current snapshot of
 # distinct owners, not a historical holder count and not an
 # entity-level concentration figure. This wording is used
@@ -833,6 +967,7 @@ def _build_risk_facts(
     creator: dict | None = None,
     holder_census: dict | None = None,
     owner_scan: dict | None = None,
+    liquidity_lock: dict | None = None,
     transfer_trace: dict | None = None,
     originality: dict | None = None,
 ) -> list[dict]:
@@ -843,16 +978,16 @@ def _build_risk_facts(
     classification, and plain-language "means" /
     "does not establish" lines. Facts that cannot be
     established stay UNKNOWN with the reason stated, never
-    guessed: liquidity lock status (needs a separate
-    per-program investigation), deployer share (one wallet's
-    holding is not a share of everything the deployer
-    controls, even once the creator wallet is identified) and
-    holder count (when no completed census exists — see below),
-    and originality (a clean authority audit does not
-    distinguish originals from copycats — see §6). No fact is
-    phrased as a risk judgment: there is no score, tier,
-    verdict, severity, or trade recommendation anywhere in
-    this section.
+    guessed: liquidity lock status (when no lock check ran or
+    no pool could be determined — see below), deployer share
+    (one wallet's holding is not a share of everything the
+    deployer controls, even once the creator wallet is
+    identified) and holder count (when no completed census
+    exists — see below), and originality (a clean authority
+    audit does not distinguish originals from copycats — see
+    §6). No fact is phrased as a risk judgment: there is no
+    score, tier, verdict, severity, or trade recommendation
+    anywhere in this section.
 
     ``creator`` is the creator record from
     ``tailproof.identity.creator`` (or None when no creator
@@ -871,6 +1006,20 @@ def _build_risk_facts(
     :func:`_normalize_owner_scan` (or None when no scan ran):
     the pool-list-completeness fact is OBSERVED from it when it
     is complete, and UNKNOWN with its reason otherwise.
+
+    ``liquidity_lock`` is the NORMALIZED lock record from
+    :func:`_normalize_liquidity_lock` (or None when no lock
+    lookup ran): the liquidity-lock fact is OBSERVED from it
+    when at least one pool was determined — locked means the
+    LP mint supply is 0 with a reconciled empty holder walk,
+    unlocked means LP tokens are held by wallets that can burn
+    them to withdraw liquidity — with each pool named with its
+    status and reason, including the unresolved pools of a
+    mixed record. No pool could be determined, or no lookup
+    ran, leaves the fact UNKNOWN with its reason. The LP mint
+    authority is recorded as evidence, never the decider, and
+    the no-locker-registry limitation is stated wherever the
+    fact is shown.
 
     ``transfer_trace`` is the NORMALIZED transfer-trace record
     from :func:`_normalize_transfer_trace` (or None when no trace
@@ -1359,26 +1508,151 @@ def _build_risk_facts(
                 ),
             ))
 
-    # 7. Liquidity lock status — UNKNOWN, always. Lock status
-    # needs a separate investigation per program; no lock check
-    # runs in this check, so the status is never guessed.
-    facts.append(_risk_fact(
-        fact_id="liquidity_lock",
-        subject="Liquidity lock status",
-        classification="UNKNOWN",
-        value="UNKNOWN",
-        evidence="None — no liquidity-lock check runs in this check.",
-        observed_at=generated_at,
-        means=(
-            "Nothing is established about whether the measured "
-            "pool's LP tokens are burned or locked."
-        ),
-        does_not_establish=(
-            "Absence of a lock fact is not evidence of a lock, and "
-            "not evidence that no lock exists. Lock status needs a "
-            "separate investigation per program."
-        ),
-    ))
+    # 7. Liquidity lock status — OBSERVED from the lock check
+    # when it determined at least one pool (locked / unlocked
+    # per pool, each named with its reason; the unresolved
+    # pools of a mixed record are named with their reasons
+    # too); UNKNOWN with the reason otherwise. Locked means
+    # the LP mint supply is 0 with a reconciled empty holder
+    # walk; unlocked means LP tokens are held by wallets that
+    # can burn them to withdraw liquidity. Never guessed: a
+    # pool the check could not determine is unresolved, and a
+    # check that did not run leaves the fact UNKNOWN with the
+    # current wording. The locker-registry limitation is
+    # stated wherever a determined fact is shown.
+    lock = liquidity_lock
+    lock_pools = (
+        lock.get("pools") if isinstance(lock, dict) else None
+    ) or []
+    lock_determined = [
+        p for p in lock_pools
+        if p.get("status") in ("locked", "unlocked")
+    ]
+    if lock_determined:
+        value_parts = []
+        for pool in lock_pools:
+            pool_status = pool.get("status")
+            word = (
+                "Locked" if pool_status == "locked"
+                else "Unlocked" if pool_status == "unlocked"
+                else "Unresolved"
+            )
+            pool_reason = pool.get("reason") or "no reason recorded"
+            value_parts.append(
+                f"{word} — pool `{pool.get('pool')}` "
+                f"({pool.get('dex') or 'unknown program'}): "
+                f"{pool_reason}"
+            )
+        evidence_parts: list[str] = []
+        for pool in lock_pools:
+            for ref in pool.get("evidence") or []:
+                if ref not in evidence_parts:
+                    evidence_parts.append(ref)
+        lock_observed = lock.get("observed_at_utc") or generated_at
+        means_parts = []
+        if any(p.get("status") == "locked" for p in lock_pools):
+            means_parts.append(
+                "Where locked, no holder can remove the liquidity: "
+                "every LP token has been burned."
+            )
+        if any(p.get("status") == "unlocked" for p in lock_pools):
+            means_parts.append(
+                "Where unlocked, the LP tokens are in circulation: "
+                "the holders named can burn LP tokens to withdraw "
+                "liquidity."
+            )
+        if any(p.get("status") == "unresolved" for p in lock_pools):
+            means_parts.append(
+                "For the unresolved pool(s), nothing is established "
+                "about lock status."
+            )
+        facts.append(_risk_fact(
+            fact_id="liquidity_lock",
+            subject="Liquidity lock status",
+            classification="OBSERVED",
+            value="; ".join(value_parts),
+            evidence=(
+                "; ".join(evidence_parts)
+                + f" (observed {lock_observed})"
+                if evidence_parts
+                else "Liquidity-lock check for this mint "
+                     f"(observed {lock_observed})"
+            ),
+            observed_at=generated_at,
+            means=" ".join(means_parts),
+            does_not_establish=(
+                "No recognized locker-program registry is consulted "
+                "in this check: an LP holder that is a locker "
+                "program is reported as a holder, not as a lock. "
+                "This covers only the pools in the check (Raydium "
+                "AMM V4 + PumpSwap on the owner-scan path); a pool "
+                "on any other program, or missing from the list, "
+                "is not determined by this check. A locked LP mint "
+                "does not establish the token is safe — it "
+                "establishes only that liquidity cannot be removed "
+                "by burning LP tokens. Lock status is a snapshot "
+                "at the observation time."
+            ),
+        ))
+    else:
+        if isinstance(lock, dict):
+            lock_reason = (
+                lock.get("error")
+                or "the liquidity-lock lookup did not complete "
+                     f"({lock.get('status')})"
+            )
+            per_pool = "; ".join(
+                f"pool `{p.get('pool')}`: "
+                f"{p.get('reason') or 'no reason recorded'}"
+                for p in lock_pools
+                if p.get("status") == "unresolved"
+                and p.get("reason")
+            )
+            lock_evidence = (
+                "Liquidity-lock check for this mint — the lookup "
+                f"did not complete ({lock_reason})."
+            )
+            if per_pool:
+                lock_evidence += f" Per pool: {per_pool}."
+            facts.append(_risk_fact(
+                fact_id="liquidity_lock",
+                subject="Liquidity lock status",
+                classification="UNKNOWN",
+                value=f"UNKNOWN — {lock_reason}.",
+                evidence=lock_evidence,
+                observed_at=generated_at,
+                means=(
+                    "Nothing is established about whether the "
+                    "measured pool's LP tokens are burned or locked."
+                ),
+                does_not_establish=(
+                    "Absence of a lock fact is not evidence of a "
+                    "lock, and not evidence that no lock exists. "
+                    "Lock status needs a separate investigation "
+                    "per program."
+                ),
+            ))
+        else:
+            facts.append(_risk_fact(
+                fact_id="liquidity_lock",
+                subject="Liquidity lock status",
+                classification="UNKNOWN",
+                value="UNKNOWN",
+                evidence=(
+                    "None — no liquidity-lock check runs in this check."
+                ),
+                observed_at=generated_at,
+                means=(
+                    "Nothing is established about whether the "
+                    "measured pool's LP tokens are burned or locked."
+                ),
+                does_not_establish=(
+                    "Absence of a lock fact is not evidence of a "
+                    "lock, and not evidence that no lock exists. "
+                    "Lock status needs a separate investigation "
+                    "per program."
+                ),
+            ))
 
     # 8. Deployer share — UNKNOWN, always. One wallet's holding
     # is not a share of everything the deployer controls, even
@@ -3787,6 +4061,7 @@ def build_report(
     creator: dict | None = None,
     holder_census: dict | None = None,
     owner_scan: dict | None = None,
+    liquidity_lock: dict | None = None,
     transfer_trace: dict | None = None,
     executability: dict | None = None,
     token_extensions: dict | None = None,
@@ -3896,6 +4171,22 @@ def build_report(
     vaults join the known-vault set (so the census top owners
     can label them); ``solana_pools`` semantics are untouched
     (GeckoTerminal second source / degraded RPC discovery).
+
+    ``liquidity_lock`` carries the lock record from
+    ``tailproof.identity.liquidity_lock`` (or None when no lock
+    lookup ran): the per-pool lock determination from each
+    pool's LP mint account and LP holder walk — locked means
+    the LP mint supply is 0 with a reconciled empty walk,
+    unlocked means LP tokens are held by wallets that can burn
+    them to withdraw liquidity, unresolved means the check
+    could not determine the pool, with the reason stated. It
+    is normalized once here and stored normalized as
+    ``liquidity_lock`` in the report data. The §10
+    liquidity-lock fact is OBSERVED from it when at least one
+    pool was determined, and UNKNOWN with its reason
+    otherwise. No lock status is ever guessed, and no reuse
+    decision is wired: every investigation runs the check
+    fresh from the pools it found.
 
     ``transfer_trace`` carries the transfer-trace record from
     ``tailproof.identity.transfer_trace`` (or None when no trace
@@ -4093,6 +4384,13 @@ def build_report(
         owner_scan,
         observed_at=generated_at,
     )
+    # Liquidity lock: normalize the lock record once; the §10
+    # fact and the JSON record render from this one value, so
+    # they cannot disagree.
+    lock = _normalize_liquidity_lock(
+        liquidity_lock,
+        observed_at=generated_at,
+    )
     # Transfer trace: normalize the trace record once; the §5
     # transfer list, §7 unknowns, §9 next steps, the §10
     # transfer-trace fact and the JSON record all render from
@@ -4116,6 +4414,7 @@ def build_report(
         creator=creator,
         holder_census=census,
         owner_scan=scan,
+        liquidity_lock=lock,
         transfer_trace=trace,
         originality=originality,
     )
@@ -6417,6 +6716,7 @@ def build_report(
         "largest_accounts": largest,
         "holder_census": census,
         "owner_scan": scan,
+        "liquidity_lock": lock,
         "transfer_trace": trace,
         "creator": creator,
         "underused_evidence": {

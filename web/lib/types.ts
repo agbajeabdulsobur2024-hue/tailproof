@@ -376,6 +376,68 @@ export interface HolderCensus {
   error?: string | null;
 }
 
+/** One LP holder of a pool (report.py:
+ *  `liquidity_lock.pools[].lp_top_holders[]` — owner, summed
+ *  raw LP balance across its accounts for the LP mint, share
+ *  of LP supply, and whether the owner is the identified
+ *  creator wallet). */
+export interface LiquidityLockTopHolder {
+  owner: string;
+  amount_raw: number;
+  share_of_lp_supply_pct: number | null;
+  account_addresses?: string[];
+  is_creator: boolean;
+}
+
+/** One pool's lock determination (report.py:
+ *  `liquidity_lock.pools[]` — pool address, program, LP mint,
+ *  status, LP mint supply and authorities, holder walk, top LP
+ *  holders, supply reconciliation, evidence references,
+ *  reason, and the locker-registry limitation). Only "locked"
+ *  and "unlocked" are determinations; "unresolved" is the
+ *  honest outcome when the evidence does not decide. */
+export interface LiquidityLockPool {
+  pool: string;
+  dex?: string | null;
+  lp_mint?: string | null;
+  status: "locked" | "unlocked" | "unresolved";
+  lp_mint_supply?: number | null;
+  lp_mint_decimals?: number | null;
+  lp_mint_authority?: string | null;
+  lp_mint_freeze_authority?: string | null;
+  lp_holder_count?: number | null;
+  lp_accounts_walked?: number | null;
+  lp_pages_walked?: number | null;
+  lp_walk_complete?: boolean | null;
+  lp_top_holders?: LiquidityLockTopHolder[];
+  lp_non_zero_sum_raw?: number | null;
+  lp_supply_reconciled?: boolean | null;
+  evidence?: string[];
+  observed_at_utc?: string | null;
+  reason?: string | null;
+  limitation?: string | null;
+}
+
+/** The liquidity-lock check (report.py: `liquidity_lock` —
+ *  from the LP mint read + DAS holder walk, R4). Only
+ *  "complete" means every attempted pool was determined;
+ *  "incomplete" means some were, the rest unresolved with
+ *  their reasons. Every pool carries its own status and
+ *  reason; unresolved is never a guess. Absent on records
+ *  completed before the lock check. */
+export interface LiquidityLock {
+  status: "complete" | "incomplete" | "failed" | "not_attempted";
+  mint?: string | null;
+  observed_at_utc?: string | null;
+  pools?: LiquidityLockPool[];
+  pools_attempted?: number | null;
+  pools_determined?: number | null;
+  pools_unresolved?: number | null;
+  pools_skipped?: number | null;
+  retrieved_from?: string | null;
+  error?: string | null;
+}
+
 /** One in-scope pool found by the owner scan (report.py:
  *  `owner_scan.pools[]` — pool address, program, mints, vaults,
  *  whether it is in the provider lists, and vault balances as
@@ -651,6 +713,9 @@ export interface CheckReport {
   /** Holder census (report.py: `holder_census`, §10). Absent
    *  on records completed before the census. */
   holder_census?: HolderCensus | null;
+  /** Liquidity-lock check (report.py: `liquidity_lock`, §10).
+   *  Absent on records completed before the lock check. */
+  liquidity_lock?: LiquidityLock | null;
   /** Owner scan (report.py: `owner_scan`, §B/§10). Absent on
    *  records completed before the owner scan. */
   owner_scan?: OwnerScan | null;
