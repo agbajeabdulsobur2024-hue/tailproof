@@ -177,6 +177,36 @@ const FOLLOW_UPS = [
   "Explain this in plain English.",
 ];
 
+/** L3 next steps (readability programme, Phase 1) — the follow-up
+ *  chip the backend has no answering path for. It is answered
+ *  locally and deterministically from the report's own §9 list
+ *  (`report.next_steps`), never from the LLM and never as a server
+ *  turn — like deriveIntro, a view over the stored report. The
+ *  list is absent on records completed before the field existed;
+ *  then the chip is not offered and the question falls through to
+ *  the backend as before. */
+const NEXT_STEPS_QUESTION = "What should we investigate next?";
+
+/** The deterministic answer to NEXT_STEPS_QUESTION from the
+ *  report's §9 list, or null when the report carries no list.
+ *  Each bullet is rendered verbatim (minus its "- " prefix) as a
+ *  numbered step — blocker included, since the bullet already
+ *  states it. No rewording, no new inference. */
+function nextStepsAnswer(report: CheckReport | null): string | null {
+  if (!report) return null;
+  const raw = (report as unknown as { next_steps?: unknown }).next_steps;
+  if (!Array.isArray(raw)) return null;
+  const steps = raw
+    .filter((item): item is string => typeof item === "string")
+    .map((bullet) => (bullet.startsWith("- ") ? bullet.slice(2) : bullet))
+    .filter((step) => step.trim().length > 0);
+  if (steps.length === 0) return null;
+  return (
+    "The report's suggested next investigations, from this check's own gaps:\n\n" +
+    steps.map((step, i) => `${i + 1}. ${step}`).join("\n")
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /* In-reply citation pills (spec §6.1.5)                                      */
 /*                                                                            */
@@ -1007,15 +1037,26 @@ export function AssistantPanel({
      way; the follow-ups after each answer and the intro's chips
      use the same list. */
   const intro = useMemo(() => deriveIntro(report ?? null), [report]);
-  const guided = useMemo(
-    () =>
+  const guided = useMemo(() => {
+    const base =
       guidedQuestions && guidedQuestions.length > 0
         ? guidedQuestions
         : report
           ? deriveGuidedQuestions(report)
-          : [],
-    [guidedQuestions, report],
-  );
+          : [];
+    // L3: the "What should we investigate next?" chip joins the
+    // guided list whenever the report carries a §9 list to answer
+    // from. The intro chips and the follow-ups share this list,
+    // so the chip is offered in both places and answered locally
+    // in send(). Records without the list keep the guided list
+    // unchanged.
+    if (nextStepsAnswer(report ?? null) === null) return base;
+    if (base.some((g) => g.question === NEXT_STEPS_QUESTION)) return base;
+    return [
+      ...base,
+      { chip: NEXT_STEPS_QUESTION, question: NEXT_STEPS_QUESTION },
+    ];
+  }, [guidedQuestions, report]);
 
   async function send(
     text: string,
@@ -1023,6 +1064,42 @@ export function AssistantPanel({
   ) {
     const trimmed = text.trim();
     if (!trimmed || sending || askDisabledReason != null) return;
+    // L3: "What should we investigate next?" is answered locally
+    // from the report's §9 list — the backend has no answering
+    // path for it, and the list is already in the stored report.
+    // A view, never a server turn: no LLM call, no CoinGecko
+    // spend. It is labelled a guided answer (written from the
+    // stored report), like the other deterministic answers, and
+    // the banner tracks it as the latest reply. When the report
+    // carries no list, the question falls through to the backend
+    // as before.
+    const localNextSteps = nextStepsAnswer(report ?? null);
+    if (
+      localNextSteps !== null &&
+      trimmed.toLowerCase() === NEXT_STEPS_QUESTION.toLowerCase()
+    ) {
+      setError(null);
+      setInput("");
+      setFallbackReason("guided_question");
+      setMessages((m) => [
+        ...m,
+        {
+          id: ++idRef.current,
+          role: "user",
+          content: trimmed,
+          ts: Date.now(),
+        },
+        {
+          id: ++idRef.current,
+          role: "assistant",
+          content: localNextSteps,
+          ts: Date.now(),
+          fallback: true,
+          fallbackReason: "guided_question",
+        },
+      ]);
+      return;
+    }
     setError(null);
     setSending(true);
     const appendUser = opts?.appendUser ?? true;

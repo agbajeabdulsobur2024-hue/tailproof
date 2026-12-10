@@ -79,6 +79,7 @@ import {
 } from "@/components/EvidenceIndex";
 import DisagreementSection from "@/components/DisagreementSection";
 import { ExecutabilitySection } from "@/components/ExecutabilitySection";
+import { InvestigationMap } from "@/components/InvestigationMap";
 import { UnknownsPanel } from "@/components/UnknownsPanel";
 import {
   ClaimFreshness,
@@ -982,6 +983,36 @@ function ReasonWithPills({ text }: { text: string }) {
  * observations are CoinGecko (cached), the liquidity measurement is
  * verified on-chain.
  */
+
+/** L3 next steps (readability programme, Phase 1) — the §9 list
+ *  serialised by build_report as `next_steps`: Markdown bullets
+ *  "- <step>[ Blocker: <blocker>]". The field is absent on records
+ *  completed before it was added; those yield no steps, never a
+ *  made-up one. The split is on the first " Blocker: " — the step
+ *  templates never contain it before the separator, and blocker
+ *  text after it is kept verbatim. `CheckReport` does not declare
+ *  the field (types.ts is outside this lane), so it is read
+ *  defensively and validated as strings. */
+function nextStepsOf(report: CheckReport): {
+  step: string;
+  blocker: string | null;
+}[] {
+  const raw = (report as unknown as { next_steps?: unknown }).next_steps;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is string => typeof item === "string")
+    .map((bullet) => {
+      const text = bullet.startsWith("- ") ? bullet.slice(2) : bullet;
+      const at = text.indexOf(" Blocker: ");
+      if (at < 0) return { step: text, blocker: null };
+      return {
+        step: text.slice(0, at),
+        blocker: text.slice(at + " Blocker: ".length),
+      };
+    })
+    .filter(({ step }) => step.trim().length > 0);
+}
+
 export function ReportHeader({
   investigation,
   mode,
@@ -1109,13 +1140,6 @@ export function ReportHeader({
   const kpiPlain = kpiPlainLines(report);
   const kpiSoWhat = soWhatForKpi(report);
   const verdictSoWhat = soWhatForVerdict(report);
-  /* L2 (readability programme): the deterministic plain-English
-     intro (deriveIntro) for the report itself, and the inline
-     context for the KPI "so what" lines — pool, venue and horizon
-     from the same measured observation the Boundary Liquidity KPI
-     shows, and the page-cap context for the First-24h Volume KPI.
-     Every value comes from this report; a missing value renders
-     nothing extra, never an invented figure. */
   const intro = deriveIntro(report);
   const liquidityContext =
     liquidity && selectedPool
@@ -1132,6 +1156,9 @@ export function ReportHeader({
     market && !volumeComplete && market.volume_usd !== null
       ? `${volumeCountParts.length > 0 ? `${volumeCountParts.join(" across ")} — ` : ""}the page cap was reached, so this is a lower bound, not the full amount.`
       : null;
+  /* L3 next steps: the report's own §9 list, when the record
+     carries it (new records; older records render no block). */
+  const nextSteps = nextStepsOf(report);
 
   return (
     <div className="space-y-6">
@@ -1457,6 +1484,16 @@ export function ReportHeader({
           </SurfaceCard>
         </div>
 
+        {/* L4 coverage visual + timeline (readability programme) —
+            after the KPI grid, before the Tabs/Verdict: the
+            Investigation Map idea from the design reference, built
+            only from this report's JSON (token → pools, 1 measured
+            of 17; market window; wallet relationships where the
+            evidence supports them; no LP identities). On mobile it
+            sits after the KPI grid (max-sm:order-4), never before
+            the Tabs/Verdict. */}
+        <InvestigationMap report={report} className="max-sm:order-4" />
+
         {/* Radix Tabs segmented control (spec §6.1 item 3): after the
             KPI grid, before the Verdict & Reason card. The Tabs are
             the only mode switch; the workspace `modeToggle` slot is
@@ -1490,6 +1527,39 @@ export function ReportHeader({
             {verdictSoWhat}
           </p>
         </SurfaceCard>
+
+        {/* L3 next steps (readability programme, Phase 1) — the
+            §9 list, serialised into the report JSON by
+            build_report. Each step names its blocker where the
+            engine stated one; a step is a next investigation to
+            run, never a measured finding. Rendered only when the
+            report carries the list; absence renders nothing,
+            never a made-up step. No map exists on this branch
+            yet (L4) — the block sits after the verdict card, the
+            position the mockup order (conclusion → KPIs → map →
+            next steps) gives it once the map lands.
+            max-sm:order-4 keeps it last on mobile (Tabs 1,
+            Verdict 2, KPI grid 3). */}
+        {nextSteps.length > 0 && (
+          <SurfaceCard id="next-steps" className="space-y-4 max-sm:order-4">
+            <EyebrowLabel>What should happen next</EyebrowLabel>
+            <ol className="list-decimal space-y-3 pl-5">
+              {nextSteps.map(({ step, blocker }) => (
+                <li
+                  key={step}
+                  className="text-sm leading-relaxed text-muted"
+                >
+                  <span className="text-ink">{step}</span>
+                  {blocker && (
+                    <span className="mt-1 block text-xs leading-relaxed text-fg-muted">
+                      Blocker: {blocker}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </SurfaceCard>
+        )}
       </div>
 
       {/* Provenance, kept apart: market observations are CoinGecko
