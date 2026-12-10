@@ -73,6 +73,8 @@ __all__ = [
     "DiscoveredPool",
     "TokenResolution",
     "LAUNCHLAB_LINEAGE_UNKNOWN",
+    "LAUNCHLAB_NOT_APPLICABLE_PUMPFUN",
+    "launchpad_note_for_pools",
     "apply_pool_creations",
     "failure_kind",
     "program_label",
@@ -96,6 +98,31 @@ LAUNCHLAB_LINEAGE_UNKNOWN = (
     "evidence available to this check. A destination is neither "
     "asserted nor ruled out."
 )
+
+# Founder decision 2(b) (originality programme, 9 Dec 2026): a token
+# launched on Pump.fun is not a LaunchLab token — the lineage line
+# reads "not applicable", and the verified migration link is shown
+# separately (F3). The wording is the decided wording, verbatim.
+LAUNCHLAB_NOT_APPLICABLE_PUMPFUN = (
+    "LaunchLab: Not applicable — launched on Pump.fun."
+)
+
+
+def launchpad_note_for_pools(pool_records) -> str:
+    """Lineage note for one resolution, from its own pool evidence.
+
+    A base-side pool whose launchpad is ``"pump-fun"`` is the
+    bonding-curve pool: the token launched on Pump.fun, so the
+    LaunchLab question does not apply. Anything else keeps the
+    honest UNKNOWN — the note never asserts "not applicable"
+    without that in-check evidence. ``pool_records`` is the
+    resolution's record pools (base-side only by construction).
+    Deterministic, no provider calls.
+    """
+    for pool in pool_records or []:
+        if getattr(pool, "launchpad", None) == "pump-fun":
+            return LAUNCHLAB_NOT_APPLICABLE_PUMPFUN
+    return LAUNCHLAB_LINEAGE_UNKNOWN
 
 # CoinGecko dex ids that may hold a D-19 measurable pool (Raydium
 # AMM V4 or PumpSwap, SOL-quote only). "raydium" is provisional:
@@ -350,6 +377,22 @@ class TokenResolution:
             "pages_fetched": self.pages_fetched,
             "launchpad_hint": self.launchpad_hint,
             "launchpad_note": self.launchpad_note,
+            # Attested migration links (F3): the pump.fun migration
+            # link(s) Gap 3 records on the pool record, as structured
+            # data — the Markdown §1 line alone cannot be rendered
+            # by the frontend. Absent (empty list) when nothing is
+            # attested; never invented.
+            "migration_links": [
+                {
+                    "source_pool": p.migration.source_pool,
+                    "destination_pool": p.migration.destination_pool,
+                    "slot": p.migration.slot,
+                    "signature": p.migration.signature,
+                    "evidence_ref": p.migration.evidence_ref,
+                }
+                for p in self.record.pools
+                if p.migration is not None and p.migration.is_attested()
+            ],
             "token_lookup_error": self.token_lookup_error,
             "token_error_kind": self.token_error_kind,
             "pools_error": self.pools_error,
@@ -557,6 +600,10 @@ def resolve_token(
         record=record,
         pools=pools,
         launchpad_hint=launchpad_hint,
+        # F3: the lineage note follows the token's own launch
+        # evidence — a pump.fun bonding-curve pool makes LaunchLab
+        # not applicable; anything else keeps the honest UNKNOWN.
+        launchpad_note=launchpad_note_for_pools(pool_records),
         token_lookup_error=token_error,
         token_error_kind=token_error_kind,
         pools_error=pools_error,

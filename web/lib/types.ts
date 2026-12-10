@@ -62,9 +62,21 @@ export interface IdentitySection {
   pools: DiscoveredPool[];
   launchpad_hint: Record<string, unknown> | null;
   launchpad_note: string | null;
+  /** Attested migration links (F3). Absent on records that predate
+   *  the backend fix — never invented, never backfilled. */
+  migration_links?: MigrationLink[] | null;
   token_lookup_error: string | null;
   pools_error: string | null;
   pools_complete: boolean;
+}
+
+/** One attested Pump.fun migration link, as serialised in the report JSON. */
+export interface MigrationLink {
+  source_pool: string;
+  destination_pool: string;
+  slot: number | null;
+  signature: string | null;
+  evidence_ref: string | null;
 }
 
 /** One hourly OHLCV candle from the report data

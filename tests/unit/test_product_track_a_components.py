@@ -330,7 +330,12 @@ def test_resolve_token_mixed_pools_confidence_medium_and_candidates():
         JOB_POOL, ACT_POOL, "bonding-pool", "meteora-pool"]
     # Launchpad details are a hint only, never lineage proof.
     assert resolution.launchpad_hint == {"completed": False}
-    assert "UNKNOWN" in resolution.launchpad_note
+    # F3: the stub's base-side bonding pool is dex "pump-fun", so
+    # the lineage note carries the decided "not applicable" wording
+    # for a Pump.fun launch — not UNKNOWN.
+    assert resolution.launchpad_note == (
+        "LaunchLab: Not applicable — launched on Pump.fun."
+    )
 
 
 def test_resolve_token_out_of_scope_pools_carry_explicit_reasons():

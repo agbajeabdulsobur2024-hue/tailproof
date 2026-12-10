@@ -502,6 +502,53 @@ describe("collectUnknowns", () => {
     assert.equal(items.length, FRESH_IDS.length - 1);
   });
 
+  it("attested migration link removes the migration-relationship item", () => {
+    const inv = freshLike();
+    inv.report.identity.launchpad_note =
+      "LaunchLab: Not applicable — launched on Pump.fun.";
+    inv.report.identity.migration_links = [
+      {
+        source_pool: "GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        destination_pool: MEASURED_POOL,
+        slot: 462184814,
+        signature: "4M31S4Bbe2z3WavmY1RTiYyPXRmAxN4UJZYH4UYj5MHeSELWVtHLkfRzTCeNaqxBY6kgEGTmLnrALGgfrSwFGMLw",
+        evidence_ref: "creation transaction",
+      },
+    ];
+    const items = collectUnknowns(inv);
+    assert.ok(!items.some((i) => i.id === "migration-relationship"));
+    assert.equal(items.length, FRESH_IDS.length - 1);
+    const originality = items.find((i) => i.id === "originality");
+    assert.ok(
+      originality.reason.includes(
+        "LaunchLab lineage is not applicable — launched on Pump.fun.",
+      ),
+    );
+  });
+
+  it("frozen-record shape: pump.fun pool makes the lineage not applicable", () => {
+    const inv = seededLike();
+    // Seeded JSON keeps the legacy UNKNOWN note and no link; the
+    // pools list itself shows the pump.fun bonding curve.
+    inv.report.identity.pools[1] = {
+      ...inv.report.identity.pools[1],
+      dex: "pump-fun",
+      is_base_side: true,
+    };
+    const items = collectUnknowns(inv);
+    const originality = items.find((i) => i.id === "originality");
+    assert.ok(
+      originality.reason.includes(
+        "LaunchLab lineage is not applicable — launched on Pump.fun.",
+      ),
+      "lineage follows the pools evidence, not the stale note",
+    );
+    assert.ok(
+      items.some((i) => i.id === "migration-relationship"),
+      "no attested link: the migration relationship stays unknown",
+    );
+  });
+
   it("no report: empty list", () => {
     assert.deepEqual(collectUnknowns({ report: null }), []);
   });
