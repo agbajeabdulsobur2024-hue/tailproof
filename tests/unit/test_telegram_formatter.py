@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from backend.telegram.formatter import (
     MAX_TELEGRAM_MESSAGE,
+    describe_condition,
     format_alert,
     format_assistant_reply,
     format_evidence_links,
+    format_group_publish_notice,
     format_investigation_summary,
     split_text,
     strip_markdown,
@@ -161,3 +163,165 @@ def test_format_alert_refuses_signal_a_trigger():
         assert "M4" in str(exc) or "Signal A" in str(exc)
     else:
         raise AssertionError("M4 alert must be refused")
+
+
+# -- R5 readability coverage --------------------------------------------------
+
+_CONCLUSION = {
+    "assessment": "Inconclusive",
+    "summary": (
+        "Assessment: Inconclusive. Liquidity could not be measured "
+        "exactly. With this unresolved, the available evidence cannot "
+        "support a reliable overall assessment."
+    ),
+    "stance": "insufficient information to make a reliable assessment",
+    "confidence": {
+        "level": "limited",
+        "basis": (
+            "Identity confidence is MEDIUM; 1 of 17 discovered pools "
+            "measured; first-24h volume is a partial lower bound."
+        ),
+    },
+    "meaning": {
+        "established": [
+            "JOB was identified at MEDIUM confidence.",
+            "17 pools were discovered where this token trades; "
+            "1 was measured.",
+            "One PumpSwap pool (HAUVBmNt…cx4C8) held $131,859.82 in "
+            "liquidity 24 hours after creation "
+            "(2026-10-28T19:13:28Z), measured EXACT.",
+        ],
+        "not_established": ["liquidity in the other 16 discovered pools"],
+        "why_caution": "Liquidity could not be measured exactly.",
+    },
+    "reasons": [
+        {
+            "title": "16 of 17 discovered pools unmeasured",
+            "detail": "Only 1 of the 17 pools was measured.",
+            "evidence_refs": ["identity.pools: 17 discovered"],
+        }
+    ],
+}
+
+
+def _record_with_report(report):
+    return _completed_record(report=report)
+
+
+def test_summary_leads_with_conclusion_when_present():
+    record = _record_with_report({
+        "conclusion": _CONCLUSION,
+        "next_steps": [
+            "- Measure the remaining pools. Blocker: Route C needs CoinGecko trades.",
+            "- Re-run the volume window.",
+        ],
+    })
+    # A verdict reason distinct from the conclusion summary, so the
+    # test can tell whether the reason is pasted a second time.
+    record["verdict_reason"] = "Route C measured one pool only."
+    messages = format_investigation_summary(record, ORIGIN)
+    assert messages
+    assert all(len(m) <= MAX_TELEGRAM_MESSAGE for m in messages)
+    first = messages[0]
+    # Conclusion first: assessment + stance + summary + confidence.
+    assert first.startswith("Tailproof investigation\n\nConclusion: Inconclusive")
+    assert "insufficient information to make a reliable assessment" in first
+    assert "Confidence: limited" in first
+    assert "1 of 17 discovered pools measured" in first
+    # The key finding carries figure, pool, venue and horizon.
+    assert "$131,859.82" in first
+    assert "HAUVBmNt" in first
+    assert "PumpSwap" in first
+    assert "2026-10-28T19:13:28Z" in first
+    # What could not be established, and the next steps with blocker.
+    assert "liquidity in the other 16 discovered pools" in first
+    assert "What to do next:" in first
+    assert "Measure the remaining pools." in first
+    assert "Blocker: Route C needs CoinGecko trades." in first
+    # The verdict still names the engine verdict; the reason is not
+    # pasted again — the conclusion summary already carries the
+    # why-caution.
+    assert "Verdict: INSUFFICIENT EVIDENCE" in first
+    assert "Route C measured one pool only." not in first
+    # Links unchanged.
+    assert f"{ORIGIN}/investigations/abc123" in first
+    assert f"https://solscan.io/token/{MINT}" in first
+
+
+def test_summary_honest_line_when_next_steps_absent():
+    # A pre-L3 record carries a conclusion but no next_steps key.
+    record = _record_with_report({"conclusion": _CONCLUSION})
+    messages = format_investigation_summary(record, ORIGIN)
+    assert "No next steps were recorded for this check" in messages[0]
+
+
+def test_summary_falls_back_without_conclusion():
+    # A record whose report carries no conclusion keeps the exact
+    # pre-R5 verdict-led format (existing behaviour, pinned here).
+    record = _record_with_report({})
+    messages = format_investigation_summary(record, ORIGIN)
+    assert "Conclusion:" not in messages[0]
+    assert "Liquidity could not be measured exactly." in messages[0]
+    assert "No next steps were recorded for this check" in messages[0]
+
+
+def test_group_notice_carries_conclusion_assessment():
+    notice = format_group_publish_notice(
+        mint=MINT,
+        verdict="INSUFFICIENT EVIDENCE",
+        frontend_origin=ORIGIN,
+        investigation_id="abc123",
+        conclusion=_CONCLUSION,
+    )
+    assert "Inconclusive: insufficient information" in notice
+    assert "INSUFFICIENT EVIDENCE" not in notice
+    assert f"{ORIGIN}/investigations/abc123" in notice
+    plain = format_group_publish_notice(
+        mint=MINT,
+        verdict="INSUFFICIENT EVIDENCE",
+        frontend_origin=ORIGIN,
+        investigation_id="abc123",
+    )
+    assert f"{MINT} — INSUFFICIENT EVIDENCE" in plain
+
+
+def test_format_alert_leads_with_follow_up_conclusion():
+    alert = {
+        "trigger": "M1",
+        "title": "Verified liquidity withdrawal",
+        "detail": "USD liquidity in the main pool fell 62% within 1h.",
+        "mint": MINT,
+        "investigation_id": "abc123",
+        "follow_up_conclusion": {
+            "assessment": "Inconclusive",
+            "stance": (
+                "insufficient information to make a reliable "
+                "assessment"
+            ),
+        },
+        "occurred_at": "2026-12-04T10:00:00Z",
+    }
+    text = format_alert(alert, ORIGIN)
+    assert len(text) <= MAX_TELEGRAM_MESSAGE
+    assert (
+        "Follow-up conclusion: Inconclusive — insufficient "
+        "information to make a reliable assessment" in text
+    )
+    # The conclusion leads: it appears before the detail body.
+    assert text.index("Follow-up conclusion") < text.index("62%")
+    assert "Verified liquidity withdrawal" in text
+
+
+def test_describe_condition_uses_plain_labels():
+    assert describe_condition(
+        {"type": "price_change_pct", "threshold_pct": 50}
+    ) == "Price changes by at least 50%"
+    assert describe_condition(
+        {"type": "liquidity_change_pct", "threshold_pct": 50.0}
+    ) == "Boundary liquidity changes by at least 50%"
+    assert describe_condition({"type": "new_pool"}) == "A new pool appears"
+    assert describe_condition(
+        {"type": "pool_lifecycle_change"}
+    ) == "A pool vanishes or changes classification"
+    # Unknown types fall back to the raw string, never a guess.
+    assert describe_condition({"type": "mystery_type"}) == "mystery_type"

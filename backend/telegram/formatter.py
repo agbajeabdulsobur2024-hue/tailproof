@@ -131,6 +131,101 @@ def _evidence_links(record: dict, frontend_origin: str) -> list[str]:
     return links
 
 
+def _conclusion_block(report: dict) -> list[str]:
+    """Plain-English conclusion lines from a report's L1 conclusion.
+
+    R5 (readability coverage): the summary message leads with the
+    conclusion Phase 1 built, rendered verbatim from
+    ``report["conclusion"]`` — assessment, stance, summary,
+    confidence, what was established / could not be established.
+    No conclusion is ever composed here: a record whose report
+    carries no conclusion yields no lines and the caller falls
+    back to the pre-R5 verdict-led format.
+    """
+    conclusion = report.get("conclusion")
+    if not isinstance(conclusion, dict):
+        return []
+    assessment = conclusion.get("assessment")
+    summary = conclusion.get("summary")
+    if not isinstance(assessment, str) or not assessment.strip():
+        return []
+    if not isinstance(summary, str) or not summary.strip():
+        return []
+    lines = [f"Conclusion: {assessment.strip()}"]
+    stance = conclusion.get("stance")
+    if isinstance(stance, str) and stance.strip():
+        lines[0] += f" — {stance.strip()}"
+    lines.append("")
+    lines.append(summary.strip())
+    confidence = conclusion.get("confidence")
+    if isinstance(confidence, dict):
+        level = confidence.get("level")
+        basis = confidence.get("basis")
+        if isinstance(level, str) and level.strip():
+            conf_line = f"Confidence: {level.strip()}"
+            if isinstance(basis, str) and basis.strip():
+                conf_line += f" — {basis.strip()}"
+            lines.extend(["", conf_line])
+    meaning = conclusion.get("meaning")
+    if isinstance(meaning, dict):
+        established = [
+            s for s in (meaning.get("established") or [])
+            if isinstance(s, str) and s.strip()
+        ]
+        if established:
+            lines.append("")
+            lines.append("What was established:")
+            lines.extend(f"- {s.strip()}" for s in established[:4])
+        not_established = [
+            s for s in (meaning.get("not_established") or [])
+            if isinstance(s, str) and s.strip()
+        ]
+        if not_established:
+            lines.append("")
+            lines.append("What could not be established:")
+            lines.extend(f"- {s.strip()}" for s in not_established[:4])
+    return lines
+
+
+def _next_steps_lines(report: dict) -> list[str]:
+    """The §9 next steps from a report's ``next_steps`` JSON list.
+
+    R5: the list ``build_report`` serialises (``"- <step>[ Blocker:
+    <blocker>]"``) is rendered first, at most three steps. A record
+    completed before L3 carries no ``next_steps`` key — that renders
+    as one honest line, never a fabricated step.
+    """
+    raw = report.get("next_steps")
+    steps: list[tuple[str, str | None]] = []
+    if isinstance(raw, list):
+        for item in raw:
+            if not isinstance(item, str):
+                continue
+            text = item[2:] if item.startswith("- ") else item
+            text = text.strip()
+            if not text:
+                continue
+            at = text.find(" Blocker: ")
+            if at >= 0:
+                steps.append(
+                    (text[:at].strip(), text[at + len(" Blocker: "):].strip())
+                )
+            else:
+                steps.append((text, None))
+    if not steps:
+        return [
+            "",
+            "No next steps were recorded for this check — "
+            "open the full report.",
+        ]
+    lines = ["", "What to do next:"]
+    for step, blocker in steps[:3]:
+        lines.append(
+            f"- {step}" + (f" (Blocker: {blocker})" if blocker else "")
+        )
+    return lines
+
+
 def format_investigation_summary(
     record: dict, frontend_origin: str
 ) -> list[str]:
@@ -166,15 +261,29 @@ def format_investigation_summary(
     verdict_reason = record.get("verdict_reason") or (
         "No verdict reason was recorded."
     )
-    lines = [
-        "Tailproof investigation",
-        "",
-        f"Mint: {mint}",
-        f"Verdict: {verdict}",
-        "",
-        strip_markdown(str(verdict_reason)),
-        "",
-    ]
+    # R5: the summary leads with the L1 conclusion when the record
+    # carries one (the API derives it at serve time for pre-L1
+    # records, so Telegram readers get the same conclusion as the
+    # web report). The verdict reason is then redundant — the
+    # conclusion summary already carries it for an INSUFFICIENT
+    # EVIDENCE verdict — so it is rendered only on the fallback
+    # path, when no conclusion exists.
+    report = record.get("report")
+    report = report if isinstance(report, dict) else {}
+    conclusion_lines = _conclusion_block(report)
+    lines = ["Tailproof investigation", ""]
+    if conclusion_lines:
+        lines.extend(conclusion_lines)
+        lines.append("")
+        lines.append(f"Mint: {mint}")
+        lines.append(f"Verdict: {verdict}")
+    else:
+        lines.extend([
+            f"Mint: {mint}",
+            f"Verdict: {verdict}",
+            "",
+            strip_markdown(str(verdict_reason)),
+        ])
     if status == "could_not_run":
         # A run that could not run still carries a report (the
         # engine writes one even when it could not run — e.g. a
@@ -187,6 +296,9 @@ def format_investigation_summary(
             "This investigation could not run — the summary below "
             "is what could be established.",
         )
+    # R5: the §9 next steps, from the report JSON when present —
+    # one honest line when this record predates them.
+    lines.extend(_next_steps_lines(report))
     # WS6: the WS3 classification rides on the stored record —
     # coverage and completion are part of the delivered summary,
     # so a Telegram reader sees the same evidence picture as the
@@ -285,6 +397,7 @@ def format_group_publish_notice(
     verdict: str,
     frontend_origin: str,
     investigation_id: str,
+    conclusion: dict | None = None,
 ) -> str:
     """Short confirmation for a discussion group whose request was
     published to its linked channel.
@@ -292,11 +405,23 @@ def format_group_publish_notice(
     Names the destination (the linked channel) and the headline
     (mint + verdict) and links the canonical web report. It does
     not repeat the full summary — the channel post carries that.
+    R5: when the investigation's L1 conclusion is passed in, the
+    headline carries the assessment and stance instead of the bare
+    verdict string, since the notice is often the only thing group
+    members read.
     """
+    headline = f"{mint} — {verdict}"
+    if isinstance(conclusion, dict):
+        assessment = conclusion.get("assessment")
+        stance = conclusion.get("stance")
+        if isinstance(assessment, str) and assessment.strip():
+            headline = f"{mint} — {assessment.strip()}"
+            if isinstance(stance, str) and stance.strip():
+                headline += f": {stance.strip()}"
     lines = [
         "Published to the linked channel.",
         "",
-        f"{mint} — {verdict}",
+        headline,
         "",
         f"Full report: {web_report_url(frontend_origin, investigation_id)}",
     ]
@@ -340,6 +465,34 @@ def format_evidence_links(record: dict, frontend_origin: str) -> list[str]:
 FORBIDDEN_ALERT_TRIGGERS = frozenset({"M4", "signal_a", "SIGNAL_A"})
 
 
+# Plain-English labels for the six monitoring condition types
+# (backend/monitoring.py `validate_conditions`). R5: Telegram's
+# /watch list renders these instead of the raw backend type names
+# a beginner cannot read. Fixed map, no inference; an unknown type
+# falls back to the raw type string, never a guessed label.
+MONITOR_CONDITION_LABELS = {
+    "liquidity_change_pct": "Boundary liquidity changes by at least",
+    "price_change_pct": "Price changes by at least",
+    "volume_change_pct": "First-24h volume changes by at least",
+    "trade_count_change_pct": "Trade count changes by at least",
+    "new_pool": "A new pool appears",
+    "pool_lifecycle_change": "A pool vanishes or changes classification",
+}
+
+
+def describe_condition(condition: dict) -> str:
+    """One plain-English line for a stored monitoring condition."""
+    if not isinstance(condition, dict):
+        return "unknown condition"
+    label = MONITOR_CONDITION_LABELS.get(
+        str(condition.get("type") or ""), str(condition.get("type") or "")
+    )
+    threshold = condition.get("threshold_pct")
+    if isinstance(threshold, (int, float)):
+        return f"{label} {threshold:g}%"
+    return label
+
+
 def format_alert(alert_record: dict, frontend_origin: str) -> str:
     """Render one deterministic alert as a single Telegram message.
 
@@ -365,6 +518,20 @@ def format_alert(alert_record: dict, frontend_origin: str) -> str:
     mint = alert_record.get("mint") or ""
     occurred_at = alert_record.get("occurred_at") or ""
     lines = ["Tailproof alert", "", str(title)]
+    # R5: when the alert carries its follow-up investigation's
+    # conclusion (set by compose_notification from the stored
+    # follow-up record), it leads the alert — assessment + stance,
+    # one line. Without a completed follow-up there is nothing to
+    # lead with and the existing body stands alone.
+    follow_up = alert_record.get("follow_up_conclusion")
+    if isinstance(follow_up, dict):
+        assessment = follow_up.get("assessment")
+        stance = follow_up.get("stance")
+        if isinstance(assessment, str) and assessment.strip():
+            follow_line = f"Follow-up conclusion: {assessment.strip()}"
+            if isinstance(stance, str) and stance.strip():
+                follow_line += f" — {stance.strip()}"
+            lines.extend(["", follow_line])
     if detail:
         lines.extend(["", strip_markdown(str(detail))])
     if mint:

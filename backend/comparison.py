@@ -133,6 +133,21 @@ def _age_hours(created_at: str | None, now: datetime) -> float | None:
     return max(0.0, (now - parsed).total_seconds() / 3600.0)
 
 
+def _fmt_usd(value) -> str:
+    """Format a stored USD figure for the difference summary.
+
+    R5 (C3): the summary used to render raw Decimal strings
+    (e.g. ``53796.66289089655007565247499``). Two decimals with
+    thousands separators, matching the frontend's ``formatUsd``.
+    An unparseable value renders verbatim — never a guessed
+    figure, never zero.
+    """
+    parsed = _parse_decimal(value)
+    if parsed is None:
+        return str(value)
+    return f"${parsed:,.2f}"
+
+
 def _format_age(age_hours: float | None) -> str:
     if age_hours is None:
         return "age unknown"
@@ -635,9 +650,9 @@ def _difference_summary(record_a: dict, record_b: dict, rows: list[dict]) -> str
         direction = trades["difference"]
         sentences.append(
             f"Over the same complete window, {label_a} recorded "
-            f"{trades['value_a']} trades and ${volume['value_a']} "
+            f"{trades['value_a']} trades and {_fmt_usd(volume['value_a'])} "
             f"volume, {label_b} recorded {trades['value_b']} trades "
-            f"and ${volume['value_b']} volume — slot A's volume is "
+            f"and {_fmt_usd(volume['value_b'])} volume — slot A's volume is "
             f"{direction}."
         )
     else:
@@ -658,8 +673,8 @@ def _difference_summary(record_a: dict, record_b: dict, rows: list[dict]) -> str
     liq_value = by_field["liquidity.value_usd"]
     if liq_value["comparable"] == "yes":
         sentences.append(
-            f"Boundary liquidity: {label_a} ${liq_value['value_a']}, "
-            f"{label_b} ${liq_value['value_b']} — slot A's value is "
+            f"Boundary liquidity: {label_a} {_fmt_usd(liq_value['value_a'])}, "
+            f"{label_b} {_fmt_usd(liq_value['value_b'])} — slot A's value is "
             f"{liq_value['difference']}."
         )
     else:

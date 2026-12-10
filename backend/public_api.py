@@ -30,6 +30,7 @@ from __future__ import annotations
 import threading
 
 from backend.agent_service import submit_objective
+from backend.monitoring import describe_event
 from backend.auth import (
     AuthError,
     Principal,
@@ -511,11 +512,17 @@ def get_event_op(services: PublicServices,
 
 
 def _event_view(event: dict) -> dict:
+    # R5 (M1): the plain-language description is derived at serve
+    # time by describe_event — the same single implementation the
+    # alert pipeline uses — so the web event list and the Telegram
+    # alert can never disagree about what changed. The raw
+    # baseline/current values stay beside it as verifiable detail.
     return {
         "event_id": event.get("event_id"),
         "subscription_id": event.get("subscription_id"),
         "mint": event.get("mint"),
         "event_type": event.get("event_type"),
+        "description": describe_event(event),
         "scope": event.get("scope"),
         "rule": event.get("rule"),
         "baseline_value": event.get("baseline_value"),

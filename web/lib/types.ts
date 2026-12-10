@@ -863,6 +863,9 @@ export interface MonitorEvent {
   subscription_id: string;
   mint: string;
   event_type: string;
+  /** R5 (M1): plain-language description, derived at serve time by
+   *  describe_event — the same wording the alert pipeline uses. */
+  description?: string | null;
   scope: string | null;
   rule: string | null;
   baseline_value: string | null;

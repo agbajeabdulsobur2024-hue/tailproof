@@ -1019,6 +1019,13 @@ def compose_notification(
     A — the formatter refuses those). ``detail`` carries the
     evidence-led body: what changed, confirming evidence, why it
     may matter, what the agent checked, what remains uncertain.
+
+    ``investigation_result`` may also carry the follow-up
+    investigation's L1 ``conclusion`` (set by the monitor service
+    from the stored follow-up record); it passes through as
+    ``follow_up_conclusion`` so the alert renderer can lead with
+    it. A missing or malformed conclusion is dropped, never
+    replaced with a fallback.
     """
     from backend.telegram.formatter import FORBIDDEN_ALERT_TRIGGERS
 
@@ -1075,6 +1082,10 @@ def compose_notification(
             "url": event.get("current_observation_id") or "",
         },
     ]
+    # R5: the follow-up investigation's conclusion, when the
+    # caller passed it — assessment + stance only (see
+    # _follow_up_conclusion). The alert renderer leads with it.
+    follow_up_conclusion = _follow_up_conclusion(investigation_result)
     return {
         "trigger": trigger,
         "title": (
@@ -1086,4 +1097,36 @@ def compose_notification(
         "investigation_id": investigation_id,
         "evidence": evidence,
         "occurred_at": event.get("detected_at") or "",
+        **(
+            {"follow_up_conclusion": follow_up_conclusion}
+            if follow_up_conclusion is not None
+            else {}
+        ),
+    }
+
+
+def _follow_up_conclusion(investigation_result: dict | None) -> dict | None:
+    """Extract a renderable follow-up conclusion, or None.
+
+    Only the assessment + stance travel in the alert record — the
+    full conclusion object stays on the investigation report the
+    alert links to. Anything malformed is dropped, never repaired
+    with invented text.
+    """
+    if not isinstance(investigation_result, dict):
+        return None
+    raw = investigation_result.get("conclusion")
+    if not isinstance(raw, dict):
+        return None
+    assessment = raw.get("assessment")
+    if not isinstance(assessment, str) or not assessment.strip():
+        return None
+    stance = raw.get("stance")
+    return {
+        "assessment": assessment.strip(),
+        "stance": (
+            stance.strip()
+            if isinstance(stance, str) and stance.strip()
+            else ""
+        ),
     }

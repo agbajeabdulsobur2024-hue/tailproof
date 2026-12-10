@@ -184,9 +184,13 @@ def test_watch_lists_only_this_chats_subscriptions():
     worker, transport = _worker(monitor)
     worker.handle_update(_message(111, "/watch"))
     assert MINT in transport.sent[0]
-    assert "price_change_pct 50%" in transport.sent[0]
+    # R5: the watch list renders the plain-English condition label,
+    # not the raw backend type name.
+    assert "Price changes by at least 50%" in transport.sent[0]
+    assert "price_change_pct" not in transport.sent[0]
     # The other chat's watch (new_pool) must not leak into this chat.
     assert "new_pool" not in transport.sent[0]
+    assert "A new pool appears" not in transport.sent[0]
 
 
 def test_watch_empty_state_is_honest():
@@ -204,14 +208,16 @@ def test_alerts_lists_only_owned_events_with_follow_up():
     monitor.events = {
         "sub-1": [{
             "event_id": "ev-1", "subscription_id": "sub-1",
-            "mint": MINT, "event_type": "price_change_pct",
+            "mint": MINT, "event_type": "price_change",
+            "scope": "pool-1",
             "baseline_value": "1.0", "current_value": "1.6",
             "delta_pct": 60.0, "detected_at": "2026-12-05T10:00:00Z",
             "investigation_id": "inv-9",
         }],
         "sub-2": [{
             "event_id": "ev-2", "subscription_id": "sub-2",
-            "mint": MINT, "event_type": "price_change_pct",
+            "mint": MINT, "event_type": "price_change",
+            "scope": "pool-1",
             "baseline_value": "1.0", "current_value": "2.0",
             "delta_pct": 100.0, "detected_at": "2026-12-05T10:00:00Z",
             "investigation_id": "inv-8",
@@ -222,7 +228,11 @@ def test_alerts_lists_only_owned_events_with_follow_up():
     assert "ev-1" not in transport.sent[0]  # event ids are not printed
     assert "inv-9" in transport.sent[0]
     assert "inv-8" not in transport.sent[0]
-    assert "1.0 → 1.6" in transport.sent[0]
+    # R5: /alerts renders the plain-language describe_event line —
+    # the same wording the alert pipeline and the web event list
+    # use — not the hand-rolled raw values.
+    assert "Price for pool pool-1 changed +60.00% (1.0 -> 1.6 )" in transport.sent[0]
+    assert "price_change_pct" not in transport.sent[0]
 
 
 def test_alerts_empty_state_does_not_invent_changes():
