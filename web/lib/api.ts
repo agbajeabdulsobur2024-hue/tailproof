@@ -600,6 +600,31 @@ export async function fetchRecentServer(
 }
 
 /**
+ * Server-side only: one stored investigation by id (same pattern
+ * as fetchRecentServer — direct backend fetch with the server-side
+ * env var, no-store). The backend derives `report.conclusion` at
+ * serve time for records predating it, so the returned report
+ * carries the L1 conclusion object. Any failure returns null and
+ * the caller renders nothing — never a fallback conclusion, never
+ * a throw that breaks the page. Stored report only — no live
+ * calls, no re-investigation.
+ */
+export async function fetchInvestigationServer(
+  id: string,
+): Promise<Investigation | null> {
+  try {
+    const res = await fetch(
+      `${serverApiBase()}/api/investigations/${encodeURIComponent(id)}`,
+      { cache: "no-store" },
+    );
+    if (!res.ok) return null;
+    return (await res.json()) as Investigation;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Server-side only: recent stored comparisons for the Overview
  * (same pattern as fetchRecentServer — direct backend fetch with
  * the server-side env var). An empty list is an honest empty state,

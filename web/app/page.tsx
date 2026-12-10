@@ -13,7 +13,11 @@ import {
   SurfaceCard,
 } from "@/components/ui/telemetry";
 import { Skeleton } from "@/components/ui/skeleton";
-import { fetchRecentServer, listComparisonsServer } from "@/lib/api";
+import {
+  fetchInvestigationServer,
+  fetchRecentServer,
+  listComparisonsServer,
+} from "@/lib/api";
 import { formatUtcShort, shortAddress } from "@/lib/format";
 import type { Comparison } from "@/lib/types";
 
@@ -25,6 +29,34 @@ async function RecentSection() {
       unavailable={recent === null}
       unavailableDetail={unavailableDetail}
     />
+  );
+}
+
+/** The seeded JOB record's conclusion, rendered from the report's
+ *  own conclusion object — never hardcoded, so it cannot drift
+ *  from the report if the seeded record changes. Fetches the
+ *  seeded JOB investigation server-side (the API derives the
+ *  conclusion at serve time for records predating it); the pill
+ *  is conclusion.assessment and the paragraph is
+ *  conclusion.summary, verbatim, as on the investigation page
+ *  (ReportView). Absence renders nothing — never a fallback
+ *  conclusion, never a throw that breaks the page. */
+async function SeededJobConclusion() {
+  const investigation = await fetchInvestigationServer(
+    JOB_INVESTIGATION_ID,
+  );
+  const conclusion = investigation?.report?.conclusion ?? null;
+  if (!conclusion) return null;
+  return (
+    <div className="mt-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <EyebrowLabel>Conclusion</EyebrowLabel>
+        <ClassificationPill label={conclusion.assessment} tone="partial" />
+      </div>
+      <p className="mt-2 text-base font-semibold leading-snug text-ink">
+        {conclusion.summary}
+      </p>
+    </div>
   );
 }
 
@@ -96,7 +128,10 @@ async function ComparisonsSection() {
  * section is gone (its facts all live in the slice now), the
  * MintForm "Where is its liquidity?" coverage line carries no JOB
  * numbers, and step 02 no longer restates the deployer/creator
- * unknown (the slice's originality finding states it).
+ * unknown (the slice's originality finding states it). One
+ * exception, by design: the conclusion paragraph is the report's
+ * own wording rendered verbatim from the conclusion object, so its
+ * figures repeat the KPI grid below — as on the investigation page.
  * Copy is simple, concise English: short sentences, no story.
  *
  * Spec §6.3 (Overview): centered single-column hero (max-w-3xl),
@@ -176,13 +211,14 @@ export default function Home() {
         {/* The proof: a slice of the actual JOB investigation
             report (seeded record, investigation aa440eb7…af3f9),
             in the report's own structure and wording — header,
-            the conclusion (assessment + summary, no figures: the
-            figures stay in the KPI grid below, rule 4), the four
+            the conclusion (assessment + summary, rendered verbatim
+            from the report's conclusion object — its figures repeat
+            the KPI grid below, as on the investigation page), the four
             KPI figures with their classifications, Verdict +
             Reason, one finding, provenance. It is a slice, not the
             whole report: each figure appears here and nowhere else
-            on the page (rule 4), so the findings that would restate
-            a KPI figure are left out — the full report carries
+            on the page (rule 4, outside the conclusion), so the
+            findings that would restate a KPI figure are left out — the full report carries
             them, including the conclusion's main reasons. No new
             headline, no second action: the mint form above stays
             the hero's action. tour-verdict lives on the verdict
@@ -196,24 +232,16 @@ export default function Home() {
             9Pq7aLAb…HWuypump · ID aa440eb7…7af3f9
           </p>
           {/* L1 conclusion block, first in the slice: the D0
-              conclusion for the seeded record, in the report's own
-              wording. The summary states the assessment, what was
-              established, what could not be established, and the
-              stance — without restating the KPI figures below. */}
-          <div className="mt-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <EyebrowLabel>Conclusion</EyebrowLabel>
-              <ClassificationPill label="INCONCLUSIVE" tone="partial" />
-            </div>
-            <p className="mt-2 text-base font-semibold leading-snug text-ink">
-              Assessment: Inconclusive. Tailproof identified DogWifJob
-              (JOB) and measured one of the pools it found — but most
-              of this token&apos;s trading was never measured, the
-              trading total is only a partial lower bound, and the
-              token&apos;s identity is not fully attested. There is
-              insufficient information to make a reliable assessment.
-            </p>
-          </div>
+              conclusion for the seeded record, rendered from the
+              report's own conclusion object (SeededJobConclusion
+              above) — assessment pill + summary verbatim, as on the
+              investigation page. Its figures repeat the KPI grid
+              below: the summary is the report's own wording, and
+              rule 4's one-place rule holds for the slice's figures
+              outside the conclusion. */}
+          <Suspense fallback={null}>
+            <SeededJobConclusion />
+          </Suspense>
           <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 lg:grid-cols-4">
             <div>
               <EyebrowLabel>Identity</EyebrowLabel>
