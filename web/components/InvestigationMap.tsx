@@ -305,8 +305,11 @@ export function InvestigationMap({
           </h2>
           <p className="mt-1 text-sm leading-relaxed text-muted">
             {tokenLabel}
-            {data.token.symbol ? ` (${data.token.symbol})` : ""} —{" "}
-            {data.totalPools} pool{data.totalPools === 1 ? "" : "s"} found,{" "}
+            {data.token.symbol ? ` (${data.token.symbol})` : ""}
+            {data.token.confidence
+              ? ` — ${data.token.confidence} confidence`
+              : ""}{" "}
+            — {data.totalPools} pool{data.totalPools === 1 ? "" : "s"} found,{" "}
             {measuredCount} measured, {identifiedOnlyCount} identified only.
             The map shows only relationships this report supports.
           </p>

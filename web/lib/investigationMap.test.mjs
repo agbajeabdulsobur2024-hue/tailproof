@@ -12,7 +12,11 @@
  * stubbed — the mapping under test never calls those components),
  * imports the result, and asserts the mapping against the seeded JOB
  * fixture. The transpiled file and the stub are deleted afterwards;
- * they are never committed.
+ * they are never committed. One test also renders the component to
+ * static markup with react-dom/server to prove the header carries
+ * the derived identity confidence — for that render the stubbed
+ * SurfaceCard passes its children through (EyebrowLabel stays null:
+ * it contributes no header text).
  *
  * The fixture is the seeded JOB record (web/lib/job-fixture.json):
  * $131,859.82 EXACT in PumpSwap HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8,
@@ -58,7 +62,7 @@ async function loadMapping() {
     );
   writeFileSync(
     STUB,
-    "export function EyebrowLabel() { return null; }\nexport function SurfaceCard() { return null; }\n",
+    "export function EyebrowLabel() { return null; }\nexport function SurfaceCard({ children }) { return children; }\n",
   );
   writeFileSync(TRANSPILED, rewritten);
   return import(TRANSPILED);
@@ -196,6 +200,42 @@ describe("deriveInvestigationMap — seeded JOB record", () => {
     assert.ok(!rendered.includes("0x7f3e"), "no Ethereum-style address");
     assert.ok(!rendered.includes("Liquidity Providers"));
     assert.ok(!rendered.includes("Verified"));
+  });
+
+  it("renders the derived identity confidence in the token header", async () => {
+    const { InvestigationMap } = await loadMapping();
+    const React = (await import("react")).default;
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const html = renderToStaticMarkup(
+      React.createElement(InvestigationMap, { report: jobReport() }),
+    );
+
+    // The derived value, not a hardcoded string: the header carries
+    // whatever confidence the report records.
+    assert.ok(
+      html.includes(
+        "DogWifJob (JOB) — MEDIUM confidence — 17 pools found, 1 measured, 16 identified only.",
+      ),
+      `header carries the derived confidence: ${html.slice(0, 400)}`,
+    );
+  });
+
+  it("renders no confidence phrase when the report records none", async () => {
+    const { InvestigationMap } = await loadMapping();
+    const React = (await import("react")).default;
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const report = jobReport();
+    report.identity.confidence = null;
+    const html = renderToStaticMarkup(
+      React.createElement(InvestigationMap, { report }),
+    );
+
+    assert.ok(!html.includes("confidence"));
+    assert.ok(
+      html.includes(
+        "DogWifJob (JOB) — 17 pools found, 1 measured, 16 identified only.",
+      ),
+    );
   });
 });
 
