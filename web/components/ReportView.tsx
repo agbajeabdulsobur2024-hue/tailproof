@@ -99,7 +99,7 @@ import type {
   TransferTrace,
   TransferTraceEvent,
 } from "@/lib/types";
-import { isPlainLanguageSummary } from "@/lib/types";
+import { INSUFFICIENT_EVIDENCE, isPlainLanguageSummary } from "@/lib/types";
 import {
   formatBoundaryLiquidity,
   formatGeneratedAt,
@@ -973,6 +973,43 @@ function ReasonWithPills({ text }: { text: string }) {
 }
 
 /**
+ * L6 three honest states (readability programme) — what the report
+ * actually says about risk, derived only from the verdict and the
+ * §10 risk facts already in the report. No tier, no score, no
+ * recommendation; each state is stated as a fact, or as explicitly
+ * not established:
+ * (a) evidence of risk — a §10 fact that bears on risk;
+ * (b) absence of detected risk — the checks ran, nothing found;
+ * (c) insufficient evidence — the INSUFFICIENT EVIDENCE verdict.
+ * The conclusion block renders all three; the Risk-relevant facts
+ * section reuses the same three states (its not-recorded branch
+ * states (a) in its own short form, since that paragraph already
+ * gives the §10 reason), so the two places cannot drift apart.
+ */
+function threeRiskStates(report: CheckReport): {
+  evidenceOfRisk: string;
+  absenceOfDetectedRisk: string;
+  insufficientEvidence: string;
+} {
+  const facts = report.risk_facts;
+  const factCount = Array.isArray(facts) ? facts.length : null;
+  const evidenceOfRisk =
+    factCount !== null && factCount > 0
+      ? `${factCount} risk-relevant fact${factCount === 1 ? " is" : "s are"} recorded in the Risk-relevant facts section below. Each is stated as a fact — what was measured — not as a risk level.`
+      : factCount === 0
+        ? "None recorded — this investigation recorded no risk-relevant facts."
+        : "None recorded — this investigation predates the risk-relevant facts section (§10), so no risk fact is available from this record.";
+  const insufficient = report.verdict === INSUFFICIENT_EVIDENCE;
+  const absenceOfDetectedRisk = insufficient
+    ? "Not established — the verdict is INSUFFICIENT EVIDENCE, so absence of detected risk cannot be claimed from the checks that ran."
+    : "The checks that ran drew no risk conclusion — nothing they measured establishes risk, and nothing establishes safety.";
+  const insufficientEvidence = insufficient
+    ? "Applies — this report's verdict is INSUFFICIENT EVIDENCE. The checks that ran did not establish enough to support a reliable overall assessment."
+    : "Does not apply — this report's verdict is not INSUFFICIENT EVIDENCE.";
+  return { evidenceOfRisk, absenceOfDetectedRisk, insufficientEvidence };
+}
+
+/**
  * Report header — the overview line plus the verdict as a status line.
  * One ruled sentence (identity · boundary liquidity · first-24h
  * volume · trades · pools), then the engine verdict verbatim with
@@ -1140,6 +1177,10 @@ export function ReportHeader({
   const kpiPlain = kpiPlainLines(report);
   const kpiSoWhat = soWhatForKpi(report);
   const verdictSoWhat = soWhatForVerdict(report);
+  /* L6 three honest states (readability programme) — what the
+     report says about risk, derived from the verdict and the §10
+     facts; rendered in the conclusion block below. */
+  const riskStates = threeRiskStates(report);
   const intro = deriveIntro(report);
   const liquidityContext =
     liquidity && selectedPool
@@ -1343,6 +1384,35 @@ export function ReportHeader({
                 </ol>
               </div>
             )}
+            {/* L6 three honest states (readability programme) —
+                what the report actually says about risk. No tier,
+                no score, no recommendation: evidence of risk is a
+                §10 fact stated as a fact; absence of detected risk
+                is what the checks that ran found; insufficient
+                evidence is the verdict. */}
+            <div>
+              <EyebrowLabel>What the evidence says about risk</EyebrowLabel>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-muted">
+                <li>
+                  <span className="font-semibold text-ink">
+                    Evidence of risk:{" "}
+                  </span>
+                  {riskStates.evidenceOfRisk}
+                </li>
+                <li>
+                  <span className="font-semibold text-ink">
+                    Absence of detected risk:{" "}
+                  </span>
+                  {riskStates.absenceOfDetectedRisk}
+                </li>
+                <li>
+                  <span className="font-semibold text-ink">
+                    Insufficient evidence:{" "}
+                  </span>
+                  {riskStates.insufficientEvidence}
+                </li>
+              </ul>
+            </div>
           </SurfaceCard>
         )}
 
@@ -2231,6 +2301,10 @@ export function ReportView({
   }
 
   const identity = report.identity;
+  /* L6 three honest states (readability programme) — what the
+     report says about risk, derived from the verdict and the §10
+     facts; rendered in the Risk-relevant facts section below. */
+  const riskStates = threeRiskStates(report);
   const pools = identity.pools ?? [];
   const measurableCandidates = pools.filter((pool) => pool.measurable_candidate);
   // Candidate selection is not a successful measurement. Use a valid
@@ -2714,7 +2788,7 @@ export function ReportView({
               label="LaunchLab lineage"
               note={plainLine("LaunchLab lineage")}
             >
-              Unknown
+              Not applicable — launched on Pump.fun
             </Rowline>
             <Rowline label="Decimals" note={plainLine("Decimals")}>
               {identity.decimals ?? "Unknown"}
@@ -3996,7 +4070,26 @@ export function ReportView({
         }
       >
         {report.risk_facts ? (
-          <ol className="space-y-5">
+          <>
+            {/* L6 three honest states (readability programme) —
+                the same three states named in the conclusion
+                block, as they stand in this section: the facts
+                below are the evidence of risk, stated as facts. */}
+            <p className="mb-4 text-sm leading-relaxed text-fg-muted">
+              <span className="font-semibold text-fg">
+                Evidence of risk:{" "}
+              </span>
+              {riskStates.evidenceOfRisk}{" "}
+              <span className="font-semibold text-fg">
+                Absence of detected risk:{" "}
+              </span>
+              {riskStates.absenceOfDetectedRisk}{" "}
+              <span className="font-semibold text-fg">
+                Insufficient evidence:{" "}
+              </span>
+              {riskStates.insufficientEvidence}
+            </p>
+            <ol className="space-y-5">
             {report.risk_facts.map((fact) => (
               <li key={fact.id}>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-relaxed">
@@ -4054,12 +4147,25 @@ export function ReportView({
               </li>
             ))}
           </ol>
+          </>
         ) : (
           <p className="text-sm leading-relaxed text-fg-muted">
             This investigation predates the risk-relevant facts
             section (§10 of the report); no risk facts were recorded
             for it. Nothing here says whether the token is safe or
-            risky — that conclusion is not drawn.
+            risky — that conclusion is not drawn.{" "}
+            <span className="font-semibold text-fg">
+              Evidence of risk:{" "}
+            </span>
+            none recorded here.{" "}
+            <span className="font-semibold text-fg">
+              Absence of detected risk:{" "}
+            </span>
+            {riskStates.absenceOfDetectedRisk}{" "}
+            <span className="font-semibold text-fg">
+              Insufficient evidence:{" "}
+            </span>
+            {riskStates.insufficientEvidence}
           </p>
         )}
       </SpineSection>
