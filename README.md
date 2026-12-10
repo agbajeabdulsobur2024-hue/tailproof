@@ -8,7 +8,7 @@ know — in plain language, with the evidence next to every claim.
 
 **Repo:** public, `agbajeabdulsobur2024-hue/tailproof`, branch `main`.
 
-**Verified against build:** `c608984` (9 Dec 2026; production verification 4/4 PASS for the plan-copy fix on this build; panel-freeze fix 7 PASS / 0 FAIL / 0 INCONCLUSIVE on `b6bfdbc`; objective/stale 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be` — static checks only; the typed-objective live run is still owed). Dated status and verification figures
+**Verified against build:** `8ade577b` (10 Dec 2026; Phase 2 readability lanes R7, R4, F3, F4, R2, R5 merged and live on this build — R5 deployment `2922464c` live-verified; earlier figures: plan-copy fix 4/4 PASS on `c608984`, panel-freeze fix 7 PASS / 0 FAIL / 0 INCONCLUSIVE on `b6bfdbc`, objective/stale 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be` — static checks only; the typed-objective live run is still owed). Dated status and verification figures
 below are as of 6 Dec 2026 at `8554a5b` unless a later date is stated.
 
 **Track:** AI Agents — CoinGecko × Superteam Long Tail hackathon.
@@ -26,7 +26,7 @@ are all on `main`. The proper frontend rework is merged (`600d688`,
 (`d0cde4a`) and deployed — the deployed app serves the current
 frontend.
 
-**Since 6 Dec 2026 (on `main` as of `c608984`, 9 Dec 2026):**
+**Since 6 Dec 2026 (on `main` as of `8ade577b`, 10 Dec 2026):**
 landing polish and its caveats fix; deterministic fast-path for forced
 planner steps (panel lag); market-overview data-path fix; P0
 web-to-agent entry; evaluator P0 fix; pump.fun create/create_v2
@@ -46,7 +46,7 @@ are merged on `main`; end-to-end live re-verification for this README
 passed 5 PASS / 0 PARTIAL / 0 FAIL on `0dc99a3` and 4 PASS / 1 PARTIAL
 / 0 FAIL on `e9aeaf5` (9 Dec 2026; the single partial is the seeded
 record predating §10, so it carries 0 facts), and 7 PASS / 0 PARTIAL
-/ 0 FAIL on `e97e9be` (9 Dec 2026; static checks only); Groq error-detail logging (`b04ba62`) 2 PASS / 0 FAIL / 2 AWAITING at verify time (end-to-end capture since proven by natural 429s); 584 retrieval fix (`d5d1908`) 2 PASS / 0 FAIL / 3 OWED-on-budget, rows fix proven end to end in the re-run; panel-freeze fix (`b6bfdbc`) 7 PASS / 0 FAIL / 0 INCONCLUSIVE and plan-copy fix (`c608984`) 4/4 PASS (9 Dec 2026).
+/ 0 FAIL on `e97e9be` (9 Dec 2026; static checks only); Groq error-detail logging (`b04ba62`) 2 PASS / 0 FAIL / 2 AWAITING at verify time (end-to-end capture since proven by natural 429s); 584 retrieval fix (`d5d1908`) 2 PASS / 0 FAIL / 3 OWED-on-budget, rows fix proven end to end in the re-run; panel-freeze fix (`b6bfdbc`) 7 PASS / 0 FAIL / 0 INCONCLUSIVE and plan-copy fix (`c608984`) 4/4 PASS (9 Dec 2026); Phase 2 readability (10 Dec 2026): R7 validator-guided retry on figure mismatches (`333cae9`); R4 liquidity-lock status + holder-census gap probe (`eb95285`); F3 LaunchLab follow-through (`1abfe34`); F4 investigation-to-task link + objective persistence (`2f34d16`); R2 visual relationship map + cross-investigation timeline (`eba04b3`); R5 conclusion-led presentation across Telegram, compare, monitoring, judge, settings, evidence (`8ade577`).
 
 No safety score, no trading, no signal. Signal A is UNVALIDATED; the
 experiment verdict is INCONCLUSIVE — see `docs/RESEARCH_STATUS.md`.
@@ -163,12 +163,12 @@ never retrieved is ever drawn.
   "Checks run as described below; no risk conclusion is drawn."
   Signal A is UNVALIDATED and its experiment verdict is INCONCLUSIVE.
 - **Live verification of the newest merges.** The merges listed
-  under "Since 6 Dec 2026" above are on `main` at `c608984`;
+  under "Since 6 Dec 2026" above are on `main` at `8ade577b`;
   end-to-end live re-verification for this README passed 5 PASS /
   0 PARTIAL / 0 FAIL on `0dc99a3` and 4 PASS / 1 PARTIAL / 0 FAIL on
   `e9aeaf5` (9 Dec 2026; the single partial is the seeded record
   predating §10), and 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be`
-  (9 Dec 2026; static checks only); Groq error-detail logging (`b04ba62`) 2 PASS / 0 FAIL / 2 AWAITING at verify time (end-to-end capture since proven by natural 429s); 584 retrieval fix (`d5d1908`) 2 PASS / 0 FAIL / 3 OWED-on-budget, rows fix proven end to end in the re-run; panel-freeze fix (`b6bfdbc`) 7 PASS / 0 FAIL / 0 INCONCLUSIVE and plan-copy fix (`c608984`) 4/4 PASS (9 Dec 2026).
+  (9 Dec 2026; static checks only); Groq error-detail logging (`b04ba62`) 2 PASS / 0 FAIL / 2 AWAITING at verify time (end-to-end capture since proven by natural 429s); 584 retrieval fix (`d5d1908`) 2 PASS / 0 FAIL / 3 OWED-on-budget, rows fix proven end to end in the re-run; panel-freeze fix (`b6bfdbc`) 7 PASS / 0 FAIL / 0 INCONCLUSIVE and plan-copy fix (`c608984`) 4/4 PASS (9 Dec 2026); Phase 2 readability lanes R7, R4, F3, F4, R2, R5 merged and live on `8ade577b` (R5 deployment `2922464c` live-verified).
 
 ## How CoinGecko API is used
 
