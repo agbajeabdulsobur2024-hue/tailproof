@@ -6,6 +6,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowLeft, Loader2, MessageSquareText, X } from "lucide-react";
 import Link from "next/link";
 import { AssistantPanel } from "@/components/AssistantPanel";
+import { AgentStrip } from "@/components/AgentStrip";
 import { AgentTaskProgress } from "@/components/AgentTaskProgress";
 import { DetailPanel, type WorkspaceSelection } from "@/components/DetailPanel";
 import { InvestigationWorkspace } from "@/components/InvestigationWorkspace";
@@ -977,6 +978,25 @@ function InvestigationPageInner({
                   onSelectRecord={selectRecord}
                 />
               )}
+              {/* L5 (readability programme, Phase 1): "How this was
+                  investigated" strip for stored/seeded reports.
+                  Live runs already show the linked task through
+                  AgentTaskProgress above (mounted when a turn
+                  exists), so the strip mounts only when there is
+                  no linked turn — the two never duplicate. The
+                  strip renders only what the stored record
+                  carries (action trace when present, engine-run
+                  facts otherwise) and states the recorded gaps
+                  (no task link on the record, no stored
+                  objective) instead of filling them in. */}
+              {inv.status === "completed" && !turnId ? (
+                <div className="mt-12">
+                  <AgentStrip
+                    investigation={inv}
+                    objective={turn?.message ?? null}
+                  />
+                </div>
+              ) : null}
               {/* Time comparison (Insight 06): what changed since
                   the first memo for this mint — the first completed
                   run next to the latest one, below the report.
