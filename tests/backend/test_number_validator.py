@@ -24,6 +24,7 @@ from backend.number_validator import (
     deterministic_fallback_text,
     extract_numbers,
     facts_from_record,
+    retry_correction_text,
     round_matches,
     validate_prose_numbers,
 )
@@ -695,6 +696,99 @@ def test_long_decimal_price_rounds_without_error():
     assert validate_prose_numbers("The price is $0.00637.", facts).ok
 
 
+# -- unit: validator-guided retry correction (R7) -----------------------------
+# Founder decision 9 Dec 2026: one retry with the exact stored
+# figures as the correction, then re-validation. The correction
+# offers a stored figure only when it is close to the figure the
+# draft wrote (a plausible slip); otherwise it tells the model to
+# drop the figure, never to substitute another.
+
+def _record_with_walk_rows():
+    record = _record()
+    record["report"] = dict(record["report"])
+    record["report"]["liquidity_observations"] = [
+        dict(
+            record["report"]["liquidity_observations"][0],
+            walk_rows_examined=584,
+        )
+    ]
+    return record
+
+
+def test_retry_correction_offers_exact_584_for_585():
+    # The 20:26 WAT rows follow-up: the draft wrote 585 once
+    # among correct 584s. The correction offers the exact stored
+    # count with its path.
+    facts = facts_from_record(_record_with_walk_rows())
+    result = validate_prose_numbers(
+        "The vault walk examined 585 rows.", facts
+    )
+    assert not result.ok
+    text = retry_correction_text(result.mismatches)
+    assert "You wrote 585" in text
+    assert "walk_rows_examined: 584" in text
+    assert "The closest stored figure is" in text
+
+
+def test_retry_correction_offers_full_precision_boundary():
+    # The boundary-liquidity case: the correction carries the
+    # stored figure at full precision, not the rounded display
+    # form — the rewrite must use exactly this.
+    result = validate_prose_numbers(
+        "Boundary liquidity $131,859.81.", _live_facts()
+    )
+    assert not result.ok
+    text = retry_correction_text(result.mismatches)
+    assert "You wrote $131,859.81" in text
+    assert "131859.8152311924669298374029" in text
+    assert "boundary_liquidity_usd" in text
+
+
+def test_retry_correction_offers_no_substitute_for_old_record_584():
+    # Old-record 584 restatement: the report carries 584 only in
+    # prose, so no stored figure matches it. The nearest stored
+    # figure (999 trades) is 71% away — far too far to offer —
+    # so the correction tells the model to drop the figure and
+    # names no substitute. A rewrite that swapped in 999 rows
+    # would be a wrong figure passing validation.
+    record = _record()
+    facts = facts_from_record(record)
+    result = validate_prose_numbers(
+        "The vault walk is complete: 584 rows examined, "
+        "0 LP events, 0 unknown events.",
+        facts,
+    )
+    assert not result.ok
+    assert [m.prose.raw for m in result.mismatches] == ["584"]
+    text = retry_correction_text(result.mismatches)
+    assert "matches no stored figure" in text
+    assert "Remove the figure" in text
+    assert "999" not in text
+    assert "do not substitute" in text
+
+
+def test_retry_correction_offers_no_substitute_for_invented_figure():
+    result = validate_prose_numbers(
+        "The token has 42,000 holders.", facts_from_record(_record())
+    )
+    assert not result.ok
+    text = retry_correction_text(result.mismatches)
+    assert "matches no stored figure" in text
+    assert "Remove the figure" in text
+
+
+def test_retry_correction_keeps_other_numbers_instruction():
+    facts = facts_from_record(_record_with_walk_rows())
+    result = validate_prose_numbers(
+        "Volume $53796.66 across 999 trades; the walk examined 585 rows.",
+        facts,
+    )
+    assert not result.ok
+    text = retry_correction_text(result.mismatches)
+    assert "keeping every other number exactly as you wrote it" in text
+    assert "Do not invent any figure" in text
+
+
 # -- unit: deterministic fallback ----------------------------------------------
 
 def test_deterministic_fallback_quotes_stored_figures():
@@ -822,3 +916,222 @@ def test_assistant_prose_with_no_numbers_unaffected(client, monkeypatch):
     assert body["fallback"] is False
     assert "The measurement is EXACT." in body["reply"]
     assert body["number_validation"]["checked"] == 0
+
+
+# -- assistant level: validator-guided retry (R7) ------------------------------
+# Founder decision 9 Dec 2026: one retry with the exact stored
+# figures as the correction, then re-validation. A rewrite that
+# still mismatches keeps the exact-quote fallback.
+
+
+class SequencedProvider:
+    """Fake LLM: one scripted reply per complete() call, in order.
+
+    Call 1 is the tool round (``first``); call 2 is the first
+    draft; call 3 is the validator-guided rewrite. ``texts`` holds
+    the draft then the rewrite. The messages of the retry call are
+    kept on ``retry_messages`` so tests can check the correction
+    the model was given.
+    """
+
+    def __init__(self, first, texts):
+        self.name = "fake-llm"
+        self._first = first
+        self._texts = list(texts)
+        self.calls = 0
+        self.retry_messages = None
+
+    def complete(self, messages, tools=None):
+        self.calls += 1
+        if self.calls == 1:
+            return self._first(messages)
+        if self.calls == 3:
+            self.retry_messages = messages
+        return AssistantReply(
+            text=self._texts[self.calls - 2], provider=self.name
+        )
+
+
+def _ask_with_texts(client, monkeypatch, inv, texts):
+    provider = SequencedProvider(
+        first=lambda messages: AssistantReply(
+            text="",
+            tool_calls=[
+                ToolCall(
+                    name="get_liquidity_observations",
+                    arguments={"investigation_id": inv},
+                )
+            ],
+            provider="fake-llm",
+        ),
+        texts=texts,
+    )
+    monkeypatch.setattr("backend.assistant._load_provider", lambda: provider)
+    resp = client.post(
+        "/api/assistant",
+        json={
+            "investigation_id": inv,
+            "message": "What is happening with its liquidity?",
+        },
+    )
+    assert resp.status_code == 200
+    return resp.json(), provider
+
+
+def _add_walk_rows_examined(client, inv, rows=584):
+    """Give the stored record the structural 584 fact (a NEW
+    record): the vault-walk row count as a stored figure, so a
+    correct restatement can pass and a one-row slip can be
+    corrected by the retry."""
+    record = client.store.get_investigation(inv)
+    record["report"]["liquidity_observations"][0][
+        "walk_rows_examined"
+    ] = rows
+    client.store.save_investigation(record)
+
+
+def _retry_correction_seen(provider):
+    # The correction is the LAST message of the retry call (the
+    # system message appended after the draft) — not the whole
+    # history, whose summary legitimately carries figures such as
+    # the 999 trade count.
+    assert provider.retry_messages is not None
+    last = provider.retry_messages[-1]
+    assert last.get("role") == "system"
+    return last.get("content", "")
+
+
+def test_assistant_retry_corrects_boundary_figure(client, monkeypatch):
+    # Draft writes $131859.81; the retry is given the exact stored
+    # $131859.82 and the rewrite uses it — a natural answer, not
+    # a fallback.
+    record = _completed_investigation(client)
+    inv = record["investigation_id"]
+    body, provider = _ask_with_texts(
+        client,
+        monkeypatch,
+        inv,
+        [
+            "Liquidity for JOB: boundary liquidity $131859.81, "
+            "classification EXACT.",
+            "Liquidity for JOB: boundary liquidity $131859.82, "
+            "classification EXACT.",
+        ],
+    )
+    assert provider.calls == 3  # tool round + draft + exactly one retry
+    assert body["fallback"] is False
+    assert body["fallback_reason"] is None
+    assert "131859.82" in body["reply"]
+    assert body["number_validation"]["ok"] is True
+    assert body["validator_retry"] == {
+        "attempted": True,
+        "succeeded": True,
+    }
+    correction = _retry_correction_seen(provider)
+    assert "You wrote $131859.81" in correction
+    assert "boundary_liquidity_usd: 131859.82" in correction
+
+
+def test_assistant_retry_corrects_585_to_584(client, monkeypatch):
+    # The 20:26 WAT rows follow-up shape: the draft writes 585
+    # once; the retry is given the exact stored 584 and the
+    # rewrite corrects it.
+    record = _completed_investigation(client)
+    inv = record["investigation_id"]
+    _add_walk_rows_examined(client, inv)
+    body, provider = _ask_with_texts(
+        client,
+        monkeypatch,
+        inv,
+        [
+            "The vault walk examined 585 rows.",
+            "The vault walk examined 584 rows.",
+        ],
+    )
+    assert provider.calls == 3
+    assert body["fallback"] is False
+    assert "584 rows" in body["reply"]
+    assert "585" not in body["reply"]
+    assert body["number_validation"]["ok"] is True
+    assert body["validator_retry"] == {
+        "attempted": True,
+        "succeeded": True,
+    }
+    correction = _retry_correction_seen(provider)
+    assert "You wrote 585" in correction
+    assert "walk_rows_examined: 584" in correction
+
+
+def test_assistant_retry_still_mismatch_keeps_fallback(client, monkeypatch):
+    # The rewrite still writes a wrong figure: the exact-quote
+    # fallback is retained, naming the FINAL draft's figure, and
+    # no second retry runs.
+    record = _completed_investigation(client)
+    inv = record["investigation_id"]
+    body, provider = _ask_with_texts(
+        client,
+        monkeypatch,
+        inv,
+        [
+            "Liquidity for JOB: boundary liquidity $131859.81, "
+            "classification EXACT.",
+            "Liquidity for JOB: boundary liquidity $131859.80, "
+            "classification EXACT.",
+        ],
+    )
+    assert provider.calls == 3  # exactly one retry, never two
+    assert body["fallback"] is True
+    assert body["fallback_reason"] == "number_validation"
+    assert body["number_validation"]["ok"] is False
+    assert body["validator_retry"] == {
+        "attempted": True,
+        "succeeded": False,
+    }
+    # The fallback names the rewrite's rejected figure and quotes
+    # the stored figure — the tripwire's blocking behaviour is
+    # unchanged.
+    assert "Figure not matched to the stored report: $131859.80." in body[
+        "reply"
+    ]
+    assert "$131,859.82" in body["reply"]
+    assert "$131859.80" not in body["reply"].replace(
+        "Figure not matched to the stored report: $131859.80.", ""
+    )
+
+
+def test_assistant_old_record_584_still_falls_back_safely(
+    client, monkeypatch
+):
+    # Regression: the old record carries 584 only in prose, so
+    # the restatement mismatches — and the retry must NOT turn
+    # it into a wrong figure. The rewrite still states 584, so
+    # the fallback is retained and the delivered reply contains
+    # no row count at all (the fallback template quotes only
+    # stored figures: boundary, volume, pools).
+    record = _completed_investigation(client)
+    inv = record["investigation_id"]
+    body, provider = _ask_with_texts(
+        client,
+        monkeypatch,
+        inv,
+        [
+            "The vault walk is complete: 584 rows examined, "
+            "0 LP events, 0 unknown events.",
+            "The vault walk is complete: 584 rows examined, "
+            "0 LP events, 0 unknown events.",
+        ],
+    )
+    assert provider.calls == 3
+    assert body["fallback"] is True
+    assert body["fallback_reason"] == "number_validation"
+    assert body["validator_retry"] == {
+        "attempted": True,
+        "succeeded": False,
+    }
+    assert "584 rows" not in body["reply"]
+    assert "999 rows" not in body["reply"]
+    assert "$131,859.82" in body["reply"]
+    # The correction offered no substitute for 584.
+    correction = _retry_correction_seen(provider)
+    assert "matches no stored figure" in correction
+    assert "999" not in correction
