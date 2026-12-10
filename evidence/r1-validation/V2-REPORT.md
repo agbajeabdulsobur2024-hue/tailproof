@@ -56,15 +56,21 @@ Methodology: `R1-METHODOLOGY-PROPOSAL.md` (amended, founder D1).
 | 07 | USDC | `8d3bffcae96245f3bb606d5ed76ee86e` | 600s engine timeout, no report |
 | 08 | SI | `3e6acaf2f5d0402cb3be8d30f3c0e907` | Service restart mid-run (110.9s in) |
 | 09 | STONK | `5bbe6a734476491f9f885b0fc620ab06` | Service restart mid-run (501.0s in) |
+| 10 | SI (retry) | `57f54dad7c5e4424933a9d08646bcc5e` | Service restart mid-run (424.8s in; main moved eba04b3f → 8ade577b) |
 
 Two environmental findings, both outside the model:
 1. **The engine's 600s per-run cap binds on large tokens.** MU, USDT,
    USDC all timed out with no report. Large established tokens cannot
    currently be validated end-to-end through the live path.
 2. **Phase 2 landing deploys interrupt in-flight investigations.**
-   Three runs (Fartcoin, SI, STONK) were killed by service restarts as
-   main moved ac86f39e → 333cae9e → eb95285a → 1abfe349 → 2f34d167
-   during the V2 window. Any retry must wait for the landing to settle.
+   Four runs (Fartcoin, SI ×2, STONK) were killed by service restarts
+   as main moved ac86f39e → 333cae9e → eb95285a → 1abfe349 → 2f34d167 →
+   eba04b3f → 8ade577b during the V2 window. The SI retry was started
+   immediately after a deploy landed (the widest available gap) and
+   was still interrupted 424.8s in. No further retry was attempted:
+   the landing was still deploying at 21:29 WAT and the window does
+   not exist tonight. The restrictive-extension class therefore stays
+   unvalidated on a genuine record.
 
 ## Model defects found on genuine records (fixed, V1 tests added)
 
@@ -134,8 +140,8 @@ matched every hand computation exactly after these two fixes.
 - `/health` CoinGecko used: 11,431 at lane start → 15,093 at 21:10 WAT
   (+3,662). Concurrent lanes' live verifications dominate that counter;
   it is not usable for V2 accounting.
-- SI retry (one attempt, when the landing settles) is within the ~450
-  budget on the confirmed basis (226 + ~70 ≈ 300).
+- The SI retry (attempt 10) was made and failed on a restart; no
+  further retry was attempted. Confirmed spend stays 226.
 
 ## Pre-screen correction (applies to the whole lane)
 
