@@ -875,13 +875,15 @@ function programLabel(program: string | null): string {
   }
 }
 
-/** The seeded JOB record (API_CONTRACT.md §1): the only record for
+/** The demo JOB record (API_CONTRACT.md §1): the only record for
  *  which the prototype-replay note applies. Any other record is a
  *  live investigation result, not a replay. (Same constant as
  *  InvestigationWorkspace; kept in sync by the contract, not by
- *  import, so the report header stays self-contained.) */
+ *  import, so the report header stays self-contained.) Regenerated
+ *  demo record 10 Dec 2026 (R3 pointer swap; D2) — the retired
+ *  3 Dec record aa440eb7… no longer carries the note. */
 const SEEDED_JOB_INVESTIGATION_ID =
-  "aa440eb7c9ec487884b20011717af3f9";
+  "7d9b7560e66d43beaeb0bc0062ca3cdb";
 
 /**
  * Spec §6.1.3 — the Radix Tabs segmented control that replaces the

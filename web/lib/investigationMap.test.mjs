@@ -18,13 +18,17 @@
  * SurfaceCard passes its children through (EyebrowLabel stays null:
  * it contributes no header text).
  *
- * The fixture is the seeded JOB record (web/lib/job-fixture.json):
+ * The fixture is the demo JOB record (web/lib/job-fixture.json):
  * $131,859.82 EXACT in PumpSwap HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8,
- * horizon 2026-10-28T19:13:28Z; first-24h volume $53,796.66 PARTIAL
- * lower bound (999 trades, 10 pages); 17 pools, 1 measured; identity
+ * horizon 2026-10-28T19:13:28Z; first-24h volume $903,181.48 complete
+ * (16,910 trades, 172 pages); 27 pools, 1 measured; identity
  * MEDIUM resolver-only; mint
  * 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump. Variants derived from
  * it prove the derivation is report-driven, not hardcoded to JOB.
+ * (Regenerated demo record, 10 Dec 2026, R3 pointer swap — the
+ * retired 3 Dec record carried $53,796.66 PARTIAL, 999 trades,
+ * 10 pages, 17 pools, and no creator, transfer trace or largest
+ * accounts.)
  */
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
@@ -75,7 +79,7 @@ function jobReport() {
   return structuredClone(fixture.report);
 }
 
-describe("deriveInvestigationMap — seeded JOB record", () => {
+describe("deriveInvestigationMap — demo JOB record", () => {
   it("maps token, counts and the measured pool from the JSON", async () => {
     const { deriveInvestigationMap } = await loadMapping();
     const { formatUsd } = await import("./format.ts");
@@ -89,7 +93,7 @@ describe("deriveInvestigationMap — seeded JOB record", () => {
     );
     assert.equal(data.token.confidence, "MEDIUM");
 
-    assert.equal(data.totalPools, 17);
+    assert.equal(data.totalPools, 27);
     assert.equal(data.measuredPools.length, 1);
     const [measured] = data.measuredPools;
     assert.equal(
@@ -109,14 +113,14 @@ describe("deriveInvestigationMap — seeded JOB record", () => {
     assert.equal(measured.walkComplete, true);
   });
 
-  it("groups the 16 identified-only pools by their verbatim reason", async () => {
+  it("groups the 26 identified-only pools by their verbatim reason", async () => {
     const { deriveInvestigationMap } = await loadMapping();
     const report = jobReport();
     const data = deriveInvestigationMap(report);
 
     const unmeasured = data.unmeasuredGroups.flatMap((g) => g.pools);
-    assert.equal(unmeasured.length, 16);
-    assert.equal(data.totalPools - data.measuredPools.length, 16);
+    assert.equal(unmeasured.length, 26);
+    assert.equal(data.totalPools - data.measuredPools.length, 26);
     // Six distinct reasons in the fixture: five per-dex
     // outside-scope reasons plus the quote-asset reason.
     assert.equal(data.unmeasuredGroups.length, 6);
@@ -134,7 +138,7 @@ describe("deriveInvestigationMap — seeded JOB record", () => {
     const quoteAsset = data.unmeasuredGroups.find((g) =>
       g.reason.includes("quote asset"),
     );
-    assert.equal(quoteAsset.pools.length, 8);
+    assert.equal(quoteAsset.pools.length, 18);
     // No measured pool appears among the unmeasured groups.
     assert.ok(
       !unmeasured.some(
@@ -153,22 +157,31 @@ describe("deriveInvestigationMap — seeded JOB record", () => {
       data.market.pool,
       "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8",
     );
-    assert.equal(formatUsd(data.market.volumeUsd), "$53,796.66");
-    assert.equal(data.market.volumeComplete, false);
-    assert.equal(data.market.tradeCount, 999);
-    assert.equal(data.market.pagesFetched, 10);
+    assert.equal(formatUsd(data.market.volumeUsd), "$903,181.48");
+    assert.equal(data.market.volumeComplete, true);
+    assert.equal(data.market.tradeCount, 16910);
+    assert.equal(data.market.pagesFetched, 172);
     assert.equal(data.market.fromIso, "2026-10-27T19:13");
     assert.equal(data.market.toIso, "2026-10-28T19:13:28Z");
   });
 
-  it("reports wallet relationships as not recorded on the seeded record", async () => {
+  it("reports wallet relationships as recorded on the demo record", async () => {
     const { deriveInvestigationMap } = await loadMapping();
     const data = deriveInvestigationMap(jobReport());
 
-    assert.equal(data.wallets.creatorPresent, false);
-    assert.equal(data.wallets.creatorAddress, null);
-    assert.equal(data.wallets.transferTracePresent, false);
-    assert.equal(data.wallets.largestAccountsPresent, false);
+    assert.equal(data.wallets.creatorPresent, true);
+    assert.equal(data.wallets.creatorStatus, "complete");
+    assert.equal(
+      data.wallets.creatorAddress,
+      "BjRpXg6AFH2MKF6GH8iT7aTSC21UNuaJhEtCc96FeHuo",
+    );
+    assert.equal(data.wallets.transferTracePresent, true);
+    assert.equal(data.wallets.transferTraceStatus, "complete");
+    assert.equal(data.wallets.transferCount, 26);
+    assert.equal(data.wallets.walletsTraced, 2);
+    assert.equal(data.wallets.largestAccountsPresent, true);
+    assert.equal(data.wallets.largestAccountCount, 20);
+    assert.equal(data.wallets.vaultCount, 1);
   });
 
   it("builds the pool-created → T → generated timeline from the JSON", async () => {
@@ -184,7 +197,7 @@ describe("deriveInvestigationMap — seeded JOB record", () => {
       [
         "2026-10-27T19:13:28Z",
         "2026-10-28T19:13:28Z",
-        "2026-12-03T11:06:37Z",
+        "2026-12-10T18:28:00Z",
       ],
     );
     assert.match(data.timeline[0].detail, /pumpswap/);
@@ -214,7 +227,7 @@ describe("deriveInvestigationMap — seeded JOB record", () => {
     // whatever confidence the report records.
     assert.ok(
       html.includes(
-        "DogWifJob (JOB) — MEDIUM confidence — 17 pools found, 1 measured, 16 identified only.",
+        "DogWifJob (JOB) — MEDIUM confidence — 27 pools found, 1 measured, 26 identified only.",
       ),
       `header carries the derived confidence: ${html.slice(0, 400)}`,
     );
@@ -233,14 +246,14 @@ describe("deriveInvestigationMap — seeded JOB record", () => {
     assert.ok(!html.includes("confidence"));
     assert.ok(
       html.includes(
-        "DogWifJob (JOB) — 17 pools found, 1 measured, 16 identified only.",
+        "DogWifJob (JOB) — 27 pools found, 1 measured, 26 identified only.",
       ),
     );
   });
 });
 
 describe("deriveInvestigationMap — report-driven variants", () => {
-  it("no measurement: 0 of 17 measured, no market window, no horizon event", async () => {
+  it("no measurement: 0 of 27 measured, no market window, no horizon event", async () => {
     const { deriveInvestigationMap } = await loadMapping();
     const report = jobReport();
     report.liquidity_observations = [];
@@ -248,7 +261,7 @@ describe("deriveInvestigationMap — report-driven variants", () => {
     const data = deriveInvestigationMap(report);
 
     assert.equal(data.measuredPools.length, 0);
-    assert.equal(data.unmeasuredGroups.flatMap((g) => g.pools).length, 17);
+    assert.equal(data.unmeasuredGroups.flatMap((g) => g.pools).length, 27);
     assert.equal(data.market, null);
     assert.deepEqual(
       data.timeline.map((event) => event.key),

@@ -11,6 +11,8 @@ know — in plain language, with the evidence next to every claim.
 **Verified against build:** `c608984` (9 Dec 2026; production verification 4/4 PASS for the plan-copy fix on this build; panel-freeze fix 7 PASS / 0 FAIL / 0 INCONCLUSIVE on `b6bfdbc`; objective/stale 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be` — static checks only; the typed-objective live run is still owed). Dated status and verification figures
 below are as of 6 Dec 2026 at `8554a5b` unless a later date is stated.
 
+**Demo record (10 Dec 2026, R3 pointer swap; D2):** the demo/seeded JOB record is now investigation `7d9b7560e66d43beaeb0bc0062ca3cdb`, generated 2026-12-10T18:28:00Z (live build `ac86f39e`; 47.5 s, 68 CoinGecko calls). It carries the fields the retired record predates: 18 risk facts (§10), 4 next steps (§9), 5 disagreements (§11), 9/9 resolved citations, a complete first-24h window (16,910 trades / $903,181.48), 27 pools with 1 measured, holder census 2,858, and an identified creator. The 3 Dec 2026 record `aa440eb7c9ec487884b20011717af3f9` is retired as the demo and retained for audit history — in Postgres, and as the frozen file `evidence/judge/job-fixture-aa440eb7-2026-12-03.json`. Figures below that name a 3 Dec date stay true as 3 Dec history.
+
 **Track:** AI Agents — CoinGecko × Superteam Long Tail hackathon.
 
 **Status (6 Dec 2026):** Stage 1 investigation engine shipped and live-verified;
@@ -77,37 +79,40 @@ table (Section A, Overview), no score, no safe/scam verdict, ever:
 | --- | --- | --- |
 | Boundary liquidity | VERIFIED | **$131,859.82 EXACT** (rules 2026-12-03.3) |
 | Trading activity, first 24 hours, measured pool | OBSERVED | 16,910 trades / $903,181.48, window complete |
-| Pool set | OBSERVED | **26 pools** discovered, 1 measured |
+| Pool set | OBSERVED | **27 pools** discovered, 1 measured |
 | Token identity (mint) | VERIFIED | confidence **MEDIUM** |
 | Whether this mint is the original token or a copycat | UNKNOWN | no mint chronology or manifest attestation — earliest-pool chronology is not mint chronology |
 
-Two figures differ from the seeded record below, and both are
-expected: the pool count grows as new pools appear (26 live vs 17
-seeded), and first-24h trading is now complete (16,910 trades /
-$903,181.48) where the seeded record was page-capped at 999 trades /
-$53,796.66 PARTIAL. Boundary liquidity is identical in both —
-$131,859.82 EXACT — because Route C re-measures it deterministically
-from the same boundary transaction. The verdict on every report is
-the engine's own text: "Checks run as described below; no risk
-conclusion is drawn."
+The table above is the demo record's own figures (investigation
+`7d9b7560e66d43beaeb0bc0062ca3cdb`, generated 2026-12-10T18:28:00Z):
+the pool count grows as new pools appear (27 on the demo record vs
+17 on the retired 3 Dec record), and first-24h trading is complete
+(16,910 trades / $903,181.48) where the retired record was
+page-capped at 999 trades / $53,796.66 PARTIAL. Boundary liquidity
+is identical in both — $131,859.82 EXACT — because Route C
+re-measures it deterministically from the same boundary transaction.
+The verdict on every report is the engine's own text: "Checks run
+as described below; no risk conclusion is drawn."
 
 **Frozen replay — check the classifications with no network.**
 Open
 https://accomplished-optimism-production-d09a7522.up.railway.app/judge?demo=1
 (or run `python scripts/judge.py fixture` from a repo checkout).
-It replays the frozen seeded JOB record (investigation
-`aa440eb7c9ec487884b20011717af3f9`, generated 2026-12-03T11:06:37Z)
+It replays the frozen demo JOB record (investigation
+`7d9b7560e66d43beaeb0bc0062ca3cdb`, generated 2026-12-10T18:28:00Z)
 through the same report page, with zero network calls — the data is
 bundled with the page, so it renders with the backend stopped and
 the providers unreachable. The page shows the fixture's sha256
-(`be9a4dd47244fee229e0430ee6b490ccee84d967aae7c567a40a6f2a86b48c78`);
+(`bf5301a7e73a7f10d5fe0b89d0c3e4aed26086e4226fbcf01bc9bb17ca5d3bc5`);
 the same record is served by `GET /api/judge/fixture` with its
 provenance, and the frozen file lives at
-`evidence/judge/job-fixture-aa440eb7.json`. The replay's
+`evidence/judge/job-fixture-7d9b7560.json`. The replay's
 classifications table is the same five rows as the live run, with
-the seeded figures: boundary $131,859.82 EXACT, 999 trades /
-$53,796.66 PARTIAL, 17 pools, identity MEDIUM, original/copycat
-UNKNOWN.
+the demo figures: boundary $131,859.82 EXACT, 16,910 trades /
+$903,181.48 complete, 27 pools, identity MEDIUM, original/copycat
+UNKNOWN (creator identified — see §10). The retired 3 Dec record's
+frozen file is preserved at
+`evidence/judge/job-fixture-aa440eb7-2026-12-03.json`.
 
 **From the command line.** `python scripts/judge.py live` runs the
 live path above and prints the elapsed time plus the

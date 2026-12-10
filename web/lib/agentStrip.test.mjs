@@ -18,10 +18,16 @@
  * the independent verifier's check.
  *
  * Fixtures are stored-record shapes, never invented data:
- * - the seeded JOB record (evidence/judge/job-fixture-aa440eb7.json):
+ * - the retired 3 Dec JOB record
+ *   (evidence/judge/job-fixture-aa440eb7-2026-12-03.json):
  *   investigation aa440eb7c9ec487884b20011717af3f9, started
  *   2026-12-03T11:06:31Z, 6.4 s, 15 CoinGecko calls, no
  *   classification, no task link.
+ * - the demo JOB record (evidence/judge/job-fixture-7d9b7560.json,
+ *   10 Dec 2026, R3 pointer swap): investigation
+ *   7d9b7560e66d43beaeb0bc0062ca3cdb, started 2026-12-10T18:27:12Z,
+ *   47.5 s, 68 CoinGecko calls, classification with coverage and
+ *   completion "unknown" but an empty action trace, no task link.
  * - a stored-trace record: classification with an action trace,
  *   completion and unknowns, as the completion hook attaches them.
  * Variants (failed run, objective supplied) are derived by copying
@@ -35,9 +41,9 @@ import {
   agentStripToolLabel,
 } from "./agentStrip.ts";
 
-/** The seeded JOB record's stored shape (top-level fields only —
- *  the strip reads the record, never the report body). */
-function seededJobRecord() {
+/** The retired 3 Dec JOB record's stored shape (top-level fields
+ *  only — the strip reads the record, never the report body). */
+function retiredJobRecord() {
   return {
     investigation_id: "aa440eb7c9ec487884b20011717af3f9",
     status: "completed",
@@ -55,10 +61,55 @@ function seededJobRecord() {
   };
 }
 
+/** The demo JOB record's stored shape (10 Dec 2026): a
+ *  classification is present, but its action trace is empty and
+ *  completion is "unknown" — the strip is still the engine-only
+ *  form, with the completion state stated, not assumed. */
+function demoJobRecord() {
+  return {
+    investigation_id: "7d9b7560e66d43beaeb0bc0062ca3cdb",
+    status: "completed",
+    mint: "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+    pool: "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8",
+    verdict:
+      "Checks run as described below; no risk conclusion is drawn.",
+    verdict_reason: null,
+    coingecko_calls_this_run: 68,
+    duration_s: 47.5,
+    error: null,
+    created_at: "2026-12-10T18:27:12Z",
+    report: null,
+    evidence_entries: [],
+    classification: {
+      mint: "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+      generated_at_utc: "2026-12-10T18:28:00Z",
+      verdict: "Checks run as described below; no risk conclusion is drawn.",
+      completion: {
+        status: "unknown",
+        reason:
+          "No evaluator record was supplied with this report; completion was not established.",
+      },
+      claims: [],
+      coverage: [
+        { area: "token_identity", status: "available" },
+        { area: "pool_discovery", status: "available" },
+        { area: "market_context", status: "available" },
+        { area: "liquidity_measurement", status: "available" },
+        { area: "on_chain_evidence", status: "available" },
+      ],
+      conflicts: [],
+      unknowns: [],
+      action_trace: [],
+      attribution: {},
+      violations: [],
+    },
+  };
+}
+
 /** A stored record whose classification carries an action trace. */
 function storedTraceRecord() {
   return {
-    ...seededJobRecord(),
+    ...retiredJobRecord(),
     classification: {
       mint: "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
       generated_at_utc: "2026-12-03T11:06:37Z",
@@ -100,9 +151,9 @@ function storedTraceRecord() {
   };
 }
 
-describe("agentStripFromInvestigation — seeded JOB record", () => {
+describe("agentStripFromInvestigation — retired JOB record", () => {
   it("renders the engine-only strip: no trace, no objective, gap recorded", () => {
-    const model = agentStripFromInvestigation(seededJobRecord(), null);
+    const model = agentStripFromInvestigation(retiredJobRecord(), null);
     assert.equal(model.source, "engine-only");
     assert.deepEqual(model.tools, []);
     assert.equal(model.objective, null);
@@ -122,7 +173,7 @@ describe("agentStripFromInvestigation — seeded JOB record", () => {
 
   it("carries a supplied objective verbatim when the caller has one", () => {
     const model = agentStripFromInvestigation(
-      seededJobRecord(),
+      retiredJobRecord(),
       "Investigate 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
     );
     assert.equal(
@@ -130,6 +181,25 @@ describe("agentStripFromInvestigation — seeded JOB record", () => {
       "Investigate 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
     );
     assert.equal(model.objectiveMissing, false);
+  });
+});
+
+describe("agentStripFromInvestigation — demo JOB record", () => {
+  it("renders the engine-only strip with completion unknown, not assumed", () => {
+    const model = agentStripFromInvestigation(demoJobRecord(), null);
+    assert.equal(model.source, "engine-only");
+    assert.deepEqual(model.tools, []);
+    assert.equal(model.taskLinkMissing, true);
+    assert.equal(model.termination, "Engine check completed");
+    assert.equal(model.completionStatus, "unknown");
+    assert.equal(
+      model.completionReason,
+      "No evaluator record was supplied with this report; completion was not established.",
+    );
+    assert.equal(model.engine.startedAt, "2026-12-10T18:27:12Z");
+    assert.equal(model.engine.durationS, 47.5);
+    assert.equal(model.engine.coingeckoCalls, 68);
+    assert.equal(model.engine.status, "completed");
   });
 });
 
@@ -166,7 +236,7 @@ describe("agentStripFromInvestigation — stored action trace", () => {
 describe("agentStripFromInvestigation — failed run", () => {
   it("states the failure and its stored error, never a success line", () => {
     const record = {
-      ...seededJobRecord(),
+      ...retiredJobRecord(),
       status: "failed",
       error: "CoinGecko unavailable during market read.",
     };

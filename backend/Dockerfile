@@ -84,6 +84,15 @@ COPY --from=builder /opt/venv /opt/venv
 COPY --from=builder /app/src ./src/
 COPY backend/ ./backend/
 
+# Judge fixture (R3 pointer swap, 10 Dec 2026): the frozen demo
+# record + provenance, packaged OUTSIDE /app/evidence. The Railway
+# volume mounts at /app/evidence and would shadow anything shipped
+# under evidence/ — which is why GET /api/judge/fixture returned
+# HTTP 500 on builds 9e7fed6 and ac86f39e (the files were never in
+# the image). backend/judge.py reads the packaged copy first and
+# falls back to evidence/judge/ in a repo checkout.
+COPY evidence/judge/ ./backend/judge_fixture/
+
 # WS7 gap 65 (spec §17 ID 65): record the deployed commit at build
 # time. Railway injects RAILWAY_GIT_COMMIT_SHA into builds of
 # GitHub-triggered deploys (docs.railway.com/variables/reference:
