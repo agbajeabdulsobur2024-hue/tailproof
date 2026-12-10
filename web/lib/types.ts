@@ -560,48 +560,63 @@ export interface ExecutabilityResult {
   evidence_refs: string[];
 }
 
-/** L1 conclusion block (readability programme, Phase 1; founder D0).
- *  The JSON contract — field names are stable; lanes L2–L6 build on
- *  them. Built in src/tailproof/report.py::conclusion_from_report_data
- *  from data the engine already computes (verdict, verdict_reason,
- *  gaps, unknowns, coverage, identity confidence). Assessment is
- *  "Inconclusive" in every case in this build (no risk methodology
- *  exists yet); stance is the fixed insufficient-information string;
- *  confidence level is "low" | "limited" | "moderate", never "high".
- *  No risk tier, no score, no recommendation. Absent on records
- *  served before the conclusion existed — the API derives it at
- *  serve time, so the frontend treats absence as "not served", never
- *  as a conclusion of its own. */
+/** R1 conclusion block (readability programme; founder D1, 10 Dec
+ *  2026). The JSON contract — field names are stable. The
+ *  assessment is one of the five R1 values, derived by the §7
+ *  decision table in src/tailproof/report.py; `direction` is the
+ *  extended D4 direction (one unified conclusion object, one
+ *  direction signal — D4 subsumed, no separate `lean` key);
+ *  confidence level is "limited" | "moderate" | "substantial"
+ *  (confidence in the assessment's evidential basis, not
+ *  confidence the token is safe or dangerous). No risk tier, no
+ *  score, no recommendation. Absent on records served before the
+ *  conclusion existed — the API derives it at serve time, so the
+ *  frontend treats absence as "not served", never as a conclusion
+ *  of its own. */
 export interface ReportConclusionReason {
   title: string;
   detail: string;
   evidence_refs: string[];
 }
 
-/** D4 evidence lean (founder decision, 10 Dec 2026): what the
- *  available evidence suggests, with the evidence below. The
- *  assessment stays "Inconclusive"; the lean is a direction only.
- *  `direction` is "towards_risk" | "away_from_identified_risk" |
- *  "not_established" (the conservative default — set only when
- *  specific verified findings meet the rules in
- *  src/tailproof/report.py). No score, no risk tier. Absent on
- *  records served before the lean existed — the API derives it at
- *  serve time, so the frontend treats absence as "not served",
- *  never as a lean of its own. */
-export interface ReportConclusionLeanReason {
+/** One severity finding (§2): the finding, its severity class
+ *  (Material | Significant | Noting) and its evidence refs. */
+export interface ReportConclusionSeverityFinding {
+  finding: string;
+  severity_class: "Material" | "Significant" | "Noting" | string;
+  evidence_refs: string[];
+}
+
+/** One reassuring finding (§5 left column). */
+export interface ReportConclusionReassuring {
   text: string;
   evidence_refs: string[];
 }
 
-export interface ReportConclusionLean {
-  direction: "towards_risk" | "away_from_identified_risk" | "not_established";
-  statement: string;
-  reasoning: ReportConclusionLeanReason[];
-  unresolved: string[];
+/** One check that simply found nothing (§5 middle column),
+ *  recorded with its scope. */
+export interface ReportConclusionFoundNothing {
+  text: string;
+  scope: string;
+  evidence_refs: string[];
+}
+
+/** Coverage (§3 C5): what the assessment does and does not
+ *  rest on, shown in the same block as the assessment. */
+export interface ReportConclusionCoverage {
+  pools_measured: number;
+  pools_discovered: number;
+  volume_complete: boolean;
+  material_unknown_count: number;
 }
 
 export interface ReportConclusion {
   assessment: string;
+  /** Extended D4 direction, shown for all five outcomes. */
+  direction:
+    | "towards_risk"
+    | "away_from_identified_risk"
+    | "not_established";
   summary: string;
   stance: string;
   confidence: {
@@ -614,9 +629,16 @@ export interface ReportConclusion {
     why_caution: string;
   };
   reasons: ReportConclusionReason[];
-  /** D4 evidence lean (see ReportConclusionLean). Absent on records
-   *  served before the lean existed. */
-  lean?: ReportConclusionLean | null;
+  /** Severity findings (Classes A–C), Material first. */
+  severity: ReportConclusionSeverityFinding[];
+  /** Reassuring findings (§5 left column). */
+  reassuring: ReportConclusionReassuring[];
+  /** Checks that simply found nothing (§5 middle column). */
+  found_nothing: ReportConclusionFoundNothing[];
+  /** Coverage (§3 C5). */
+  coverage: ReportConclusionCoverage;
+  /** Unresolved questions, most-material first (§4 M5). */
+  unresolved: string[];
 }
 
 /** The engine's JSON report (src/tailproof/report.py::build_report). */

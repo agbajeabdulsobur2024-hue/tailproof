@@ -1,13 +1,18 @@
 """Tests for the D4 evidence lean (founder decision, 10 Dec 2026).
 
 The conclusion must not stop at Inconclusive: it says what the
-available evidence suggests, with the evidence below. The lean is a
-``lean`` object on the conclusion — ``direction`` (one of
-``towards_risk`` / ``away_from_identified_risk`` /
+available evidence suggests, with the evidence below. Under D4 the
+lean was a ``lean`` object on the conclusion — ``direction`` (one
+of ``towards_risk`` / ``away_from_identified_risk`` /
 ``not_established``), ``statement``, ``reasoning`` (specific
 findings, each tied to an existing report field) and ``unresolved``
-(what prevents a firmer conclusion). The verdict is untouched and
-the assessment stays "Inconclusive".
+(what prevents a firmer conclusion). R1 subsumes D4 (founder Q4):
+the served conclusion carries the direction as its own
+``direction`` field and NO separate ``lean`` key, so these tests
+call ``_conclusion_lean`` directly (via the ``_lean`` helper) —
+the function stays in report.py as the comparison target for the
+R1 direction tests. The verdict is untouched and the assessment
+stays "Inconclusive" in these D4 tests.
 
 The lean rules (written down in src/tailproof/report.py, next to
 the builder) are deterministic from existing report fields only:
@@ -35,7 +40,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from tailproof.report import build_report, conclusion_from_report_data
+from tailproof.report import (
+    _collect_conclusion_gaps,
+    _conclusion_lean,
+    _conclusion_market,
+    _conclusion_usable_measurements,
+    build_report,
+    conclusion_from_report_data,
+)
 from tests.unit.test_conclusion import (
     CHECKS_RUN,
     JOB_MINT,
@@ -130,6 +142,31 @@ def _record_with(*, solana_mint=None, token_extensions=None):
     return record
 
 
+def _lean(record: dict) -> dict:
+    """The D4 lean as the D4 code itself computes it (commit
+    c3edb8f): call _conclusion_lean directly. R1 subsumes D4
+    (founder Q4) — the served conclusion carries NO "lean" key,
+    so these tests never read conclusion["lean"]; the function
+    stays in report.py as the comparison target for the R1
+    direction tests (see tests/unit/test_r1_risk_conclusion.py)."""
+    usable, discovered, measured = _conclusion_usable_measurements(record)
+    market = _conclusion_market(record, usable)
+    gaps = _collect_conclusion_gaps(
+        record,
+        usable=usable,
+        discovered=discovered,
+        measured=measured,
+        market=market,
+    )
+    return _conclusion_lean(
+        record,
+        gaps=gaps,
+        discovered=discovered,
+        measured=measured,
+        market=market,
+    )
+
+
 # -- Seeded JOB record ------------------------------------------------------
 
 EXPECTED_JOB_LEAN = {
@@ -178,8 +215,9 @@ def test_seeded_job_record_lean_is_not_established():
     report = json.loads(_SEEDED_JOB_JSON.read_text())
     conclusion = conclusion_from_report_data(report)
     assert conclusion["assessment"] == "Inconclusive"
-    assert conclusion["lean"] == EXPECTED_JOB_LEAN
-    _check_no_forbidden(conclusion["lean"], where="seeded JOB lean")
+    assert "lean" not in conclusion
+    assert _lean(report) == EXPECTED_JOB_LEAN
+    _check_no_forbidden(_lean(report), where="seeded JOB lean")
 
 
 # -- Towards risk: evidence, not absence ------------------------------------
@@ -190,7 +228,7 @@ def test_mint_authority_present_leans_towards_risk():
     accounts. (One authority present and the other disabled is
     mixed evidence, not towards_risk — see
     test_mixed_evidence_is_not_established.)"""
-    conclusion = conclusion_from_report_data(
+    lean = _lean(
         _record_with(
             solana_mint=_mint(
                 mint_authority="Auth11111111111111111111111111111111",
@@ -198,7 +236,6 @@ def test_mint_authority_present_leans_towards_risk():
             )
         )
     )
-    lean = conclusion["lean"]
     assert lean["direction"] == "towards_risk"
     assert lean["statement"] == "The evidence leans towards risk."
     assert lean["reasoning"] == [
@@ -232,14 +269,14 @@ def test_freeze_authority_present_is_a_suspicious_finding():
     """The freeze-authority finding fires on its own evidence:
     with the mint authority also present, the lean is towards
     risk and the freeze finding is in the reasoning."""
-    lean = conclusion_from_report_data(
+    lean = _lean(
         _record_with(
             solana_mint=_mint(
                 mint_authority="Auth11111111111111111111111111111111",
                 freeze_authority="Auth22222222222222222222222222222222",
             )
         )
-    )["lean"]
+    )
     assert lean["direction"] == "towards_risk"
     assert {
         "text": (
@@ -265,10 +302,9 @@ def test_transfer_fee_present_leans_towards_risk():
         },
         "default_account_state": {"present": False},
     }
-    conclusion = conclusion_from_report_data(
+    lean = _lean(
         _record_with(token_extensions=_extensions(audited=audited))
     )
-    lean = conclusion["lean"]
     assert lean["direction"] == "towards_risk"
     assert lean["reasoning"] == [
         {
@@ -300,9 +336,9 @@ def test_permanent_delegate_present_leans_towards_risk():
         "transfer_fee_config": {"present": False},
         "default_account_state": {"present": False},
     }
-    lean = conclusion_from_report_data(
+    lean = _lean(
         _record_with(token_extensions=_extensions(audited=audited))
-    )["lean"]
+    )
     assert lean["direction"] == "towards_risk"
     assert lean["reasoning"][0]["text"] == (
         "A permanent delegate is present on this Token-2022 mint, "
@@ -320,11 +356,11 @@ def test_incomplete_extensions_audit_establishes_nothing():
         "transfer_fee_config": {"present": False},
         "default_account_state": {"present": False},
     }
-    lean = conclusion_from_report_data(
+    lean = _lean(
         _record_with(
             token_extensions=_extensions(status="incomplete", audited=audited)
         )
-    )["lean"]
+    )
     assert lean["direction"] == "not_established"
     assert lean["reasoning"][0]["text"].startswith(
         "No verified finding indicates suspicious activity"
@@ -334,14 +370,14 @@ def test_incomplete_extensions_audit_establishes_nothing():
 def test_failed_mint_lookup_establishes_nothing():
     """A failed mint lookup is unknown, never a finding either
     way — even though the record carries authority fields."""
-    lean = conclusion_from_report_data(
+    lean = _lean(
         _record_with(
             solana_mint=_mint(
                 mint_authority="Auth11111111111111111111111111111111",
                 error="getAccountInfo failed: timeout",
             )
         )
-    )["lean"]
+    )
     assert lean["direction"] == "not_established"
     assert lean["reasoning"][0]["text"].startswith(
         "No verified finding indicates suspicious activity"
@@ -355,10 +391,7 @@ def test_both_authorities_disabled_leans_away():
     the evidence leans away from the identified risk — while the
     unresolved list states what remains unchecked, including the
     liquidity lock status no check establishes."""
-    conclusion = conclusion_from_report_data(
-        _record_with(solana_mint=_mint())
-    )
-    lean = conclusion["lean"]
+    lean = _lean(_record_with(solana_mint=_mint()))
     assert lean["direction"] == "away_from_identified_risk"
     assert lean["statement"] == (
         "The evidence leans away from the identified risk."
@@ -397,13 +430,13 @@ def test_both_authorities_disabled_leans_away():
 def test_mixed_evidence_is_not_established():
     """One suspicious finding and one reassuring finding point in
     both directions: neither side wins by default."""
-    lean = conclusion_from_report_data(
+    lean = _lean(
         _record_with(
             solana_mint=_mint(
                 mint_authority="Auth11111111111111111111111111111111"
             )
         )
-    )["lean"]
+    )
     assert lean["direction"] == "not_established"
     assert lean["reasoning"][0]["text"] == (
         "The mint authority is present, so the holder of that "
@@ -428,7 +461,7 @@ def test_only_gaps_exist_is_not_established():
     record = _complete_record()
     record["liquidity_observations"] = record["liquidity_observations"][:1]
     record["market"] = [dict(record["market"][0], volume_complete=False)]
-    lean = conclusion_from_report_data(record)["lean"]
+    lean = _lean(record)
     assert lean["direction"] == "not_established"
     assert lean["reasoning"][0]["text"] == (
         "No verified finding indicates suspicious activity; the "
@@ -441,7 +474,7 @@ def test_only_gaps_exist_is_not_established():
 def test_empty_record_lean_is_not_established():
     """A record with no usable fields at all degrades to
     not_established instead of crashing."""
-    lean = conclusion_from_report_data({})["lean"]
+    lean = _lean({})
     assert lean["direction"] == "not_established"
     assert lean["statement"] == "The direction cannot yet be established."
     assert lean["reasoning"][0]["text"] == (
@@ -457,7 +490,7 @@ def test_complete_record_with_no_mint_lookup_is_not_established():
     """Even a complete record with nothing unknown leans nowhere
     when no directional finding was recorded: completeness is not
     reassurance, and absence of a lookup is not a finding."""
-    lean = conclusion_from_report_data(_complete_record())["lean"]
+    lean = _lean(_complete_record())
     assert lean["direction"] == "not_established"
     assert lean["reasoning"][0]["text"] == (
         "No verified finding indicates suspicious activity, and no "
@@ -470,8 +503,10 @@ def test_complete_record_with_no_mint_lookup_is_not_established():
 # -- build_report integration ---------------------------------------------------
 
 def test_build_report_stores_lean_without_changing_verdict():
-    """build_report stores the lean in the report JSON, the verdict
-    is untouched, and the stored-dict builder agrees exactly."""
+    """build_report stores the R1 conclusion (no lean key) in the
+    report JSON, the verdict is untouched, and the D4 lean is
+    still computable directly from the stored data — the
+    stored-dict builder agrees exactly."""
     from decimal import Decimal
 
     from tailproof.market import MarketSummary
@@ -509,7 +544,10 @@ def test_build_report_stores_lean_without_changing_verdict():
     assert report.verdict == CHECKS_RUN
     assert report.data["verdict"] == CHECKS_RUN
     assert report.data["conclusion"]["assessment"] == "Inconclusive"
-    lean = report.data["conclusion"]["lean"]
+    assert "lean" not in report.data["conclusion"]
+    lean = _lean(report.data)
     assert lean["direction"] == "away_from_identified_risk"
-    assert conclusion_from_report_data(report.data)["lean"] == lean
+    assert conclusion_from_report_data(report.data)["direction"] == (
+        "away_from_identified_risk"
+    )
     _check_no_forbidden(lean, where="build_report lean")

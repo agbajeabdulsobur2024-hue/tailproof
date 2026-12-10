@@ -175,6 +175,20 @@ function formatTokenAmount(
  * Identity confidence renders neutral — grey hairline, no colour.
  * UNRESOLVED is an unknown, never an error, so it never wears red.
  */
+/** R1 direction statement (founder D1): the one direction signal
+ *  of the unified conclusion, in one plain-English sentence —
+ *  the same three sentences D4's lean carried. Rendered from
+ *  `direction`; the served conclusion carries no separate `lean`
+ *  key. */
+function directionStatement(
+  direction: "towards_risk" | "away_from_identified_risk" | "not_established" | string,
+): string {
+  if (direction === "towards_risk") return "The evidence leans towards risk.";
+  if (direction === "away_from_identified_risk")
+    return "The evidence leans away from the identified risk.";
+  return "The direction cannot yet be established.";
+}
+
 function ConfidenceBadge({ confidence }: { confidence: string | null }) {
   return <Badge variant="muted">{confidence ?? "Unknown"}</Badge>;
 }
@@ -1375,45 +1389,94 @@ export function ReportHeader({
               {" — "}
               {report.conclusion.confidence.basis}
             </p>
-            {/* D4 evidence lean (founder decision, 10 Dec 2026) —
-                what the available evidence suggests, under the
-                verdict: the direction, the specific findings
-                behind it with their evidence refs, and what
-                prevents a firmer conclusion. Rendered only when
-                the report carries a lean; absence renders nothing,
-                never a fallback lean. No score, no risk tier. */}
-            {report.conclusion.lean && (
-              <div className="space-y-2">
-                <EyebrowLabel>What the evidence suggests</EyebrowLabel>
+            {/* R1 unified conclusion (founder D1, 10 Dec 2026) —
+                D4 subsumed into the one conclusion object: the
+                direction, shown for all five outcomes, with the
+                severity findings behind it, the reassuring
+                findings, what the checks found nothing on, the
+                coverage, and what would settle it. Rendered from
+                `direction` — the served conclusion carries no
+                separate `lean` key. No score, no risk tier. */}
+            <div className="space-y-2">
+              <EyebrowLabel>What the evidence suggests</EyebrowLabel>
+              <p className="text-sm leading-relaxed text-muted">
+                <span className="font-semibold text-ink">
+                  {directionStatement(report.conclusion.direction)}
+                </span>
+              </p>
+              {(report.conclusion.severity ?? []).length > 0 && (
+                <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
+                  {(report.conclusion.severity ?? []).map((finding) => (
+                    <li key={finding.finding}>
+                      <span className="font-semibold text-ink">
+                        {finding.severity_class}:{" "}
+                      </span>
+                      {finding.finding}
+                      {finding.evidence_refs.length > 0 && (
+                        <span className="mt-1 block font-mono text-xs leading-relaxed text-faint">
+                          Evidence: {finding.evidence_refs.join(" · ")}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(report.conclusion.reassuring ?? []).length > 0 && (
+                <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
+                  {(report.conclusion.reassuring ?? []).map((item) => (
+                    <li key={item.text}>
+                      {item.text}
+                      {item.evidence_refs.length > 0 && (
+                        <span className="mt-1 block font-mono text-xs leading-relaxed text-faint">
+                          Evidence: {item.evidence_refs.join(" · ")}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(report.conclusion.found_nothing ?? []).length > 0 && (
+                <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
+                  {(report.conclusion.found_nothing ?? []).map((item) => (
+                    <li key={item.text}>
+                      {item.text} ({item.scope})
+                      {item.evidence_refs.length > 0 && (
+                        <span className="mt-1 block font-mono text-xs leading-relaxed text-faint">
+                          Evidence: {item.evidence_refs.join(" · ")}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {report.conclusion.coverage && (
                 <p className="text-sm leading-relaxed text-muted">
                   <span className="font-semibold text-ink">
-                    {report.conclusion.lean.statement}
+                    Coverage:{" "}
                   </span>
+                  {report.conclusion.coverage.pools_measured} of{" "}
+                  {report.conclusion.coverage.pools_discovered} pools
+                  measured; first-24h volume{" "}
+                  {report.conclusion.coverage.volume_complete
+                    ? "complete"
+                    : "a partial lower bound"}
+                  ; {report.conclusion.coverage.material_unknown_count}{" "}
+                  material fact
+                  {report.conclusion.coverage.material_unknown_count === 1
+                    ? ""
+                    : "s"}{" "}
+                  unknown.
                 </p>
-                {report.conclusion.lean.reasoning.length > 0 && (
-                  <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
-                    {report.conclusion.lean.reasoning.map((reason) => (
-                      <li key={reason.text}>
-                        {reason.text}
-                        {reason.evidence_refs.length > 0 && (
-                          <span className="mt-1 block font-mono text-xs leading-relaxed text-faint">
-                            Evidence: {reason.evidence_refs.join(" · ")}
-                          </span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {report.conclusion.lean.unresolved.length > 0 && (
-                  <p className="text-sm leading-relaxed text-muted">
-                    <span className="font-semibold text-ink">
-                      What would settle it:{" "}
-                    </span>
-                    {report.conclusion.lean.unresolved.join("; ")}.
-                  </p>
-                )}
-              </div>
-            )}
+              )}
+              {(report.conclusion.unresolved ?? []).length > 0 && (
+                <p className="text-sm leading-relaxed text-muted">
+                  <span className="font-semibold text-ink">
+                    What would settle it:{" "}
+                  </span>
+                  {(report.conclusion.unresolved ?? []).join("; ")}.
+                </p>
+              )}
+            </div>
             {report.conclusion.meaning.established.length > 0 && (
               <div className="space-y-2">
                 <EyebrowLabel>What was established</EyebrowLabel>

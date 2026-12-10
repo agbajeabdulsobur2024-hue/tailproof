@@ -36,7 +36,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from .executability import render_executability_lines
 from .identity.lineage import Confidence
@@ -2516,31 +2516,31 @@ def _verdict(
 
 
 # ---------------------------------------------------------------------------
-# Conclusion block (readability programme, Phase 1 — L1; founder D0,
-# 10 Dec 2026).
+# Conclusion block (readability programme — L1 founder D0, 10 Dec
+# 2026; R1 founder D1, 10 Dec 2026).
 #
-# A conclusion-shaped presentation of the existing non-conclusion:
-# deterministic, built ONLY from data the engine already computes
-# (verdict, verdict_reason, gaps, unknowns, coverage, identity
-# confidence). It changes presentation, not methodology — the engine
-# claims nothing new:
+# Deterministic, built ONLY from data the engine already computes.
+# L1 presented the existing non-conclusion (assessment
+# "Inconclusive" in every case — no risk methodology existed yet).
+# R1 adds the evidence-governed risk-conclusion model (§7 of the
+# amended R1 methodology proposal): the assessment is derived by
+# the decision table from the severity of the verified findings,
+# the direction subsumes D4's lean (one unified conclusion
+# object, no separate "lean" key), the stance follows the §7
+# fixed table, and confidence is the minimum of the three §7
+# bands, capped at limited by any M3 question. The verdict is
+# untouched; the L1 fields (summary, meaning, reasons) keep
+# their construction, with the assessment value now from R1.
 #
-# - assessment is "Inconclusive" in every case in this build. No
-#   risk-assessment methodology exists yet (D1, post-filing), so no
-#   evidence state can honestly produce a stronger assessment. The
-#   inputs a future mapping would use (verdict, coverage, unresolved
-#   questions) are carried in the object itself (confidence.basis,
-#   reasons, meaning), so the mapping can be added without changing
-#   the contract shape.
-# - stance is the fixed string "insufficient information to make a
-#   reliable assessment".
-# - confidence is derived from identity confidence + coverage (+
-#   volume completeness): "low" when the verdict is INSUFFICIENT
-#   EVIDENCE or identity is LOW / UNRESOLVED / unrecorded;
-#   "moderate" only when identity is HIGH, every discovered pool
-#   was measured and the first-24h volume is complete; "limited"
-#   otherwise. There is no "high": no risk model exists to justify
-#   it.
+# - assessment is one of the five R1 values (no score, no tier).
+# - stance is the §7 fixed-table stance for the assessment and
+#   confidence, never stronger than they justify; for
+#   Inconclusive it is the L1 string "insufficient information
+#   to make a reliable assessment".
+# - confidence level is "limited" | "moderate" | "substantial"
+#   (minimum of identity / pool-coverage / check-completeness
+#   bands, M3-capped); it is confidence in the assessment's
+#   evidential basis, not confidence the token is safe/dangerous.
 # - reasons are the top 3 gaps by materiality, each with evidence
 #   refs that point at the report data they come from.
 #
@@ -2550,11 +2550,6 @@ def _verdict(
 # the stored record itself is never rewritten). The two paths share
 # one implementation, so they cannot disagree.
 # ---------------------------------------------------------------------------
-
-_CONCLUSION_STANCE = (
-    "insufficient information to make a reliable assessment"
-)
-_CONCLUSION_ASSESSMENT = "Inconclusive"
 
 # Venue display names — mirrors web/lib/plainLanguage.ts VENUE_NAMES
 # so the backend and the frontend never spell a venue differently.
@@ -3449,48 +3444,1450 @@ def _conclusion_lean(
     }
 
 
+# ---------------------------------------------------------------------------
+# R1 evidence-governed risk-conclusion model (founder D1, 10 Dec 2026 —
+# APPROVED WITH AMENDMENTS; implementation go 10 Dec ~19:25 WAT).
+# Methodology: ~/workspace/tailproof-four-tracks/readability-audit-
+# 2026-12-10/R1-METHODOLOGY-PROPOSAL.md (amended). Followed exactly.
+#
+# Deterministic builder, no LLM, no new engine check, no new data
+# source: it reads ONLY fields the engine already produces
+# (solana_mint, underused_evidence, risk_facts, largest_accounts,
+# holder_census, creator, originality, disagreements, identity,
+# market, liquidity_observations). It sits ALONGSIDE _verdict like
+# L1 did — _verdict, FORBIDDEN_VERDICTS and deterministic evidence
+# authority are untouched.
+#
+# Five assessments only (no score, no tier, no additional labels):
+#   Inconclusive; Caution advised; Elevated risk; High risk;
+#   No major risks identified within the checks completed.
+# Severity: Material (Class A only, when it counts under §1),
+# Significant (Class B above the §2 thresholds; Class C1 only when
+# >=2 outflow-only traders AND combined outflow > $10,000), Noting
+# (everything below threshold). Class B/C can never be Material
+# (concentration capped at Significant — founder Q2). C2 (wash
+# tape) and Class D (originality) NEVER count. INFERRED/UNKNOWN
+# classifications never count. Conflicted facts are treated as
+# UNKNOWN (§4 M4). Missing/failed/unrun lookups never count either
+# way. Size (pool count, volume, FDV) alone is not risk.
+#
+# Decision table (§7, first matching row governs):
+#   1. M >= 2 independent Material findings (different mechanisms)
+#      -> High risk. Only Class A can contribute to M, so both
+#      must be Class A findings on different mechanisms. One
+#      Material finding, even corroborated, never satisfies row 1.
+#   2. M = 1 and S >= 1 corroborating Significant Class B
+#      concentration finding -> Elevated risk. (A Class C flow
+#      finding does not corroborate for row 2.)
+#   3. M = 1 alone -> Caution advised.
+#   4. M = 0, S >= 1 from a complete check, VERIFIED/OBSERVED, no
+#      conflict on that finding, R = 0 -> Caution advised.
+#   5. M = 0, S >= 1, R >= 1 -> Inconclusive (rule X2: reassuring
+#      evidence does not erase the risk finding).
+#   6. M = 0, S = 0, R >= 1 and ALL C3 gates pass -> No major risks
+#      identified within the checks completed.
+#   7. Otherwise -> Inconclusive.
+# A "complete check" (row 4) means the §1 "Counts only when"
+# condition for that finding's class is satisfied — extensions
+# audit status complete for A3–A6, solana_mint lookup succeeded
+# with VERIFIED classification for A1–A2, completed census or
+# flow read carrying OBSERVED for B/C — plus no conflict on that
+# finding. In this builder a Significant finding can only be
+# derived from a complete check by construction (the derivation
+# requires the completed record); the completeness flag is still
+# carried per finding and tested.
+#
+# Direction (§7, extended D4): risk-side evidence is any Class A
+# Material finding OR any Significant Class B concentration or
+# Class C1 flow finding; reassuring evidence is the §5 left
+# column. Risk-side only -> towards_risk; reassuring only ->
+# away_from_identified_risk; both or neither -> not_established.
+# One unified conclusion object, one direction only: the served
+# conclusion carries NO separate "lean" key (D4 subsumed, §9).
+# _conclusion_lean stays in this file as the comparison target
+# for V1 tests; its output is never attached to the served
+# conclusion.
+#
+# Confidence (§7) is confidence in the assessment's evidential
+# basis, NOT confidence that the token is safe or dangerous. It
+# is the minimum of three bands — identity (HIGH->substantial,
+# MEDIUM->moderate, LOW/UNRESOLVED->limited); pool coverage
+# (>=80%->substantial, 20-80%->moderate, <20%->limited); check
+# completeness (volume complete AND no material UNKNOWN->
+# substantial; volume complete OR no material UNKNOWN->moderate;
+# otherwise limited) — capped at limited by any M3 question
+# (an unresolved question that could move the assessment).
+# Band edges are PROPOSED (not founder-decided); the
+# minimum-of-three structure is fixed.
+#
+# The builder REFUSES to emit "No major risks identified within
+# the checks completed" at limited confidence (C3 gates imply at
+# least moderate; if a future change ever allowed it, the rule
+# blocks it and the assessment falls back to Inconclusive).
+#
+# Consequence of the rules as written (recorded, not worked
+# around): the C3 gate "no material UNKNOWN §10 fact" names
+# liquidity_lock and deployer_share (§4 M2), and the engine
+# always emits both as UNKNOWN today (no lock check runs; no
+# multi-wallet attribution source exists — R4 scope). So row 6
+# cannot fire on a genuine record from today's engine, and the
+# M3 cap likewise holds every genuine record at limited
+# confidence until those facts are measurable. That is the
+# methodology working as approved, not a defect to fix by
+# weakening a gate: V2 must report row 6 as unvalidated on
+# genuine investigations, and V1 exercises row 6 only on a
+# synthetic future-engine record whose lock/share facts are
+# established (labelled as such in the tests).
+# ---------------------------------------------------------------------------
+
+_R1_TOP_ASSESSMENT = (
+    "No major risks identified within the checks completed"
+)
+_R1_ASSESSMENTS = (
+    "Inconclusive",
+    "Caution advised",
+    "Elevated risk",
+    "High risk",
+    _R1_TOP_ASSESSMENT,
+)
+
+# §2 provisional judgement thresholds (NOT established universal
+# risk boundaries; V3 examines them against real data and they
+# cannot be frozen until the founder approves the resulting
+# thresholds).
+_R1_CREATOR_SIGNIFICANT_PCT = 5.0
+_R1_TOP10_SIGNIFICANT_PCT = 25.0
+_R1_LARGEST_NONVAULT_SIGNIFICANT_PCT = 5.0
+_R1_C1_MIN_OUTFLOW_TRADERS = 2
+_R1_C1_MIN_OUTFLOW_USD = 10000.0
+
+# §3 C3 strict gate: measured / discovered pools, of DISCOVERED
+# pools (the measurable-pools-only alternative is explicitly
+# rejected — founder Q3).
+_R1_TOP_POOL_FRACTION = 0.80
+
+# §4 M2 material UNKNOWN §10 facts (today: liquidity_lock,
+# deployer_share).
+_R1_MATERIAL_FACT_IDS = ("liquidity_lock", "deployer_share")
+
+# §11 pairs whose disagreement is material: a conflict on one of
+# these blocks the top assessment and (for the first three)
+# excludes the findings that rest on the conflicted fact (§4 M4).
+# pool_set is material to coverage, so it blocks row 6, but no
+# finding rests on it.
+_R1_MATERIAL_DISAGREEMENT_PAIRS = (
+    "token_decimals",
+    "mint_authority",
+    "freeze_authority",
+    "pool_set",
+)
+
+_R1_DIRECTION_STATEMENTS = {
+    "towards_risk": "The evidence leans towards risk.",
+    "away_from_identified_risk": (
+        "The evidence leans away from the identified risk."
+    ),
+    "not_established": "The direction cannot yet be established.",
+}
+
+_R1_M3_SENTENCE = "Answering this could change the assessment."
+
+
+def _r1_risk_facts(data: dict) -> dict:
+    """§10 risk facts by id, or {} when the record predates them.
+
+    Absence of the list is a property of the record, never a
+    finding: callers treat a missing list as "no classification
+    gate available — the structured record governs"."""
+    facts = data.get("risk_facts")
+    if not isinstance(facts, list):
+        return {}
+    return {
+        f.get("id"): f
+        for f in facts
+        if isinstance(f, dict) and f.get("id")
+    }
+
+
+def _r1_fact_counts(
+    facts: dict, fact_id: str, allowed: tuple[str, ...]
+) -> bool:
+    """Whether a §10 fact may move the assessment (§1).
+
+    The fact must carry a VERIFIED / OBSERVED classification (as
+    listed). INFERRED and UNKNOWN never count. When the record
+    carries no risk_facts list at all (predates Route 4), there
+    is no classification to check, so the structured record
+    governs and this returns True."""
+    if not facts:
+        return True
+    fact = facts.get(fact_id)
+    if fact is None:
+        return False
+    return fact.get("classification") in allowed
+
+
+def _r1_conflicted_pairs(data: dict) -> dict:
+    """§11 records whose outcome is a genuine conflict (§4 M4).
+
+    "disagree" only: "one_side_unmeasured" is not a conflict
+    (one source simply did not measure the fact) and the
+    measured value stands on its own."""
+    disagreements = data.get("disagreements")
+    if not isinstance(disagreements, list):
+        return {}
+    return {
+        d.get("pair_id"): d
+        for d in disagreements
+        if isinstance(d, dict)
+        and d.get("outcome") == "disagree"
+        and d.get("pair_id")
+    }
+
+
+def _r1_mint_lookup(data: dict) -> dict | None:
+    """The solana_mint record when its lookup succeeded, else None.
+
+    A failed or unrun mint lookup establishes nothing about
+    either authority — unknown, never a finding either way."""
+    return _lean_mint_lookup(data)
+
+
+def _r1_extensions_audit(data: dict) -> dict | None:
+    """The token-extensions audit record, or None when absent."""
+    underused = data.get("underused_evidence")
+    if not isinstance(underused, dict):
+        return None
+    extensions = underused.get("token_extensions")
+    return extensions if isinstance(extensions, dict) else None
+
+
+def _r1_extensions_complete(audit: dict | None) -> bool:
+    """Whether the extensions audit ran to completion (§1 A3–A6).
+
+    An SPL Token mint has no extensions to audit: its fact is
+    VERIFIED "not applicable", which satisfies the completeness
+    condition (nothing to audit), not a missing audit."""
+    if audit is None:
+        return False
+    if audit.get("program") == "spl-token":
+        return True
+    return audit.get("status") == "complete"
+
+
+def _r1_all_restrictive_absent(audit: dict | None) -> bool:
+    """Whether the complete audit shows all four restrictive
+    extensions absent (§5 R3). An entry whose state is
+    "unmeasurable" is not established absent."""
+    if audit is None or audit.get("status") != "complete":
+        return False
+    audited = audit.get("audited") or {}
+    for name in (
+        "permanent_delegate",
+        "transfer_hook",
+        "transfer_fee_config",
+        "default_account_state",
+    ):
+        entry = audited.get(name) or {}
+        if entry.get("present"):
+            return False
+        if entry.get("state") not in (None, "absent"):
+            return False
+    return True
+
+
+def _r1_material_findings(
+    data: dict, facts: dict, conflicts: dict
+) -> list[dict]:
+    """Class A Material findings (§1, §2): every Class A finding
+    is Material when it counts under §1. Each entry carries the
+    served fields (finding, severity_class, evidence_refs) plus
+    the internal "text" (plain sentence, used for the stance and
+    the summary) and "mechanism" (row-1 independence)."""
+    findings: list[dict] = []
+    mint = _r1_mint_lookup(data)
+    audit = _r1_extensions_audit(data)
+    audit_complete = _r1_extensions_complete(audit)
+    # A1–A2: mint lookup succeeded with VERIFIED classification,
+    # authority set. A conflict on the authority excludes the
+    # finding (§4 M4): the conflicted fact cannot support it.
+    if (
+        mint is not None
+        and "mint_authority" not in conflicts
+        and _r1_fact_counts(facts, "mint_authority", ("VERIFIED",))
+        and mint.get("mint_authority")
+    ):
+        findings.append({
+            "finding": "Mint authority present",
+            "text": (
+                "The mint authority is present, so the holder of "
+                "that authority can create new tokens."
+            ),
+            "severity_class": "Material",
+            "evidence_refs": ["solana_mint.mint_authority: present"],
+            "mechanism": "mint_authority",
+        })
+    if (
+        mint is not None
+        and "freeze_authority" not in conflicts
+        and _r1_fact_counts(facts, "freeze_authority", ("VERIFIED",))
+        and mint.get("freeze_authority")
+    ):
+        findings.append({
+            "finding": "Freeze authority present",
+            "text": (
+                "The freeze authority is present, so the holder of "
+                "that authority can freeze token accounts."
+            ),
+            "severity_class": "Material",
+            "evidence_refs": ["solana_mint.freeze_authority: present"],
+            "mechanism": "freeze_authority",
+        })
+    # A3–A6: extensions audit complete, extension present.
+    if audit_complete and _r1_fact_counts(
+        facts, "token_extensions", ("VERIFIED",)
+    ):
+        audited = audit.get("audited") or {}
+        delegate = audited.get("permanent_delegate") or {}
+        if delegate.get("present"):
+            findings.append({
+                "finding": "Permanent delegate present",
+                "text": (
+                    "A permanent delegate is present on this "
+                    "Token-2022 mint, so the delegate can move or "
+                    "burn tokens from any holder."
+                ),
+                "severity_class": "Material",
+                "evidence_refs": [
+                    "underused_evidence.token_extensions.audited."
+                    "permanent_delegate: present"
+                ],
+                "mechanism": "permanent_delegate",
+            })
+        hook = audited.get("transfer_hook") or {}
+        if hook.get("present"):
+            findings.append({
+                "finding": "Transfer hook present",
+                "text": (
+                    "A transfer hook is present on this Token-2022 "
+                    "mint, so every transfer calls the hook program."
+                ),
+                "severity_class": "Material",
+                "evidence_refs": [
+                    "underused_evidence.token_extensions.audited."
+                    "transfer_hook: present"
+                ],
+                "mechanism": "transfer_hook",
+            })
+        fee = audited.get("transfer_fee_config") or {}
+        fee_details = fee.get("details") or {}
+        newer_fee = fee_details.get("newer_transfer_fee") or {}
+        bps = newer_fee.get("transfer_fee_basis_points")
+        if (
+            fee.get("present")
+            and isinstance(bps, (int, float))
+            and bps > 0
+        ):
+            findings.append({
+                "finding": f"Transfer fee present ({bps} basis points)",
+                "text": (
+                    "A transfer fee is configured on this "
+                    "Token-2022 mint: transfers carry a fee of "
+                    f"{bps} basis points ({bps / 100:.2f}%)."
+                ),
+                "severity_class": "Material",
+                "evidence_refs": [
+                    "underused_evidence.token_extensions.audited."
+                    f"transfer_fee_config: present ({bps} basis points)"
+                ],
+                "mechanism": "transfer_fee",
+            })
+        state_entry = audited.get("default_account_state") or {}
+        state_details = state_entry.get("details") or {}
+        if (
+            state_entry.get("present")
+            and state_details.get("state") == "frozen"
+        ):
+            findings.append({
+                "finding": "Default account state frozen",
+                "text": (
+                    "New token accounts start frozen on this "
+                    "Token-2022 mint."
+                ),
+                "severity_class": "Material",
+                "evidence_refs": [
+                    "underused_evidence.token_extensions.audited."
+                    "default_account_state: present (frozen)"
+                ],
+                "mechanism": "default_account_state",
+            })
+    return findings
+
+
+def _r1_concentration_findings(
+    data: dict, facts: dict, conflicts: dict
+) -> list[dict]:
+    """Class B concentration findings (§1, §2): Significant at or
+    above the §2 thresholds, Noting below them. Never Material
+    (concentration capped at Significant — founder Q2).
+
+    Each entry carries the served fields plus internal "text",
+    "kind" ("B") and "complete" (row-4 complete-check flag: the
+    §1 "Counts only when" condition for the finding's class).
+    A token_decimals conflict excludes every concentration
+    finding (§4 M4): the shares rest on supply and decimals."""
+    findings: list[dict] = []
+    if "token_decimals" in conflicts:
+        return findings
+    mint = _r1_mint_lookup(data)
+    supply = mint.get("supply") if mint is not None else None
+    if not (isinstance(supply, int) and supply > 0):
+        # Fallback: the holder census carries the same on-chain
+        # supply figure (supply_raw), so a creator holding
+        # observed without a successful mint lookup can still be
+        # assessed as a share of supply. The mint-lookup supply
+        # governs whenever the lookup succeeded.
+        census = data.get("holder_census")
+        census_supply = (
+            census.get("supply_raw")
+            if isinstance(census, dict)
+            else None
+        )
+        if isinstance(census_supply, int) and census_supply > 0:
+            supply = census_supply
+    supply_known = isinstance(supply, int) and supply > 0
+
+    def _share(balance_raw) -> float | None:
+        if not supply_known or not isinstance(balance_raw, int):
+            return None
+        return round(balance_raw / supply * 100, 4)
+
+    # B1a — creator holding (single wallet, §10 creator_holding).
+    creator = data.get("creator")
+    creator_complete = (
+        isinstance(creator, dict)
+        and creator.get("status") == "complete"
+    )
+    if creator_complete:
+        holding = creator.get("holding") or {}
+        pct = _share(holding.get("balance_raw"))
+        if pct is not None and _r1_fact_counts(
+            facts, "creator_holding", ("OBSERVED",)
+        ):
+            significant = pct >= _R1_CREATOR_SIGNIFICANT_PCT
+            findings.append({
+                "finding": (
+                    f"Creator holding {pct:.2f}% of supply "
+                    "(single wallet)"
+                ),
+                "text": (
+                    f"The creator holds {pct:.2f}% of the supply "
+                    "in a single wallet; that is one wallet's "
+                    "balance, not the creator's total holding — "
+                    "the creator could hold this token in other "
+                    "wallets."
+                ),
+                "severity_class": (
+                    "Significant" if significant else "Noting"
+                ),
+                "evidence_refs": [
+                    "risk_facts: creator_holding",
+                    "creator.holding: single-wallet balance",
+                ],
+                "kind": "B",
+                "complete": True,
+            })
+    # B1b — developer holding (CoinGecko pool info, §10
+    # dev_holding). A separate §10 fact from the creator
+    # holding; both are recorded when both are observed.
+    underused = data.get("underused_evidence")
+    dev = (
+        underused.get("dev_holding")
+        if isinstance(underused, dict)
+        else None
+    )
+    if (
+        isinstance(dev, dict)
+        and dev.get("developer_holding_known")
+        and isinstance(
+            dev.get("developer_holding_percentage"), (int, float)
+        )
+        and _r1_fact_counts(facts, "dev_holding", ("OBSERVED",))
+    ):
+        pct = dev["developer_holding_percentage"]
+        significant = pct >= _R1_CREATOR_SIGNIFICANT_PCT
+        findings.append({
+            "finding": (
+                f"Developer holding {pct:.2f}% of supply "
+                "(single wallet)"
+            ),
+            "text": (
+                f"The developer address reported by CoinGecko "
+                f"holds {pct:.2f}% of the supply; that is one "
+                "wallet's balance, not the developer's total "
+                "holding."
+            ),
+            "severity_class": (
+                "Significant" if significant else "Noting"
+            ),
+            "evidence_refs": [
+                "risk_facts: dev_holding",
+                "underused_evidence.dev_holding: "
+                "developer_holding_percentage",
+            ],
+            "kind": "B",
+            "complete": True,
+        })
+    # B2a — top-10 combined share (holder census, §10
+    # largest_accounts). Requires a completed census.
+    census = data.get("holder_census")
+    census_complete = (
+        isinstance(census, dict)
+        and census.get("status") == "complete"
+        and isinstance(census.get("top_10_share_pct"), (int, float))
+    )
+    if census_complete and _r1_fact_counts(
+        facts, "largest_accounts", ("OBSERVED",)
+    ):
+        pct = census["top_10_share_pct"]
+        significant = pct >= _R1_TOP10_SIGNIFICANT_PCT
+        findings.append({
+            "finding": (
+                f"Top-10 holders hold {pct:.2f}% of supply"
+            ),
+            "text": (
+                f"The top 10 holders hold {pct:.2f}% of the "
+                "supply between them."
+            ),
+            "severity_class": (
+                "Significant" if significant else "Noting"
+            ),
+            "evidence_refs": [
+                "risk_facts: largest_accounts",
+                "holder_census: top_10_share_pct",
+            ],
+            "kind": "B",
+            "complete": True,
+        })
+    # B2b — largest single non-vault account (largest-accounts
+    # read, §10 largest_accounts). Pool vaults are labelled, not
+    # removed; the largest account that is not a known vault is
+    # the finding. When supply is unknown no share exists, so
+    # no finding is derived.
+    largest = data.get("largest_accounts")
+    if (
+        isinstance(largest, dict)
+        and not largest.get("error")
+        and _r1_fact_counts(facts, "largest_accounts", ("OBSERVED",))
+    ):
+        shares = [
+            a.get("share_of_supply_pct")
+            for a in largest.get("accounts") or []
+            if isinstance(a, dict)
+            and not a.get("is_pool_vault")
+            and isinstance(
+                a.get("share_of_supply_pct"), (int, float)
+            )
+        ]
+        if shares:
+            pct = max(shares)
+            significant = (
+                pct >= _R1_LARGEST_NONVAULT_SIGNIFICANT_PCT
+            )
+            findings.append({
+                "finding": (
+                    f"Largest non-vault account holds {pct:.2f}% "
+                    "of supply"
+                ),
+                "text": (
+                    f"The largest single non-vault account holds "
+                    f"{pct:.2f}% of the supply. The largest token "
+                    "accounts include pool vaults, not only "
+                    "individual holders, so this describes the "
+                    "largest token accounts, not verified human "
+                    "holders."
+                ),
+                "severity_class": (
+                    "Significant" if significant else "Noting"
+                ),
+                "evidence_refs": [
+                    "risk_facts: largest_accounts",
+                    "largest_accounts: largest non-vault account",
+                ],
+                "kind": "B",
+                "complete": True,
+            })
+    return findings
+
+
+def _r1_flow_finding(data: dict, facts: dict) -> dict | None:
+    """Class C1 outflow-only top-trader flow (§1, §2): Significant
+    only when at least 2 of the returned top 10 traders show
+    outflow-only flow AND their combined outflow exceeds
+    $10,000; otherwise Noting. Never Material, and never on its
+    own a route to Elevated or High risk. C2 (wash tape) NEVER
+    counts and is not derived here at all."""
+    underused = data.get("underused_evidence")
+    flow = (
+        underused.get("top_trader_flow")
+        if isinstance(underused, dict)
+        else None
+    )
+    if not isinstance(flow, dict):
+        return None
+    if flow.get("status") not in ("complete", None):
+        return None
+    outflow = flow.get("outflow_only") or []
+    if not isinstance(outflow, list) or not outflow:
+        return None
+    if not _r1_fact_counts(facts, "top_trader_flow", ("OBSERVED",)):
+        return None
+    total = Decimal("0")
+    for trader in outflow:
+        if not isinstance(trader, dict):
+            continue
+        try:
+            total += Decimal(str(trader.get("sell_usd") or "0"))
+        except (InvalidOperation, ValueError):
+            continue
+    count = len(outflow)
+    returned = flow.get("trader_count") or count
+    significant = (
+        count >= _R1_C1_MIN_OUTFLOW_TRADERS
+        and total > Decimal(str(_R1_C1_MIN_OUTFLOW_USD))
+    )
+    total_text = f"${total:,.2f}"
+    return {
+        "finding": (
+            f"Outflow-only flow among top traders ({count} of "
+            f"{returned} traders, {total_text} combined outflow)"
+        ),
+        "text": (
+            f"{count} of the top {returned} traders show "
+            f"outflow-only flow, with combined outflow of "
+            f"{total_text}. The source states no time window "
+            "for these totals, and outflow-only flow does not "
+            "establish that any trader has exited, that the "
+            "outflow was coordinated, or that any other trader "
+            "will follow."
+        ),
+        "severity_class": "Significant" if significant else "Noting",
+        "evidence_refs": [
+            "risk_facts: top_trader_flow",
+            "underused_evidence.top_trader_flow: outflow_only",
+        ],
+        "kind": "C",
+        "complete": flow.get("status") == "complete",
+    }
+
+
+def _r1_reassuring_findings(
+    data: dict, facts: dict, conflicts: dict
+) -> list[dict]:
+    """Reassuring evidence (§5 left column): exactly three items.
+
+    R1 mint authority disabled; R2 freeze authority disabled;
+    R3 the complete extensions audit with all four restrictive
+    extensions absent (counted as ONE finding — §5's enumeration
+    is the operative convention; R is used only as R = 0 vs
+    R >= 1, so the count cannot change any assessment). A
+    conflict on the authority excludes the reassuring finding
+    (§4 M4). Nothing else is reassuring: a completed volume
+    read, a complete holder census and a verified boundary
+    measurement are measurements, not reassurance."""
+    reassuring: list[dict] = []
+    mint = _r1_mint_lookup(data)
+    if mint is not None:
+        if (
+            "mint_authority" not in conflicts
+            and _r1_fact_counts(facts, "mint_authority", ("VERIFIED",))
+            and not mint.get("mint_authority")
+        ):
+            reassuring.append({
+                "text": (
+                    "The mint authority is disabled (none), so no new "
+                    "tokens can be created through a mint authority."
+                ),
+                "evidence_refs": [
+                    "solana_mint.mint_authority: disabled (none)"
+                ],
+            })
+        if (
+            "freeze_authority" not in conflicts
+            and _r1_fact_counts(facts, "freeze_authority", ("VERIFIED",))
+            and not mint.get("freeze_authority")
+        ):
+            reassuring.append({
+                "text": (
+                    "The freeze authority is disabled (none), so token "
+                    "accounts cannot be frozen through a freeze "
+                    "authority."
+                ),
+                "evidence_refs": [
+                    "solana_mint.freeze_authority: disabled (none)"
+                ],
+            })
+    audit = _r1_extensions_audit(data)
+    if (
+        audit is not None
+        and audit.get("program") != "spl-token"
+        and _r1_all_restrictive_absent(audit)
+        and _r1_fact_counts(facts, "token_extensions", ("VERIFIED",))
+    ):
+        reassuring.append({
+            "text": (
+                "The Token-2022 extensions audit is complete and "
+                "none of the four restrictive extensions is "
+                "present: no permanent delegate, no transfer hook, "
+                "no transfer fee, and new accounts do not start "
+                "frozen."
+            ),
+            "evidence_refs": [
+                "underused_evidence.token_extensions: audit "
+                "complete, all four restrictive extensions absent"
+            ],
+        })
+    return reassuring
+
+
+def _r1_found_nothing(
+    data: dict, facts: dict, usable: list[tuple[dict, dict]]
+) -> list[dict]:
+    """Checks that simply found nothing (§5 middle column):
+    recorded with their scope, never moving the assessment,
+    never supporting a safety claim."""
+    found: list[dict] = []
+    # Vault walk: 0 LP events, 0 unknown events in the rows
+    # examined before T (risk_facts lp_events means, verbatim).
+    for obs, _pool in usable:
+        if (
+            obs.get("walk_complete")
+            and obs.get("lp_event_count") == 0
+            and obs.get("unknown_event_count") == 0
+        ):
+            rows = obs.get("walk_rows_examined")
+            scope = "vault walk over (boundary, T] for the measured pool"
+            if isinstance(rows, int):
+                scope += f" ({rows} rows examined)"
+            found.append({
+                "text": (
+                    "Nothing was found that would change the "
+                    "boundary balance before T."
+                ),
+                "scope": scope,
+                "evidence_refs": [
+                    "liquidity_observations: walk complete, "
+                    "0 LP events, 0 unknown events"
+                ],
+            })
+            break
+    # No earlier same-symbol mint in the searched set.
+    originality = data.get("originality")
+    if (
+        isinstance(originality, dict)
+        and originality.get("status") == "complete"
+        and originality.get("is_earliest") is True
+        and originality.get("earlier_mint") is None
+    ):
+        candidates = originality.get("candidate_count")
+        scope = "same-name/same-symbol mint search"
+        if isinstance(candidates, int):
+            scope += f" ({candidates} mints searched)"
+        found.append({
+            "text": (
+                "No earlier same-symbol mint was found in the "
+                "searched set."
+            ),
+            "scope": scope,
+            "evidence_refs": [
+                "originality: earliest pool among searched set"
+            ],
+        })
+    # Wash trading not established in the recent pool-trade flow.
+    underused = data.get("underused_evidence")
+    wash = (
+        underused.get("wash_tape")
+        if isinstance(underused, dict)
+        else None
+    )
+    if (
+        isinstance(wash, dict)
+        and wash.get("status") == "complete"
+        and _r1_fact_counts(facts, "wash_tape", ("OBSERVED",))
+    ):
+        trades = wash.get("trade_count")
+        wallets = wash.get("wallet_count")
+        scope = "recent pool-trade flow"
+        if isinstance(trades, int) and isinstance(wallets, int):
+            scope += f" ({trades} trades from {wallets} wallets)"
+        found.append({
+            "text": (
+                "Wash trading was not established in the recent "
+                "pool-trade flow."
+            ),
+            "scope": scope,
+            "evidence_refs": [
+                "underused_evidence.wash_tape: wash trading "
+                "not established"
+            ],
+        })
+    return found
+
+
+def _r1_material_unknowns(data: dict, facts: dict) -> list[str]:
+    """Material UNKNOWN §10 facts (§4 M2): liquidity_lock and
+    deployer_share. When the record carries risk_facts, the
+    count follows their classifications; when it predates
+    risk_facts, neither fact is established by any structured
+    field the builder reads, so both count as unknown."""
+    unknown: list[str] = []
+    for fact_id in _R1_MATERIAL_FACT_IDS:
+        if facts:
+            fact = facts.get(fact_id)
+            if fact is None or fact.get("classification") == "UNKNOWN":
+                unknown.append(fact_id)
+        else:
+            unknown.append(fact_id)
+    return unknown
+
+
+def _r1_creator_unknown(data: dict, facts: dict) -> bool:
+    """Whether the creator holding is unknown: the creator
+    lookup did not complete, or the creator_holding fact is
+    UNKNOWN. (The creator could hold a Significant share, so
+    an unknown creator holding could move the assessment.)"""
+    creator = data.get("creator")
+    if not isinstance(creator, dict) or creator.get("status") != "complete":
+        return True
+    if facts:
+        fact = facts.get("creator_holding")
+        if fact is None or fact.get("classification") == "UNKNOWN":
+            return True
+    return creator.get("holding") is None
+
+
+def _r1_confidence(
+    *,
+    identity_confidence,
+    discovered: int,
+    measured: int,
+    volume_complete: bool,
+    has_market: bool,
+    material_unknown_count: int,
+    m3_questions: list[dict],
+) -> dict:
+    """Confidence (§7): the minimum of three bands, capped at
+    limited by any M3 question. Band edges are PROPOSED (not
+    founder-decided); the minimum-of-three structure is fixed.
+    Levels are "limited" | "moderate" | "substantial" only."""
+    identity_band = {
+        "HIGH": "substantial",
+        "MEDIUM": "moderate",
+    }.get(identity_confidence, "limited")
+    if discovered > 0:
+        fraction = measured / discovered
+        coverage_band = (
+            "substantial" if fraction >= 0.8
+            else "moderate" if fraction >= 0.2
+            else "limited"
+        )
+        coverage_pct = f"{fraction * 100:.0f}%"
+        coverage_text = (
+            f"{measured} of {discovered} discovered pools measured "
+            f"({coverage_pct}, {coverage_band})"
+        )
+    else:
+        coverage_band = "limited"
+        coverage_text = "no pools were discovered (limited)"
+    if volume_complete and material_unknown_count == 0:
+        completeness_band = "substantial"
+        completeness_text = (
+            "first-24h volume is complete and no material fact "
+            "is unknown (substantial)"
+        )
+    elif volume_complete or material_unknown_count == 0:
+        completeness_band = "moderate"
+        if volume_complete:
+            completeness_text = (
+                "first-24h volume is complete but "
+                f"{material_unknown_count} material fact(s) are "
+                f"unknown (moderate)"
+            )
+        elif has_market:
+            completeness_text = (
+                "first-24h volume is a partial lower bound and no "
+                "material fact is unknown (moderate)"
+            )
+        else:
+            completeness_text = (
+                "no trading window was measured and no material "
+                "fact is unknown (moderate)"
+            )
+    else:
+        completeness_band = "limited"
+        if has_market:
+            completeness_text = (
+                "first-24h volume is a partial lower bound and "
+                f"{material_unknown_count} material fact(s) are "
+                "unknown (limited)"
+            )
+        else:
+            completeness_text = (
+                "no trading window was measured and "
+                f"{material_unknown_count} material fact(s) are "
+                "unknown (limited)"
+            )
+    order = {"limited": 0, "moderate": 1, "substantial": 2}
+    level = min(
+        (identity_band, coverage_band, completeness_band),
+        key=lambda band: order[band],
+    )
+    basis_parts = [
+        (
+            f"Identity confidence is {identity_confidence}"
+            if identity_confidence
+            else "Identity confidence is not recorded"
+        ) + f" ({identity_band})",
+        coverage_text,
+        completeness_text,
+    ]
+    basis = "; ".join(basis_parts) + "."
+    if m3_questions:
+        level = "limited"
+        basis += (
+            " Confidence is capped at limited because "
+            f"{m3_questions[0]['short']} could change the "
+            "assessment."
+        )
+    return {"level": level, "basis": basis}
+
+
+def _r1_first_sentence(text: str) -> str:
+    """The first sentence of a finding text, without its trailing
+    period — for embedding the finding as a clause in the X2
+    mixed-evidence sentence."""
+    first = text.split(". ")[0].rstrip(".")
+    return first
+
+
+def _r1_derive(
+    data: dict,
+    *,
+    gaps: list[dict],
+    discovered: int,
+    measured: int,
+    market: dict | None,
+    usable: list[tuple[dict, dict]],
+    not_established: list[str],
+) -> dict:
+    """The R1 derivation for one report's JSON dict.
+
+    Returns the R1 fields (assessment, direction, stance,
+    confidence, severity, reassuring, found_nothing, coverage,
+    unresolved) plus internal keys prefixed "_" (finding texts
+    and the provisional row, used by conclusion_from_report_data
+    to build the summary and why_caution; stripped before the
+    object is served)."""
+    facts = _r1_risk_facts(data)
+    conflicts = _r1_conflicted_pairs(data)
+    identity = data.get("identity")
+    identity = identity if isinstance(identity, dict) else {}
+    identity_confidence = identity.get("confidence")
+    volume_complete = bool(
+        isinstance(market, dict) and market.get("volume_complete")
+    )
+
+    # Severity (§2), in order: Material (A1–A6), Significant
+    # (B, then C1), Noting (B, then C1).
+    material = _r1_material_findings(data, facts, conflicts)
+    concentration = _r1_concentration_findings(data, facts, conflicts)
+    flow = _r1_flow_finding(data, facts)
+    significant_bc = [
+        f for f in concentration if f["severity_class"] == "Significant"
+    ]
+    if flow is not None and flow["severity_class"] == "Significant":
+        significant_bc.append(flow)
+    noting = [
+        f for f in concentration if f["severity_class"] == "Noting"
+    ]
+    if flow is not None and flow["severity_class"] == "Noting":
+        noting.append(flow)
+    severity_all = material + significant_bc + noting
+    severity = [
+        {
+            "finding": f["finding"],
+            "severity_class": f["severity_class"],
+            "evidence_refs": list(f["evidence_refs"]),
+        }
+        for f in severity_all
+    ]
+    reassuring = _r1_reassuring_findings(data, facts, conflicts)
+    found_nothing = _r1_found_nothing(data, facts, usable)
+    material_unknowns = _r1_material_unknowns(data, facts)
+    coverage = {
+        "pools_measured": measured,
+        "pools_discovered": discovered,
+        "volume_complete": volume_complete,
+        "material_unknown_count": len(material_unknowns),
+    }
+
+    m_count = len(material)
+    mechanisms = {f["mechanism"] for f in material}
+    s_count = len(significant_bc)
+    s_concentration = sum(
+        1 for f in significant_bc if f.get("kind") == "B"
+    )
+    # Row 4's complete-check finding: a Significant finding
+    # whose §1 "Counts only when" condition is satisfied, with
+    # no conflict on that finding (concentration findings are
+    # excluded wholesale by a token_decimals conflict above).
+    row4_significant = [
+        f for f in significant_bc if f.get("complete")
+    ]
+    r_count = len(reassuring)
+
+    # C3 gates (row 6). Every D-19-measurable pool measured:
+    # usable measured == the count of measurable candidates.
+    measurable = sum(
+        1
+        for p in identity.get("pools") or []
+        if isinstance(p, dict) and p.get("measurable_candidate")
+    )
+    mint_complete = _r1_mint_lookup(data) is not None
+    audit = _r1_extensions_audit(data)
+    extensions_complete = _r1_extensions_complete(audit)
+    material_conflict = any(
+        pair in conflicts
+        for pair in _R1_MATERIAL_DISAGREEMENT_PAIRS
+    )
+    c3_gates = (
+        m_count == 0
+        and s_count == 0
+        and r_count >= 1
+        and identity_confidence in ("HIGH", "MEDIUM")
+        and volume_complete
+        and discovered > 0
+        and measured / discovered >= _R1_TOP_POOL_FRACTION
+        and measured == measurable
+        and mint_complete
+        and extensions_complete
+        and not material_unknowns
+        and not material_conflict
+    )
+
+    # Decision table (§7, first matching row governs).
+    if len(mechanisms) >= 2:
+        assessment = "High risk"
+        row = 1
+    elif m_count == 1 and s_concentration >= 1:
+        assessment = "Elevated risk"
+        row = 2
+    elif m_count == 1:
+        assessment = "Caution advised"
+        row = 3
+    elif (
+        m_count == 0
+        and row4_significant
+        and r_count == 0
+    ):
+        assessment = "Caution advised"
+        row = 4
+    elif m_count == 0 and s_count >= 1 and r_count >= 1:
+        assessment = "Inconclusive"
+        row = 5
+    elif c3_gates:
+        assessment = _R1_TOP_ASSESSMENT
+        row = 6
+    else:
+        assessment = "Inconclusive"
+        row = 7
+
+    # M3 questions (§4): unresolved questions that could move
+    # the (provisional) assessment. Material UNKNOWN facts and
+    # material conflicts are always M3. Unmeasured pools, a
+    # partial volume and identity below HIGH are M3 only while
+    # the assessment is Inconclusive — a verified risk finding
+    # stands regardless of coverage (C2), and row 6 already
+    # passed its gates. An unknown creator holding is M3 while
+    # the assessment is Inconclusive or the top assessment
+    # (a Significant creator holding would block row 6).
+    m3: list[dict] = []
+    for fact_id in material_unknowns:
+        if fact_id == "liquidity_lock":
+            m3.append({
+                "question": (
+                    "Liquidity lock status — no liquidity-lock "
+                    "check runs in this check, so whether the "
+                    "pool's LP tokens are locked or burned is "
+                    "unknown"
+                ),
+                "short": "the liquidity-lock status",
+            })
+        else:
+            m3.append({
+                "question": (
+                    "Deployer's total share of supply — no "
+                    "multi-wallet attribution source is wired "
+                    "into this check, so the deployer's total "
+                    "share is unknown"
+                ),
+                "short": "the deployer's total share of supply",
+            })
+    for pair_id, record in conflicts.items():
+        if pair_id in _R1_MATERIAL_DISAGREEMENT_PAIRS:
+            m3.append({
+                "question": (
+                    f"Disagreement on {record.get('subject') or pair_id} "
+                    "— two sources measured different values, so "
+                    "the fact is treated as unknown"
+                ),
+                "short": (
+                    f"the disagreement on "
+                    f"{record.get('subject') or pair_id}"
+                ),
+            })
+    if assessment == "Inconclusive":
+        if measured < discovered:
+            m3.append({
+                "question": (
+                    f"liquidity in the other {discovered - measured} "
+                    "discovered pools"
+                    if discovered - measured != 1
+                    else "liquidity in the other discovered pool"
+                ),
+                "short": (
+                    f"liquidity in the other {discovered - measured} "
+                    "pools"
+                    if discovered - measured != 1
+                    else "liquidity in the other pool"
+                ),
+            })
+        if isinstance(market, dict) and not volume_complete:
+            m3.append({
+                "question": "the true first-24h trading total",
+                "short": "the true first-24h trading total",
+            })
+        if identity_confidence != "HIGH":
+            m3.append({
+                "question": "full attestation of the token's identity",
+                "short": "full attestation of the token's identity",
+            })
+    if assessment in ("Inconclusive", _R1_TOP_ASSESSMENT):
+        if _r1_creator_unknown(data, facts):
+            m3.append({
+                "question": "who holds this token",
+                "short": "who holds this token",
+            })
+
+    confidence = _r1_confidence(
+        identity_confidence=identity_confidence,
+        discovered=discovered,
+        measured=measured,
+        volume_complete=volume_complete,
+        has_market=isinstance(market, dict),
+        material_unknown_count=len(material_unknowns),
+        m3_questions=m3,
+    )
+
+    # The builder refuses the top assessment at limited
+    # confidence (C3 gates imply at least moderate; if a future
+    # change ever allowed it, this rule blocks it).
+    if assessment == _R1_TOP_ASSESSMENT and confidence["level"] == "limited":
+        assessment = "Inconclusive"
+        row = 7
+        confidence["basis"] += (
+            " The top assessment is not emitted at limited "
+            "confidence, so the assessment falls back to "
+            "Inconclusive."
+        )
+
+    # Direction (§7, extended D4): risk-side evidence is any
+    # Class A Material finding or any Significant Class B
+    # concentration or Class C1 flow finding; reassuring
+    # evidence is the §5 left column.
+    risk_side = bool(material or significant_bc)
+    reassuring_side = r_count >= 1
+    if risk_side and not reassuring_side:
+        direction = "towards_risk"
+    elif reassuring_side and not risk_side:
+        direction = "away_from_identified_risk"
+    else:
+        direction = "not_established"
+
+    # Stance (§7 fixed table + Q7 governing rule: never
+    # stronger than the assessment and its confidence justify).
+    driving = material or significant_bc
+    driving_texts = [f["text"] for f in driving]
+    driving_labels = [f["finding"] for f in driving]
+    if assessment == "High risk":
+        stance = (
+            "Avoid this token. The verified findings support "
+            "avoiding it."
+        )
+    elif assessment == "Elevated risk":
+        stance = (
+            "Exercise strong caution. Do not treat this as a "
+            "routine token."
+        )
+    elif assessment == "Caution advised":
+        reason = driving_texts[0] if driving_texts else ""
+        stance = f"Exercise caution. {reason}" if reason else (
+            "Exercise caution."
+        )
+    elif assessment == _R1_TOP_ASSESSMENT:
+        unmeasured = discovered - measured
+        scope_parts = []
+        if unmeasured > 0:
+            scope_parts.append(
+                f"{unmeasured} of {discovered} pools were not measured"
+            )
+        scope_parts.append(
+            "the checks completed cover only what they measured"
+        )
+        stance = (
+            "No major risks were identified within the checks "
+            "completed. This is not a safety claim: "
+            + "; ".join(scope_parts) + "."
+        )
+    else:
+        # L1 wording, retained verbatim (lowercase, no trailing
+        # period — the founder-approved D0 content).
+        stance = (
+            "insufficient information to make a reliable assessment"
+        )
+    if (
+        assessment in ("High risk", "Elevated risk", "Caution advised")
+        and confidence["level"] == "limited"
+    ):
+        first_m3 = m3[0]["short"] if m3 else "an open question"
+        stance += (
+            " Treat this as a warning based on "
+            + (
+                ", ".join(driving_labels)
+                if driving_labels
+                else "the findings above"
+            )
+            + ", not a final verdict — "
+            + first_m3
+            + " could change it."
+        )
+
+    # Unresolved (§4 M5): M3 questions first (each with the M3
+    # sentence), then the remaining L1 not_established phrases
+    # in order, deduplicated.
+    unresolved: list[str] = []
+    for item in m3:
+        text = f"{item['question']}. {_R1_M3_SENTENCE}"
+        if text not in unresolved:
+            unresolved.append(text)
+    for phrase in not_established:
+        if phrase in unresolved:
+            continue
+        if any(
+            phrase == item["question"] for item in m3
+        ):
+            continue
+        unresolved.append(phrase)
+    # A disagreement on a non-material fact is still an
+    # unresolved question (§4 M4: the conflicted fact is
+    # treated as unknown), listed after the M3 questions
+    # without the M3 sentence.
+    for pair_id, record in conflicts.items():
+        if pair_id in _R1_MATERIAL_DISAGREEMENT_PAIRS:
+            continue
+        text = (
+            f"Disagreement on {record.get('subject') or pair_id} "
+            "— two sources measured different values, so the "
+            "fact is treated as unknown"
+        )
+        if text not in unresolved:
+            unresolved.append(text)
+
+    # Summary-extra sentences: the direction/disagreement
+    # explanation, carried in the summary (the lead paragraph)
+    # so the conclusion object itself states why direction and
+    # assessment differ, never silently (§6 X5, §7 row-4 rule).
+    summary_extra = ""
+    if row == 5:
+        # X2: mixed Significant-only + reassuring -> the risk
+        # finding is shown beside the reassurance, with its
+        # limitations, not hidden because the assessment stays
+        # Inconclusive.
+        risk_text = (
+            _r1_first_sentence(driving_texts[0]) if driving_texts else ""
+        )
+        reassuring_text = "; ".join(
+            r["text"].rstrip(".") for r in reassuring
+        )
+        clauses: list[str] = []
+        if measured < discovered:
+            verb = "was" if measured == 1 else "were"
+            clauses.append(
+                f"only {measured} of {discovered} pools {verb} measured"
+            )
+        if "liquidity_lock" in material_unknowns:
+            clauses.append("the liquidity-lock status is unknown")
+        if "deployer_share" in material_unknowns:
+            clauses.append(
+                "the deployer's total share of supply is unknown"
+            )
+        extra = (
+            "The evidence points in different directions — "
+            f"{risk_text} — while {reassuring_text}"
+        )
+        if clauses:
+            if len(clauses) == 1:
+                extra += " — and " + clauses[0]
+            else:
+                extra += (
+                    " — and "
+                    + ", ".join(clauses[:-1])
+                    + ", and "
+                    + clauses[-1]
+                )
+        extra += (
+            ", so neither side supports a reliable overall "
+            "assessment."
+        )
+        summary_extra = extra
+    elif assessment == "Inconclusive" and direction in (
+        "towards_risk",
+        "away_from_identified_risk",
+    ):
+        # X5: the direction leans while the assessment stays
+        # Inconclusive — name the finding behind the lean and
+        # the reason the assessment does not follow it.
+        lean_text = (
+            driving_texts[0]
+            if direction == "towards_risk" and driving_texts
+            else reassuring[0]["text"]
+            if reassuring
+            else ""
+        )
+        lean_text = lean_text[:1].lower() + lean_text[1:] if lean_text else ""
+        blockers: list[str] = []
+        if measured < discovered:
+            blockers.append(
+                f"only {measured} of {discovered} pools were measured"
+            )
+        if isinstance(market, dict) and not volume_complete:
+            blockers.append("the first-24h volume is partial")
+        if material_unknowns:
+            blockers.append(
+                f"{len(material_unknowns)} material fact(s) are unknown"
+            )
+        if identity_confidence != "HIGH":
+            blockers.append(
+                "identity confidence is "
+                f"{identity_confidence or 'not recorded'}"
+            )
+        reason = (
+            "; ".join(blockers)
+            if blockers
+            else "the evidence does not support a stronger assessment"
+        )
+        lean_word = (
+            "towards risk"
+            if direction == "towards_risk"
+            else "away from the identified risk"
+        )
+        summary_extra = (
+            f"The evidence leans {lean_word} because {lean_text} "
+            "But the assessment stays Inconclusive because "
+            f"{reason}."
+        )
+    elif material and reassuring:
+        # X3: a risk assessment stands beside reassurance; the
+        # mix is disclosed, never cancelled.
+        summary_extra = (
+            "These reassuring findings do not cancel the findings "
+            "above, because they concern different mechanisms."
+        )
+
+    return {
+        "assessment": assessment,
+        "direction": direction,
+        "stance": stance,
+        "confidence": confidence,
+        "severity": severity,
+        "reassuring": reassuring,
+        "found_nothing": found_nothing,
+        "coverage": coverage,
+        "unresolved": unresolved,
+        "reasons": [
+            {
+                "title": gap["title"],
+                "detail": gap["detail"],
+                "evidence_refs": list(gap["evidence_refs"]),
+            }
+            for gap in gaps[:3]
+        ],
+        "_row": row,
+        "_summary_extra": summary_extra,
+        "_driving_texts": driving_texts,
+        "_material_unknowns": material_unknowns,
+    }
+
+
 def conclusion_from_report_data(data: dict) -> dict:
     """Build the conclusion object for one report's JSON dict.
 
-    The JSON contract (L1 spine; lanes L2–L6 build on these field
-    names — they are stable):
+    The JSON contract (R1, founder D1 — the L1 spine extended;
+    field names are stable):
 
-    - ``assessment`` (str): "Inconclusive" — the only honest
-      assessment in this build (no risk methodology exists yet).
+    - ``assessment`` (str): one of the five R1 assessments
+      (``Inconclusive`` / ``Caution advised`` / ``Elevated risk`` /
+      ``High risk`` / ``No major risks identified within the checks
+      completed``), derived by the §7 decision table from the
+      severity of the verified findings. No score, no tier.
+    - ``direction`` (str): one of ``towards_risk`` /
+      ``away_from_identified_risk`` / ``not_established`` — the
+      extended D4 direction (§7), subsumed into this one unified
+      conclusion object. No separate ``lean`` key is served.
     - ``summary`` (str): one plain-English paragraph — assessment,
       what was established, what could not be established, and the
-      stance. The lead paragraph the frontend renders first.
-    - ``stance`` (str): "insufficient information to make a
-      reliable assessment".
-    - ``confidence`` (dict): ``level`` ("low" | "limited" |
-      "moderate", never "high") and ``basis`` (plain-English inputs
-      it was derived from: identity confidence, coverage, volume
-      completeness, verdict).
+      stance. The lead paragraph the frontend renders first. When
+      the direction and the assessment disagree, the summary
+      carries the explanatory sentence (§6 X5, §7 row-4 rule).
+    - ``stance`` (str): the §7 fixed-table stance for the
+      assessment and confidence, never stronger than they justify.
+    - ``confidence`` (dict): ``level`` ("limited" | "moderate" |
+      "substantial") and ``basis`` (plain-English inputs it was
+      derived from: identity confidence, pool coverage, check
+      completeness, and any M3 cap). Confidence is confidence in
+      the assessment's evidential basis, NOT confidence that the
+      token is safe or dangerous.
     - ``meaning`` (dict): ``established`` (list of plain-English
       established facts), ``not_established`` (list of short
       what-could-not-be-established phrases), ``why_caution`` (one
-      plain-English paragraph: why the available evidence cannot
-      support a reliable overall assessment).
+      plain-English paragraph: why caution is warranted — for a
+      risk assessment, the driving findings; for Inconclusive,
+      the L1 gaps construction, retained).
     - ``reasons`` (list): top 3 gaps by materiality, each
-      {"title", "detail", "evidence_refs"}.
-    - ``lean`` (dict, D4): the evidence lean — ``direction``
-      ("towards_risk" | "away_from_identified_risk" |
-      "not_established"), ``statement`` (the direction in one
-      plain-English sentence), ``reasoning`` (the specific
-      findings behind it, each {"text", "evidence_refs"}), and
-      ``unresolved`` (what prevents a firmer conclusion). Derived
-      deterministically from the dict's own fields only
-      (solana_mint authorities, the Token-2022 extensions audit,
-      pool coverage, volume completeness, gaps); the assessment
-      stays "Inconclusive" and the verdict is untouched.
+      {"title", "detail", "evidence_refs"} — as L1.
+    - ``severity`` (list): Classes A–C findings, each
+      {"finding", "severity_class", "evidence_refs"}.
+    - ``reassuring`` (list): §5 left-column findings, each
+      {"text", "evidence_refs"}.
+    - ``found_nothing`` (list): §5 middle-column checks, each
+      {"text", "scope", "evidence_refs"}.
+    - ``coverage`` (dict): ``pools_measured``,
+      ``pools_discovered``, ``volume_complete``,
+      ``material_unknown_count``.
+    - ``unresolved`` (list): unresolved questions, M3 questions
+      first (§4 M5), each M3 question carrying "Answering this
+      could change the assessment."
 
     Derived ONLY from the dict's own fields — verdict,
     verdict_reason, identity (confidence, pools), market, liquidity
     observations, holder census, largest accounts, owner scan,
-    transfer trace, degraded mode, errors. Missing keys (records
-    predating a field) are treated exactly as build_report treats a
-    lookup that did not run: the fact is unknown, never assumed.
-    No risk tier, no score, no recommendation, no invented fact.
+    transfer trace, degraded mode, errors, solana_mint,
+    underused_evidence, risk_facts, disagreements, creator,
+    originality. Missing keys (records predating a field) are
+    treated exactly as build_report treats a lookup that did not
+    run: the fact is unknown, never assumed. No risk tier, no
+    score, no recommendation, no invented fact. The verdict is
+    untouched.
     """
     if not isinstance(data, dict):
         data = {}
@@ -3583,82 +4980,112 @@ def conclusion_from_report_data(data: dict) -> dict:
             if phrase not in not_established:
                 not_established.append(phrase)
 
-    # Why caution is warranted — the verdict reason when the verdict
-    # is INSUFFICIENT EVIDENCE (it already explains why), else the
-    # top gaps' own details; always closed by the same sentence.
-    if insufficient:
-        reason = verdict_reason or (
-            "The report carries no verdict, so no overall assessment "
-            "can be drawn from it."
-        )
-        why_caution = (
-            _conclusion_ensure_period(reason)
-            + " With this unresolved, the available evidence cannot "
-            "support a reliable overall assessment."
-        )
-    else:
-        top_details = [_conclusion_ensure_period(g["detail"]) for g in gaps[:3]]
-        if top_details:
+    # R1 derivation (§7 decision table, direction, stance,
+    # confidence, severity, reassuring, found-nothing, coverage,
+    # unresolved). The L1 gaps above are its unresolved-question
+    # source (§4 M5) and its reasons.
+    r1 = _r1_derive(
+        data,
+        gaps=gaps,
+        discovered=discovered,
+        measured=measured,
+        market=market,
+        usable=usable,
+        not_established=not_established,
+    )
+    assessment = r1["assessment"]
+    driving_texts = r1.pop("_driving_texts")
+    summary_extra = r1.pop("_summary_extra")
+    r1.pop("_row")
+    r1.pop("_material_unknowns")
+
+    # Why caution is warranted. For Inconclusive the L1
+    # construction is retained verbatim (verdict reason when the
+    # verdict is INSUFFICIENT EVIDENCE, else the top gaps'
+    # details, always closed by the same sentence). For a risk
+    # assessment the driving findings are the reason caution is
+    # warranted — the gaps can refine it but do not cancel the
+    # verified findings. For the top assessment the completed
+    # reassuring checks and the coverage are the reason.
+    if assessment == "Inconclusive":
+        if insufficient:
+            reason = verdict_reason or (
+                "The report carries no verdict, so no overall assessment "
+                "can be drawn from it."
+            )
             why_caution = (
-                " ".join(top_details)
-                + " With those questions open, the available evidence "
-                "cannot support a reliable overall assessment."
+                _conclusion_ensure_period(reason)
+                + " With this unresolved, the available evidence cannot "
+                "support a reliable overall assessment."
             )
         else:
-            why_caution = (
-                "No risk assessment is generated in this build: the "
-                "checks that ran establish what they measured and "
-                "nothing beyond them, so the available evidence "
-                "cannot support a reliable overall assessment on its "
-                "own."
-            )
-
-    # Confidence — from identity confidence + coverage (+ volume
-    # completeness). Never "high": no risk model exists to justify
-    # it.
-    if insufficient or confidence in ("LOW", "UNRESOLVED", None):
-        level = "low"
-    elif (
-        confidence == "HIGH"
-        and discovered > 0
-        and measured == discovered
-        and isinstance(market, dict)
-        and market.get("volume_complete")
-    ):
-        level = "moderate"
+            top_details = [
+                _conclusion_ensure_period(g["detail"]) for g in gaps[:3]
+            ]
+            if top_details:
+                why_caution = (
+                    " ".join(top_details)
+                    + " With those questions open, the available evidence "
+                    "cannot support a reliable overall assessment."
+                )
+            else:
+                why_caution = (
+                    "The checks that ran establish what they measured "
+                    "and nothing beyond them, so the available evidence "
+                    "cannot support a reliable overall assessment on "
+                    "its own."
+                )
+    elif assessment == _R1_TOP_ASSESSMENT:
+        reassuring_text = " ".join(
+            _conclusion_ensure_period(r["text"])
+            for r in r1["reassuring"]
+        )
+        why_caution = (
+            "No Material or Significant finding was recorded. "
+            + reassuring_text
+            + f" {measured} of {discovered} discovered pools were "
+            "measured and the first-24h volume is complete. With "
+            "those checks complete, no major risks were identified "
+            "within the checks completed — this is not a safety claim."
+        )
     else:
-        level = "limited"
-    basis_parts = [
-        (
-            f"Identity confidence is {confidence}"
-            if confidence
-            else "Identity confidence is not recorded"
-        ),
-        (
-            f"{measured} of {discovered} discovered pools measured"
-            if discovered > 0
-            else "no pools were discovered"
-        ),
-        (
-            "first-24h volume is complete"
-            if isinstance(market, dict) and market.get("volume_complete")
-            else "first-24h volume is a partial lower bound"
-            if isinstance(market, dict)
-            else "no trading window was measured"
-        ),
-    ]
-    if level == "low" and insufficient:
-        basis_parts.append("the verdict is INSUFFICIENT EVIDENCE")
-    basis = "; ".join(basis_parts) + "."
+        finding_sentences = " ".join(
+            _conclusion_ensure_period(t) for t in driving_texts
+        )
+        if insufficient:
+            reason = verdict_reason or ""
+            prefix = (
+                _conclusion_ensure_period(reason) + " "
+                if reason
+                else ""
+            )
+        else:
+            prefix = ""
+        gap_details = " ".join(
+            _conclusion_ensure_period(g["detail"]) for g in gaps[:3]
+        )
+        why_caution = (
+            prefix
+            + finding_sentences
+            + (
+                " " + gap_details
+                if gap_details
+                else ""
+            )
+            + " The assessment rests on those verified findings."
+        )
 
     # Lead paragraph — the established facts, then why caution is
     # warranted. For an INSUFFICIENT EVIDENCE verdict the reason
-    # already carries the facts, so it stands alone.
+    # already carries the facts, so it stands alone. The
+    # direction/disagreement explanation (§6 X5, §7) is appended
+    # when one exists, so the conclusion object itself states why
+    # direction and assessment differ, never silently.
     if insufficient:
-        summary = f"Assessment: {_CONCLUSION_ASSESSMENT}. {why_caution}"
+        summary = f"Assessment: {assessment}. {why_caution}"
     else:
         summary = (
-            f"Assessment: {_CONCLUSION_ASSESSMENT}. "
+            f"Assessment: {assessment}. "
             + (
                 " ".join(
                     _conclusion_ensure_period(s) for s in established
@@ -3669,34 +5096,26 @@ def conclusion_from_report_data(data: dict) -> dict:
             )
             + why_caution
         )
-
-    lean = _conclusion_lean(
-        data,
-        gaps=gaps,
-        discovered=discovered,
-        measured=measured,
-        market=market,
-    )
+    if summary_extra:
+        summary += " " + summary_extra
 
     return {
-        "assessment": _CONCLUSION_ASSESSMENT,
+        "assessment": r1["assessment"],
+        "direction": r1["direction"],
         "summary": summary,
-        "stance": _CONCLUSION_STANCE,
-        "confidence": {"level": level, "basis": basis},
+        "stance": r1["stance"],
+        "confidence": r1["confidence"],
+        "severity": r1["severity"],
+        "reassuring": r1["reassuring"],
+        "found_nothing": r1["found_nothing"],
+        "coverage": r1["coverage"],
+        "unresolved": r1["unresolved"],
         "meaning": {
             "established": established,
             "not_established": not_established,
             "why_caution": why_caution,
         },
-        "reasons": [
-            {
-                "title": gap["title"],
-                "detail": gap["detail"],
-                "evidence_refs": list(gap["evidence_refs"]),
-            }
-            for gap in gaps[:3]
-        ],
-        "lean": lean,
+        "reasons": r1["reasons"],
     }
 
 
@@ -6359,11 +7778,13 @@ def build_report(
         )
     lines.append("")
 
-    # L1 conclusion block (readability programme, founder D0):
+    # R1 conclusion (readability programme, founder D1):
     # computed from the same values the data dict below serialises
     # (verdict, verdict_reason, identity, market, observations,
-    # census/scan/trace, degraded mode, errors) — the verdict above
-    # is untouched; this only presents what it already established.
+    # census/scan/trace, degraded mode, errors, plus the §10 risk
+    # facts, §11 disagreements, creator and originality the R1
+    # builder reads) — the verdict above is untouched; this only
+    # assesses what the engine already established.
     conclusion = conclusion_from_report_data({
         "verdict": verdict,
         "verdict_reason": verdict_reason,
@@ -6377,9 +7798,9 @@ def build_report(
         "degraded_mode": degraded_mode,
         "coingecko_coverage": coingecko_coverage,
         "errors": errors,
-        # D4 lean inputs — existing report fields only, passed
-        # through so the stored-dict builder and build_report
-        # derive the same lean from the same data.
+        # R1 inputs — existing report fields only, passed through
+        # so the stored-dict builder and build_report derive the
+        # same conclusion from the same data.
         "solana_mint": solana_mint,
         "underused_evidence": {
             "token_extensions": token_extensions,
@@ -6387,6 +7808,10 @@ def build_report(
             "dev_holding": dev_holding,
             "wash_tape": wash_tape,
         },
+        "risk_facts": risk_facts,
+        "disagreements": disagreement_records,
+        "creator": creator,
+        "originality": originality,
     })
 
     markdown = "\n".join(lines)
