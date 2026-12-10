@@ -134,6 +134,7 @@ import {
   soWhatForKpi,
   soWhatForSection,
   soWhatForVerdict,
+  splitSummaryParagraphs,
 } from "@/lib/plainLanguage";
 
 export type WorkspaceMode = "understand" | "verify";
@@ -1202,7 +1203,13 @@ export function ReportHeader({
   const nextSteps = nextStepsOf(report);
 
   return (
-    <div className="space-y-6">
+    /* F1: the header is a container (@container) so the KPI grid
+       below can count columns by the column's own width, not the
+       viewport — with the assistant rail open the column is
+       ~688px at any desktop width. container-type: inline-size
+       only; it creates no positioning context for fixed
+       descendants, and the header holds none. */
+    <div className="@container space-y-6">
       {/* Row 1 — breadcrumb + action cluster. */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
@@ -1312,7 +1319,17 @@ export function ReportHeader({
         {report.conclusion && (
           <SurfaceCard
             id="conclusion"
-            className="border-l-4 border-l-accent space-y-4"
+            /* F1 conclusion layout pass (readability programme,
+               founder requirement 10 Dec 2026): the block's
+               content, figures, wording and order of meaning are
+               unchanged — only arrangement and breathing room.
+               Each part is its own section with white space
+               between it and the next (space-y-6 on the card,
+               space-y-2 inside each part), and a hairline rule
+               separates the headline assessment (summary) from
+               the supporting detail, so the block reads as
+               arranged sections, not a wall of dense text. */
+            className="border-l-4 border-l-accent space-y-6 p-5 sm:p-6"
           >
             <div className="flex flex-wrap items-center gap-2">
               <EyebrowLabel>Conclusion</EyebrowLabel>
@@ -1321,23 +1338,86 @@ export function ReportHeader({
                 tone="partial"
               />
             </div>
-            <p className="text-base sm:text-lg font-semibold text-ink leading-snug">
-              {report.conclusion.summary}
-            </p>
+            {/* F1 sub-item (founder visual check, 10 Dec 2026):
+                the Assessment paragraph rendered as one ~15-line
+                bold wall. The summary's own sentences are now
+                broken into short paragraphs (splitSummaryParagraphs,
+                web/lib/plainLanguage.ts) with breathing room
+                between them — same sentences, same order, same
+                words; joining the paragraphs with a single space
+                reproduces the summary exactly. */}
+            <div className="space-y-3">
+              {splitSummaryParagraphs(report.conclusion.summary).map(
+                (para, i) => (
+                  <p
+                    key={i}
+                    className="text-base sm:text-lg font-semibold text-ink leading-relaxed"
+                  >
+                    {para}
+                  </p>
+                ),
+              )}
+            </div>
+            <hr className="border-border" />
+            {/* F1 sub-item: Stance and Confidence are their own
+                sections now, each a direct child of the card's
+                space-y-6 rhythm — they no longer sit close together
+                in one tight pair. Wording unchanged. */}
             <p className="text-sm leading-relaxed text-muted">
               <span className="font-semibold text-ink">Stance: </span>
               {report.conclusion.stance}
             </p>
             <p className="text-sm leading-relaxed text-muted">
-              <span className="font-semibold text-ink">Confidence: </span>
+              <span className="font-semibold text-ink">
+                Confidence:{" "}
+              </span>
               {report.conclusion.confidence.level}
               {" — "}
               {report.conclusion.confidence.basis}
             </p>
+            {/* D4 evidence lean (founder decision, 10 Dec 2026) —
+                what the available evidence suggests, under the
+                verdict: the direction, the specific findings
+                behind it with their evidence refs, and what
+                prevents a firmer conclusion. Rendered only when
+                the report carries a lean; absence renders nothing,
+                never a fallback lean. No score, no risk tier. */}
+            {report.conclusion.lean && (
+              <div className="space-y-2">
+                <EyebrowLabel>What the evidence suggests</EyebrowLabel>
+                <p className="text-sm leading-relaxed text-muted">
+                  <span className="font-semibold text-ink">
+                    {report.conclusion.lean.statement}
+                  </span>
+                </p>
+                {report.conclusion.lean.reasoning.length > 0 && (
+                  <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
+                    {report.conclusion.lean.reasoning.map((reason) => (
+                      <li key={reason.text}>
+                        {reason.text}
+                        {reason.evidence_refs.length > 0 && (
+                          <span className="mt-1 block font-mono text-xs leading-relaxed text-faint">
+                            Evidence: {reason.evidence_refs.join(" · ")}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {report.conclusion.lean.unresolved.length > 0 && (
+                  <p className="text-sm leading-relaxed text-muted">
+                    <span className="font-semibold text-ink">
+                      What would settle it:{" "}
+                    </span>
+                    {report.conclusion.lean.unresolved.join("; ")}.
+                  </p>
+                )}
+              </div>
+            )}
             {report.conclusion.meaning.established.length > 0 && (
-              <div>
+              <div className="space-y-2">
                 <EyebrowLabel>What was established</EyebrowLabel>
-                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-muted">
+                <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
                   {report.conclusion.meaning.established.map((line) => (
                     <li key={line}>{line}</li>
                   ))}
@@ -1345,25 +1425,25 @@ export function ReportHeader({
               </div>
             )}
             {report.conclusion.meaning.not_established.length > 0 && (
-              <div>
+              <div className="space-y-2">
                 <EyebrowLabel>What could not be established</EyebrowLabel>
-                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-muted">
+                <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
                   {report.conclusion.meaning.not_established.map((line) => (
                     <li key={line}>{line}</li>
                   ))}
                 </ul>
               </div>
             )}
-            <div>
+            <div className="space-y-2">
               <EyebrowLabel>Why caution is warranted</EyebrowLabel>
-              <p className="mt-2 text-sm leading-relaxed text-muted">
+              <p className="text-sm leading-relaxed text-muted">
                 {report.conclusion.meaning.why_caution}
               </p>
             </div>
             {report.conclusion.reasons.length > 0 && (
-              <div>
+              <div className="space-y-2">
                 <EyebrowLabel>Main reasons</EyebrowLabel>
-                <ol className="mt-2 list-decimal space-y-3 pl-5">
+                <ol className="list-decimal space-y-3 pl-5">
                   {report.conclusion.reasons.map((reason) => (
                     <li
                       key={reason.title}
@@ -1390,9 +1470,9 @@ export function ReportHeader({
                 §10 fact stated as a fact; absence of detected risk
                 is what the checks that ran found; insufficient
                 evidence is the verdict. */}
-            <div>
+            <div className="space-y-2">
               <EyebrowLabel>What the evidence says about risk</EyebrowLabel>
-              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-muted">
+              <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
                 <li>
                   <span className="font-semibold text-ink">
                     Evidence of risk:{" "}
@@ -1437,10 +1517,19 @@ export function ReportHeader({
         )}
 
         {/* 4-card KPI telemetry grid (#overview). Replaces the dense
-            inline OVERVIEW paragraph. */}
+            inline OVERVIEW paragraph. F1 (readability programme):
+            the column count follows the COLUMN width, not the
+            viewport — with the assistant rail open the column is
+            ~688px at any desktop width, and four-across there made
+            tall narrow cards (~163px) with much empty white space
+            below short text. The ReportHeader root is a container
+            (@container, below); two columns until the column
+            itself reaches 960px, four only then. Cards hug their
+            own content (items-start) instead of stretching to the
+            tallest card in the row. */}
         <div
           id="overview"
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 max-sm:order-3"
+          className="grid grid-cols-1 sm:grid-cols-2 @[960px]:grid-cols-4 items-start gap-3 max-sm:order-3"
         >
           <SurfaceCard>
             <EyebrowLabel>Identity</EyebrowLabel>
@@ -1617,7 +1706,13 @@ export function ReportHeader({
               {nextSteps.map(({ step, blocker }) => (
                 <li
                   key={step}
-                  className="text-sm leading-relaxed text-muted"
+                  /* F1 D-F2-1: long pool addresses in a step must
+                     break at 390px instead of overflowing the
+                     card's right edge (the step-3 addresses
+                     overflowed ~104px with no wrap or scroll).
+                     break-words breaks only the over-long token;
+                     normal words still wrap at spaces. */
+                  className="text-sm leading-relaxed text-muted break-words"
                 >
                   <span className="text-ink">{step}</span>
                   {blocker && (
@@ -2735,8 +2830,9 @@ export function ReportView({
           what remains unknown for the whole investigation. The
           #overview anchor belongs to the KPI telemetry grid in
           ReportHeader (spec §6.1.2); this section keeps its own
-          anchor so the rail's Overview jump lands on the grid and
-          the section content follows directly below it. */}
+          anchor, and the rail's "A · Overview" jump lands here
+          (F1 fix: it used to land on the KPI grid, so from deep
+          in the page it jumped upward past §A instead of to it). */}
       <SpineSection
         id="overview-section"
         letter="A"
