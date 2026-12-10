@@ -53,7 +53,13 @@ export interface SpineSectionMeta {
 }
 
 export const SPINE_SECTIONS: SpineSection[] = [
-  { id: "overview", label: "A · Overview" },
+  /* F1 fix (readability programme): "A · Overview" targets the
+     §A section itself (id "overview-section"), not the KPI
+     telemetry grid (id "overview"). The grid id stays — the
+     EvidenceIndex E1 jump and the L2 tests address it — but the
+     rail jump must land on §A: from deep in the page the grid
+     target jumped upward past the section instead of to it. */
+  { id: "overview-section", label: "A · Overview" },
   { id: "liquidity", label: "B · Liquidity and pools" },
   { id: "trading", label: "D · Trading activity" },
   {
@@ -71,7 +77,7 @@ export const SPINE_SECTIONS: SpineSection[] = [
 /** The pre-spec section list, in spec label form, for callers that
  *  still read the legacy meta shape. */
 export const SPINE_SECTIONS_META: SpineSectionMeta[] = [
-  { id: "overview", letter: "A", title: "Overview", state: "populated" },
+  { id: "overview-section", letter: "A", title: "Overview", state: "populated" },
   {
     id: "liquidity",
     letter: "B",
