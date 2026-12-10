@@ -120,6 +120,7 @@ import { cn } from "@/lib/utils";
    glossary definitions and "so what" lines derived from this
    report. It explains the SAME findings; it never changes them. */
 import {
+  deriveIntro,
   findingLabelDefinitions,
   hasHolderCensus,
   hasOwnerScan,
@@ -1108,6 +1109,29 @@ export function ReportHeader({
   const kpiPlain = kpiPlainLines(report);
   const kpiSoWhat = soWhatForKpi(report);
   const verdictSoWhat = soWhatForVerdict(report);
+  /* L2 (readability programme): the deterministic plain-English
+     intro (deriveIntro) for the report itself, and the inline
+     context for the KPI "so what" lines — pool, venue and horizon
+     from the same measured observation the Boundary Liquidity KPI
+     shows, and the page-cap context for the First-24h Volume KPI.
+     Every value comes from this report; a missing value renders
+     nothing extra, never an invented figure. */
+  const intro = deriveIntro(report);
+  const liquidityContext =
+    liquidity && selectedPool
+      ? ` Measured in the ${programLabel(selectedPool.program)} pool ${shortAddress(selectedPool.address, 8, 8)}, at T (${formatUtcShort(liquidity.horizon_iso)}).`
+      : null;
+  const volumeCountParts: string[] = [];
+  if (market && !volumeComplete && market.trade_count != null) {
+    volumeCountParts.push(`${formatInt(market.trade_count)} trades`);
+  }
+  if (market && !volumeComplete && market.pages_fetched != null) {
+    volumeCountParts.push(`${formatInt(market.pages_fetched)} pages`);
+  }
+  const volumeContext =
+    market && !volumeComplete && market.volume_usd !== null
+      ? `${volumeCountParts.length > 0 ? `${volumeCountParts.join(" across ")} — ` : ""}the page cap was reached, so this is a lower bound, not the full amount.`
+      : null;
 
   return (
     <div className="space-y-6">
@@ -1295,6 +1319,26 @@ export function ReportHeader({
           </SurfaceCard>
         )}
 
+        {/* L2 intro (readability programme) — the deterministic
+            plain-English intro (deriveIntro, web/lib/plainLanguage.ts),
+            rendered on the report itself directly under the conclusion
+            block, not only inside the assistant panel. Same derivation
+            the assistant shows; no new copy, no new figures. No order
+            class: directly under the conclusion in the DOM and on
+            mobile too (the KPI grid is order-3 there). */}
+        {intro && (
+          <SurfaceCard id="intro" className="space-y-3">
+            <p className="text-xs font-semibold uppercase tracking-widest text-fg">
+              {intro.heading}
+            </p>
+            <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-fg">
+              {intro.lines.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ol>
+          </SurfaceCard>
+        )}
+
         {/* 4-card KPI telemetry grid (#overview). Replaces the dense
             inline OVERVIEW paragraph. */}
         <div
@@ -1316,7 +1360,11 @@ export function ReportHeader({
                 {kpiPlain.identity}
               </p>
             )}
-            <p className="text-xs leading-relaxed text-fg-muted mt-1">
+            {/* L2: the "so what" line is the finding's primary
+                explanation, so it wears the primary text style
+                (text-sm, text-muted); the plain term line above
+                stays subordinate (text-xs, text-fg-muted). */}
+            <p className="text-sm leading-relaxed text-muted mt-1">
               {kpiSoWhat.identity}
             </p>
           </SurfaceCard>
@@ -1349,8 +1397,13 @@ export function ReportHeader({
                 {kpiPlain.liquidity}
               </p>
             )}
-            <p className="text-xs leading-relaxed text-fg-muted mt-1">
+            {/* L2: pool, venue and horizon inline on the "so what"
+                line, from the same measured observation the figure
+                above shows. Primary explanation style (text-sm,
+                text-muted), as on the other KPI cards. */}
+            <p className="text-sm leading-relaxed text-muted mt-1">
               {kpiSoWhat.liquidity}
+              {liquidityContext}
             </p>
           </SurfaceCard>
           <SurfaceCard>
@@ -1370,9 +1423,18 @@ export function ReportHeader({
                 {kpiPlain.volume}
               </p>
             )}
-            <p className="text-xs leading-relaxed text-fg-muted mt-1">
+            <p className="text-sm leading-relaxed text-muted mt-1">
               {kpiSoWhat.volume}
             </p>
+            {/* L2 (L7 folded in): the volume context beside the
+                figure — trades counted, pages fetched, page cap
+                reached. Rendered only for a partial read; a
+                complete read needs no lower-bound note. */}
+            {volumeContext && (
+              <p className="text-sm leading-relaxed text-muted mt-1">
+                {volumeContext}
+              </p>
+            )}
           </SurfaceCard>
           <SurfaceCard>
             <EyebrowLabel>Pool Coverage</EyebrowLabel>
@@ -1389,7 +1451,7 @@ export function ReportHeader({
                 {kpiPlain.coverage}
               </p>
             )}
-            <p className="text-xs leading-relaxed text-fg-muted mt-1">
+            <p className="text-sm leading-relaxed text-muted mt-1">
               {kpiSoWhat.coverage}
             </p>
           </SurfaceCard>
