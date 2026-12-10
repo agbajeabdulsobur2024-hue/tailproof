@@ -503,6 +503,45 @@ as shipped anywhere above.
   running, 6 Dec), F3 client secret (set and proven, closed 6 Dec),
   live `/investigate` (ran live 6 Dec 22:47 WAT).
 
+## What's next
+
+Tailproof already investigates what a token is, where it trades, and
+what the evidence does and does not support. The next work follows
+from a capability audit (10 Dec 2026) that asked what the
+investigation still cannot answer. None of it is built yet.
+
+- **Landing the approved risk-conclusion model (R1).** The
+  methodology is approved and implementation is in flight. It will
+  let Tailproof draw an evidence-governed conclusion — Inconclusive,
+  Caution advised, Elevated risk, High risk, or No major risks
+  identified within the checks completed — instead of always stopping
+  at Inconclusive, with the direction of the evidence shown beside
+  the assessment, and no score anywhere.
+- **Revising conclusions when evidence changes (R6).** Today a stored
+  conclusion never changes, even when new evidence contradicts it.
+  Next, a follow-up investigation that changes the findings will
+  revise the stored conclusion, so a conclusion is never served after
+  the evidence behind it has moved.
+- **Executable Liquidity & Exit Intelligence.** Today the exit
+  evidence covers one measured pool at three fixed sizes ($500 /
+  $2,500 / $10,000). Next: what a sale actually realises at realistic
+  quantities, how much can be sold before the price moves, and whether
+  the liquidity supports the apparent valuation — reported value
+  against executable value.
+- **Market Manipulation & Resilience Intelligence.** What would it
+  cost to move the price, how concentrated is the liquidity, and do
+  multiple pools independently support the valuation? Low
+  manipulation cost would mean vulnerability, not proof that
+  manipulation happened.
+- **Adversarial Evidence Investigation.** The agent already detects
+  disagreements and replans; next it will challenge its own findings
+  — including price disagreements between pools — and qualify or
+  revise a finding when the evidence does not survive the challenge.
+
+Threading through all of it: evidence-governed autonomous
+investigation. The agent decides what to investigate next, but
+deterministic systems keep authority over what can be concluded.
+
 ## Quick start
 
 Backend (Python 3.12):
