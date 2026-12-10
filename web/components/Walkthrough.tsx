@@ -61,8 +61,14 @@ import { cn } from "@/lib/utils";
  * - Progressive, dismissible, nonblocking: skip/close from any
  *   stage, no lock-in, no completion gate; the investigation behind
  *   the card stays live and usable throughout.
- * - Once-only: skipping counts as seen; closing counts as seen
- *   (localStorage `tailproof_walkthrough_seen`, survives reload).
+ * - On demand only (readability F1, 10 Dec 2026): the tour NEVER
+ *   auto-opens. The once-only auto-show on first load is removed:
+ *   it covered the conclusion on arrival, so a first-time reader's
+ *   first view was the walkthrough, not the report. The tour is
+ *   entered deliberately — the "How to investigate" link above the
+ *   report, or the labelled JOB worked-example demo link. Skipping
+ *   or closing still counts as seen (localStorage
+ *   `tailproof_walkthrough_seen`, survives reload).
  * - Mobile: the card is a bottom sheet (full width, docked above
  *   the bottom edge, drag handle); the anchor is scrolled into the
  *   upper half before the card appears; identical copy.
@@ -287,25 +293,26 @@ export function useWalkthrough(): WalkthroughContextValue {
 export function WalkthroughProvider({
   investigationId,
   report,
-  ready,
   onRequestModeChange = null,
   initialStage = null,
   initialDemonstration = false,
   children,
 }: {
   /** The investigation the walkthrough belongs to. A new id
-   *  re-evaluates the once-only auto-show; navigating away
-   *  unmounts the provider and dismisses the walkthrough. */
+   *  dismisses the walkthrough; navigating away unmounts the
+   *  provider and dismisses it. The tour never auto-opens (F1,
+   *  10 Dec 2026) — it is entered deliberately, via the
+   *  "How to investigate" link or the worked-example demo link. */
   investigationId: string;
   /** The completed investigation's report, or null while it has
-   *  none (running / failed — the walkthrough does not run). */
+   *  none (running / failed — the walkthrough does not run).
+   *  Live data derives from this; with no report the tour has
+   *  nothing to teach from and `reopen` is a no-op. */
   report: CheckReport | null;
-  /** True once the investigation record is loaded and completed. */
-  ready: boolean;
   onRequestModeChange?: ((mode: "understand" | "verify") => void) | null;
-  /** Test / demo hooks only — the live flow starts from the
-   *  once-only auto-show. The integration agent does not pass
-   *  these. */
+  /** Test / demo hooks only — the live flow starts from a
+   *  deliberate open (reopen / openDemonstration). The
+   *  integration agent does not pass these. */
   initialStage?: number | null;
   initialDemonstration?: boolean;
   children: ReactNode;
@@ -315,30 +322,26 @@ export function WalkthroughProvider({
   const [seen, setSeen] = useState<boolean>(() =>
     typeof window === "undefined" ? false : readSeen(WALKTHROUGH_SEEN_KEY),
   );
-  // The auto-show fires once per mount; a manual dismiss must not
-  // re-trigger it when `ready`/`report` settle afterwards.
-  const dismissedRef = useRef(false);
-  const autoShownRef = useRef(false);
   const scrollOnStageChangeRef = useRef(false);
   // §7.1 fix (6 Dec 2026) — founder decision: the tour must NOT
   // automatically scroll the page on first load. The stage effect
   // below scrolls the stage anchor into view ONLY when this flag
   // is set, and the flag is set ONLY by a deliberate user action
   // that opens or advances the tour (next, goToStage, reopen,
-  // openDemonstration). The once-only auto-show never sets it, so
-  // the first stage opens with the page unmoved (scrollY stays 0)
-  // and the card bottom-docks (see WalkthroughCard). The flag is
-  // consumed by the stage effect, so a later automatic stage
-  // change (e.g. the investigation-change reset) never inherits
-  // a stale "scroll" instruction.
+  // openDemonstration). The flag is consumed by the stage effect,
+  // so a later stage change never inherits a stale "scroll"
+  // instruction. (F1, 10 Dec 2026: there is no auto-show at all
+  // any more — the tour opens only deliberately — so the first
+  // stage always opens from a user action.)
 
   const liveData = useMemo(() => deriveWalkthroughData(report), [report]);
   // JOB is the labelled worked example ONLY. When there is no live
   // investigation data the live walkthrough has nothing to teach
   // from: `data` is null, `steps` is empty, and the card renders
   // nothing — JOB figures are never presented as the current
-  // investigation's data (doc 06 §1.4). The auto-show below is
-  // already gated on liveData; `reopen` is guarded the same way.
+  // investigation's data (doc 06 §1.4). `reopen` is guarded on
+  // liveData the same way: with no live data there is nothing
+  // to replay.
   const data: WalkthroughData | null = demonstration
     ? JOB_WORKED_EXAMPLE_DATA
     : liveData;
@@ -355,7 +358,6 @@ export function WalkthroughProvider({
       markSeen(WALKTHROUGH_SEEN_KEY);
       setSeen(true);
     }
-    dismissedRef.current = true;
     clearWalkthroughFocus();
     setStage(null);
     setDemonstration(false);
@@ -369,7 +371,6 @@ export function WalkthroughProvider({
         markSeen(WALKTHROUGH_SEEN_KEY);
         setSeen(true);
       }
-      dismissedRef.current = true;
       clearWalkthroughFocus();
       setStage(null);
       return;
@@ -408,16 +409,12 @@ export function WalkthroughProvider({
   // started on. If this provider survives a navigation (the route
   // normally remounts it via key={id}, but the tour must not
   // depend on the parent's key), the tour dismisses itself without
-  // counting as seen, the highlight clears, and the once-only
-  // auto-show re-evaluates for the new investigation — unless the
-  // tour was already seen, in which case `seen` still blocks it.
+  // counting as seen, and the highlight clears.
   const prevInvestigationIdRef = useRef(investigationId);
   useEffect(() => {
     if (prevInvestigationIdRef.current === investigationId) return;
     prevInvestigationIdRef.current = investigationId;
     clearWalkthroughFocus();
-    dismissedRef.current = false;
-    autoShownRef.current = false;
     setStage(null);
     setDemonstration(false);
   }, [investigationId]);
@@ -426,17 +423,15 @@ export function WalkthroughProvider({
   // clears even if no other exit path ran.
   useEffect(() => () => clearWalkthroughFocus(), []);
 
-  // Once-only auto-show: on the first completed investigation, when
-  // the walkthrough has never been seen. Skipping/closing counts as
-  // seen, so it never reappears uninvited. Never overrides a stage
-  // already showing (e.g. a test/demo hook).
-  useEffect(() => {
-    if (!ready || !liveData || seen || dismissedRef.current) return;
-    if (autoShownRef.current || stage !== null) return;
-    autoShownRef.current = true;
-    setDemonstration(false);
-    setStage(0);
-  }, [ready, liveData, seen, investigationId, stage]);
+  // F1 (readability programme, 10 Dec 2026): NO once-only
+  // auto-show. The effect that opened stage 0 on the first
+  // completed investigation lived here and is removed: the
+  // walkthrough auto-opened over the report and covered the
+  // conclusion on arrival. The tour opens only deliberately —
+  // `reopen` ("How to investigate") or `openDemonstration`
+  // (the labelled JOB worked example) — both of which set the
+  // scroll flag, so a deliberate open still brings the first
+  // stage into view. Nothing here opens a stage on mount.
 
   // Anchor focus + scroll: the anchored section gets the solid
   // accent outline + hairline while its stage is shown. Spec §7.1:
@@ -455,12 +450,10 @@ export function WalkthroughProvider({
   // §7.1 fix (6 Dec 2026) — DEVIATION from spec §7.1, founder
   // decision governs: the scroll runs ONLY when the stage change
   // was deliberately initiated by the user (next / goToStage /
-  // reopen / openDemonstration set scrollOnStageChangeRef). The
-  // once-only auto-show on first load does NOT scroll — the page
-  // stays at scrollY 0 and the card bottom-docks (WalkthroughCard
-  // handles an off-screen anchor). The focus outline is still
-  // applied on every stage, including the unscrolled first load;
-  // it is simply off-screen until the user scrolls or advances.
+  // reopen / openDemonstration set scrollOnStageChangeRef). There
+  // is no auto-show any more (F1, 10 Dec 2026), so every stage
+  // change is deliberate and the flag is always set when a stage
+  // opens. The focus outline is still applied on every stage.
   useEffect(() => {
     if (stage === null) return;
     const anchorId = WALKTHROUGH_STAGES[stage].anchor;
@@ -1015,8 +1008,8 @@ export function WalkthroughCard() {
               Skip walkthrough
             </button>
             <p className="mt-1 text-center text-[11px] leading-relaxed text-faint">
-              Skipping counts as seen — this walkthrough shows once. No
-              dimming, no glow ring: the page stays at full brightness.
+              Skipping counts as seen. No dimming, no glow ring: the
+              page stays at full brightness.
             </p>
           </div>
         </div>
@@ -1161,21 +1154,23 @@ function VerifyModeFeatureCard() {
 }
 
 /**
- * "How to investigate" — the re-entry link for the live four-stage
+ * "How to investigate" — the on-demand entry to the live four-stage
  * walkthrough (founder decision 4 Dec 2026 ~15:08 WAT). Renders
- * only once the live walkthrough has been seen and no card is
- * currently showing (`seen && stage === null`): before the first
- * run there is nothing to re-enter (the tour auto-shows), and while
- * the card is open the link would be redundant. Replays the live
+ * whenever the live tour can run (live data exists) and no card is
+ * currently showing: the tour never auto-opens any more (F1,
+ * 10 Dec 2026 — the first-load auto-show covered the conclusion),
+ * so this link is the entry, not a re-entry after an auto-shown
+ * tour; before live data exists there is nothing to open, and while
+ * the card is open the link would be redundant. Opens the live
  * tour from Identify on the current investigation's actual data —
- * it does not touch the once-only flag or the auto-show guards, so
- * a replay can never cause an auto-restart on later visits.
+ * it does not touch the once-only flag, so a run can never cause
+ * an auto-restart on later visits.
  * Discreet by design: a small muted text link — not a button, not
  * the accent colour, not prominent.
  */
 export function WalkthroughReentryLink() {
-  const { reopen, seen, stage } = useWalkthrough();
-  if (!seen || stage !== null) return null;
+  const { reopen, liveData, stage } = useWalkthrough();
+  if (!liveData || stage !== null) return null;
   return (
     <button
       type="button"

@@ -33,6 +33,7 @@
 
 import { useMemo } from "react";
 import { ReportHeader, ReportView, type WorkspaceMode } from "@/components/ReportView";
+import { AgentStrip } from "@/components/AgentStrip";
 import {
   SPINE_SECTIONS,
   SpineRail,
@@ -54,6 +55,8 @@ export function InvestigationWorkspace({
   onSelectPool,
   onSelectEvidence,
   onSelectRecord,
+  showAgentStrip,
+  agentObjective,
 }: {
   investigation: Investigation;
   mode: WorkspaceMode;
@@ -63,6 +66,16 @@ export function InvestigationWorkspace({
   onSelectPool: (poolAddress: string) => void;
   onSelectEvidence: (ref: EvidenceRefId) => void;
   onSelectRecord: (entry: EvidenceEntry) => void;
+  /** F1 (readability programme): show the "How this was
+   *  investigated" strip for stored/seeded reports. The parent
+   *  owns the gate (no linked turn — live runs already show the
+   *  linked task above the header); the workspace owns the
+   *  position: directly after the header, before the spine
+   *  sections, so the reader meets it in the primary reading
+   *  path instead of ~87% down the page after all sections. */
+  showAgentStrip?: boolean;
+  /** The objective the agent understood, when the parent has one. */
+  agentObjective?: string | null;
 }) {
   const report = investigation.report;
   const ready = investigation.status === "completed" && report !== null;
@@ -157,6 +170,20 @@ export function InvestigationWorkspace({
         mode={mode}
         onModeChange={onModeChange}
       />
+
+      {/* L5 (readability programme, Phase 1) — moved up in F1:
+          "How this was investigated" sits directly after the
+          header, before the spine sections. It renders only what
+          the stored record carries (action trace when present,
+          engine-run facts otherwise; the stored task link and
+          objective when present, F4 Phase 2) and states the
+          recorded gaps instead of filling them in. */}
+      {showAgentStrip && ready ? (
+        <AgentStrip
+          investigation={investigation}
+          objective={agentObjective ?? null}
+        />
+      ) : null}
 
       {/* Main zone — rail + spine. The grid is `xl:` because the
           rail itself is `xl:block` / `xl:hidden` (SpineRail): at
