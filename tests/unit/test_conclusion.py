@@ -149,6 +149,48 @@ EXPECTED_JOB_CONCLUSION = {
             "evidence_refs": ["identity.confidence: MEDIUM"],
         },
     ],
+    # D4 evidence lean (founder decision, 10 Dec 2026): JOB leans
+    # nowhere — 16 of 17 pools unmeasured and partial volume are
+    # uncertainty, not evidence of risk. The reasoning says so
+    # explicitly; the full expected lean lives in
+    # tests/unit/test_conclusion_lean.py::EXPECTED_JOB_LEAN.
+    "lean": {
+        "direction": "not_established",
+        "statement": "The direction cannot yet be established.",
+        "reasoning": [
+            {
+                "text": (
+                    "No verified finding indicates suspicious activity; "
+                    "the uncertainty comes from the unmeasured pools and "
+                    "the partial volume."
+                ),
+                "evidence_refs": [
+                    "identity.pools: 17 discovered",
+                    "liquidity_observations: 1 measured",
+                    "market: volume_complete=false, 999 trades, "
+                    "10 pages fetched",
+                ],
+            },
+            {
+                "text": (
+                    "No verified reassuring finding was recorded in this "
+                    "check."
+                ),
+                "evidence_refs": ["solana_mint: not recorded"],
+            },
+        ],
+        "unresolved": [
+            "liquidity in the other 16 discovered pools",
+            "the true first-24h trading total",
+            "full attestation of the token's identity",
+            "whether this is the original JOB or a copy",
+            "who holds this token",
+            "whether the provider pool list is complete",
+            "the token's transfer history",
+            "current liquidity for the measured pool",
+            "OHLCV candles for this pool",
+        ],
+    },
 }
 
 FORBIDDEN_IN_CONCLUSION = (
