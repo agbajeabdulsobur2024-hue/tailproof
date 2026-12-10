@@ -1209,6 +1209,92 @@ export function ReportHeader({
           three (the KPI grid's mt-6 is removed for the same
           reason), so desktop geometry is identical. */}
       <div className="flex flex-col gap-6">
+        {/* L1 conclusion block (readability programme, founder D0) —
+            first and most prominent: the assessment, its meaning in
+            plain English, the stance, confidence, and the main
+            reasons with their evidence refs. Rendered only when the
+            report carries a conclusion (the API derives it at serve
+            time for older records); absence renders nothing, never
+            a fallback conclusion. No order class: first in the DOM
+            and first on mobile too (the KPI grid is order-3 there). */}
+        {report.conclusion && (
+          <SurfaceCard
+            id="conclusion"
+            className="border-l-4 border-l-accent space-y-4"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <EyebrowLabel>Conclusion</EyebrowLabel>
+              <ClassificationPill
+                label={report.conclusion.assessment}
+                tone="partial"
+              />
+            </div>
+            <p className="text-base sm:text-lg font-semibold text-ink leading-snug">
+              {report.conclusion.summary}
+            </p>
+            <p className="text-sm leading-relaxed text-muted">
+              <span className="font-semibold text-ink">Stance: </span>
+              {report.conclusion.stance}
+            </p>
+            <p className="text-sm leading-relaxed text-muted">
+              <span className="font-semibold text-ink">Confidence: </span>
+              {report.conclusion.confidence.level}
+              {" — "}
+              {report.conclusion.confidence.basis}
+            </p>
+            {report.conclusion.meaning.established.length > 0 && (
+              <div>
+                <EyebrowLabel>What was established</EyebrowLabel>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-muted">
+                  {report.conclusion.meaning.established.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {report.conclusion.meaning.not_established.length > 0 && (
+              <div>
+                <EyebrowLabel>What could not be established</EyebrowLabel>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-muted">
+                  {report.conclusion.meaning.not_established.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div>
+              <EyebrowLabel>Why caution is warranted</EyebrowLabel>
+              <p className="mt-2 text-sm leading-relaxed text-muted">
+                {report.conclusion.meaning.why_caution}
+              </p>
+            </div>
+            {report.conclusion.reasons.length > 0 && (
+              <div>
+                <EyebrowLabel>Main reasons</EyebrowLabel>
+                <ol className="mt-2 list-decimal space-y-3 pl-5">
+                  {report.conclusion.reasons.map((reason) => (
+                    <li
+                      key={reason.title}
+                      className="text-sm leading-relaxed text-muted"
+                    >
+                      <span className="font-semibold text-ink">
+                        {reason.title}
+                      </span>
+                      {": "}
+                      {reason.detail}
+                      {reason.evidence_refs.length > 0 && (
+                        <span className="mt-1 block font-mono text-xs leading-relaxed text-faint">
+                          Evidence: {reason.evidence_refs.join(" · ")}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+          </SurfaceCard>
+        )}
+
         {/* 4-card KPI telemetry grid (#overview). Replaces the dense
             inline OVERVIEW paragraph. */}
         <div

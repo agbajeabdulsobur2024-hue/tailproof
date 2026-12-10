@@ -560,6 +560,40 @@ export interface ExecutabilityResult {
   evidence_refs: string[];
 }
 
+/** L1 conclusion block (readability programme, Phase 1; founder D0).
+ *  The JSON contract — field names are stable; lanes L2–L6 build on
+ *  them. Built in src/tailproof/report.py::conclusion_from_report_data
+ *  from data the engine already computes (verdict, verdict_reason,
+ *  gaps, unknowns, coverage, identity confidence). Assessment is
+ *  "Inconclusive" in every case in this build (no risk methodology
+ *  exists yet); stance is the fixed insufficient-information string;
+ *  confidence level is "low" | "limited" | "moderate", never "high".
+ *  No risk tier, no score, no recommendation. Absent on records
+ *  served before the conclusion existed — the API derives it at
+ *  serve time, so the frontend treats absence as "not served", never
+ *  as a conclusion of its own. */
+export interface ReportConclusionReason {
+  title: string;
+  detail: string;
+  evidence_refs: string[];
+}
+
+export interface ReportConclusion {
+  assessment: string;
+  summary: string;
+  stance: string;
+  confidence: {
+    level: string;
+    basis: string;
+  };
+  meaning: {
+    established: string[];
+    not_established: string[];
+    why_caution: string;
+  };
+  reasons: ReportConclusionReason[];
+}
+
 /** The engine's JSON report (src/tailproof/report.py::build_report). */
 export interface CheckReport {
   mint: string;
@@ -567,6 +601,9 @@ export interface CheckReport {
   verdict: string;
   verdict_reason: string;
   verdict_rule: string;
+  /** L1 conclusion block (see ReportConclusion). Absent on records
+   *  completed before the conclusion was added to the report JSON. */
+  conclusion?: ReportConclusion | null;
   /** Engine's own structured findings (§6) — the authoritative
    *  finding list, rendered in ReportView next to the locally
    *  derived findings. Absent on records completed before the

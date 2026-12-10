@@ -35,7 +35,7 @@ on insufficient/unresolved identity.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from .executability import render_executability_lines
@@ -52,7 +52,7 @@ from .disagreement import (
 )
 from .market import DEFAULT_TRADES_PAGE_BUDGET, MarketSummary, TRADES_PER_PAGE
 
-__all__ = ["CheckReport", "build_report"]
+__all__ = ["CheckReport", "build_report", "conclusion_from_report_data"]
 
 INSUFFICIENT_EVIDENCE = "INSUFFICIENT EVIDENCE"
 
@@ -2513,6 +2513,799 @@ def _verdict(
         "a numeric score, or a Signal A outcome (no signal is "
         "validated).",
     )
+
+
+# ---------------------------------------------------------------------------
+# Conclusion block (readability programme, Phase 1 — L1; founder D0,
+# 10 Dec 2026).
+#
+# A conclusion-shaped presentation of the existing non-conclusion:
+# deterministic, built ONLY from data the engine already computes
+# (verdict, verdict_reason, gaps, unknowns, coverage, identity
+# confidence). It changes presentation, not methodology — the engine
+# claims nothing new:
+#
+# - assessment is "Inconclusive" in every case in this build. No
+#   risk-assessment methodology exists yet (D1, post-filing), so no
+#   evidence state can honestly produce a stronger assessment. The
+#   inputs a future mapping would use (verdict, coverage, unresolved
+#   questions) are carried in the object itself (confidence.basis,
+#   reasons, meaning), so the mapping can be added without changing
+#   the contract shape.
+# - stance is the fixed string "insufficient information to make a
+#   reliable assessment".
+# - confidence is derived from identity confidence + coverage (+
+#   volume completeness): "low" when the verdict is INSUFFICIENT
+#   EVIDENCE or identity is LOW / UNRESOLVED / unrecorded;
+#   "moderate" only when identity is HIGH, every discovered pool
+#   was measured and the first-24h volume is complete; "limited"
+#   otherwise. There is no "high": no risk model exists to justify
+#   it.
+# - reasons are the top 3 gaps by materiality, each with evidence
+#   refs that point at the report data they come from.
+#
+# The same builder serves new reports (build_report stores the
+# object in the report JSON) and stored records that predate it
+# (conclusion_from_report_data derives it from the stored dict;
+# the stored record itself is never rewritten). The two paths share
+# one implementation, so they cannot disagree.
+# ---------------------------------------------------------------------------
+
+_CONCLUSION_STANCE = (
+    "insufficient information to make a reliable assessment"
+)
+_CONCLUSION_ASSESSMENT = "Inconclusive"
+
+# Venue display names — mirrors web/lib/plainLanguage.ts VENUE_NAMES
+# so the backend and the frontend never spell a venue differently.
+_CONCLUSION_VENUE_NAMES = {
+    "pumpswap": "PumpSwap",
+    "raydium": "Raydium",
+    "pump.fun": "Pump.fun",
+    "pump-fun": "Pump.fun",
+    "pump.fun bonding curve": "Pump.fun",
+    "meteora-damm-v2": "Meteora",
+    "meteora": "Meteora",
+    "orca": "Orca",
+    "jupiter": "Jupiter",
+}
+
+
+def _conclusion_short_address(address: str | None) -> str:
+    """First 8 + last 4 of an address, for reading (HAUVBmNt…cx4C8)."""
+    if not address:
+        return "unknown address"
+    text = str(address)
+    if len(text) <= 12:
+        return text
+    return f"{text[:8]}…{text[-4:]}"
+
+
+def _conclusion_venue(program: str | None) -> str:
+    """Display name for a pool program, mirroring venueDisplayName."""
+    if not program:
+        return "Unknown venue"
+    return _CONCLUSION_VENUE_NAMES.get(
+        str(program).strip().lower(), str(program)
+    )
+
+
+def _conclusion_parse_iso(value: str | None):
+    """Parse an ISO timestamp to an aware UTC datetime, or None."""
+    if not value:
+        return None
+    text = str(value).strip()
+    candidate = text[:-1] + "+00:00" if text.endswith("Z") else text
+    try:
+        parsed = datetime.fromisoformat(candidate)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _conclusion_ensure_period(text: str | None) -> str:
+    """One sentence, ending with a period (verbatim otherwise)."""
+    text = (text or "").strip()
+    if not text:
+        return ""
+    return text if text.endswith(".") else text + "."
+
+
+def _conclusion_window_label(market: dict | None) -> str:
+    """Plain label for a market window: "first 24 hours" when the
+    window spans exactly 24h (the report's first-24h window by
+    construction), else the window itself, never an assumed label."""
+    if not isinstance(market, dict):
+        return "measured window"
+    start = _conclusion_parse_iso(market.get("from_iso"))
+    end = _conclusion_parse_iso(market.get("to_iso"))
+    if (
+        start is not None
+        and end is not None
+        # The window start is creation truncated to minutes, so the
+        # span can exceed 24h by up to a minute; that is still the
+        # first-24h window, never a longer one.
+        and abs((end - start) - timedelta(hours=24)) <= timedelta(seconds=60)
+    ):
+        return "first 24 hours"
+    if market.get("from_iso") and market.get("to_iso"):
+        return f"window {market.get('from_iso')} → {market.get('to_iso')}"
+    return "measured window"
+
+
+def _conclusion_usable_measurements(
+    data: dict,
+) -> tuple[list[tuple[dict, dict]], int, int]:
+    """Usable boundary-liquidity measurements, mirroring the frontend.
+
+    The same rule as web/lib/plainLanguage.ts measuredPair /
+    measuredCount and ReportView's KPI grid: the pool must be a
+    measurable candidate in the identity pool list, the observation
+    must have no error, a classification other than UNAVAILABLE,
+    and a figure. Returns (usable [(observation, pool)], discovered,
+    measured) so the conclusion can never disagree with the KPI grid.
+    """
+    identity = data.get("identity")
+    identity = identity if isinstance(identity, dict) else {}
+    pools = identity.get("pools") or []
+    pools_by_address = {
+        p.get("address"): p
+        for p in pools
+        if isinstance(p, dict) and p.get("address")
+    }
+    observations = data.get("liquidity_observations") or []
+    usable: list[tuple[dict, dict]] = []
+    for obs in observations:
+        if not isinstance(obs, dict):
+            continue
+        pool = pools_by_address.get(obs.get("pool"))
+        if pool is None or not pool.get("measurable_candidate"):
+            continue
+        if obs.get("error") is not None:
+            continue
+        if (
+            not obs.get("classification")
+            or obs.get("classification") == "UNAVAILABLE"
+        ):
+            continue
+        if obs.get("boundary_liquidity_usd") is None:
+            continue
+        usable.append((obs, pool))
+    discovered = len(pools)
+    measured = len({obs.get("pool") for obs, _ in usable})
+    return usable, discovered, measured
+
+
+def _conclusion_market(
+    data: dict, usable: list[tuple[dict, dict]]
+) -> dict | None:
+    """Market summary for the measured pool (else the selected
+    measurable candidate), mirroring marketForMeasuredPool."""
+    identity = data.get("identity")
+    identity = identity if isinstance(identity, dict) else {}
+    pools = identity.get("pools") or []
+    selected = usable[0][1] if usable else None
+    if selected is None:
+        for pool in pools:
+            if isinstance(pool, dict) and pool.get("measurable_candidate"):
+                selected = pool
+                break
+    if selected is None:
+        return None
+    for item in data.get("market") or []:
+        if (
+            isinstance(item, dict)
+            and item.get("pool") == selected.get("address")
+        ):
+            return item
+    return None
+
+
+def _collect_conclusion_gaps(
+    data: dict,
+    *,
+    usable: list[tuple[dict, dict]],
+    discovered: int,
+    measured: int,
+    market: dict | None,
+) -> list[dict]:
+    """Material gaps, in priority order.
+
+    Each gap is {"title", "detail", "evidence_refs", "unknowns"}:
+    the title and detail are the reason as rendered, the evidence
+    refs point at the report data the gap comes from, and "unknowns"
+    are the short what-could-not-be-established phrases the
+    meaning block renders. The conditions mirror §7's specifics so
+    the conclusion and the Unknowns section never disagree about
+    what is unknown; §7 itself is untouched.
+    """
+    gaps: list[dict] = []
+    verdict = data.get("verdict")
+    verdict_reason = (data.get("verdict_reason") or "").strip()
+    identity = data.get("identity")
+    identity = identity if isinstance(identity, dict) else {}
+    confidence = identity.get("confidence")
+    symbol = identity.get("symbol")
+    degraded = bool(data.get("degraded_mode"))
+    coverage = data.get("coingecko_coverage")
+    coverage = coverage if isinstance(coverage, dict) else {}
+
+    # 0. Verdict blocker — the verdict already names it; the gap
+    # carries the reason verbatim rather than rephrasing it.
+    if verdict == INSUFFICIENT_EVIDENCE or not verdict:
+        gaps.append({
+            "title": "Insufficient evidence",
+            "detail": (
+                verdict_reason
+                or "The report carries no verdict, so no overall "
+                "assessment can be drawn from it."
+            ),
+            "evidence_refs": (
+                ["verdict: INSUFFICIENT EVIDENCE"]
+                if verdict == INSUFFICIENT_EVIDENCE
+                else ["verdict: not recorded"]
+            ),
+            "unknowns": ["a reliable overall assessment"],
+        })
+    # 1. Degraded mode — CoinGecko unavailable, Solana only.
+    if degraded:
+        kind = coverage.get("kind") or "unknown"
+        reason = coverage.get("reason") or (
+            "no CoinGecko data was available."
+        )
+        gaps.append({
+            "title": "CoinGecko data unavailable",
+            "detail": (
+                f"CoinGecko data was unavailable in this check "
+                f"({kind}): {reason} Identity and pools were "
+                "established from independent Solana evidence "
+                "instead; no market intelligence is claimed."
+            ),
+            "evidence_refs": [
+                "degraded_mode: true",
+                f"coingecko_coverage.kind: {kind}",
+            ],
+            "unknowns": ["CoinGecko market data for this check"],
+        })
+    # 2. Unmeasured pools — the coverage gap.
+    unmeasured = discovered - measured
+    if discovered > 0 and unmeasured > 0:
+        plural = "s" if discovered != 1 else ""
+        if measured == 0:
+            detail = (
+                f"None of the {discovered} pool{plural} discovered "
+                "for this token was measured, so there is no "
+                "liquidity figure for this token."
+            )
+        else:
+            detail = (
+                f"Only {measured} of the {discovered} pools "
+                "discovered for this token "
+                f"{'was' if measured == 1 else 'were'} measured, "
+                "so the liquidity figure covers "
+                f"{'one pool' if measured == 1 else f'{measured} pools'}, "
+                "not the token's total liquidity."
+            )
+        gaps.append({
+            "title": (
+                f"{unmeasured} of {discovered} discovered "
+                f"pool{plural} unmeasured"
+            ),
+            "detail": detail,
+            "evidence_refs": [
+                f"identity.pools: {discovered} discovered",
+                f"liquidity_observations: {measured} measured",
+            ],
+            "unknowns": (
+                [f"liquidity in the other {unmeasured} discovered "
+                 f"pool{'s' if unmeasured != 1 else ''}"]
+                if measured > 0
+                else ["liquidity in any discovered pool"]
+            ),
+        })
+    # 3. Partial volume — a lower bound, not a total.
+    if (
+        isinstance(market, dict)
+        and not market.get("volume_complete")
+        and market.get("trade_count") is not None
+    ):
+        window = _conclusion_window_label(market)
+        window_word = (
+            "first-24h" if window == "first 24 hours" else "trading"
+        )
+        trades = market.get("trade_count")
+        pages = market.get("pages_fetched")
+        pages_clause = (
+            f" over {pages} pages" if isinstance(pages, int) else ""
+        )
+        figure = _fmt_usd(market.get("volume_usd"))
+        if figure is not None:
+            detail = (
+                f"The {window_word} volume of {figure} covers "
+                f"{trades} trades{pages_clause} and stopped at a "
+                "page limit, so the true total is unknown and higher."
+            )
+        else:
+            detail = (
+                f"The {window_word} trading count covers {trades} "
+                f"trades{pages_clause} and stopped at a page limit, "
+                "so the true volume total is unknown."
+            )
+        gaps.append({
+            "title": f"{window_word.capitalize()} volume is a partial lower bound",
+            "detail": detail,
+            "evidence_refs": [
+                "market: volume_complete=false, "
+                f"{trades} trades"
+                + (f", {pages} pages fetched" if isinstance(pages, int) else "")
+            ],
+            "unknowns": ["the true first-24h trading total"],
+        })
+    # 4. Identity confidence capped at MEDIUM (resolver-only: no
+    # creation signature), or not recorded at all.
+    if confidence == "MEDIUM":
+        gaps.append({
+            "title": "Identity confidence capped at MEDIUM",
+            "detail": (
+                "Identity confidence is capped at MEDIUM because "
+                "the pools have no creation signature of their own, "
+                "so the token's identity is not fully attested."
+            ),
+            "evidence_refs": ["identity.confidence: MEDIUM"],
+            "unknowns": [
+                "full attestation of the token's identity",
+                (
+                    f"whether this is the original {symbol} or a copy"
+                    if symbol
+                    else "whether this is the original token or a copy"
+                ),
+            ],
+        })
+    elif confidence is None:
+        gaps.append({
+            "title": "Identity confidence not recorded",
+            "detail": (
+                "The report does not record an identity confidence, "
+                "so how strongly the token's identity is established "
+                "is unknown."
+            ),
+            "evidence_refs": ["identity.confidence: not recorded"],
+            "unknowns": [
+                "how strongly the token's identity is established"
+            ],
+        })
+    # 5. Holder count — established by a completed census, else
+    # unknown (largest accounts list the largest accounts, not how
+    # many holders exist). Mirrors §7 and hasHolderCensus.
+    census = data.get("holder_census")
+    census_complete = (
+        isinstance(census, dict)
+        and census.get("status") == "complete"
+        and isinstance(census.get("holder_count"), (int, float))
+        and not isinstance(census.get("holder_count"), bool)
+    )
+    if not census_complete:
+        largest = data.get("largest_accounts")
+        largest_accounts = (
+            largest.get("accounts") or []
+            if isinstance(largest, dict)
+            else []
+        )
+        largest_count = (
+            largest.get("accounts_returned")
+            if isinstance(largest, dict)
+            else None
+        )
+        largest_known = (
+            isinstance(largest, dict)
+            and not largest.get("error")
+            and (
+                len(largest_accounts) > 0
+                or (isinstance(largest_count, int) and largest_count > 0)
+            )
+        )
+        if census is None:
+            census_ref = "holder_census: no census record"
+        elif isinstance(census, dict):
+            census_ref = f"holder_census.status: {census.get('status')}"
+        else:
+            census_ref = "holder_census: no census record"
+        if largest_known:
+            count = (
+                largest_count
+                if isinstance(largest_count, int)
+                else len(largest_accounts)
+            )
+            gaps.append({
+                "title": "Holder count unknown",
+                "detail": (
+                    f"The largest-accounts read lists the {count} "
+                    "largest token accounts, not how many holders "
+                    "exist. No holder-census lookup completed in "
+                    "this check, so the holder count is unknown."
+                ),
+                "evidence_refs": [census_ref],
+                "unknowns": ["how many holders there are in total"],
+            })
+        else:
+            gaps.append({
+                "title": "Who holds this token is unknown",
+                "detail": (
+                    "Largest token accounts were not retrieved in "
+                    "this check, so who holds the token is unknown."
+                ),
+                "evidence_refs": [census_ref],
+                "unknowns": ["who holds this token"],
+            })
+    # 6. Pool-list completeness — the owner scan checks the provider
+    # lists against the chain. Skipped in degraded mode, mirroring
+    # §7 (no provider list exists to cross-check there).
+    if not degraded:
+        scan = data.get("owner_scan")
+        scan_complete = (
+            isinstance(scan, dict)
+            and scan.get("status") == "complete"
+            and isinstance(scan.get("pools"), list)
+        )
+        if not scan_complete:
+            if isinstance(scan, dict):
+                detail = (
+                    "Pool-list completeness is unknown: the owner "
+                    "scan did not complete "
+                    f"({scan.get('error') or scan.get('status')}). "
+                    "No on-chain pool list is reported."
+                )
+                refs = [f"owner_scan.status: {scan.get('status')}"]
+            else:
+                detail = (
+                    "Pool-list completeness is unknown: no owner "
+                    "scan ran in this check, so the provider pool "
+                    "lists were not checked against the chain."
+                )
+                refs = ["owner_scan: no scan record"]
+            gaps.append({
+                "title": "Pool-list completeness unknown",
+                "detail": detail,
+                "evidence_refs": refs,
+                "unknowns": ["whether the provider pool list is complete"],
+            })
+    # 7. Transfer trace — unknown when no trace ran, bounded when
+    # the walked window does not cover the full history.
+    trace = data.get("transfer_trace")
+    trace_walked = (
+        isinstance(trace, dict)
+        and trace.get("status") in ("complete", "incomplete")
+    )
+    if not trace_walked:
+        if isinstance(trace, dict):
+            detail = (
+                "Transfer trace is unknown: "
+                f"{trace.get('error') or trace.get('status')}. "
+                "No transfers are reported."
+            )
+            refs = [f"transfer_trace.status: {trace.get('status')}"]
+        else:
+            detail = (
+                "Transfer trace is unknown: no transfer-trace "
+                "lookup ran in this check, so no transfers are "
+                "reported."
+            )
+            refs = ["transfer_trace: no trace record"]
+        gaps.append({
+            "title": "Transfer history unknown",
+            "detail": detail,
+            "evidence_refs": refs,
+            "unknowns": ["the token's transfer history"],
+        })
+    else:
+        bounded = [
+            t
+            for t in (trace.get("targets") or [])
+            if isinstance(t, dict) and not t.get("window_complete")
+        ]
+        if bounded:
+            first = bounded[0]
+            gaps.append({
+                "title": "Transfer history is bounded",
+                "detail": (
+                    "Transfer trace is bounded for the "
+                    f"{first.get('role') or 'traced'} wallet: the "
+                    "walked window is "
+                    f"{first.get('window_oldest') or 'UNKNOWN'} → "
+                    f"{first.get('window_newest') or 'UNKNOWN'}; "
+                    "transfers before the window are not established."
+                ),
+                "evidence_refs": [
+                    "transfer_trace.targets: bounded window"
+                ],
+                "unknowns": ["transfers outside the walked window"],
+            })
+    # 8. Current liquidity for the measured pool — the boundary
+    # figure is history; "now" is a separate read.
+    if usable:
+        obs = usable[0][0]
+        current = obs.get("current_liquidity")
+        short = _conclusion_short_address(obs.get("pool"))
+        detail = None
+        refs = [f"liquidity_observations: current liquidity not read for pool {short}"]
+        if current is None:
+            detail = (
+                "Current liquidity for the measured pool was not "
+                "read in this check: no current vault-balance read "
+                "ran, so the liquidity now is unknown."
+            )
+        elif isinstance(current, dict) and current.get("error"):
+            detail = (
+                "Current liquidity for the measured pool is "
+                "unknown: the vault-balance lookup failed "
+                f"({current['error']}). No partial figure is "
+                "reported."
+            )
+        elif isinstance(current, dict) and current.get("liquidity_usd") is None:
+            detail = (
+                "Current liquidity for the measured pool has no "
+                "USD total: "
+                f"{current.get('unpriced_reason') or 'a price was not available'}. "
+                "No USD figure is reported."
+            )
+        if detail is not None:
+            gaps.append({
+                "title": "Current liquidity unknown",
+                "detail": detail,
+                "evidence_refs": refs,
+                "unknowns": ["current liquidity for the measured pool"],
+            })
+    # 9. OHLCV — no candles, no price history.
+    ohlcv_missing = any(
+        isinstance(item, dict)
+        and "not available" in str(item.get("ohlcv_status") or "").lower()
+        for item in (data.get("market") or [])
+    )
+    if ohlcv_missing:
+        gaps.append({
+            "title": "OHLCV not available",
+            "detail": (
+                "OHLCV candles were not available in this check, "
+                "so no price history is reported."
+            ),
+            "evidence_refs": ["market: ohlcv_status not available"],
+            "unknowns": ["OHLCV candles for this pool"],
+        })
+    return gaps
+
+
+def conclusion_from_report_data(data: dict) -> dict:
+    """Build the conclusion object for one report's JSON dict.
+
+    The JSON contract (L1 spine; lanes L2–L6 build on these field
+    names — they are stable):
+
+    - ``assessment`` (str): "Inconclusive" — the only honest
+      assessment in this build (no risk methodology exists yet).
+    - ``summary`` (str): one plain-English paragraph — assessment,
+      what was established, what could not be established, and the
+      stance. The lead paragraph the frontend renders first.
+    - ``stance`` (str): "insufficient information to make a
+      reliable assessment".
+    - ``confidence`` (dict): ``level`` ("low" | "limited" |
+      "moderate", never "high") and ``basis`` (plain-English inputs
+      it was derived from: identity confidence, coverage, volume
+      completeness, verdict).
+    - ``meaning`` (dict): ``established`` (list of plain-English
+      established facts), ``not_established`` (list of short
+      what-could-not-be-established phrases), ``why_caution`` (one
+      plain-English paragraph: why the available evidence cannot
+      support a reliable overall assessment).
+    - ``reasons`` (list): top 3 gaps by materiality, each
+      {"title", "detail", "evidence_refs"}.
+
+    Derived ONLY from the dict's own fields — verdict,
+    verdict_reason, identity (confidence, pools), market, liquidity
+    observations, holder census, largest accounts, owner scan,
+    transfer trace, degraded mode, errors. Missing keys (records
+    predating a field) are treated exactly as build_report treats a
+    lookup that did not run: the fact is unknown, never assumed.
+    No risk tier, no score, no recommendation, no invented fact.
+    """
+    if not isinstance(data, dict):
+        data = {}
+    verdict = data.get("verdict")
+    verdict_reason = (data.get("verdict_reason") or "").strip()
+    identity = data.get("identity")
+    identity = identity if isinstance(identity, dict) else {}
+    name = identity.get("name")
+    symbol = identity.get("symbol")
+    confidence = identity.get("confidence")
+    if name and symbol and symbol != name:
+        label = f"{name} ({symbol})"
+    else:
+        label = name or symbol or "this token"
+    usable, discovered, measured = _conclusion_usable_measurements(data)
+    market = _conclusion_market(data, usable)
+    gaps = _collect_conclusion_gaps(
+        data,
+        usable=usable,
+        discovered=discovered,
+        measured=measured,
+        market=market,
+    )
+    insufficient = verdict == INSUFFICIENT_EVIDENCE or not verdict
+
+    # What was established — only what the data actually establishes.
+    established: list[str] = []
+    if confidence and confidence != "UNRESOLVED":
+        established.append(f"{label} was identified at {confidence} confidence.")
+    if discovered > 0:
+        established.append(
+            f"{discovered} pool{'s' if discovered != 1 else ''} "
+            f"{'were' if discovered != 1 else 'was'} discovered where "
+            f"this token trades; {measured} "
+            f"{'was' if measured == 1 else 'were'} measured."
+        )
+    if usable:
+        obs, pool = usable[0]
+        venue = _conclusion_venue(pool.get("program"))
+        figure = _fmt_usd(obs.get("boundary_liquidity_usd"))
+        horizon = _conclusion_parse_iso(obs.get("horizon_iso"))
+        created = _conclusion_parse_iso(pool.get("pool_created_at"))
+        if (
+            horizon is not None
+            and created is not None
+            # Pool creation is recorded to the second, but a
+            # minute-truncated creation time would read up to a
+            # minute short of 24h; that is still T = creation+24h.
+            and abs((horizon - created) - timedelta(hours=24))
+            <= timedelta(seconds=60)
+        ):
+            horizon_phrase = (
+                "24 hours after creation "
+                f"({_fmt_iso_seconds(obs.get('horizon_iso'))})"
+            )
+        elif horizon is not None:
+            horizon_phrase = f"at {_fmt_iso_seconds(obs.get('horizon_iso'))}"
+        else:
+            horizon_phrase = "at the measurement horizon"
+        established.append(
+            f"One {venue} pool "
+            f"({_conclusion_short_address(obs.get('pool'))}) held "
+            f"{figure} in liquidity {horizon_phrase}, measured "
+            f"{obs.get('classification')}."
+        )
+    if isinstance(market, dict) and market.get("volume_usd") is not None:
+        figure = _fmt_usd(market.get("volume_usd"))
+        trades = market.get("trade_count")
+        trades_clause = (
+            f" across {trades} trades" if isinstance(trades, int) else ""
+        )
+        window = _conclusion_window_label(market)
+        if market.get("volume_complete"):
+            established.append(
+                f"In the {window}, {figure} changed hands"
+                f"{trades_clause}, and the count is complete."
+            )
+        else:
+            established.append(
+                f"In the {window}, at least {figure} changed hands"
+                f"{trades_clause} — a partial count, so the true "
+                "total is higher."
+            )
+
+    # What could not be established — the gaps' short phrases, in
+    # priority order, deduplicated.
+    not_established: list[str] = []
+    for gap in gaps:
+        for phrase in gap["unknowns"]:
+            if phrase not in not_established:
+                not_established.append(phrase)
+
+    # Why caution is warranted — the verdict reason when the verdict
+    # is INSUFFICIENT EVIDENCE (it already explains why), else the
+    # top gaps' own details; always closed by the same sentence.
+    if insufficient:
+        reason = verdict_reason or (
+            "The report carries no verdict, so no overall assessment "
+            "can be drawn from it."
+        )
+        why_caution = (
+            _conclusion_ensure_period(reason)
+            + " With this unresolved, the available evidence cannot "
+            "support a reliable overall assessment."
+        )
+    else:
+        top_details = [_conclusion_ensure_period(g["detail"]) for g in gaps[:3]]
+        if top_details:
+            why_caution = (
+                " ".join(top_details)
+                + " With those questions open, the available evidence "
+                "cannot support a reliable overall assessment."
+            )
+        else:
+            why_caution = (
+                "No risk assessment is generated in this build: the "
+                "checks that ran establish what they measured and "
+                "nothing beyond them, so the available evidence "
+                "cannot support a reliable overall assessment on its "
+                "own."
+            )
+
+    # Confidence — from identity confidence + coverage (+ volume
+    # completeness). Never "high": no risk model exists to justify
+    # it.
+    if insufficient or confidence in ("LOW", "UNRESOLVED", None):
+        level = "low"
+    elif (
+        confidence == "HIGH"
+        and discovered > 0
+        and measured == discovered
+        and isinstance(market, dict)
+        and market.get("volume_complete")
+    ):
+        level = "moderate"
+    else:
+        level = "limited"
+    basis_parts = [
+        (
+            f"Identity confidence is {confidence}"
+            if confidence
+            else "Identity confidence is not recorded"
+        ),
+        (
+            f"{measured} of {discovered} discovered pools measured"
+            if discovered > 0
+            else "no pools were discovered"
+        ),
+        (
+            "first-24h volume is complete"
+            if isinstance(market, dict) and market.get("volume_complete")
+            else "first-24h volume is a partial lower bound"
+            if isinstance(market, dict)
+            else "no trading window was measured"
+        ),
+    ]
+    if level == "low" and insufficient:
+        basis_parts.append("the verdict is INSUFFICIENT EVIDENCE")
+    basis = "; ".join(basis_parts) + "."
+
+    # Lead paragraph — the established facts, then why caution is
+    # warranted. For an INSUFFICIENT EVIDENCE verdict the reason
+    # already carries the facts, so it stands alone.
+    if insufficient:
+        summary = f"Assessment: {_CONCLUSION_ASSESSMENT}. {why_caution}"
+    else:
+        summary = (
+            f"Assessment: {_CONCLUSION_ASSESSMENT}. "
+            + (
+                " ".join(
+                    _conclusion_ensure_period(s) for s in established
+                )
+                + " "
+                if established
+                else ""
+            )
+            + why_caution
+        )
+
+    return {
+        "assessment": _CONCLUSION_ASSESSMENT,
+        "summary": summary,
+        "stance": _CONCLUSION_STANCE,
+        "confidence": {"level": level, "basis": basis},
+        "meaning": {
+            "established": established,
+            "not_established": not_established,
+            "why_caution": why_caution,
+        },
+        "reasons": [
+            {
+                "title": gap["title"],
+                "detail": gap["detail"],
+                "evidence_refs": list(gap["evidence_refs"]),
+            }
+            for gap in gaps[:3]
+        ],
+    }
 
 
 # Route 3 — the one honest sentence about the GeckoTerminal
@@ -5174,12 +5967,33 @@ def build_report(
         )
     lines.append("")
 
+    # L1 conclusion block (readability programme, founder D0):
+    # computed from the same values the data dict below serialises
+    # (verdict, verdict_reason, identity, market, observations,
+    # census/scan/trace, degraded mode, errors) — the verdict above
+    # is untouched; this only presents what it already established.
+    conclusion = conclusion_from_report_data({
+        "verdict": verdict,
+        "verdict_reason": verdict_reason,
+        "identity": resolution.to_dict(),
+        "market": [s.to_dict() for s in market_summaries],
+        "liquidity_observations": [o.to_dict() for o in observations],
+        "holder_census": census,
+        "largest_accounts": largest,
+        "owner_scan": scan,
+        "transfer_trace": trace,
+        "degraded_mode": degraded_mode,
+        "coingecko_coverage": coingecko_coverage,
+        "errors": errors,
+    })
+
     markdown = "\n".join(lines)
     data = {
         "mint": mint,
         "generated_at_utc": generated_at,
         "verdict": verdict,
         "verdict_reason": verdict_reason,
+        "conclusion": conclusion,
         "verdict_rule": (
             "When token identity is unresolved or LOW, required "
             "evidence is missing, a required retrieval fails, or "

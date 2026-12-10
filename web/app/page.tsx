@@ -176,15 +176,17 @@ export default function Home() {
         {/* The proof: a slice of the actual JOB investigation
             report (seeded record, investigation aa440eb7…af3f9),
             in the report's own structure and wording — header,
-            the four KPI figures with their classifications,
-            Verdict + Reason, one finding, provenance. It is a
-            slice, not the whole report: each figure appears here
-            and nowhere else on the page (rule 4), so the findings
-            that would restate a KPI figure are left out — the
-            full report carries them. No new headline, no second
-            action: the mint form above stays the hero's action.
-            tour-verdict lives on the verdict line (it was on the
-            removed worked-example card). */}
+            the conclusion (assessment + summary, no figures: the
+            figures stay in the KPI grid below, rule 4), the four
+            KPI figures with their classifications, Verdict +
+            Reason, one finding, provenance. It is a slice, not the
+            whole report: each figure appears here and nowhere else
+            on the page (rule 4), so the findings that would restate
+            a KPI figure are left out — the full report carries
+            them, including the conclusion's main reasons. No new
+            headline, no second action: the mint form above stays
+            the hero's action. tour-verdict lives on the verdict
+            line (it was on the removed worked-example card). */}
         <SurfaceCard className="mt-6 border-l-4 border-l-accent">
           <EyebrowLabel>The report — JOB, investigated 2026-12-03</EyebrowLabel>
           <p className="mt-2 text-lg font-semibold leading-[1.35] tracking-[-0.015em] text-ink">
@@ -193,6 +195,25 @@ export default function Home() {
           <p className="mt-1 font-mono text-xs leading-relaxed text-faint">
             9Pq7aLAb…HWuypump · ID aa440eb7…7af3f9
           </p>
+          {/* L1 conclusion block, first in the slice: the D0
+              conclusion for the seeded record, in the report's own
+              wording. The summary states the assessment, what was
+              established, what could not be established, and the
+              stance — without restating the KPI figures below. */}
+          <div className="mt-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <EyebrowLabel>Conclusion</EyebrowLabel>
+              <ClassificationPill label="INCONCLUSIVE" tone="partial" />
+            </div>
+            <p className="mt-2 text-base font-semibold leading-snug text-ink">
+              Assessment: Inconclusive. Tailproof identified DogWifJob
+              (JOB) and measured one of the pools it found — but most
+              of this token&apos;s trading was never measured, the
+              trading total is only a partial lower bound, and the
+              token&apos;s identity is not fully attested. There is
+              insufficient information to make a reliable assessment.
+            </p>
+          </div>
           <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 lg:grid-cols-4">
             <div>
               <EyebrowLabel>Identity</EyebrowLabel>
