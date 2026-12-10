@@ -590,6 +590,28 @@ export interface ReportConclusionReason {
   evidence_refs: string[];
 }
 
+/** D4 evidence lean (founder decision, 10 Dec 2026): what the
+ *  available evidence suggests, with the evidence below. The
+ *  assessment stays "Inconclusive"; the lean is a direction only.
+ *  `direction` is "towards_risk" | "away_from_identified_risk" |
+ *  "not_established" (the conservative default — set only when
+ *  specific verified findings meet the rules in
+ *  src/tailproof/report.py). No score, no risk tier. Absent on
+ *  records served before the lean existed — the API derives it at
+ *  serve time, so the frontend treats absence as "not served",
+ *  never as a lean of its own. */
+export interface ReportConclusionLeanReason {
+  text: string;
+  evidence_refs: string[];
+}
+
+export interface ReportConclusionLean {
+  direction: "towards_risk" | "away_from_identified_risk" | "not_established";
+  statement: string;
+  reasoning: ReportConclusionLeanReason[];
+  unresolved: string[];
+}
+
 export interface ReportConclusion {
   assessment: string;
   summary: string;
@@ -604,6 +626,9 @@ export interface ReportConclusion {
     why_caution: string;
   };
   reasons: ReportConclusionReason[];
+  /** D4 evidence lean (see ReportConclusionLean). Absent on records
+   *  served before the lean existed. */
+  lean?: ReportConclusionLean | null;
 }
 
 /** The engine's JSON report (src/tailproof/report.py::build_report). */

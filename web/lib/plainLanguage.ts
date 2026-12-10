@@ -1106,6 +1106,56 @@ export function deriveIntro(report: CheckReport | null): Intro | null {
   return { heading, lines: [line1, line2, line3] };
 }
 
+/** Split a conclusion summary into short readable paragraphs
+ *  (F1 readability sub-item, 10 Dec 2026 — founder visual check:
+ *  the Assessment paragraph rendered as one ~15-line bold wall
+ *  with no breaks). Layout only: the sentences are the summary's
+ *  own sentences, in their original order, with nothing added,
+ *  removed or reworded — the paragraphs joined with a single
+ *  space reproduce the input exactly, and any input that cannot
+ *  be split that way renders as one paragraph, unchanged.
+ *
+ *  Split rule: break after a sentence-ending period followed by
+ *  whitespace and a capital letter or digit. Decimal points
+ *  ("$131,859.82", "19:13:28Z") never split — no whitespace
+ *  follows them — and the ellipsis in a shortened address
+ *  ("HAUVBmNt…x4C8") is not a period. Sentences are then grouped
+ *  into balanced paragraphs of at most `maxSentences` sentences
+ *  (default 3), so a 9-sentence summary becomes three paragraphs
+ *  instead of one wall. */
+export function splitSummaryParagraphs(
+  summary: string,
+  maxSentences = 3,
+): string[] {
+  const text = summary.trim();
+  if (text === "") return [];
+  const sentences = text
+    .split(/(?<=\.)\s+(?=[A-Z0-9"“])/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  // Fewer than two sentences is already one paragraph; and if
+  // rejoining does not reproduce the input exactly, do not split
+  // at all — a presentation split must never lose or reorder text.
+  if (sentences.length < 2 || sentences.join(" ") !== text) return [text];
+  // Balanced grouping: as many paragraphs as needed at
+  // maxSentences each, sentences spread evenly so the last
+  // paragraph is never a lone sentence (9 → 3/3/3, 7 → 3/2/2,
+  // 5 → 3/2, 4 → 2/2).
+  const paraCount = Math.ceil(sentences.length / maxSentences);
+  const base = Math.floor(sentences.length / paraCount);
+  let extra = sentences.length % paraCount;
+  const paragraphs: string[] = [];
+  let at = 0;
+  for (let p = 0; p < paraCount; p += 1) {
+    const size = base + (extra > 0 ? 1 : 0);
+    if (extra > 0) extra -= 1;
+    paragraphs.push(sentences.slice(at, at + size).join(" "));
+    at += size;
+  }
+  if (paragraphs.join(" ") !== text) return [text];
+  return paragraphs;
+}
+
 /** Word count helper, used by the tests (plan §9.2: every plain
  *  line is ≤ 25 words). */
 export function wordCount(text: string): number {
