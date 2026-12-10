@@ -2572,7 +2572,7 @@ _CONCLUSION_VENUE_NAMES = {
 
 
 def _conclusion_short_address(address: str | None) -> str:
-    """First 8 + last 4 of an address, for reading (HAUVBmNt…cx4C8)."""
+    """First 8 + last 4 of an address, for reading (HAUVBmNt…x4C8)."""
     if not address:
         return "unknown address"
     text = str(address)
