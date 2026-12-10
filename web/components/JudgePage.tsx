@@ -236,7 +236,14 @@ export function JudgePage() {
               <span className="font-mono text-xs">aa440eb7…af3f9</span>,
               generated 2026-12-03T11:06:37Z). Nothing here is current
               market activity, and no network call was made to render
-              it.
+              it. This frozen record was generated before the
+              conclusion block and the next-steps list existed, so
+              this replay shows the report without them — the live
+              report leads with both. What to check here instead: the
+              classifications table — Boundary liquidity VERIFIED
+              ($131,859.82 EXACT), Trading activity OBSERVED (999
+              trades / $53,796.66 PARTIAL), Pool set OBSERVED, Token
+              identity VERIFIED (MEDIUM), original vs copycat UNKNOWN.
             </p>
             <p className="mt-1 font-mono break-all">
               fixture sha256 {FIXTURE_SHA256}
@@ -288,14 +295,15 @@ export function JudgePage() {
             )}
             <p className="mt-3 text-xs leading-relaxed text-faint">
               No account. No wallet connection. No API key. What you
-              should see: the report&apos;s classifications table —
-              Boundary liquidity VERIFIED ($131,859.82 EXACT), Trading
-              activity OBSERVED (999 trades / $53,796.66 PARTIAL),
-              Pool set OBSERVED, Token identity VERIFIED (MEDIUM),
-              original vs copycat UNKNOWN. A fresh live run finds
-              more pools than the seeded record&apos;s 17 — pool count
-              grows as new pools appear; the classifications are what
-              to check.
+              should see: the conclusion first — what the evidence
+              establishes, what remains unknown, and why caution is
+              warranted — then the report&apos;s classifications table:
+              boundary liquidity, trading activity, pool set, token
+              identity and originality, each with its classification.
+              A fresh live run finds more pools than the seeded
+              record&apos;s 17 — pool count grows as new pools appear;
+              the figures will differ from the frozen replay, and the
+              classifications are what to check.
             </p>
             <p className="mt-3 text-sm">
               <Link
@@ -351,7 +359,10 @@ export function JudgePage() {
                 &ldquo;Checks run as described below; no risk conclusion
                 is drawn.&rdquo;
               </span>{" "}
-              The same record is served live at{" "}
+              The verdict above is the engine&apos;s own text; the live
+              report frames it with the conclusion — what was
+              established, what remains unknown, and the stance. The
+              same record is served live at{" "}
               <Link
                 href={`/investigations/${JOB_INVESTIGATION_ID}`}
                 className="font-mono text-accent underline-offset-4 hover:underline"

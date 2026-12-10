@@ -2,8 +2,11 @@
  * Evidence index (Area F) — the persistent evidence layer.
  *
  * DESIGN_INVENTORY.md §2/§7: the index gathers the same evidence
- * attached to every finding above. It adds no finding and no
- * conclusion. Each ref resolves to something real: the report
+ * attached to every finding above. It adds no finding of its own.
+ * R5: it marks which refs the conclusion's own reasons cite
+ * ("Supports the conclusion"), from the conclusion's
+ * `reasons[].evidence_refs` — a fixed prefix map, no invented
+ * mapping. Each ref resolves to something real: the report
  * section for every ref, plus the stored evidence file where one
  * exists. Where no stored file exists, the ref says so — it does
  * not imply an openable record.
@@ -306,6 +309,39 @@ function StoredFileLine({
   );
 }
 
+/** R5 (E2) — which E-refs the conclusion's reasons cite.
+ *
+ * The conclusion's `reasons[].evidence_refs` are field-path
+ * strings ("identity.pools: 17 discovered",
+ * "liquidity_observations: 1 measured", "market: ..."). A fixed
+ * prefix map resolves them to the E-ref whose evidence area they
+ * name: identity confidence → E1, pool discovery → E2, boundary
+ * measurement → E4, market/volume → E5. Refs about the verdict,
+ * degraded mode, census, scans or traces map to no E-ref and get
+ * no marker — the map never guesses. Returns, per E-ref, the
+ * titles of the conclusion reasons that cite it.
+ */
+function conclusionSupportByRef(
+  report: CheckReport,
+): Map<EvidenceRefId, string[]> {
+  const byRef = new Map<EvidenceRefId, string[]>();
+  const reasons = report.conclusion?.reasons ?? [];
+  for (const reason of reasons) {
+    for (const ref of reason.evidence_refs ?? []) {
+      let target: EvidenceRefId | null = null;
+      if (ref.startsWith("identity.confidence")) target = "E1";
+      else if (ref.startsWith("identity.pools")) target = "E2";
+      else if (ref.startsWith("liquidity_observations")) target = "E4";
+      else if (ref.startsWith("market:")) target = "E5";
+      if (!target) continue;
+      const titles = byRef.get(target) ?? [];
+      if (!titles.includes(reason.title)) titles.push(reason.title);
+      byRef.set(target, titles);
+    }
+  }
+  return byRef;
+}
+
 export function EvidenceIndex({
   report,
   mode,
@@ -325,6 +361,7 @@ export function EvidenceIndex({
   onSelectRef: (ref: EvidenceRefId) => void;
 }) {
   const refs = buildEvidenceRefs(report);
+  const conclusionSupport = conclusionSupportByRef(report);
   /* Price history is present when the engine retrieved at least one
      hourly candle for any measured pool. The holder-census part of
      the "checked and not found" line is conditional on the
@@ -383,6 +420,14 @@ export function EvidenceIndex({
             <p className="mt-1.5 text-sm leading-relaxed text-fg-muted">
               {ref.detail}
             </p>
+            {conclusionSupport.get(ref.id) ? (
+              <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
+                <span className="font-semibold text-fg">
+                  Supports the conclusion:{" "}
+                </span>
+                {conclusionSupport.get(ref.id)!.join("; ")}
+              </p>
+            ) : null}
             <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
               <span className="text-fg-faint">
                 {ref.storage}

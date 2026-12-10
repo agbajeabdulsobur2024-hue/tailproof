@@ -441,3 +441,54 @@ def test_compose_notification_refuses_forbidden_trigger():
     }
     with pytest.raises(ValueError):
         compose_notification(event)
+
+
+# -- R5 readability coverage --------------------------------------------------
+
+def test_compose_notification_carries_follow_up_conclusion():
+    sub = _subscription(
+        [{"type": "liquidity_change_pct", "threshold_pct": 50}]
+    )
+    baseline = _observation(_report(liquidity="500"))
+    current = _observation(_report(liquidity="200"))
+    event, _ = detect_events(sub, baseline, current)
+    event = event[0]
+    alert = compose_notification(
+        event,
+        investigation_result={
+            "summary": "Token investigation for mint "
+            "So11111111111111111111111111111111111111112.",
+            "unknowns": [],
+            "conclusion": {
+                "assessment": "Inconclusive",
+                "stance": (
+                    "insufficient information to make a reliable "
+                    "assessment"
+                ),
+                "summary": "Assessment: Inconclusive. ...",
+            },
+        },
+    )
+    # Only assessment + stance travel in the alert record; the full
+    # conclusion stays on the investigation report.
+    assert alert["follow_up_conclusion"] == {
+        "assessment": "Inconclusive",
+        "stance": (
+            "insufficient information to make a reliable assessment"
+        ),
+    }
+
+
+def test_compose_notification_without_conclusion_has_no_follow_up_key():
+    sub = _subscription(
+        [{"type": "liquidity_change_pct", "threshold_pct": 50}]
+    )
+    baseline = _observation(_report(liquidity="500"))
+    current = _observation(_report(liquidity="200"))
+    event, _ = detect_events(sub, baseline, current)
+    event = event[0]
+    alert = compose_notification(
+        event,
+        investigation_result={"summary": "Follow-up ran.", "unknowns": []},
+    )
+    assert "follow_up_conclusion" not in alert
