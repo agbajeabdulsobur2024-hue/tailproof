@@ -6048,6 +6048,19 @@ def build_report(
         "liquidity_observations": [o.to_dict() for o in observations],
         "executability": executability,
         "findings": structured_findings,
+        # L3 next steps (readability programme, Phase 1): the §9
+        # list built above, serialised verbatim — the same list
+        # object the Markdown renders, so the JSON and the
+        # Markdown §9 cannot disagree. When no step follows from
+        # this check's gaps, the single fallback line the
+        # Markdown renders is serialised instead of an empty
+        # list. No new inference, no new data: each bullet is
+        # "- <step>[ Blocker: <blocker>]" exactly as built above.
+        "next_steps": (
+            next_steps
+            if next_steps
+            else ["- No open investigations follow from this check's gaps."]
+        ),
         "risk_facts": risk_facts,
         "disagreements": disagreement_records,
         "errors": errors,
