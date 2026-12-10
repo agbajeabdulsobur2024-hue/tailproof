@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { agentStripFromInvestigation } from "@/lib/agentStrip";
 import { formatUtc } from "@/lib/format";
 import type { Investigation } from "@/lib/types";
@@ -15,9 +17,11 @@ import type { Investigation } from "@/lib/types";
  * turn, so the two never duplicate. Everything it shows comes from
  * the stored investigation record via agentStripFromInvestigation
  * (web/lib/agentStrip.ts) — tools used from the stored action
- * trace when one exists, engine-run facts otherwise, and the
- * recorded gaps (no task link on the record, no stored objective)
- * stated plainly instead of filled in.
+ * trace when one exists, engine-run facts otherwise, the stored
+ * task link and objective when the record carries them (F4), and
+ * the recorded gaps stated plainly instead of filled in where
+ * the record carries neither (direct engine checks, pre-F4
+ * records, and the seeded JOB record).
  *
  * No risk tier, no safety score, no invented finding: the strip
  * presents the investigation's own trace and outcome, never a
@@ -139,11 +143,23 @@ export function AgentStrip({
         </div>
       ) : null}
 
-      <p className="text-sm leading-relaxed text-fg-muted">
-        No agent task is linked to this investigation — the stored
-        record carries no task id, so the full task record cannot be
-        opened from here.
-      </p>
+      {model.taskId ? (
+        <p className="text-sm leading-relaxed text-fg-muted">
+          <span className="font-medium text-fg">Agent task: </span>
+          <Link
+            href={`/tasks/${model.taskId}`}
+            className="text-accent underline-offset-4 hover:underline"
+          >
+            Open the agent task record →
+          </Link>
+        </p>
+      ) : (
+        <p className="text-sm leading-relaxed text-fg-muted">
+          No agent task is linked to this investigation — the stored
+          record carries no task id, so the full task record cannot
+          be opened from here.
+        </p>
+      )}
 
       <p className="font-mono text-xs text-fg-faint">
         Started {formatUtc(model.engine.startedAt)}

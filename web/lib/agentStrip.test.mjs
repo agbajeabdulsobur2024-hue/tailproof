@@ -133,6 +133,66 @@ describe("agentStripFromInvestigation — seeded JOB record", () => {
   });
 });
 
+describe("agentStripFromInvestigation — F4 task link + objective", () => {
+  it("renders the task link and the stored objective from the record", () => {
+    const record = {
+      ...storedTraceRecord(),
+      task_id: "2b4cff80e83f4aabae206a8e5417cee9",
+      objective: "Investigate 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+    };
+    const model = agentStripFromInvestigation(record, null);
+    assert.equal(model.taskId, "2b4cff80e83f4aabae206a8e5417cee9");
+    assert.equal(model.taskLinkMissing, false);
+    assert.equal(
+      model.objective,
+      "Investigate 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+    );
+    assert.equal(model.objectiveMissing, false);
+  });
+
+  it("prefers the stored objective over a caller-supplied one", () => {
+    const record = {
+      ...seededJobRecord(),
+      task_id: "task-abc",
+      objective: "Investigate the token, focus on risk",
+    };
+    const model = agentStripFromInvestigation(
+      record,
+      "A different caller message",
+    );
+    assert.equal(model.objective, "Investigate the token, focus on risk");
+    assert.equal(model.taskId, "task-abc");
+    assert.equal(model.taskLinkMissing, false);
+  });
+
+  it("falls back to the caller objective when the record has none", () => {
+    const record = { ...seededJobRecord(), task_id: "task-abc" };
+    const model = agentStripFromInvestigation(
+      record,
+      "Investigate 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+    );
+    assert.equal(model.taskId, "task-abc");
+    assert.equal(model.taskLinkMissing, false);
+    assert.equal(
+      model.objective,
+      "Investigate 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+    );
+  });
+
+  it("treats a blank stored task id / objective as absent", () => {
+    const record = {
+      ...seededJobRecord(),
+      task_id: "   ",
+      objective: "  ",
+    };
+    const model = agentStripFromInvestigation(record, null);
+    assert.equal(model.taskId, null);
+    assert.equal(model.taskLinkMissing, true);
+    assert.equal(model.objective, null);
+    assert.equal(model.objectiveMissing, true);
+  });
+});
+
 describe("agentStripFromInvestigation — stored action trace", () => {
   it("renders tools used from the stored classification trace", () => {
     const model = agentStripFromInvestigation(storedTraceRecord(), null);
