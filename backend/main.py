@@ -224,7 +224,10 @@ from backend.evidence_payload import build_evidence_router
 from backend.store import create_store, new_investigation, new_session
 from backend.task_service import recover_tasks
 from backend.tools import build_tools
-from tailproof.report import conclusion_from_report_data
+from tailproof.report import (
+    conclusion_from_report_data,
+    stored_conclusion_lock_contradicted,
+)
 from tailproof.service import validate_mint_address
 
 logger = logging.getLogger("tailproof.backend")
@@ -1304,10 +1307,18 @@ def create_app(
         # so the served conclusion can never disagree with a fresh
         # report's. The stored record is never rewritten (copy on
         # write); the frozen judge fixture route below is untouched.
-        # Best-effort: a record too malformed to derive from is
-        # still served as stored, without a conclusion.
+        # A stored conclusion that contradicts its own stored lock
+        # record — it claims the lock status is unknown while the
+        # lock check determined a pool — is re-derived the same
+        # way, so the served conclusion cannot contradict the
+        # stored §10 lock fact. Best-effort: a record too
+        # malformed to derive from is still served as stored,
+        # without a conclusion.
         report = record.get("report") if isinstance(record, dict) else None
-        if isinstance(report, dict) and "conclusion" not in report:
+        if isinstance(report, dict) and (
+            "conclusion" not in report
+            or stored_conclusion_lock_contradicted(report)
+        ):
             try:
                 record = {
                     **record,

@@ -14,9 +14,40 @@ from backend.config import BackendConfig
 from backend.judge import JOB_INVESTIGATION_ID, build_job_record
 from backend.main import create_app
 from backend.store import MemoryStore
+from tailproof.report import conclusion_from_report_data
+from tests.unit.test_conclusion import _complete_record
+from tests.unit.test_conclusion_lean import (
+    LOCK_UNKNOWN_PHRASE,
+    _lock_pool,
+    _lock_record,
+    _mint,
+)
 
 JOB_MINT = "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump"
 STANCE = "insufficient information to make a reliable assessment"
+# A synthetic investigation id for the contradiction fixtures
+# (distinct from the seeded JOB record's id).
+CONTRADICTION_ID = "aaaaaaaabbbbbbbbccccccccdddddddd"
+NO_LOCK_ID = "eeeeeeeeffffffff0000000011111111"
+
+
+def _away_report_with_stale_conclusion(*, lock):
+    """A complete record leaning away from identified risk whose
+    STORED conclusion was built before the lock fix — so it still
+    claims the lock status is unknown — plus the given lock
+    record. That is the exact shape of the live contradictory
+    records (854a831a / 43524a7c): a determined LOCKED pool in
+    the stored lock record beside a stored conclusion that says
+    no lock check runs."""
+    base = _complete_record()
+    base["solana_mint"] = _mint()
+    stale = conclusion_from_report_data(base)
+    assert stale["lean"]["direction"] == "away_from_identified_risk"
+    assert LOCK_UNKNOWN_PHRASE in stale["lean"]["unresolved"]
+    report = dict(base, conclusion=stale)
+    if lock is not None:
+        report["liquidity_lock"] = lock
+    return report
 
 
 def _test_config(tmp_path) -> BackendConfig:
@@ -90,3 +121,63 @@ def test_record_with_conclusion_is_served_unchanged(tmp_path):
     resp = TestClient(app).get(f"/api/investigations/{JOB_INVESTIGATION_ID}")
     assert resp.status_code == 200
     assert resp.json()["report"]["conclusion"] == marker
+
+
+def test_stored_lock_contradiction_is_rederived_at_serve_time(tmp_path):
+    """A stored conclusion that contradicts its own stored lock
+    record is re-derived at serve time (copy on write): the served
+    conclusion drops the false unknown and nothing else changes;
+    the stored record keeps the stale conclusion."""
+    store = MemoryStore()
+    record = build_job_record()
+    report = _away_report_with_stale_conclusion(
+        lock=_lock_record(pools=[_lock_pool(status="locked")])
+    )
+    record = {**record, "investigation_id": CONTRADICTION_ID,
+              "report": report}
+    store.save_investigation(record)
+    app = create_app(config=_test_config(tmp_path), store=store)
+    resp = TestClient(app).get(f"/api/investigations/{CONTRADICTION_ID}")
+    assert resp.status_code == 200
+    served = resp.json()["report"]["conclusion"]
+    stale = report["conclusion"]
+    assert LOCK_UNKNOWN_PHRASE not in served["lean"]["unresolved"]
+    assert not any(
+        "liquidity lock status" in phrase
+        for phrase in served["lean"]["unresolved"]
+    )
+    for key in ("assessment", "summary", "stance", "confidence",
+                "meaning", "reasons"):
+        assert served[key] == stale[key], key
+    assert served["lean"]["direction"] == stale["lean"]["direction"]
+    assert served["lean"]["statement"] == stale["lean"]["statement"]
+    assert served["lean"]["reasoning"] == stale["lean"]["reasoning"]
+    assert served["lean"]["unresolved"] == [
+        phrase for phrase in stale["lean"]["unresolved"]
+        if phrase != LOCK_UNKNOWN_PHRASE
+    ]
+    # Copy on write: the store still holds the stale conclusion.
+    assert store.get_investigation(CONTRADICTION_ID)["report"][
+        "conclusion"
+    ] == stale
+
+
+def test_stored_conclusion_without_determined_lock_is_served_verbatim(
+    tmp_path,
+):
+    """No determined pool, no re-derivation: a stored conclusion
+    that (correctly) says the lock status is unknown is served
+    verbatim, phrase included — unknown stays unknown."""
+    store = MemoryStore()
+    record = build_job_record()
+    report = _away_report_with_stale_conclusion(lock=None)
+    record = {**record, "investigation_id": NO_LOCK_ID,
+              "report": report}
+    store.save_investigation(record)
+    app = create_app(config=_test_config(tmp_path), store=store)
+    resp = TestClient(app).get(f"/api/investigations/{NO_LOCK_ID}")
+    assert resp.status_code == 200
+    assert resp.json()["report"]["conclusion"] == report["conclusion"]
+    assert LOCK_UNKNOWN_PHRASE in (
+        resp.json()["report"]["conclusion"]["lean"]["unresolved"]
+    )

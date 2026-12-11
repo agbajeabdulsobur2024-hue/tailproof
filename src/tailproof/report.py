@@ -55,7 +55,12 @@ from .disagreement import (
 )
 from .market import DEFAULT_TRADES_PAGE_BUDGET, MarketSummary, TRADES_PER_PAGE
 
-__all__ = ["CheckReport", "build_report", "conclusion_from_report_data"]
+__all__ = [
+    "CheckReport",
+    "build_report",
+    "conclusion_from_report_data",
+    "stored_conclusion_lock_contradicted",
+]
 
 INSUFFICIENT_EVIDENCE = "INSUFFICIENT EVIDENCE"
 
@@ -3652,6 +3657,70 @@ def _lean_no_direction_reasoning(
     return reasoning
 
 
+def _conclusion_lock_determined(data: dict) -> bool:
+    """True when the report dict's liquidity-lock record
+    determines at least one pool (locked or unlocked).
+
+    The record is the normalized one build_report stores under
+    ``liquidity_lock`` (the raw collector record carries the
+    same per-pool ``status`` values). A record with no
+    determined pool — no record at all, a failed lookup, or
+    every pool unresolved — is NOT determined: unknown stays,
+    never manufactured.
+    """
+    if not isinstance(data, dict):
+        return False
+    lock = data.get("liquidity_lock")
+    if not isinstance(lock, dict):
+        return False
+    pools = lock.get("pools") or []
+    return any(
+        isinstance(pool, dict)
+        and pool.get("status") in ("locked", "unlocked")
+        for pool in pools
+    )
+
+
+# The "liquidity lock status is unknown" phrase the lean
+# appends when it leans away from identified risk. One
+# constant so the builder and the serve-time stale-conclusion
+# check (stored_conclusion_lock_contradicted) test the same
+# string.
+_LEAN_LOCK_UNKNOWN = (
+    "liquidity lock status — no liquidity-lock check runs "
+    "in this check, so whether the pool's LP tokens are "
+    "locked or burned is unknown"
+)
+
+
+def stored_conclusion_lock_contradicted(report: dict) -> bool:
+    """True when a stored conclusion claims the lock status is
+    unknown while the stored lock record determines a pool.
+
+    The stored record itself is never rewritten; the backend
+    serve-time path uses this to re-derive the conclusion from
+    the stored dict (copy on write) so the served conclusion
+    cannot contradict the stored §10 lock fact. Records with
+    no stored conclusion, no lean, or no determined pool are
+    never flagged — unknown stays unknown.
+    """
+    if not isinstance(report, dict):
+        return False
+    conclusion = report.get("conclusion")
+    if not isinstance(conclusion, dict):
+        return False
+    lean = conclusion.get("lean")
+    if not isinstance(lean, dict):
+        return False
+    unresolved = lean.get("unresolved") or []
+    if not any(
+        isinstance(phrase, str) and _LEAN_LOCK_UNKNOWN in phrase
+        for phrase in unresolved
+    ):
+        return False
+    return _conclusion_lock_determined(report)
+
+
 def _conclusion_lean(
     data: dict,
     *,
@@ -3665,7 +3734,12 @@ def _conclusion_lean(
     Deterministic from existing report fields only (solana_mint,
     underused_evidence.token_extensions, identity pools, market
     volume completeness, and the gaps derived from them). The
-    verdict and the assessment are untouched.
+    verdict and the assessment are untouched. The away-from-risk
+    branch consults the report's liquidity-lock record: when the
+    lock check determined at least one pool (locked or
+    unlocked), the lock status is not listed as unresolved.
+    When no pool is determined — no record, a failed lookup, or
+    every pool unresolved — the unknown stands.
     """
     suspicious = _lean_suspicious_findings(data)
     reassuring = _lean_reassuring_findings(data)
@@ -3713,11 +3787,13 @@ def _conclusion_lean(
                 "practice, and whether it can change"
             )
     if direction == "away_from_identified_risk":
-        unresolved.append(
-            "liquidity lock status — no liquidity-lock check runs "
-            "in this check, so whether the pool's LP tokens are "
-            "locked or burned is unknown"
-        )
+        # The lock status is unresolved only when the lock
+        # check determined no pool. A determined pool (locked
+        # or unlocked) is established evidence, not an open
+        # question — listing it as unknown would contradict
+        # the §10 lock fact on the same record.
+        if not _conclusion_lock_determined(data):
+            unresolved.append(_LEAN_LOCK_UNKNOWN)
     return {
         "direction": direction,
         "statement": _LEAN_STATEMENTS[direction],
@@ -6715,7 +6791,11 @@ def build_report(
         "errors": errors,
         # D4 lean inputs — existing report fields only, passed
         # through so the stored-dict builder and build_report
-        # derive the same lean from the same data.
+        # derive the same lean from the same data. The
+        # normalized lock record is included so the build-time
+        # conclusion and the stored-dict derivation agree on
+        # whether the lock status is determined.
+        "liquidity_lock": lock,
         "solana_mint": solana_mint,
         "underused_evidence": {
             "token_extensions": token_extensions,
