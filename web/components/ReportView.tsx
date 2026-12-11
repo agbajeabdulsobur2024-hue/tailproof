@@ -3532,6 +3532,7 @@ export function ReportView({
             explicit UNKNOWN fallback. */}
         <ExecutabilitySection
           executability={report.executability}
+          executableLiquidity={report.executable_liquidity}
           mode={mode}
         />
 

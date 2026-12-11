@@ -225,6 +225,9 @@ from backend.evidence_payload import build_evidence_router
 from backend.store import create_store, new_investigation, new_session
 from backend.task_service import recover_tasks
 from backend.tools import build_tools
+from tailproof.executable_liquidity import (
+    build_executable_liquidity_from_report,
+)
 from tailproof.report import (
     is_pre_r1_conclusion,
     rederive_conclusion_for_serve,
@@ -1371,9 +1374,34 @@ def create_app(
                         "conclusion": rederive_conclusion_for_serve(report),
                     },
                 }
+                report = record["report"]
             except Exception as exc:  # noqa: BLE001 - serve as stored
                 logger.warning(json.dumps({
                     "event": "conclusion_derive_failed",
+                    "investigation_id": investigation_id,
+                    "error": str(exc) or exc.__class__.__name__,
+                }))
+        # Ko-Rema executable-liquidity first slice: records stored
+        # before the section existed gain it at serve time, derived
+        # deterministically from their own stored exit tiers and
+        # discovered-pool list by the same builder build_report
+        # uses. No provider call, no fresh investigation, stored
+        # record never rewritten. Best-effort like the conclusion
+        # derivation above.
+        if isinstance(report, dict) and "executable_liquidity" not in report:
+            try:
+                record = {
+                    **record,
+                    "report": {
+                        **report,
+                        "executable_liquidity": (
+                            build_executable_liquidity_from_report(report)
+                        ),
+                    },
+                }
+            except Exception as exc:  # noqa: BLE001 - serve as stored
+                logger.warning(json.dumps({
+                    "event": "executable_liquidity_derive_failed",
                     "investigation_id": investigation_id,
                     "error": str(exc) or exc.__class__.__name__,
                 }))

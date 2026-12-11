@@ -40,6 +40,10 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
 from .executability import render_executability_lines
+from .executable_liquidity import (
+    build_executable_liquidity,
+    render_executable_liquidity_lines,
+)
 from .identity.lineage import Confidence
 from .identity.owner_scan import OWNER_SCAN_COVERAGE
 from .identity.resolve import (
@@ -7188,6 +7192,34 @@ def build_report(
     # verdict. UNKNOWN (no measurable pool / no quote) states its
     # reason and reports no figure.
     lines.extend(render_executability_lines(executability))
+    # Ko-Rema executable-liquidity first slice: measured-pool exit
+    # depth derived deterministically from the stored tiers above
+    # (no new provider call). Coverage is derived from the
+    # discovered pool list, never hardcoded. No token-wide
+    # liquidity statement exists to render at any coverage: the
+    # D-3 80% gate governs manipulation-cost aggregation in a
+    # separate capability, not liquidity coverage here.
+    _el_pool = (
+        executability.get("pool")
+        if isinstance(executability, dict) else None
+    )
+    executable_liquidity = build_executable_liquidity(
+        executability,
+        pools_discovered=len(resolution.pools),
+        discovered_pool_addresses=[
+            pool.address for pool in resolution.pools],
+        pool_record=next(
+            (pool.to_dict() for pool in resolution.pools
+             if pool.address == _el_pool),
+            None,
+        ),
+        observation=next(
+            (obs.to_dict() for obs in observations
+             if obs.pool == _el_pool),
+            None,
+        ),
+    )
+    lines.extend(render_executable_liquidity_lines(executable_liquidity))
     lines.append("")
 
     # 5. Relevant on-chain evidence
@@ -8802,6 +8834,7 @@ def build_report(
         "market": [s.to_dict() for s in market_summaries],
         "liquidity_observations": [o.to_dict() for o in observations],
         "executability": executability,
+        "executable_liquidity": executable_liquidity,
         "findings": structured_findings,
         # L3 next steps (readability programme, Phase 1): the §9
         # list built above, serialised verbatim — the same list
