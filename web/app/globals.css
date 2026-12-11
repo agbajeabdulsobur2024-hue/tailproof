@@ -289,3 +289,27 @@ button,
 /* Hover is a fine-pointer capability only — touch must never leave
    a stuck hover state behind (Tailwind v4 hover: already compiles
    to @media (hover: hover); this guards hand-written :hover). */
+
+/* Interactive bubble map: bubbles pop in with a short stagger
+   when a hub group expands (animation-delay set inline).
+   Reduced motion removes the movement entirely. */
+@keyframes bubble-pop {
+  from {
+    opacity: 0;
+    scale: 0.55;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+.bubble-pop {
+  animation: bubble-pop 340ms var(--ease-out-strong) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble-pop {
+    animation: none;
+  }
+}

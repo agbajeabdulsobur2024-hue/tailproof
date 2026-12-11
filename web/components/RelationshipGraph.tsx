@@ -58,12 +58,22 @@
  */
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  bubbleAtMinimumSize,
+  bubbleClusterHint,
+  bubbleDetail,
+  bubbleEmphasis,
+  bubbleInnerText,
+  bubbleVenueChipLabel,
+  bubbleVenueSummaries,
   deriveBubbleClusters,
   deriveHubGroups,
   deriveRelationshipGraph,
+  layoutBubbleCluster,
   type BubbleCluster,
+  type BubbleEmphasis,
+  type BubblePlacement,
   type ClusterBubble,
   type HubGroup,
   type HubGroupId,
@@ -85,6 +95,11 @@ import {
   SurfaceCard,
 } from "@/components/ui/telemetry";
 import { cn } from "@/lib/utils";
+
+/** Layout effect on the client (measure before paint), plain
+ *  effect during SSR where there is nothing to measure. */
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 function kindLabel(kind: RelationshipNodeKind): string {
   switch (kind) {
@@ -345,312 +360,567 @@ function bubbleValue(bubble: ClusterBubble): string | null {
   return bubble.valueLabel;
 }
 
-/** Diameter in px. Bubbles are scaled (by area, sqrt of the
- *  quantity) only against bubbles of the same unit in the same
- *  cluster; a lone sized bubble and every unsized bubble render
- *  at the cluster's uniform size — an unmeasured bubble is never
- *  sized as if known, and unlike measures are never compared. */
-function bubbleDiameter(
-  bubble: ClusterBubble,
-  cluster: BubbleCluster,
-  uniform: number,
-): number {
-  if (bubble.sizeValue === null || bubble.sizeUnit === null) return uniform;
-  const peers = cluster.bubbles.filter(
-    (peer) => peer.sizeUnit === bubble.sizeUnit && peer.sizeValue !== null,
-  );
-  if (peers.length < 2) return uniform;
-  const max = Math.max(...peers.map((peer) => peer.sizeValue ?? 0));
-  if (max <= 0) return uniform;
-  const ratio = Math.sqrt(bubble.sizeValue / max);
-  return Math.round(44 + 16 * ratio);
-}
-
 function ClusterBubbleButton({
   bubble,
-  diameter,
-  selected,
+  cluster,
+  placement,
+  emphasis,
+  index,
   onTap,
-  compact,
-  labelBelow,
+  onHover,
+  buttonRef,
 }: {
   bubble: ClusterBubble;
-  diameter: number;
-  selected: boolean;
+  cluster: BubbleCluster;
+  placement: BubblePlacement;
+  emphasis: BubbleEmphasis;
+  index: number;
   onTap: (bubble: ClusterBubble) => void;
-  compact?: boolean;
-  labelBelow?: boolean;
+  onHover: (id: string | null) => void;
+  buttonRef: (element: HTMLButtonElement | null) => void;
 }) {
   const tone = bubbleTone(bubble.status);
   const value = bubbleValue(bubble);
-  const label = `${bubble.label}${value ? ` — ${value}` : ""}. ${hubStatusWord(bubble.status)}. ${bubble.detail}`;
-  if (compact) {
-    // Unmeasured pool: a small uniform grey circle inside a
-    // 44px tap target. The venue heading above the sub-cluster
-    // is its label; the full detail is on tap.
-    return (
-      <button
-        type="button"
-        onClick={() => onTap(bubble)}
-        aria-pressed={selected}
-        aria-label={label}
-        title={label}
-        className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full transition-[background-color] hover:bg-surface-hover"
-      >
-        <span
-          aria-hidden="true"
-          className="block rounded-full border"
-          style={{
-            width: 30,
-            height: 30,
-            backgroundColor: tone.background,
-            borderColor: selected
-              ? "var(--color-accent)"
-              : "var(--color-seg-identified)",
-            borderWidth: selected ? 2 : 1,
-          }}
-        />
-      </button>
-    );
-  }
-  const circle = (
+  const selected = emphasis === "selected";
+  const dimmed = emphasis === "dimmed";
+  const sized = bubble.sizeValue !== null && bubble.sizeUnit !== null;
+  const detail = bubbleDetail(cluster, bubble.id);
+  const label =
+    `${bubble.label}${value ? ` — ${value}` : ""}. ${hubStatusWord(bubble.status)}` +
+    `${bubble.confidenceNote ? `. ${bubble.confidenceNote}` : ""}` +
+    `${detail?.rankLabel ? ` ${detail.rankLabel}.` : ""}` +
+    `${bubble.rankNote ? ` ${bubble.rankNote}` : ""}` +
+    `${bubbleAtMinimumSize(bubble, cluster) ? " Drawn at the minimum visual size; its size does not show its magnitude." : ""}` +
+    `${!sized ? " Not sized." : ""} ${bubble.detail}`;
+  const text = bubbleInnerText(bubble, cluster, placement.diameter, value);
+  const primaryLength = text.primary?.length ?? 0;
+  const primaryFontSize =
+    placement.diameter >= 100
+      ? 14
+      : placement.diameter >= 80
+        ? primaryLength > 9
+          ? 11
+          : 12.5
+        : placement.diameter >= 64
+          ? primaryLength > 9
+            ? 10
+            : 11.5
+          : placement.diameter >= 44
+            ? 10
+            : 11;
+  return (
     <button
+      ref={buttonRef}
       type="button"
-      onClick={() => onTap(bubble)}
+      onClick={(event) => {
+        event.stopPropagation();
+        onTap(bubble);
+      }}
+      onMouseEnter={() => onHover(bubble.id)}
+      onMouseLeave={() => onHover(null)}
+      onFocus={() => onHover(bubble.id)}
+      onBlur={() => onHover(null)}
       aria-pressed={selected}
       aria-label={label}
       title={label}
-      className="flex shrink-0 cursor-pointer flex-col items-center justify-center rounded-full border px-1 text-center transition-[background-color,transform] duration-150 ease-out hover:brightness-[0.98] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
+      className="group absolute flex shrink-0 cursor-pointer items-center justify-center rounded-full outline-none transition-[opacity] duration-200 [transition-timing-function:var(--ease-out-strong)] focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
       style={{
-        width: diameter,
-        height: diameter,
-        backgroundColor: tone.background,
-        borderColor: selected ? "var(--color-accent)" : tone.border,
-        borderWidth: selected ? 2 : 1,
-        borderStyle: bubble.dashed ? "dashed" : "solid",
-        color: tone.text,
+        left: placement.x,
+        top: placement.y,
+        width: placement.hitDiameter,
+        height: placement.hitDiameter,
+        transform: "translate(-50%, -50%)",
+        opacity: dimmed ? 0.32 : 1,
+        zIndex: selected ? 3 : emphasis === "connected" || emphasis === "highlighted" ? 2 : 1,
       }}
     >
-      {labelBelow ? (
-        <span className="block max-w-full text-[11px] font-semibold leading-tight">
-          {value ??
-            (bubble.label === "Creation signer" ? "✓" : bubble.label)}
-        </span>
-      ) : (
-        <>
-          <span className="block max-w-full text-[11px] font-semibold leading-tight break-words">
-            {bubble.label}
-          </span>
-          {value !== null && (
-            <span className="mt-0.5 block max-w-full text-[11px] leading-tight break-words">
-              {value}
-            </span>
-          )}
-        </>
-      )}
-    </button>
-  );
-  if (!labelBelow) return circle;
-  return (
-    <span
-      className="flex shrink-0 flex-col items-center gap-1"
-      style={{ width: diameter }}
-    >
-      {circle}
-      <span className="text-center text-[11px] font-medium leading-tight text-muted">
-        {bubble.label}
-      </span>
-    </span>
-  );
-}
-
-/** Arrow between two linked wallet bubbles, direction shown.
- *  Only verified relationships get one (creator → token,
- *  signer → token); holders are never linked. */
-function ClusterArrow({ label, flip }: { label: string; flip?: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="mt-6 flex min-w-0 flex-col items-center gap-0.5 text-faint"
-    >
-      <svg
-        viewBox="0 0 40 10"
-        className="h-2.5 w-6 shrink-0 sm:w-10"
-        style={flip ? { transform: "scaleX(-1)" } : undefined}
+      <span
+        aria-hidden="true"
+        className={cn(
+          "bubble-pop flex flex-col items-center justify-center border px-1.5 text-center transition-[transform,box-shadow,background-color] duration-200 [transition-timing-function:var(--ease-out-strong)] group-active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 motion-reduce:group-hover:scale-100 [@media(hover:hover)]:group-hover:scale-[1.06]",
+          // Sized bubbles are circles (area encodes the
+          // figure); unsized bubbles are squares, a distinct
+          // form that cannot be read as a magnitude.
+          sized ? "rounded-full" : "rounded-[26%]",
+          selected && "scale-[1.05] motion-reduce:scale-100",
+        )}
+        style={{
+          width: placement.diameter,
+          height: placement.diameter,
+          backgroundColor: tone.background,
+          borderColor:
+            selected || emphasis === "connected" || emphasis === "highlighted"
+              ? "var(--color-accent)"
+              : bubble.status === "unknown"
+                ? "var(--color-seg-identified)"
+                : tone.border,
+          borderWidth: selected ? 2.5 : emphasis === "connected" || emphasis === "highlighted" ? 2 : 1.25,
+          borderStyle: bubble.dashed ? "dashed" : "solid",
+          color: tone.text,
+          boxShadow: selected
+            ? "0 0 0 4px var(--color-accent-tint), 0 10px 24px rgba(17,24,39,0.14)"
+            : "0 2px 8px rgba(17,24,39,0.07)",
+          animationDelay: `${Math.min(index, 18) * 22}ms`,
+        }}
       >
-        <line
-          x1="1"
-          y1="5"
-          x2="33"
-          y2="5"
-          stroke="currentColor"
-          strokeWidth="1.5"
-        />
-        <path
-          d="M32 1 L39 5 L32 9 Z"
-          fill="currentColor"
-        />
-      </svg>
-      <span className="max-w-8 text-center text-[9px] leading-tight sm:max-w-20 sm:text-[10px]">
-        {label}
+        {text.primary !== null && (
+          <span
+            className="block max-w-full font-semibold leading-tight [overflow-wrap:normal] [word-break:normal]"
+            style={{ fontSize: primaryFontSize }}
+          >
+            {text.primary}
+          </span>
+        )}
+        {text.secondary !== null && (
+          <span className="mt-0.5 block max-w-full text-[9px] font-medium uppercase leading-tight opacity-80 [overflow-wrap:normal] [word-break:normal]">
+            {text.secondary}
+          </span>
+        )}
       </span>
-    </span>
+    </button>
   );
 }
 
 /**
- * The bubble cluster inside one hub group's expansion, above
- * the text rows. Presentation of `deriveBubbleClusters` — see
- * the evidence rules there. Text rows stay below; the bubbles
- * supplement them, never replace them.
+ * The interactive bubble cluster inside one hub group's
+ * expansion, above the text rows. Presentation of
+ * `deriveBubbleClusters` + the pure interactive derivations
+ * (`layoutBubbleCluster`, `bubbleEmphasis`, `bubbleDetail`) —
+ * see the evidence rules there. Text rows stay below; the
+ * bubbles supplement them, never replace them.
+ *
+ * Interaction: tap/click (or Enter/Space on a focused bubble)
+ * selects it — the bubble and its real connections stay
+ * full-strength, everything else dims, and the detail panel
+ * below the stage shows label, figure, rank, confidence and
+ * connections. Tap empty stage, the close control, the bubble
+ * again, or Escape to deselect. The detail panel's space is
+ * reserved (min-height, always rendered) so selecting never
+ * shifts the text rows below — the panel is part of the
+ * cluster card, not an overlay, so nothing is hidden behind
+ * it on a phone.
  */
 function BubbleClusterView({
   cluster,
+  selectedBubbleId,
+  onSelectedBubbleChange,
   onSelectNode,
+  onClearNode,
 }: {
   cluster: BubbleCluster;
+  /** Selection is owned by the parent so a text-row or edge
+   *  selection clears the bubble selection and vice versa —
+   *  one selection at a time, never a stale panel. */
+  selectedBubbleId: string | null;
+  onSelectedBubbleChange: (id: string | null) => void;
   onSelectNode: (nodeId: string) => void;
+  onClearNode: () => void;
 }) {
-  const [selectedBubbleId, setSelectedBubbleId] = useState<string | null>(
+  const [hoveredBubbleId, setHoveredBubbleId] = useState<string | null>(null);
+  const [highlightedVenue, setHighlightedVenue] = useState<string | null>(
     null,
   );
-  const selectedBubble =
-    cluster.bubbles.find((bubble) => bubble.id === selectedBubbleId) ??
-    null;
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const bubbleButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const detailRef = useRef<HTMLDivElement | null>(null);
+  const [stageWidth, setStageWidth] = useState(0);
 
-  function tap(bubble: ClusterBubble) {
-    setSelectedBubbleId((current) =>
-      current === bubble.id ? null : bubble.id,
-    );
-    if (bubble.nodeId !== null) onSelectNode(bubble.nodeId);
+  // Measure before first paint so the stage does not jump
+  // from a placeholder height when the group expands.
+  useIsomorphicLayoutEffect(() => {
+    const element = stageRef.current;
+    if (element === null) return;
+    const measure = () =>
+      setStageWidth(Math.floor(element.getBoundingClientRect().width));
+    measure();
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width;
+      if (width) setStageWidth(Math.floor(width));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const layout = useMemo(
+    () =>
+      stageWidth > 0
+        ? layoutBubbleCluster(cluster, stageWidth)
+        : { placements: [] as BubblePlacement[], height: 240 },
+    [cluster, stageWidth],
+  );
+  const placementById = useMemo(
+    () => new Map(layout.placements.map((placement) => [placement.id, placement])),
+    [layout],
+  );
+  const emphasis = bubbleEmphasis(
+    cluster,
+    selectedBubbleId,
+    highlightedVenue,
+  );
+  const detail = bubbleDetail(cluster, selectedBubbleId);
+  const hoveredBubble =
+    hoveredBubbleId !== null && hoveredBubbleId !== selectedBubbleId
+      ? (cluster.bubbles.find((bubble) => bubble.id === hoveredBubbleId) ??
+        null)
+      : null;
+  const venues = useMemo(() => bubbleVenueSummaries(cluster), [cluster]);
+
+  function deselect(returnFocus = false) {
+    const previouslySelected = selectedBubbleId;
+    onSelectedBubbleChange(null);
+    onClearNode();
+    if (returnFocus && previouslySelected !== null) {
+      // Focus returns to the bubble that was selected, never
+      // to <body> when the close control unmounts.
+      bubbleButtonRefs.current.get(previouslySelected)?.focus();
+    }
   }
 
-  const bubbleButton = (
-    bubble: ClusterBubble,
-    diameter: number,
-    compact = false,
-    labelBelow = false,
-  ) => (
-    <ClusterBubbleButton
-      key={bubble.id}
-      bubble={bubble}
-      diameter={diameter}
-      selected={selectedBubbleId === bubble.id}
-      onTap={tap}
-      compact={compact}
-      labelBelow={labelBelow}
-    />
-  );
-
-  let visual: ReactNode = null;
-  if (cluster.groupId === "pools") {
-    // Venue sub-clusters, in derivation order (measured venue
-    // first, then unmeasured venues alphabetically).
-    const venues: { venue: string; bubbles: ClusterBubble[] }[] = [];
-    for (const bubble of cluster.bubbles) {
-      const venue = bubble.subCluster ?? bubble.label;
-      const existing = venues.find((entry) => entry.venue === venue);
-      if (existing) existing.bubbles.push(bubble);
-      else venues.push({ venue, bubbles: [bubble] });
+  // Escape clears the selection and any venue highlight from
+  // anywhere while this cluster is open (text rows below the
+  // stage included), not only inside the stage card.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (selectedBubbleId === null && highlightedVenue === null) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[role="dialog"]')) return;
+      event.stopPropagation();
+      const focusInDetail =
+        detailRef.current !== null &&
+        document.activeElement !== null &&
+        detailRef.current.contains(document.activeElement);
+      setHighlightedVenue(null);
+      deselect(focusInDetail || document.activeElement === document.body);
     }
-    visual = (
-      <div className="space-y-3">
-        {venues.map(({ venue, bubbles }) => (
-          <div key={venue}>
-            <p className="text-xs font-semibold text-ink break-words">
-              {venue}
-              <span className="ml-1.5 font-normal text-faint">
-                {bubbles.length} pool{bubbles.length === 1 ? "" : "s"}
-                {bubbles.some((bubble) => bubble.sizeValue !== null)
-                  ? " · measured"
-                  : " · unmeasured"}
-              </span>
-            </p>
-            <div className="mt-1 flex flex-wrap items-center gap-1">
-              {bubbles.map((bubble) =>
-                bubble.sizeValue !== null
-                  ? bubbleButton(
-                      bubble,
-                      bubbleDiameter(bubble, cluster, 96),
-                    )
-                  : bubbleButton(bubble, 30, true),
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-    );
-  } else if (cluster.groupId === "wallets") {
-    const token = cluster.bubbles.find(
-      (bubble) => bubble.id === "bubble:token",
-    );
-    const creator = cluster.bubbles.find((bubble) =>
-      bubble.label.startsWith("Creator"),
-    );
-    const signer = cluster.bubbles.find(
-      (bubble) => bubble.label === "Creation signer",
-    );
-    const rest = cluster.bubbles.filter(
-      (bubble) =>
-        bubble !== token && bubble !== creator && bubble !== signer,
-    );
-    const creatorLink = cluster.links.find(
-      (link) => link.from === creator?.id,
-    );
-    const signerLink = cluster.links.find(
-      (link) => link.from === signer?.id,
-    );
-    visual = (
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-start justify-center gap-y-2">
-          {creator &&
-            bubbleButton(creator, bubbleDiameter(creator, cluster, 60), false, true)}
-          {creator && token && creatorLink && (
-            <ClusterArrow label={creatorLink.label} />
-          )}
-          {token && bubbleButton(token, 52, false, true)}
-          {signer && token && signerLink && (
-            <ClusterArrow label={signerLink.label} flip />
-          )}
-          {signer && bubbleButton(signer, 56, false, true)}
-        </div>
-        {rest.length > 0 && (
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            {rest.map((bubble) =>
-              bubbleButton(bubble, bubbleDiameter(bubble, cluster, 60), false, true),
-            )}
-          </div>
-        )}
-      </div>
-    );
-  } else {
-    visual = (
-      <div className="flex flex-wrap items-center justify-center gap-2.5">
-        {cluster.bubbles.map((bubble) =>
-          bubbleButton(bubble, bubbleDiameter(bubble, cluster, 96)),
-        )}
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+    // deselect reads the current selection; re-subscribe when
+    // it (or the venue highlight) changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedBubbleId, highlightedVenue]);
+
+  function tap(bubble: ClusterBubble) {
+    setHoveredBubbleId(null);
+    if (selectedBubbleId === bubble.id) {
+      deselect();
+      return;
+    }
+    onSelectedBubbleChange(bubble.id);
+    setHighlightedVenue(null);
+    // One selection at a time: a fact bubble with no graph
+    // node clears any node panel left from a previous tap.
+    if (bubble.nodeId !== null) onSelectNode(bubble.nodeId);
+    else onClearNode();
+  }
+
+  // Link label positions: above the bubbles on a halo pill,
+  // placed in the clearest spot near the line (max clearance
+  // from every bubble centre, penalised for crowding another
+  // label) so the one real connection reads at 390px without
+  // covering the bubbles it joins.
+  const placedLinkLabels: { x: number; y: number }[] = [];
+  const linkLabels = cluster.links.flatMap((link) => {
+    const from = placementById.get(link.from);
+    const to = placementById.get(link.to);
+    if (!from || !to) return [];
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const length = Math.hypot(dx, dy) || 1;
+    // Short pill text; the full link wording is in the
+    // detail panel and accessible names.
+    const pillLabel =
+      link.label === "signed creation" ? "signed" : link.label;
+    const halfWidth = 16 + pillLabel.length * 3.4;
+    let best: { x: number; y: number; score: number } | null = null;
+    for (const fraction of [0.5, 0.38, 0.62, 0.3, 0.7]) {
+      for (const offset of [26, -26, 40, -40, 56, -56, 72, -72, 0]) {
+        const x = Math.min(
+          Math.max(from.x + dx * fraction + (-dy / length) * offset, halfWidth),
+          Math.max(stageWidth - halfWidth, halfWidth),
+        );
+        const y = Math.min(
+          Math.max(from.y + dy * fraction + (dx / length) * offset, 12),
+          Math.max(layout.height - 12, 12),
+        );
+        let score = Number.POSITIVE_INFINITY;
+        for (const placement of layout.placements) {
+          score = Math.min(
+            score,
+            Math.hypot(x - placement.x, y - placement.y) -
+              placement.diameter / 2 -
+              halfWidth * 0.55,
+          );
+        }
+        for (const placed of placedLinkLabels) {
+          score -= Math.max(0, 64 - Math.hypot(x - placed.x, y - placed.y)) * 1.5;
+        }
+        // Prefer spots near the line midpoint when clearance
+        // is comparable.
+        score -= Math.abs(offset) * 0.15 + Math.abs(fraction - 0.5) * 20;
+        if (best === null || score > best.score) best = { x, y, score };
+      }
+    }
+    if (best === null) return [];
+    placedLinkLabels.push({ x: best.x, y: best.y });
+    const active =
+      selectedBubbleId === link.from || selectedBubbleId === link.to;
+    return [
+      {
+        key: `label-${link.from}-${link.to}`,
+        label: pillLabel,
+        x: best.x,
+        y: best.y,
+        dimmed: selectedBubbleId !== null && !active,
+      },
+    ];
+  });
+
+  // Nothing to cluster: caption only — no stage, detail
+  // panel or legend describing bubbles that do not exist.
+  if (cluster.bubbles.length === 0) {
+    return (
+      <div className="mt-3 rounded-[var(--radius-card)] border border-border bg-ground/50 p-3">
+        <p className="text-xs leading-relaxed text-faint">{cluster.caption}</p>
       </div>
     );
   }
 
   return (
     <div className="mt-3 rounded-[var(--radius-card)] border border-border bg-ground/50 p-3">
-      {visual}
-      {selectedBubble !== null && (
-        <p className="mt-3 text-sm leading-relaxed text-muted">
-          <span className="font-semibold text-ink">
-            {selectedBubble.label}
-            {bubbleValue(selectedBubble)
-              ? ` — ${bubbleValue(selectedBubble)}`
+      <p className="text-xs font-medium text-muted">
+        Tap a bubble for its evidence
+        {cluster.groupId === "pools"
+          ? " · tap a venue to highlight its pools"
+          : ""}
+      </p>
+      {/* Hover label row: height always reserved so hovering
+          never shifts the stage. */}
+      <div aria-hidden="true" className="mt-0.5 h-5">
+        {hoveredBubble !== null && (
+          <p className="truncate text-xs font-semibold text-ink">
+            {hoveredBubble.label}
+            {bubbleValue(hoveredBubble)
+              ? ` — ${bubbleValue(hoveredBubble)}`
               : ""}
-          </span>{" "}
-          <ClassificationPill
-            label={hubStatusWord(selectedBubble.status)}
-            tone={hubStatusTone(selectedBubble.status)}
-          />{" "}
-          {selectedBubble.detail}
-        </p>
+            <span className="ml-1.5 font-normal text-faint">
+              {hubStatusWord(hoveredBubble.status)}
+            </span>
+          </p>
+        )}
+      </div>
+
+      {venues.length > 0 && (
+        <ul className="mt-1 flex flex-wrap gap-1.5" aria-label="Venues">
+          {venues.map(({ venue, count, measuredCount }) => {
+            const active = highlightedVenue === venue;
+            const measuredLabel =
+              measuredCount === 0
+                ? "none measured"
+                : measuredCount === count
+                  ? count === 1
+                    ? "1 measured"
+                    : `all ${count} measured`
+                  : `${measuredCount} of ${count} measured`;
+            return (
+              <li key={venue}>
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  aria-label={`${venue}: ${count} pool${count === 1 ? "" : "s"}, ${measuredLabel}. ${active ? "Clear highlight" : "Highlight these pools"}`}
+                  onClick={() => {
+                    setHighlightedVenue(active ? null : venue);
+                    if (!active) deselect();
+                  }}
+                  className={cn(
+                    "flex min-h-10 cursor-pointer items-center rounded-full border px-3 py-1 text-xs font-medium transition-[background-color,border-color] duration-150 hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    active
+                      ? "border-accent bg-accent-tint text-ink"
+                      : "border-border bg-surface text-muted",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="mr-1.5 inline-block h-2 w-2 rounded-full"
+                    style={{
+                      backgroundColor:
+                        measuredCount === 0
+                          ? "var(--color-seg-identified)"
+                          : measuredCount === count
+                            ? "var(--color-chip-exact-text)"
+                            : "var(--color-chip-partial-text)",
+                    }}
+                  />
+                  {bubbleVenueChipLabel({ venue, count, measuredCount })}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
+
+      {/* Stage: organically packed bubbles over the real link
+          lines. Clicking empty stage deselects. */}
+      <div
+        ref={stageRef}
+        role="group"
+        aria-label={`${cluster.bubbles.length} bubbles. Select a bubble to inspect its evidence; press Escape or tap empty space to clear.`}
+        onClick={() => {
+          if (selectedBubbleId !== null) deselect();
+          else setHighlightedVenue(null);
+        }}
+        className="relative mt-1 w-full touch-manipulation overflow-hidden rounded-[var(--radius-control)]"
+        style={{ height: layout.height }}
+      >
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full"
+          viewBox={`0 0 ${Math.max(stageWidth, 1)} ${layout.height}`}
+          preserveAspectRatio="none"
+        >
+          {cluster.links.map((link) => {
+            const from = placementById.get(link.from);
+            const to = placementById.get(link.to);
+            if (!from || !to) return null;
+            const active =
+              selectedBubbleId === link.from || selectedBubbleId === link.to;
+            const dimmed = selectedBubbleId !== null && !active;
+            return (
+              <line
+                key={`${link.from}-${link.to}`}
+                x1={from.x}
+                y1={from.y}
+                x2={to.x}
+                y2={to.y}
+                stroke={active ? "var(--color-accent)" : "var(--color-dim)"}
+                strokeWidth={active ? 2 : 1.25}
+                opacity={dimmed ? 0.25 : 0.85}
+              />
+            );
+          })}
+        </svg>
+        {cluster.bubbles.map((bubble, index) => {
+          const placement = placementById.get(bubble.id);
+          if (!placement) return null;
+          return (
+            <ClusterBubbleButton
+              key={bubble.id}
+              bubble={bubble}
+              cluster={cluster}
+              placement={placement}
+              emphasis={emphasis[bubble.id] ?? "normal"}
+              index={index}
+              onTap={tap}
+              onHover={setHoveredBubbleId}
+              buttonRef={(element) => {
+                if (element !== null) {
+                  bubbleButtonRefs.current.set(bubble.id, element);
+                } else {
+                  bubbleButtonRefs.current.delete(bubble.id);
+                }
+              }}
+            />
+          );
+        })}
+        {linkLabels.map((linkLabel) => (
+          <span
+            key={linkLabel.key}
+            aria-hidden="true"
+            className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] font-semibold text-ink shadow-sm"
+            style={{
+              left: linkLabel.x,
+              top: linkLabel.y,
+              opacity: linkLabel.dimmed ? 0.35 : 1,
+            }}
+          >
+            {linkLabel.label}
+          </span>
+        ))}
+      </div>
+
+      {/* Detail panel — fixed height with internal scroll, so
+          selecting (or clearing) never shifts the caption and
+          text rows below at any width. */}
+      <div
+        ref={detailRef}
+        aria-live="polite"
+        className="mt-2 h-48 overflow-y-auto rounded-[var(--radius-control)] border border-border bg-surface p-3 sm:h-44"
+      >
+        {detail === null ? (
+          <p className="text-sm leading-relaxed text-muted">
+            No bubble selected. {bubbleClusterHint(cluster)}
+          </p>
+        ) : (
+          <div className="relative pr-12">
+            <button
+              type="button"
+              onClick={() => deselect(true)}
+              aria-label={`Clear selection of ${detail.bubble.label}`}
+              className="absolute right-0 top-0 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-muted transition-[background-color] duration-150 hover:bg-surface-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+                className="h-4 w-4"
+              >
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="text-sm font-semibold text-ink">
+                {detail.bubble.label}
+                {bubbleValue(detail.bubble)
+                  ? ` — ${bubbleValue(detail.bubble)}`
+                  : ""}
+              </span>
+              <ClassificationPill
+                label={hubStatusWord(detail.bubble.status)}
+                tone={hubStatusTone(detail.bubble.status)}
+              />
+              {detail.rankLabel !== null && (
+                <span className="text-xs font-medium text-muted">
+                  {detail.rankLabel}
+                </span>
+              )}
+              {detail.sizeTag !== null && (
+                <span className="text-xs font-medium text-muted">
+                  {detail.sizeTag}
+                </span>
+              )}
+              {detail.atMinimumSize && (
+                <span className="text-xs font-medium text-muted">
+                  Minimum visual size
+                </span>
+              )}
+            </p>
+            {detail.confidenceNote !== null && (
+              <p className="mt-1 text-xs font-medium leading-relaxed text-muted">
+                {detail.confidenceNote}
+              </p>
+            )}
+            <p className="mt-1 text-sm leading-relaxed text-muted">
+              {detail.bubble.detail}
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-faint">
+              {detail.sizeNote}
+              {detail.rankNote !== null ? ` ${detail.rankNote}` : ""}{" "}
+              {detail.connections.length > 0
+                ? `Connected: ${detail.connections
+                    .map(
+                      (connection) =>
+                        `${connection.label} (${connection.direction})`,
+                    )
+                    .join(", ")}.`
+                : detail.noConnectionNote}
+            </p>
+          </div>
+        )}
+      </div>
+
       <p className="mt-3 text-xs leading-relaxed text-faint">
         {cluster.caption}
       </p>
@@ -679,6 +949,20 @@ function BubbleClusterView({
           />
           Unknown / unmeasured / unidentified
         </li>
+        <li>
+          <span
+            aria-hidden="true"
+            className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full border border-current align-middle"
+          />
+          Circle = sized by area (or neutral / minimum, as captioned)
+        </li>
+        <li>
+          <span
+            aria-hidden="true"
+            className="mr-1.5 inline-block h-2.5 w-2.5 rounded-[2px] border border-current align-middle"
+          />
+          Square = not sized
+        </li>
       </ul>
     </div>
   );
@@ -706,6 +990,12 @@ export function RelationshipGraph({
   );
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  // The selected bubble in the open cluster. Owned here so
+  // bubble, node and edge selections replace each other —
+  // one selection at a time, never a stale panel.
+  const [selectedBubbleId, setSelectedBubbleId] = useState<string | null>(
+    null,
+  );
   // The open hub node (or the token centre), or null when the
   // hub is collapsed. One open at a time — the expansion reveals
   // detail without losing the picture.
@@ -720,14 +1010,16 @@ export function RelationshipGraph({
       ? (data.edges.find((edge) => edge.id === selectedEdgeId) ?? null)
       : null;
 
-  function selectNode(id: string) {
+  function selectNode(id: string, keepBubbleSelection = false) {
     setSelectedNodeId(id);
     setSelectedEdgeId(null);
+    if (!keepBubbleSelection) setSelectedBubbleId(null);
   }
 
   function selectEdge(id: string) {
     setSelectedEdgeId(id);
     setSelectedNodeId(null);
+    setSelectedBubbleId(null);
   }
 
   function clearSelection() {
@@ -736,11 +1028,22 @@ export function RelationshipGraph({
   }
 
   function toggleGroup(id: HubGroupId | "token") {
+    // Switching (or closing) a group clears the previous
+    // group's bubble and node selection — no stale panel
+    // from a group that is no longer open.
+    setSelectedBubbleId(null);
+    clearSelection();
     setOpenGroup((current) => (current === id ? null : id));
   }
 
   function openToken() {
-    setOpenGroup((current) => (current === "token" ? null : "token"));
+    if (openGroup === "token") {
+      setOpenGroup(null);
+      setSelectedBubbleId(null);
+      clearSelection();
+      return;
+    }
+    setOpenGroup("token");
     selectNode("token");
   }
 
@@ -1037,7 +1340,10 @@ export function RelationshipGraph({
                     <BubbleClusterView
                       key={openHubGroup.id}
                       cluster={clusters[openHubGroup.id]}
-                      onSelectNode={selectNode}
+                      selectedBubbleId={selectedBubbleId}
+                      onSelectedBubbleChange={setSelectedBubbleId}
+                      onSelectNode={(nodeId) => selectNode(nodeId, true)}
+                      onClearNode={clearSelection}
                     />
                     {openHubGroup.items.length === 0 ? (
                       <p className="mt-2 text-sm leading-relaxed text-muted">
@@ -1130,7 +1436,11 @@ export function RelationshipGraph({
               )}
               <button
                 type="button"
-                onClick={() => setOpenGroup(null)}
+                onClick={() => {
+                  setOpenGroup(null);
+                  setSelectedBubbleId(null);
+                  clearSelection();
+                }}
                 className="mt-2 text-xs font-medium text-accent underline-offset-4 hover:underline cursor-pointer"
               >
                 Close
@@ -1325,7 +1635,10 @@ export function RelationshipGraph({
             )}
             <button
               type="button"
-              onClick={clearSelection}
+              onClick={() => {
+                clearSelection();
+                setSelectedBubbleId(null);
+              }}
               className="text-xs font-medium text-accent underline-offset-4 hover:underline cursor-pointer"
             >
               Clear selection
