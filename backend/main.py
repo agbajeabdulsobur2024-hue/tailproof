@@ -157,6 +157,7 @@ from backend.auth import (
     resolve_session_principal,
 )
 from backend.circuit_breaker import check_coingecko_budget
+from backend.conclusion_revision import revise_stored_conclusion
 from backend.investigation_starter import make_investigation_starter
 from backend.judge import fixture_provenance, load_fixture_record
 from backend.identity import (
@@ -857,9 +858,19 @@ def _on_investigation_completed(store, record: dict, source: str) -> None:
       and monitoring investigations are NOT recorded here — the
       runtime records its own runs under the task owner, and
       monitoring observations are not user investigations.
-    One save persists both additions; a failure is logged and
+    - Conclusion revision (R6, 11 Dec 2026): when a prior
+      completed investigation exists for the same mint, the
+      stored conclusion is re-evaluated deterministically from
+      this run's evidence — the current conclusion, revision
+      provenance and preserved history land on this record, and
+      the prior record is annotated superseded (see
+      ``backend/conclusion_revision.py``). Applies to every
+      source: direct, agent-runtime follow-ups and monitoring
+      follow-up investigations all bring new evidence to a mint.
+    One save persists the additions; a failure is logged and
     the completed record stands.
     """
+    revise_stored_conclusion(store, record, source)
     try:
         record["classification"] = classify_report(
             record.get("report")

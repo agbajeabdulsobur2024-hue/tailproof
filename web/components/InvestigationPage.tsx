@@ -98,7 +98,7 @@ const RUNNING_NOTE =
  *  the strip shows Q1's chip text instead (see exampleQuestion
  *  in InvestigationPageInner). */
 const EXAMPLE_QUESTION =
-  "Why is the boundary liquidity EXACT but the volume only PARTIAL?";
+  "Why is the deployer's share still unknown?";
 
 /** Desktop breakpoint for the 3-column workspace (spec §6.2):
  *  >= 1280px the assistant is a docked rail; below it the

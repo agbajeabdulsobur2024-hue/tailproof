@@ -715,6 +715,41 @@ export interface ReportConclusion {
   unresolved: string[];
 }
 
+/** R6 conclusion revision provenance (report.py:
+ *  `conclusion_revision`): present on a report whose conclusion
+ *  was re-evaluated against a prior investigation for the same
+ *  mint. `changed` false is the explicit no-change record. */
+export interface ReportConclusionRevision {
+  changed: boolean;
+  revised_at: string;
+  prior_investigation_id?: string | null;
+  source_investigation_id?: string | null;
+  source?: string | null;
+  previous_assessment?: string | null;
+  current_assessment?: string | null;
+  changes: string[];
+}
+
+/** One superseded conclusion preserved in `conclusion_history`. */
+export interface ReportConclusionHistoryEntry {
+  conclusion: ReportConclusion;
+  investigation_id?: string | null;
+  superseded_at: string;
+  superseded_by_investigation_id?: string | null;
+  changes: string[];
+}
+
+/** R6 supersession marker on a prior report
+ *  (`conclusion_superseded_by`): its conclusion is preserved but
+ *  no longer authoritative; a later investigation revised it. */
+export interface ReportConclusionSupersededBy {
+  investigation_id?: string | null;
+  revised_at: string;
+  changed: boolean;
+  current_assessment?: string | null;
+  changes: string[];
+}
+
 /** One pool's attested creation record (report.py:
  *  `pool_creations.pools[address]`). `status` is "complete" when
  *  the creation was attested on-chain (oldest-signature match or
@@ -793,6 +828,12 @@ export interface CheckReport {
   /** L1 conclusion block (see ReportConclusion). Absent on records
    *  completed before the conclusion was added to the report JSON. */
   conclusion?: ReportConclusion | null;
+  /** R6: how this conclusion relates to the prior investigation
+   *  for the same mint, plus every superseded conclusion. Absent
+   *  on a first investigation and on older records. */
+  conclusion_revision?: ReportConclusionRevision | null;
+  conclusion_history?: ReportConclusionHistoryEntry[] | null;
+  conclusion_superseded_by?: ReportConclusionSupersededBy | null;
   /** Engine's own structured findings (§6) — the authoritative
    *  finding list, rendered in ReportView next to the locally
    *  derived findings. Absent on records completed before the
