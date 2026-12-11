@@ -190,7 +190,7 @@ def test_stored_lock_contradiction_is_rederived_at_serve_time(tmp_path):
     conclusion drops the false unknown and nothing else changes;
     the stored record keeps the stale conclusion."""
     store = MemoryStore()
-    record = build_job_record()
+    record = build_retired_job_record()
     report = _away_report_with_stale_conclusion(
         lock=_lock_record(pools=[_lock_pool(status="locked")])
     )
@@ -231,7 +231,7 @@ def test_stored_conclusion_without_determined_lock_is_served_verbatim(
     that (correctly) says the lock status is unknown is served
     verbatim, phrase included — unknown stays unknown."""
     store = MemoryStore()
-    record = build_job_record()
+    record = build_retired_job_record()
     report = _away_report_with_stale_conclusion(lock=None)
     record = {**record, "investigation_id": NO_LOCK_ID,
               "report": report}
