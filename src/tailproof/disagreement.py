@@ -48,11 +48,34 @@ pools (identified-only, D-19 scope).
 A ``None`` authority is a measured value ("disabled (none)"),
 never a missing value. Only a missing / failed lookup is
 unmeasured.
+
+Price verification (Ko-Rema Lane A, founder rulings 11 Dec 2026)
+extends this module with ``pool_price_spot_vs_execution`` pairs:
+the CoinGecko pool spot price against each Jupiter exit-tier
+execution price for the measured pool, impact-adjusted. It
+answers only whether the reported price is supported by an
+independent market observation and whether the sources agree.
+It makes no liquidity or market-resilience claim, and a price
+disagreement is never labelled manipulation: the record states
+the reason and the investigation status. Thresholds are the
+founder-approved anchors: 100 bps material / 500 bps large
+(D-4), a 60-second comparison window (D-5), a 10% material
+movement (D-1, reported distinctly from the bps bands).
+CoinGecko/GeckoTerminal agreement is corroboration (same
+underlying data), never independent confirmation; Jupiter is
+independent (own routing) (D-10). The spot observation time is
+the CoinGecko request-log ``get_pool`` time (D-11); report
+generation time is never substituted for it. The cross-source
+CoinGecko/GeckoTerminal price pair is deferred (D-12): stored
+GeckoTerminal pool entries carry no price, so no such pair is
+manufactured from stale observations.
 """
 
 from __future__ import annotations
 
 import copy
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 
 OUTCOME_AGREE = "agree"
 OUTCOME_DISAGREE = "disagree"
@@ -616,6 +639,522 @@ def _pool_coverage_pair(resolution, observations, *, generated_at):
         ),
     )
 
+# -- price verification (Ko-Rema Lane A) -----------------------------
+#
+# Founder-approved anchors (11 Dec 2026): D-4 materiality bands,
+# D-5 comparison window, D-1 material movement. Do not change
+# these values without a founder decision.
+PRICE_MATERIAL_BPS = Decimal("100")
+PRICE_LARGE_BPS = Decimal("500")
+PRICE_COMPARISON_WINDOW_SECONDS = 60
+PRICE_MATERIAL_MOVEMENT_PCT = Decimal("10")
+
+PRICE_PAIR_ID = "pool_price_spot_vs_execution"
+_SPOT_SOURCE = "CoinGecko `get_pool` spot price (measured pool)"
+_JUPITER_SOURCE = "Jupiter Swap API v1 execution price (independent routing)"
+
+
+def _parse_decimal(value):
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return Decimal(str(value))
+    except InvalidOperation:
+        return None
+
+
+def _parse_utc(value):
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def _fmt_bps(value):
+    return f"{value.quantize(Decimal('0.01')):+.2f}"
+
+
+def _price_record(*, pair_id, subject, outcome, classification,
+                  sources, note, verification):
+    record = _record(
+        pair_id=pair_id, subject=subject, outcome=outcome,
+        classification=classification, sources=sources, note=note,
+    )
+    record["price_verification"] = verification
+    return record
+
+
+def _verification(*, pool, tier_usd, spot_price, jupiter_price,
+                  spot_observed_at, quoted_at, gap_seconds,
+                  difference, equivalent, equivalence_reasons,
+                  band, resolution_status, resolution_reason,
+                  confidence):
+    """The frozen comparison contract plus the seven fields.
+
+    Every field is always present; a missing input is recorded
+    as None with the reason, never silently completed.
+    """
+    exceeds = band in ("material", "large")
+    return {
+        # Frozen contract.
+        "pool": pool,
+        "market_identity": (
+            f"measured pool `{pool}`" if pool else None
+        ),
+        "tier_usd": tier_usd,
+        "sources": {
+            "spot": _SPOT_SOURCE,
+            "execution": _JUPITER_SOURCE,
+            "independence": "independent",
+            "independence_note": (
+                "Jupiter's price comes from its own routing and "
+                "quote, so agreement with the CoinGecko spot is "
+                "independent support. CoinGecko and GeckoTerminal "
+                "read the same underlying data: agreement between "
+                "them would be corroboration, not independent "
+                "confirmation, and no GeckoTerminal price pair is "
+                "reported (deferred, D-12)."
+            ),
+        },
+        "observed_prices_usd": {
+            "spot": str(spot_price) if spot_price is not None else None,
+            "execution": (
+                str(jupiter_price)
+                if jupiter_price is not None else None
+            ),
+            "basis": "USD per token",
+        },
+        "observed_at_utc": {
+            "spot": spot_observed_at,
+            "spot_time_source": (
+                "CoinGecko request log (`get_pool` read)"
+                if spot_observed_at else None
+            ),
+            "execution": quoted_at,
+            "gap_seconds": gap_seconds,
+            "comparison_window_seconds":
+                PRICE_COMPARISON_WINDOW_SECONDS,
+            "within_window": (
+                gap_seconds is not None
+                and abs(gap_seconds)
+                <= PRICE_COMPARISON_WINDOW_SECONDS
+            ),
+        },
+        "difference": difference,
+        "comparable": equivalent,
+        "equivalence": {
+            "equivalent": equivalent,
+            "reasons": equivalence_reasons,
+        },
+        "materiality": {
+            "threshold_bps": str(PRICE_MATERIAL_BPS),
+            "large_threshold_bps": str(PRICE_LARGE_BPS),
+            "exceeds_materiality": exceeds,
+            "band": band,
+            "material_movement_threshold_pct":
+                str(PRICE_MATERIAL_MOVEMENT_PCT),
+            "material_movement": (
+                difference is not None
+                and difference.get("residual_bps") is not None
+                and abs(Decimal(difference["residual_bps"]))
+                >= PRICE_MATERIAL_MOVEMENT_PCT * 100
+            ),
+        },
+        "resolution_status": resolution_status,
+        "resolution_reason": resolution_reason,
+        "confidence": confidence,
+        # The seven record fields, named as specified.
+        "pools_sources": (
+            f"CoinGecko spot vs Jupiter ${tier_usd}-tier execution "
+            f"price, pool `{pool}`"
+            if tier_usd is not None and pool
+            else "CoinGecko spot vs Jupiter execution price"
+        ),
+        "prices_compared": {
+            "spot_usd_per_token": (
+                str(spot_price) if spot_price is not None else None
+            ),
+            "execution_usd_per_token": (
+                str(jupiter_price)
+                if jupiter_price is not None else None
+            ),
+        },
+        "equivalent": equivalent,
+        "exceeds_materiality": exceeds,
+    }
+
+
+def _price_pair_unmeasured(*, pool, spot_price, spot_observed_at,
+                           reason, outcome):
+    sources = [
+        _source(
+            source=_SPOT_SOURCE,
+            measured=spot_price is not None,
+            value=str(spot_price) if spot_price is not None else None,
+            value_text=(
+                f"${spot_price} per token"
+                if spot_price is not None
+                else "not measured in this check"
+            ),
+            observed_at_utc=spot_observed_at,
+        ),
+        _source(
+            source=_JUPITER_SOURCE, measured=False, value=None,
+            value_text="no Jupiter execution price in this check",
+            observed_at_utc=None,
+        ),
+    ]
+    verification = _verification(
+        pool=pool, tier_usd=None, spot_price=spot_price,
+        jupiter_price=None, spot_observed_at=spot_observed_at,
+        quoted_at=None, gap_seconds=None, difference=None,
+        equivalent=False, equivalence_reasons=[reason],
+        band="not_assessed",
+        resolution_status="insufficient_evidence",
+        resolution_reason=reason, confidence="insufficient",
+    )
+    return _price_record(
+        pair_id=PRICE_PAIR_ID,
+        subject="Pool price: spot vs execution",
+        outcome=outcome,
+        classification=(
+            "UNKNOWN" if outcome == OUTCOME_BOTH_UNMEASURED else None
+        ),
+        sources=sources,
+        note=(
+            f"{reason} The reported price is therefore not "
+            "independently verified in this check; that is an "
+            "absence of a comparison, not evidence the price is "
+            "wrong. Nothing here establishes anything about "
+            "liquidity or how much could be bought or sold."
+        ),
+        verification=verification,
+    )
+
+
+def _price_tier_pair(*, pool, spot_price, spot_observed_at, tier,
+                     decimals_disagree):
+    sell_usd = tier.get("sell_usd")
+    jupiter_price = _parse_decimal(tier.get("jupiter_price_usd"))
+    quoted_at = tier.get("quoted_at_utc") or None
+    impact_pct = _parse_decimal(tier.get("price_impact_pct"))
+    route = tier.get("route_pool_addresses") or []
+    spot_time = _parse_utc(spot_observed_at)
+    quote_time = _parse_utc(quoted_at)
+    gap_seconds = (
+        (quote_time - spot_time).total_seconds()
+        if spot_time is not None and quote_time is not None else None
+    )
+    if gap_seconds is not None and gap_seconds == int(gap_seconds):
+        gap_seconds = int(gap_seconds)
+
+    reasons = []
+    equivalent = True
+    if decimals_disagree:
+        equivalent = False
+        reasons.append(
+            "token decimals are in disagreement, which voids the "
+            "price comparison first — a price built on disputed "
+            "decimals is not a price"
+        )
+    if not pool or route != [pool] or not tier.get(
+        "route_uses_measurable_pool"
+    ):
+        equivalent = False
+        reasons.append(
+            "the Jupiter route is not solely the measured pool "
+            f"(route: {', '.join(route) if route else 'not recorded'}), "
+            "so the execution price is not this pool's price alone"
+        )
+    else:
+        reasons.append("same pool: the Jupiter route is the measured pool")
+    if spot_price is None or spot_price <= 0:
+        equivalent = False
+        reasons.append(
+            "no usable CoinGecko spot price was measured (a missing "
+            "or zero price is a data-quality event, not a disagreement)"
+        )
+    if jupiter_price is None or jupiter_price <= 0:
+        equivalent = False
+        reasons.append(
+            "no usable Jupiter execution price was measured for "
+            "this tier"
+        )
+    if spot_observed_at is None or spot_time is None:
+        equivalent = False
+        reasons.append(
+            "the spot observation time is not recorded (the "
+            "CoinGecko request-log `get_pool` time is unavailable); "
+            "report generation time is never substituted for it, "
+            "so simultaneity cannot be established"
+        )
+    elif quoted_at is None or quote_time is None:
+        equivalent = False
+        reasons.append("the Jupiter quote time is not recorded")
+    elif abs(gap_seconds) > PRICE_COMPARISON_WINDOW_SECONDS:
+        equivalent = False
+        reasons.append(
+            f"observations are {abs(gap_seconds):g} seconds apart, "
+            f"outside the {PRICE_COMPARISON_WINDOW_SECONDS}-second "
+            "comparison window; they are not presented as "
+            "simultaneous and a stale read is not a disagreement"
+        )
+    else:
+        reasons.append(
+            f"observations are {abs(gap_seconds):g} seconds apart, "
+            f"within the {PRICE_COMPARISON_WINDOW_SECONDS}-second window"
+        )
+    if impact_pct is None:
+        equivalent = False
+        reasons.append(
+            "Jupiter's price impact for this tier was not recorded, "
+            "so the execution price cannot be impact-adjusted; "
+            "comparing it raw would mostly compare the sale itself"
+        )
+    else:
+        reasons.append(
+            "execution price impact-adjusted using Jupiter's "
+            "recorded price impact for this tier"
+        )
+
+    difference = None
+    residual = None
+    if (
+        spot_price is not None and spot_price > 0
+        and jupiter_price is not None and jupiter_price > 0
+    ):
+        gap_bps = (jupiter_price - spot_price) / spot_price * 10000
+        impact_bps = (
+            impact_pct * 100 if impact_pct is not None else None
+        )
+        residual = (
+            gap_bps + impact_bps if impact_bps is not None else None
+        )
+        difference = {
+            "absolute_usd": str(jupiter_price - spot_price),
+            "percent": str(gap_bps / 100),
+            "gap_bps": _fmt_bps(gap_bps),
+            "impact_bps": (
+                _fmt_bps(impact_bps) if impact_bps is not None else None
+            ),
+            "residual_bps": (
+                _fmt_bps(residual) if residual is not None else None
+            ),
+        }
+
+    sources = [
+        _source(
+            source=_SPOT_SOURCE,
+            measured=spot_price is not None and spot_price > 0,
+            value=str(spot_price) if spot_price is not None else None,
+            value_text=(
+                f"${spot_price} per token"
+                if spot_price is not None
+                else "not measured in this check"
+            ),
+            observed_at_utc=spot_observed_at,
+        ),
+        _source(
+            source=_JUPITER_SOURCE,
+            measured=jupiter_price is not None and jupiter_price > 0,
+            value=(
+                str(jupiter_price)
+                if jupiter_price is not None else None
+            ),
+            value_text=(
+                f"${jupiter_price} per token (${sell_usd} tier)"
+                if jupiter_price is not None
+                else "not measured in this check"
+            ),
+            observed_at_utc=quoted_at,
+        ),
+    ]
+    subject = f"Pool price: spot vs execution (${sell_usd} tier)"
+    pair_id = f"{PRICE_PAIR_ID}:{sell_usd}"
+
+    if not equivalent or residual is None:
+        reason = "; ".join(
+            r for r in reasons
+            if not r.startswith(("same pool", "observations are"))
+            and "impact-adjusted using" not in r
+        ) or "the observations are not comparable"
+        verification = _verification(
+            pool=pool, tier_usd=sell_usd, spot_price=spot_price,
+            jupiter_price=jupiter_price,
+            spot_observed_at=spot_observed_at, quoted_at=quoted_at,
+            gap_seconds=gap_seconds, difference=difference,
+            equivalent=False, equivalence_reasons=reasons,
+            band="not_assessed",
+            resolution_status="insufficient_evidence",
+            resolution_reason=(
+                f"Not comparable: {reason}. What would resolve it: "
+                "a fresh pair of observations meeting the "
+                "equivalence conditions."
+            ),
+            confidence="insufficient",
+        )
+        return _price_record(
+            pair_id=pair_id, subject=subject,
+            outcome=OUTCOME_ONE_SIDE_UNMEASURED, classification=None,
+            sources=sources,
+            note=(
+                "These two prices cannot be compared because "
+                f"{reason}. A non-equivalent comparison never "
+                "produces a disagreement finding, and nothing here "
+                "establishes the reported price is wrong."
+            ),
+            verification=verification,
+        )
+
+    magnitude = abs(residual)
+    if magnitude > PRICE_LARGE_BPS:
+        band = "large"
+    elif magnitude > PRICE_MATERIAL_BPS:
+        band = "material"
+    else:
+        band = "below_materiality"
+    residual_text = f"{_fmt_bps(residual)} bps"
+    if band == "below_materiality":
+        verification = _verification(
+            pool=pool, tier_usd=sell_usd, spot_price=spot_price,
+            jupiter_price=jupiter_price,
+            spot_observed_at=spot_observed_at, quoted_at=quoted_at,
+            gap_seconds=gap_seconds, difference=difference,
+            equivalent=True, equivalence_reasons=reasons, band=band,
+            resolution_status="resolved",
+            resolution_reason=(
+                "No disagreement to resolve: the impact-adjusted "
+                f"residual ({residual_text}) is within the "
+                f"{PRICE_MATERIAL_BPS} bps materiality threshold; "
+                "the remainder is the expected spread/fee remainder."
+            ),
+            confidence="moderate",
+        )
+        return _price_record(
+            pair_id=pair_id, subject=subject,
+            outcome=OUTCOME_AGREE, classification=None,
+            sources=sources,
+            note=(
+                "Observed: the CoinGecko spot and the independent "
+                f"Jupiter ${sell_usd}-tier execution price agree "
+                f"within materiality after impact adjustment "
+                f"(residual {residual_text}, threshold "
+                f"{PRICE_MATERIAL_BPS} bps). Inferred: the reported "
+                "price is supported by an independent market "
+                "observation. Unknown: agreement does not establish "
+                "the price is correct — two reads can share a stale "
+                "pool state — and it establishes nothing about "
+                "liquidity or how much could be bought or sold."
+            ),
+            verification=verification,
+        )
+
+    movement = (
+        " It also reaches the 10% material-movement threshold."
+        if magnitude >= PRICE_MATERIAL_MOVEMENT_PCT * 100 else ""
+    )
+    verification = _verification(
+        pool=pool, tier_usd=sell_usd, spot_price=spot_price,
+        jupiter_price=jupiter_price,
+        spot_observed_at=spot_observed_at, quoted_at=quoted_at,
+        gap_seconds=gap_seconds, difference=difference,
+        equivalent=True, equivalence_reasons=reasons, band=band,
+        resolution_status="unresolved",
+        resolution_reason=(
+            f"A {band} disagreement (residual {residual_text}) "
+            "between equivalent observations. Stale reads, trade "
+            "size/impact, and pool composition were excluded by "
+            "the equivalence conditions; genuine market "
+            "fragmentation and other causes remain possible and "
+            "were not established. The disagreement is unexplained "
+            "on this evidence — that is the terminal wording. "
+            "What would resolve it: fresh equivalent observations "
+            "showing whether the gap persists."
+        ),
+        confidence="low",
+    )
+    return _price_record(
+        pair_id=pair_id, subject=subject,
+        outcome=OUTCOME_DISAGREE, classification="UNKNOWN",
+        sources=sources,
+        note=(
+            "Observed: the CoinGecko spot and the independent "
+            f"Jupiter ${sell_usd}-tier execution price disagree by "
+            f"{residual_text} after impact adjustment, a {band} "
+            f"disagreement (material above {PRICE_MATERIAL_BPS} "
+            f"bps, large above {PRICE_LARGE_BPS} bps).{movement} "
+            "The pool price is therefore UNKNOWN from this check: "
+            "neither source is treated as the correct one. A price "
+            "disagreement is not, by itself, evidence of "
+            "manipulation or of any actor's intent; thin or "
+            "fragmented markets can price the same token "
+            "differently. Unknown: which price, if either, "
+            "describes the market, and why they differ."
+        ),
+        verification=verification,
+    )
+
+
+def price_verification_records(executability, *,
+                               spot_observed_at_utc=None,
+                               decimals_disagree=False):
+    """Price-verification pairs from the executability record.
+
+    Pure over values already collected: the CoinGecko spot and
+    the Jupiter tier execution prices stored in ``executability``
+    (or None when no exit simulation ran). ``spot_observed_at_utc``
+    is the CoinGecko request-log ``get_pool`` time for the
+    measured pool (D-11), or None when unavailable — never the
+    report generation time. Always returns at least one record,
+    so an unmeasured comparison is visible, never silent.
+    """
+    if not isinstance(executability, dict):
+        return [_price_pair_unmeasured(
+            pool=None, spot_price=None, spot_observed_at=None,
+            reason=(
+                "No exit simulation ran in this check, so no "
+                "independent execution price was observed."
+            ),
+            outcome=OUTCOME_BOTH_UNMEASURED,
+        )]
+    pool = executability.get("pool")
+    spot_price = _parse_decimal(executability.get("spot_price_usd"))
+    tiers = [
+        t for t in (executability.get("tiers") or [])
+        if isinstance(t, dict)
+    ]
+    if not tiers:
+        reason = executability.get("reason")
+        return [_price_pair_unmeasured(
+            pool=pool, spot_price=spot_price,
+            spot_observed_at=spot_observed_at_utc,
+            reason=(
+                "No Jupiter tier was quoted in this check"
+                + (f" ({reason})" if reason else "")
+                + ", so there is no independent execution price "
+                "to compare with the spot."
+            ),
+            outcome=(
+                OUTCOME_ONE_SIDE_UNMEASURED
+                if spot_price is not None
+                else OUTCOME_BOTH_UNMEASURED
+            ),
+        )]
+    return [
+        _price_tier_pair(
+            pool=pool, spot_price=spot_price,
+            spot_observed_at=spot_observed_at_utc, tier=tier,
+            decimals_disagree=decimals_disagree,
+        )
+        for tier in tiers
+    ]
+
+
 
 def detect_disagreements(
     *,
@@ -626,6 +1165,8 @@ def detect_disagreements(
     generated_at,
     coingecko_mint_authority=_NOT_MEASURED,
     coingecko_freeze_authority=_NOT_MEASURED,
+    executability=None,
+    spot_observed_at_utc=None,
 ) -> list[dict]:
     """Compare the source pairs for one investigation.
 
@@ -664,12 +1205,13 @@ def detect_disagreements(
     rpc_freeze_auth = (
         solana_mint.get("freeze_authority") if rpc_measured else None
     )
-    return [
-        _decimals_pair(
+    decimals = _decimals_pair(
             resolution, solana_mint,
             generated_at=generated_at,
             coingecko_observed_at=coingecko_observed_at,
-        ),
+        )
+    return [
+        decimals,
         _authority_pair(
             pair_id="mint_authority",
             subject="Mint authority",
@@ -697,7 +1239,11 @@ def detect_disagreements(
         _pool_coverage_pair(
             resolution, observations, generated_at=generated_at,
         ),
-    ]
+    ] + price_verification_records(
+        executability,
+        spot_observed_at_utc=spot_observed_at_utc,
+        decimals_disagree=decimals["outcome"] == OUTCOME_DISAGREE,
+    )
 
 
 def render_disagreement_section(disagreements: list[dict]):
@@ -748,6 +1294,34 @@ def render_disagreement_section(disagreements: list[dict]):
             lines.append(
                 f"- {source['source']}: {source['value_text']} "
                 f"(observed {observed}){completeness}"
+            )
+        verification = record.get("price_verification")
+        if isinstance(verification, dict):
+            difference = verification.get("difference") or {}
+            observed = verification.get("observed_at_utc") or {}
+            materiality = verification.get("materiality") or {}
+            lines.append(
+                "- Price verification: comparable "
+                f"{'yes' if verification.get('comparable') else 'no'}; "
+                f"gap {difference.get('gap_bps') or 'UNKNOWN'} bps; "
+                "price impact "
+                f"{difference.get('impact_bps') or 'UNKNOWN'} bps; "
+                "impact-adjusted residual "
+                f"{difference.get('residual_bps') or 'UNKNOWN'} bps; "
+                f"band {materiality.get('band') or 'not assessed'} "
+                f"(material above {materiality.get('threshold_bps')} "
+                f"bps, large above "
+                f"{materiality.get('large_threshold_bps')} bps); "
+                "observations "
+                f"{observed.get('gap_seconds') if observed.get('gap_seconds') is not None else 'UNKNOWN'} "
+                "seconds apart (window "
+                f"{observed.get('comparison_window_seconds')} seconds); "
+                f"resolution {verification.get('resolution_status')}; "
+                f"confidence {verification.get('confidence')}."
+            )
+            lines.append(
+                "- Resolution: "
+                f"{verification.get('resolution_reason')}"
             )
         lines.append(f"- What this means: {record['note']}")
         lines.append("")

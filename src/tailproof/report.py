@@ -6070,6 +6070,7 @@ def build_report(
     liquidity_lock: dict | None = None,
     transfer_trace: dict | None = None,
     executability: dict | None = None,
+    spot_observed_at_utc: str | None = None,
     token_extensions: dict | None = None,
     top_trader_flow: dict | None = None,
     dev_holding: dict | None = None,
@@ -8630,6 +8631,8 @@ def build_report(
         geckoterminal_pools=gt_result,
         observations=observations,
         generated_at=generated_at,
+        executability=executability,
+        spot_observed_at_utc=spot_observed_at_utc,
     )
     disagreement_lines, disagreement_records = (
         render_disagreement_section(disagreements)

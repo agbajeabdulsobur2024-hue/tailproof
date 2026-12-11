@@ -1146,6 +1146,49 @@ def _collect_current_liquidity(
     }
 
 
+def _spot_observed_at_from_request_log(coingecko, pool, *, not_after=None):
+    """Spot observation time from the CoinGecko request log (D-11).
+
+    The latest successful ``get_pool`` request for the measured
+    pool in the client's per-request accounting ledger at or
+    before ``not_after`` (the first Jupiter quote time, when
+    known) — a later read of the same pool must not manufacture
+    simultaneity with quotes taken before it. No new
+    report field records the spot time at collection; the
+    comparison record carries this timestamp. Returns None when
+    the ledger has no such record (stub clients, degraded mode)
+    — the price comparison then records simultaneity as
+    unestablished rather than substituting another time. Never
+    raises.
+    """
+    if coingecko is None or not pool:
+        return None
+    accounting = getattr(coingecko, "accounting", None)
+    all_records = getattr(accounting, "all_records", None)
+    if not callable(all_records):
+        return None
+    suffix = f"/pools/{pool}"
+    try:
+        records = all_records()
+    except Exception:  # noqa: BLE001 - advisory, never fatal
+        return None
+    latest = None
+    for record in records or []:
+        if not isinstance(record, dict):
+            continue
+        endpoint = str(record.get("endpoint") or "")
+        if not endpoint.endswith(suffix):
+            continue
+        if record.get("outcome") not in ("success", "cached"):
+            continue
+        timestamp = record.get("timestamp")
+        if not_after and timestamp and timestamp > not_after:
+            continue
+        if timestamp and (latest is None or timestamp > latest):
+            latest = timestamp
+    return latest
+
+
 def _collect_executability(
     jupiter, *, mint: str, pool: str | None, spot_price_usd,
     sol_price_usd, decimals, store: EvidenceStore,
@@ -2616,6 +2659,15 @@ def check_mint(
         dev_holding=dev_holding,
         wash_tape=wash_tape,
         executability=executability,
+        spot_observed_at_utc=_spot_observed_at_from_request_log(
+            coingecko, selected.address,
+            not_after=min(
+                (t.get("quoted_at_utc") for t in
+                 ((executability or {}).get("tiers") or [])
+                 if t.get("quoted_at_utc")),
+                default=None,
+            ),
+        ),
         pool_creations=pool_creations,
         originality=originality,
         candidate_discovery=candidate_discovery,

@@ -40,6 +40,27 @@ export interface DisagreementSource {
   complete?: boolean;
 }
 
+export interface PriceVerification {
+  comparable: boolean;
+  difference: {
+    gap_bps: string | null;
+    impact_bps: string | null;
+    residual_bps: string | null;
+  } | null;
+  observed_at_utc: {
+    gap_seconds: number | null;
+    comparison_window_seconds: number;
+  };
+  materiality: {
+    threshold_bps: string;
+    large_threshold_bps: string;
+    band: string;
+  };
+  resolution_status: string;
+  resolution_reason: string;
+  confidence: string;
+}
+
 export interface DisagreementRecord {
   pair_id: string;
   subject: string;
@@ -47,6 +68,7 @@ export interface DisagreementRecord {
   classification: "VERIFIED" | "OBSERVED" | "INFERRED" | "UNKNOWN" | null;
   sources: DisagreementSource[];
   note: string;
+  price_verification?: PriceVerification;
 }
 
 const OUTCOME_LABEL: Record<DisagreementOutcome, string> = {
@@ -184,6 +206,37 @@ export default function DisagreementSection({
               </li>
             ))}
           </ul>
+          {record.price_verification ? (
+            <p className="mt-2 text-xs leading-relaxed text-fg-muted">
+              Price verification: comparable{" "}
+              {record.price_verification.comparable ? "yes" : "no"};
+              gap {record.price_verification.difference?.gap_bps ??
+                "UNKNOWN"}{" "}
+              bps; price impact{" "}
+              {record.price_verification.difference?.impact_bps ??
+                "UNKNOWN"}{" "}
+              bps; impact-adjusted residual{" "}
+              {record.price_verification.difference?.residual_bps ??
+                "UNKNOWN"}{" "}
+              bps; band {record.price_verification.materiality.band}{" "}
+              (material above{" "}
+              {record.price_verification.materiality.threshold_bps} bps,
+              large above{" "}
+              {record.price_verification.materiality.large_threshold_bps}{" "}
+              bps); observations{" "}
+              {record.price_verification.observed_at_utc.gap_seconds ??
+                "UNKNOWN"}{" "}
+              seconds apart (window{" "}
+              {
+                record.price_verification.observed_at_utc
+                  .comparison_window_seconds
+              }{" "}
+              seconds); resolution{" "}
+              {record.price_verification.resolution_status}; confidence{" "}
+              {record.price_verification.confidence}.{" "}
+              {record.price_verification.resolution_reason}
+            </p>
+          ) : null}
           <p className="mt-2 text-sm leading-relaxed text-fg-muted">
             What this means: {record.note}
           </p>

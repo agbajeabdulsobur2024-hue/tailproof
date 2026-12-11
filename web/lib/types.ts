@@ -290,6 +290,27 @@ export interface DisagreementSource {
   complete?: boolean;
 }
 
+export interface PriceVerification {
+  comparable: boolean;
+  difference: {
+    gap_bps: string | null;
+    impact_bps: string | null;
+    residual_bps: string | null;
+  } | null;
+  observed_at_utc: {
+    gap_seconds: number | null;
+    comparison_window_seconds: number;
+  };
+  materiality: {
+    threshold_bps: string;
+    large_threshold_bps: string;
+    band: string;
+  };
+  resolution_status: string;
+  resolution_reason: string;
+  confidence: string;
+}
+
 export interface DisagreementRecord {
   pair_id: string;
   subject: string;
@@ -297,6 +318,7 @@ export interface DisagreementRecord {
   classification: "VERIFIED" | "OBSERVED" | "INFERRED" | "UNKNOWN" | null;
   sources: DisagreementSource[];
   note: string;
+  price_verification?: PriceVerification;
 }
 
 /** The deployer/creator record (report.py: `creator` — from
