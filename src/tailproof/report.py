@@ -5498,6 +5498,220 @@ def conclusion_from_report_data(data: dict) -> dict:
     }
 
 
+# ---------------------------------------------------------------------------
+# Serve-time R1 re-derivation (V4 remedy (a), 11 Dec 2026).
+#
+# Records completed before R1 carry a pre-R1 (D4-lean) stored
+# conclusion; the live serve path derives the R1 conclusion from
+# the stored report dict instead, copy-on-write — the stored
+# record is never rewritten, the verdict is untouched (the
+# builder never reads it into the conclusion), and no new
+# investigation runs, so this costs zero CoinGecko calls.
+#
+# The one subtlety is the liquidity lock. R1's builder reads the
+# lock ONLY through the report's ``risk_facts`` list
+# (:func:`_r1_material_unknowns`): a lock the stored risk_facts
+# still call UNKNOWN is listed as unknown even when the report's
+# own ``liquidity_lock`` record determines a pool — the
+# contradiction the R4 fix lane repairs for stored conclusions
+# (§10 lock OBSERVED, stored conclusion lists lock-unknown).
+# The serve-time view below therefore corrects a stale/missing
+# lock risk_fact from the lock record before deriving, using the
+# same determination rule §7 and :func:`_build_risk_facts` use
+# (at least one pool ``locked`` / ``unlocked``) and the same
+# OBSERVED wording :func:`_build_risk_facts` emits, so a
+# re-derived conclusion never reintroduces the lock-unknown
+# phrase for a lock-determined record. When the risk_facts
+# already agree with the lock record, the view is the report
+# as stored — this correction changes nothing for a fresh
+# build, and the R1 builder itself is untouched.
+# ---------------------------------------------------------------------------
+
+
+def is_pre_r1_conclusion(conclusion) -> bool:
+    """Whether a stored conclusion is pre-R1 shaped (D4 lean).
+
+    Pre-R1 conclusions carry a ``lean`` object and no
+    ``direction`` key; R1 conclusions carry ``direction`` and no
+    ``lean``. Anything else — R1-shaped, a marker, a malformed
+    value — is NOT pre-R1 and serves as-is, so the R4
+    contradiction correction keeps its own cases (an R1-shaped
+    stored conclusion that still contradicts the lock record).
+    """
+    return (
+        isinstance(conclusion, dict)
+        and "lean" in conclusion
+        and "direction" not in conclusion
+    )
+
+
+def report_lock_is_determined(report: dict) -> bool:
+    """Whether the report's liquidity-lock record determines at
+    least one pool (LOCKED / UNLOCKED).
+
+    The same rule §7 and :func:`_build_risk_facts` use: a pool
+    counts as determined exactly when its status is ``locked``
+    or ``unlocked``. ``unresolved`` pools, a failed / unattempted
+    check, and a missing lock record are all undetermined — the
+    lock-unknown phrase stays correct for those records.
+    """
+    if not isinstance(report, dict):
+        return False
+    lock = report.get("liquidity_lock")
+    if not isinstance(lock, dict):
+        return False
+    pools = lock.get("pools") or []
+    return any(
+        isinstance(pool, dict)
+        and pool.get("status") in ("locked", "unlocked")
+        for pool in pools
+    )
+
+
+def _serve_time_lock_fact(report: dict) -> dict | None:
+    """The OBSERVED liquidity_lock risk fact rebuilt from the
+    report's own lock record, or None when the lock is not
+    determined.
+
+    Wording mirrors :func:`_build_risk_facts` exactly (per-pool
+    ``Locked`` / ``Unlocked`` / ``Unresolved`` values with
+    reasons, the joined evidence with observation time, the
+    locked / unlocked / unresolved ``means`` clauses, and the
+    locker-registry ``does_not_establish`` limitation), so the
+    rebuilt fact says what the engine would have said had the
+    stored risk_facts been built with the lock record.
+    """
+    if not report_lock_is_determined(report):
+        return None
+    lock = report["liquidity_lock"]
+    pools = lock.get("pools") or []
+    generated_at = (
+        report.get("generated_at_utc")
+        or lock.get("observed_at_utc")
+        or ""
+    )
+    value_parts = []
+    for pool in pools:
+        pool_status = pool.get("status")
+        word = (
+            "Locked" if pool_status == "locked"
+            else "Unlocked" if pool_status == "unlocked"
+            else "Unresolved"
+        )
+        pool_reason = pool.get("reason") or "no reason recorded"
+        value_parts.append(
+            f"{word} — pool `{pool.get('pool')}` "
+            f"({pool.get('dex') or 'unknown program'}): "
+            f"{pool_reason}"
+        )
+    evidence_parts: list[str] = []
+    for pool in pools:
+        for ref in pool.get("evidence") or []:
+            if ref not in evidence_parts:
+                evidence_parts.append(ref)
+    lock_observed = lock.get("observed_at_utc") or generated_at
+    means_parts = []
+    if any(p.get("status") == "locked" for p in pools):
+        means_parts.append(
+            "Where locked, no holder can remove the liquidity: "
+            "every LP token has been burned."
+        )
+    if any(p.get("status") == "unlocked" for p in pools):
+        means_parts.append(
+            "Where unlocked, the LP tokens are in circulation: "
+            "the holders named can burn LP tokens to withdraw "
+            "liquidity."
+        )
+    if any(p.get("status") == "unresolved" for p in pools):
+        means_parts.append(
+            "For the unresolved pool(s), nothing is established "
+            "about lock status."
+        )
+    return _risk_fact(
+        fact_id="liquidity_lock",
+        subject="Liquidity lock status",
+        classification="OBSERVED",
+        value="; ".join(value_parts),
+        evidence=(
+            "; ".join(evidence_parts)
+            + f" (observed {lock_observed})"
+            if evidence_parts
+            else "Liquidity-lock check for this mint "
+                 f"(observed {lock_observed})"
+        ),
+        observed_at=generated_at,
+        means=" ".join(means_parts),
+        does_not_establish=(
+            "No recognized locker-program registry is consulted "
+            "in this check: an LP holder that is a locker "
+            "program is reported as a holder, not as a lock. "
+            "This covers only the pools in the check (Raydium "
+            "AMM V4 + PumpSwap on the owner-scan path); a pool "
+            "on any other program, or missing from the list, "
+            "is not determined by this check. A locked LP mint "
+            "does not establish the token is safe — it "
+            "establishes only that liquidity cannot be removed "
+            "by burning LP tokens. Lock status is a snapshot "
+            "at the observation time."
+        ),
+    )
+
+
+def serve_time_report_view(report: dict) -> dict:
+    """A serve-time view of a stored report dict for re-derivation.
+
+    A shallow copy; the stored report — and its ``risk_facts``
+    list — is never mutated. The single correction: when the
+    lock record determines a pool but the stored ``risk_facts``
+    are missing or still call the lock UNKNOWN, the lock fact
+    is rebuilt from the lock record (OBSERVED). Every other
+    record serves its report as stored, so a re-derivation from
+    this view agrees with a fresh build wherever the stored
+    risk_facts already agree with the lock record.
+    """
+    view = dict(report)
+    lock_fact = _serve_time_lock_fact(report)
+    if lock_fact is None:
+        return view
+    facts = report.get("risk_facts")
+    if isinstance(facts, list):
+        existing = next(
+            (
+                fact
+                for fact in facts
+                if isinstance(fact, dict)
+                and fact.get("id") == "liquidity_lock"
+            ),
+            None,
+        )
+        if existing is not None and existing.get("classification") != "UNKNOWN":
+            return view
+        if existing is not None:
+            view["risk_facts"] = [
+                lock_fact
+                if isinstance(fact, dict)
+                and fact.get("id") == "liquidity_lock"
+                else fact
+                for fact in facts
+            ]
+        else:
+            view["risk_facts"] = [*facts, lock_fact]
+    else:
+        view["risk_facts"] = [lock_fact]
+    return view
+
+
+def rederive_conclusion_for_serve(report: dict) -> dict:
+    """Re-derive a stored report's conclusion with R1 at serve time.
+
+    Derives from the serve-time view (see
+    :func:`serve_time_report_view`), so a lock-determined record
+    never re-serves the lock-unknown phrase. The stored report
+    dict is not mutated; the verdict is untouched.
+    """
+    return conclusion_from_report_data(serve_time_report_view(report))
+
+
 # Route 3 — the one honest sentence about the GeckoTerminal
 # cross-check, shared by §2, §5 and §7 so the three sections
 # cannot disagree: it is a second source for the CoinGecko list,

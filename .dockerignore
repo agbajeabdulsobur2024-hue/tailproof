@@ -8,8 +8,12 @@
 #
 # Excluded: VCS, local venvs, caches, secrets, build outputs, and the
 # write-once evidence store (19 MB and growing; evidence is written at
-# runtime on the Railway volume, never shipped in the image).
-# The Dockerfiles COPY only the paths they need (backend/, web/,
+# runtime on the Railway volume, never shipped in the image) — EXCEPT
+# evidence/judge/, which IS shipped: the frozen demo fixture is the
+# one committed evidence the deployed image must carry, because
+# GET /api/judge/fixture serves it from local files (R3 pointer swap,
+# 10 Dec 2026; the endpoint 500'd on builds 9e7fed6/ac86f39e without
+# it). The Dockerfiles COPY only the paths they need (backend/, web/,
 # src/, pyproject.toml), so these exclusions are mostly about keeping
 # the build context small and keeping secrets out of it.
 
@@ -30,7 +34,9 @@ node_modules
 *.log
 *.parquet
 **/*_page*.json
-evidence/
+evidence/*
+!evidence/judge/
+!evidence/judge/*
 .DS_Store
 .railway
 .vercel

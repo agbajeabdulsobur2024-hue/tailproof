@@ -24,14 +24,16 @@ import jobFixture from "@/lib/job-fixture.json";
 import { formatUtcShort } from "@/lib/format";
 import type { EvidenceEntry, Investigation } from "@/lib/types";
 
-/** The frozen seeded JOB record, bundled with the page — fixture
+/** The frozen demo JOB record, bundled with the page — fixture
  *  mode renders from this import and makes zero runtime fetches.
  *  It is the real stored record (see evidence/judge/
- *  job-fixture-aa440eb7.provenance.json); the cast only bridges
- *  the JSON import to the Investigation type. */
+ *  job-fixture-7d9b7560.provenance.json); the cast only bridges
+ *  the JSON import to the Investigation type. Regenerated demo
+ *  record 10 Dec 2026 (R3 pointer swap; D2) — the retired 3 Dec
+ *  record lives at job-fixture-aa440eb7-2026-12-03.json. */
 const FIXTURE_INVESTIGATION = jobFixture as unknown as Investigation;
 const FIXTURE_SHA256 =
-  "be9a4dd47244fee229e0430ee6b490ccee84d967aae7c567a40a6f2a86b48c78";
+  "bf5301a7e73a7f10d5fe0b89d0c3e4aed26086e4226fbcf01bc9bb17ca5d3bc5";
 
 const POLL_MS = 2500;
 const LIVE_HARD_TIMEOUT_MS = 600_000;
@@ -57,7 +59,7 @@ function formatElapsed(ms: number): string {
  * polling contract), then hands over to the report page. No
  * sign-in, no API key, no env config.
  *
- * Fixture mode (`/judge?demo=1`): replays the frozen seeded JOB
+ * Fixture mode (`/judge?demo=1`): replays the frozen demo JOB
  * record from a bundled import — zero runtime fetches — through
  * the same InvestigationWorkspace (ReportHeader + ReportView +
  * spine rail) the live report page uses, so the classifications
@@ -222,7 +224,7 @@ export function JudgePage() {
           Two ways in. Live runs a fresh JOB investigation on the
           deployed app and shows the classifications table when it
           lands. The frozen replay shows the same table from the
-          seeded JOB record — no network calls at all. The 60–90
+          demo JOB record — no network calls at all. The 60–90
           second target is for a warm run with checkpoints already
           present; a cold first run after a deploy can take longer.
         </p>
@@ -231,19 +233,12 @@ export function JudgePage() {
           <div className="mt-4 rounded-[var(--radius-control)] border border-chip-partial-border bg-chip-partial-bg px-3.5 py-2 text-xs leading-relaxed text-chip-partial-text">
             <p>
               <b>Frozen replay, not a live investigation.</b> This
-              page replays the seeded JOB record from 2026-12-03
+              page replays the demo JOB record from 2026-12-10
               (investigation{" "}
-              <span className="font-mono text-xs">aa440eb7…af3f9</span>,
-              generated 2026-12-03T11:06:37Z). Nothing here is current
+              <span className="font-mono text-xs">7d9b7560…ca3cdb</span>,
+              generated 2026-12-10T18:28:00Z). Nothing here is current
               market activity, and no network call was made to render
-              it. This frozen record was generated before the
-              conclusion block and the next-steps list existed, so
-              this replay shows the report without them — the live
-              report leads with both. What to check here instead: the
-              classifications table — Boundary liquidity VERIFIED
-              ($131,859.82 EXACT), Trading activity OBSERVED (999
-              trades / $53,796.66 PARTIAL), Pool set OBSERVED, Token
-              identity VERIFIED (MEDIUM), original vs copycat UNKNOWN.
+              it.
             </p>
             <p className="mt-1 font-mono break-all">
               fixture sha256 {FIXTURE_SHA256}
@@ -297,13 +292,15 @@ export function JudgePage() {
               No account. No wallet connection. No API key. What you
               should see: the conclusion first — what the evidence
               establishes, what remains unknown, and why caution is
-              warranted — then the report&apos;s classifications table:
-              boundary liquidity, trading activity, pool set, token
-              identity and originality, each with its classification.
-              A fresh live run finds more pools than the seeded
-              record&apos;s 17 — pool count grows as new pools appear;
-              the figures will differ from the frozen replay, and the
-              classifications are what to check.
+              warranted — then the report&apos;s classifications table —
+              Boundary liquidity VERIFIED ($131,859.82 EXACT), Trading
+              activity OBSERVED (16,910 trades / $903,181.48, window
+              complete), Pool set OBSERVED, Token identity VERIFIED
+              (MEDIUM), original vs copycat UNKNOWN. A fresh live run
+              finds more pools than the demo record&apos;s 27 — pool
+              count grows as new pools appear; the figures will differ
+              from the frozen replay, and the classifications are what
+              to check.
             </p>
             <p className="mt-3 text-sm">
               <Link

@@ -8,8 +8,8 @@
  *
  * Open check (L5, 10 Dec 2026 — verified against the stored
  * record shape, backend/main.py, backend/agent_classification.py
- * and the frozen seeded JOB fixture
- * evidence/judge/job-fixture-aa440eb7.json):
+ * and the frozen demo JOB fixture
+ * evidence/judge/job-fixture-7d9b7560.json):
  *
  * - The stored investigation record carried NO task link. The
  *   `Investigation` type had no `task_id` field, and
@@ -32,6 +32,13 @@
  *   only the engine-run facts (started 2026-12-03T11:06:31Z,
  *   6.4 s, 15 CoinGecko calls). Its strip is the engine-only
  *   form, with the missing-link gap stated, not filled.
+ * - The demo JOB record (`7d9b7560e66d43beaeb0bc0062ca3cdb`)
+ *   carries no task link, and its classification holds coverage
+ *   (5 areas, all available) with an empty action trace and
+ *   completion "unknown" — only the engine-run facts (started
+ *   2026-12-10T18:27:12Z, 47.5 s, 68 CoinGecko calls) beyond
+ *   that. Its strip is the engine-only form, with the
+ *   missing-link gap stated, not filled.
  * - No objective was stored on any investigation record (tracker
  *   C3). Objective persistence needed a backend change outside
  *   this lane's files, so it was recorded as a Phase 2 gap; the

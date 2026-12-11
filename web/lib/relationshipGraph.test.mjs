@@ -13,7 +13,9 @@
  * web/lib/investigationMap.test.mjs. Transpiled files and stubs
  * are deleted afterwards; they are never committed.
  *
- * The fixture is the seeded JOB record (web/lib/job-fixture.json):
+ * The fixture is the seeded JOB record
+ * (evidence/judge/job-fixture-aa440eb7-2026-12-03.json — the retired
+ * seeded fixture, kept in the judge evidence store):
  * $131,859.82 EXACT in PumpSwap HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8,
  * horizon 2026-10-28T19:13:28Z; first-24h volume $53,796.66 PARTIAL
  * lower bound (999 trades, 10 pages); 17 pools, 1 measured; identity
@@ -72,8 +74,16 @@ after(() => {
 });
 
 function jobReport() {
+  // The seeded JOB record lives in the retired fixture
+  // (evidence/judge/job-fixture-aa440eb7-2026-12-03.json).
+  // web/lib/job-fixture.json is the CURRENT demo record
+  // (7d9b7560, R3 pointer swap) and must NOT be used here:
+  // these tests pin the seeded record's graph.
   const fixture = JSON.parse(
-    readFileSync(join(here, "job-fixture.json"), "utf8"),
+    readFileSync(
+      join(here, "..", "..", "evidence", "judge", "job-fixture-aa440eb7-2026-12-03.json"),
+      "utf8",
+    ),
   );
   return structuredClone(fixture.report);
 }

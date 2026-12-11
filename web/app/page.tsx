@@ -32,11 +32,12 @@ async function RecentSection() {
   );
 }
 
-/** The seeded JOB record's conclusion, rendered from the report's
+/** The demo JOB record's conclusion, rendered from the report's
  *  own conclusion object — never hardcoded, so it cannot drift
- *  from the report if the seeded record changes. Fetches the
- *  seeded JOB investigation server-side (the API derives the
- *  conclusion at serve time for records predating it); the pill
+ *  from the report if the demo record changes. Fetches the
+ *  demo JOB investigation server-side (its conclusion is stored
+ *  on the record; the API derives one at serve time only for
+ *  records predating it); the pill
  *  is conclusion.assessment and the paragraph is
  *  conclusion.summary, verbatim, as on the investigation page
  *  (ReportView). Absence renders nothing — never a fallback
@@ -178,10 +179,10 @@ export default function Home() {
             <b>
               Prototype replay, not a live investigation.
             </b>{" "}
-            This screen replays the seeded JOB record from 2026-12-03
+            This screen replays the seeded JOB record from 2026-12-10
             (investigation{" "}
-            <span className="font-mono text-xs">aa440eb7…af3f9</span>,
-            generated 2026-12-03T11:06:37Z). Nothing here is current
+            <span className="font-mono text-xs">7d9b7560…ca3cdb</span>,
+            generated 2026-12-10T18:28:00Z). Nothing here is current
             market activity.
           </p>
         </div>
@@ -209,7 +210,7 @@ export default function Home() {
         </SurfaceCard>
 
         {/* The proof: a slice of the actual JOB investigation
-            report (seeded record, investigation aa440eb7…af3f9),
+            report (demo record, investigation 7d9b7560…ca3cdb),
             in the report's own structure and wording — header,
             the conclusion (assessment + summary, rendered verbatim
             from the report's conclusion object — its figures repeat
@@ -224,12 +225,12 @@ export default function Home() {
             the hero's action. tour-verdict lives on the verdict
             line (it was on the removed worked-example card). */}
         <SurfaceCard className="mt-6 border-l-4 border-l-accent">
-          <EyebrowLabel>The report — JOB, investigated 2026-12-03</EyebrowLabel>
+          <EyebrowLabel>The report — JOB, investigated 2026-12-10</EyebrowLabel>
           <p className="mt-2 text-lg font-semibold leading-[1.35] tracking-[-0.015em] text-ink">
             DogWifJob (JOB)
           </p>
           <p className="mt-1 font-mono text-xs leading-relaxed text-faint">
-            9Pq7aLAb…HWuypump · ID aa440eb7…7af3f9
+            9Pq7aLAb…HWuypump · ID 7d9b7560…ca3cdb
           </p>
           {/* L1 conclusion block, first in the slice: the D0
               conclusion for the seeded record, rendered from the
@@ -268,21 +269,21 @@ export default function Home() {
             <div>
               <EyebrowLabel>First-24h Volume</EyebrowLabel>
               <p className="tabular-data mt-1 text-[22px] font-semibold leading-[1.2] text-ink">
-                $53,796.66
+                $903,181.48
               </p>
               <ClassificationPill
-                label="PARTIAL · LOWER BOUND"
-                tone="partial"
+                label="COMPLETE"
+                tone="neutral"
                 className="mt-2.5"
               />
             </div>
             <div>
               <EyebrowLabel>Pool Coverage</EyebrowLabel>
               <p className="tabular-data mt-1 text-[22px] font-semibold leading-[1.2] text-ink">
-                1 / 17 pools
+                1 / 27 pools
               </p>
               <ClassificationPill
-                label="999 TRADES · PAGE-CAPPED"
+                label="16,910 TRADES"
                 tone="neutral"
                 className="mt-2.5"
               />
@@ -313,9 +314,11 @@ export default function Home() {
             </p>
             <p className="mt-1 text-sm leading-relaxed text-muted">
               Whether this mint is the original token or a copycat is
-              UNKNOWN. Deployer and creator are not established by this
-              investigation — both are UNKNOWN — and LaunchLab lineage
-              is UNKNOWN. No originality claim is made. Confidence is
+              UNKNOWN. The token&apos;s creator is identified:
+              BjRpXg6A…c96FeHuo (creation transaction
+              eijpZFAX…BFmqCQY7, slot 462184814, block time
+              2026-10-27T19:13:28Z); see §10. LaunchLab lineage is
+              UNKNOWN. No originality claim is made. Confidence is
               capped because the pools have no creation signature of
               their own, so originality cannot be verified from the
               available evidence.
@@ -479,8 +482,9 @@ export default function Home() {
               },
               {
                 capability: "First-24h trading volume",
-                status: { label: "Partial", tone: "partial" as const },
-                source: "CoinGecko trade page — page-capped",
+                status: { label: "Supported", tone: "exact" as const },
+                source:
+                  "CoinGecko trade page — window complete (16,910 trades)",
               },
               {
                 capability: "Price history",
@@ -492,12 +496,13 @@ export default function Home() {
                 capability: "Holder distribution",
                 status: { label: "Partial", tone: "partial" as const },
                 source:
-                  "On-chain (Helius RPC) — top 20 accounts, supply, authorities; holder count unknown",
+                  "On-chain (Helius RPC) — top 20 accounts, supply, authorities; holder count 2,858",
               },
               {
                 capability: "Wallet relationships",
-                status: { label: "Future only", tone: "neutral" as const },
-                source: "No transfer set verified",
+                status: { label: "Partial", tone: "partial" as const },
+                source:
+                  "On-chain transfer trace — 26 transfers across 2 traced wallets",
               },
             ].map((row) => (
               <tr key={row.capability}>
