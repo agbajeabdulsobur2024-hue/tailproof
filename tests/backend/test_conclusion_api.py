@@ -17,7 +17,10 @@ from backend.judge import (
 )
 from backend.main import create_app
 from backend.store import MemoryStore
-from tailproof.report import conclusion_from_report_data
+from tailproof.report import (
+    conclusion_from_report_data,
+    rederive_conclusion_for_serve,
+)
 from tests.unit.test_conclusion import _complete_record
 from tests.unit.test_conclusion_lean import (
     LOCK_UNKNOWN_PHRASE,
@@ -227,12 +230,36 @@ def test_stored_lock_contradiction_is_rederived_at_serve_time(tmp_path):
 def test_stored_conclusion_without_determined_lock_is_served_verbatim(
     tmp_path,
 ):
-    """No determined pool, no re-derivation: a stored conclusion
-    that (correctly) says the lock status is unknown is served
-    verbatim, phrase included — unknown stays unknown."""
+    """No determined pool, no re-derivation: an R1-shaped stored
+    conclusion that (correctly) says the lock status is unknown
+    is served verbatim, phrase included — unknown stays unknown.
+
+    The pre-R1 (D4 lean) fixture this test used to serve verbatim
+    is re-derived on the merged tree — the lane's deliberately
+    changed behaviour — so the verbatim case is now built
+    R1-shaped (``direction``, no ``lean``). The re-derivation of
+    that same pre-R1 fixture still carries the lock-unknown
+    phrase, so unknown stays unknown through re-derivation too.
+    The phrase check is case-insensitive: R1 capitalises the
+    phrase as a sentence start and appends "Answering this could
+    change the assessment.", the D4 wording is otherwise exact.
+    """
     store = MemoryStore()
     record = build_retired_job_record()
     report = _away_report_with_stale_conclusion(lock=None)
+    # The pre-R1 stored conclusion is re-derived at serve time;
+    # the re-derived conclusion still says the lock is unknown.
+    rederived = rederive_conclusion_for_serve(report)
+    assert "lean" not in rederived
+    assert rederived["direction"] == "away_from_identified_risk"
+    assert any(
+        LOCK_UNKNOWN_PHRASE.lower() in phrase.lower()
+        for phrase in rederived["unresolved"]
+    )
+    # The verbatim case is that R1-shaped conclusion: no lean, a
+    # direction, not pre-R1 and not lock-contradicted, so the
+    # serve path leaves it untouched.
+    report = {**report, "conclusion": rederived}
     record = {**record, "investigation_id": NO_LOCK_ID,
               "report": report}
     store.save_investigation(record)
@@ -240,6 +267,11 @@ def test_stored_conclusion_without_determined_lock_is_served_verbatim(
     resp = TestClient(app).get(f"/api/investigations/{NO_LOCK_ID}")
     assert resp.status_code == 200
     assert resp.json()["report"]["conclusion"] == report["conclusion"]
-    assert LOCK_UNKNOWN_PHRASE in (
-        resp.json()["report"]["conclusion"]["lean"]["unresolved"]
+    assert any(
+        LOCK_UNKNOWN_PHRASE.lower() in phrase.lower()
+        for phrase in resp.json()["report"]["conclusion"]["unresolved"]
     )
+    # Copy on write: the store still holds the same conclusion.
+    assert store.get_investigation(NO_LOCK_ID)["report"][
+        "conclusion"
+    ] == report["conclusion"]
