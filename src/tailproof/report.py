@@ -34,6 +34,7 @@ on insufficient/unresolved identity.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -58,7 +59,9 @@ from .market import DEFAULT_TRADES_PAGE_BUDGET, MarketSummary, TRADES_PER_PAGE
 __all__ = [
     "CheckReport",
     "build_report",
+    "apply_conclusion_revision",
     "conclusion_from_report_data",
+    "revise_conclusion",
     "stored_conclusion_lock_contradicted",
 ]
 
@@ -5710,6 +5713,271 @@ def rederive_conclusion_for_serve(report: dict) -> dict:
     dict is not mutated; the verdict is untouched.
     """
     return conclusion_from_report_data(serve_time_report_view(report))
+
+
+# ---------------------------------------------------------------------------
+# R6 — conclusion updating on new evidence (founder go-ahead
+# 11 Dec 2026). When a follow-up investigation for the same mint
+# completes, the stored conclusion is re-evaluated deterministically
+# from the latest accepted evidence instead of remaining
+# authoritative merely because it was generated earlier.
+#
+# Design (within the founder rulings; no methodology change):
+# - No parallel system: the current conclusion is derived by the
+#   SAME R1 builder every other path uses
+#   (:func:`rederive_conclusion_for_serve`, so the lock correction
+#   applies and a defect record never regains the lock-unknown
+#   phrase). Assessment rules, thresholds, the five assessments,
+#   direction, confidence and stance are untouched.
+# - The previous conclusion is the one that was authoritative
+#   before the follow-up: the stored conclusion as served (a
+#   pre-R1 / lock-contradicted / missing stored conclusion is
+#   re-derived exactly as the serve path re-derives it, and the
+#   verbatim stored dict is preserved alongside when it differs).
+# - History is preserved, never silently overwritten: a changed
+#   conclusion appends the previous one to ``conclusion_history``
+#   on the latest record (carrying forward any earlier history),
+#   with provenance — when, from which investigation, what
+#   changed. An unchanged conclusion appends nothing and records
+#   an explicit no-change ``conclusion_revision`` instead.
+# - Assessment and verdict stay independent: both verdicts are
+#   recorded in the revision provenance for inspection, neither
+#   gates or feeds the assessment beyond what the existing
+#   builder already does, and no verdict gate is introduced.
+# - Evidence classifications are untouched; absence of evidence
+#   is never treated as evidence of safety — the builder's own
+#   UNKNOWN handling governs, exactly as for a fresh report.
+# ---------------------------------------------------------------------------
+
+
+def _served_conclusion(report: dict) -> dict:
+    """The conclusion a stored report currently serves.
+
+    An R1-shaped stored conclusion that does not contradict its
+    lock record serves as stored; anything else (missing, pre-R1
+    lean shape, lock-contradicted) is re-derived exactly as the
+    serve path does, so revision compares against what a reader
+    actually saw as authoritative.
+    """
+    stored = report.get("conclusion") if isinstance(report, dict) else None
+    if (
+        isinstance(stored, dict)
+        and not is_pre_r1_conclusion(stored)
+        and not stored_conclusion_lock_contradicted(report)
+    ):
+        return copy.deepcopy(stored)
+    return rederive_conclusion_for_serve(report)
+
+
+def _conclusion_field_changes(previous: dict, current: dict) -> list[str]:
+    """Plain-English list of what changed between two conclusions.
+
+    Deterministic, field by field, in a fixed order. An empty
+    list means the material fields agree (the caller still
+    decides ``changed`` on the full conclusion dict, so a
+    wording-only update is recorded as a change with its own
+    explanatory line rather than silently dropped).
+    """
+    changes: list[str] = []
+
+    def _scalar(field: str, label: str) -> None:
+        before, after = previous.get(field), current.get(field)
+        if before != after:
+            changes.append(
+                f"{label} changed from {before} to "
+                f"{str(after).rstrip('.')}."
+            )
+
+    _scalar("assessment", "Assessment")
+    _scalar("direction", "Direction")
+    _scalar("stance", "Stance")
+    prev_conf = (previous.get("confidence") or {}).get("level")
+    curr_conf = (current.get("confidence") or {}).get("level")
+    if prev_conf != curr_conf:
+        changes.append(
+            f"Confidence changed from {prev_conf} to {curr_conf}."
+        )
+    prev_cov = previous.get("coverage") or {}
+    curr_cov = current.get("coverage") or {}
+    if prev_cov != curr_cov:
+        changes.append(
+            "Coverage changed from "
+            f"{prev_cov.get('pools_measured')} of "
+            f"{prev_cov.get('pools_discovered')} pools measured "
+            f"({prev_cov.get('material_unknown_count')} material "
+            "fact(s) unknown) to "
+            f"{curr_cov.get('pools_measured')} of "
+            f"{curr_cov.get('pools_discovered')} pools measured "
+            f"({curr_cov.get('material_unknown_count')} material "
+            "fact(s) unknown)."
+        )
+
+    def _texts(items, key: str) -> list[str]:
+        return [
+            item.get(key)
+            for item in items or []
+            if isinstance(item, dict) and item.get(key)
+        ]
+
+    def _diff(label: str, before: list[str], after: list[str]) -> None:
+        for text in after:
+            if text not in before:
+                changes.append(f"{label} added: {text}")
+        for text in before:
+            if text not in after:
+                changes.append(f"{label} removed: {text}")
+
+    _diff(
+        "Severity finding",
+        _texts(previous.get("severity"), "finding"),
+        _texts(current.get("severity"), "finding"),
+    )
+    _diff(
+        "Reassuring finding",
+        _texts(previous.get("reassuring"), "text"),
+        _texts(current.get("reassuring"), "text"),
+    )
+    _diff(
+        "Unresolved question",
+        list(previous.get("unresolved") or []),
+        list(current.get("unresolved") or []),
+    )
+    return changes
+
+
+def revise_conclusion(
+    prior_report: dict,
+    latest_report: dict,
+    *,
+    revised_at: str,
+    prior_investigation_id: str | None = None,
+    source_investigation_id: str | None = None,
+    source: str | None = None,
+) -> dict:
+    """Re-evaluate a stored conclusion against new evidence (R6).
+
+    ``prior_report`` is the stored report whose conclusion was
+    authoritative; ``latest_report`` is the follow-up
+    investigation's report — the latest accepted evidence. The
+    current conclusion is derived from ``latest_report`` by the
+    existing R1 builder (never copied from a stored dict, never
+    invented); the previous conclusion is what the prior record
+    served. Neither input is mutated.
+
+    Returns ``{"changed", "current_conclusion",
+    "previous_conclusion", "changes", "revision",
+    "history_entry"}``. ``revision`` is the provenance record
+    stored on the latest report (when, from which investigation,
+    via which source, what changed, and both verdicts — recorded
+    for inspection, never as an assessment input or gate).
+    ``history_entry`` preserves the previous conclusion and is
+    None when nothing changed.
+    """
+    previous = _served_conclusion(prior_report)
+    current = rederive_conclusion_for_serve(latest_report)
+    changed = previous != current
+    changes = _conclusion_field_changes(previous, current)
+    if changed and not changes:
+        changes = [
+            "The conclusion wording was updated from the latest "
+            "evidence; the assessment, direction, stance and "
+            "confidence are unchanged."
+        ]
+    revision = {
+        "changed": changed,
+        "revised_at": revised_at,
+        "prior_investigation_id": prior_investigation_id,
+        "source_investigation_id": source_investigation_id,
+        "source": source,
+        "previous_assessment": previous.get("assessment"),
+        "current_assessment": current.get("assessment"),
+        "previous_direction": previous.get("direction"),
+        "current_direction": current.get("direction"),
+        "changes": changes,
+        # Recorded so the assessment/verdict independence is
+        # inspectable after a revision; neither verdict gates or
+        # alters the assessment.
+        "previous_verdict": (
+            prior_report.get("verdict")
+            if isinstance(prior_report, dict) else None
+        ),
+        "current_verdict": (
+            latest_report.get("verdict")
+            if isinstance(latest_report, dict) else None
+        ),
+    }
+    history_entry = None
+    if changed:
+        history_entry = {
+            "conclusion": previous,
+            "investigation_id": prior_investigation_id,
+            "superseded_at": revised_at,
+            "superseded_by_investigation_id": source_investigation_id,
+            "source": source,
+            "changes": changes,
+        }
+        stored = (
+            prior_report.get("conclusion")
+            if isinstance(prior_report, dict) else None
+        )
+        if isinstance(stored, dict) and stored != previous:
+            # The verbatim stored dict (e.g. a pre-R1 lean shape)
+            # is preserved too — history is inspectable, never
+            # silently normalised away.
+            history_entry["stored_conclusion"] = copy.deepcopy(stored)
+    return {
+        "changed": changed,
+        "current_conclusion": current,
+        "previous_conclusion": previous,
+        "changes": changes,
+        "revision": revision,
+        "history_entry": history_entry,
+    }
+
+
+def apply_conclusion_revision(
+    latest_report: dict,
+    prior_report: dict,
+    *,
+    revised_at: str,
+    prior_investigation_id: str | None = None,
+    source_investigation_id: str | None = None,
+    source: str | None = None,
+) -> dict:
+    """The latest report with its conclusion revised (R6).
+
+    A copy of ``latest_report`` whose ``conclusion`` is the
+    current conclusion derived from its own (latest accepted)
+    evidence, carrying ``conclusion_revision`` provenance and
+    ``conclusion_history``: the prior record's history carried
+    forward, plus the previous conclusion appended when it
+    changed. When nothing changed the history is carried
+    forward untouched and the revision record says so
+    explicitly. Neither input is mutated.
+    """
+    outcome = revise_conclusion(
+        prior_report,
+        latest_report,
+        revised_at=revised_at,
+        prior_investigation_id=prior_investigation_id,
+        source_investigation_id=source_investigation_id,
+        source=source,
+    )
+    revised = copy.deepcopy(latest_report)
+    revised["conclusion"] = outcome["current_conclusion"]
+    revised["conclusion_revision"] = outcome["revision"]
+    history = [
+        copy.deepcopy(entry)
+        for entry in (
+            prior_report.get("conclusion_history") or []
+            if isinstance(prior_report, dict) else []
+        )
+        if isinstance(entry, dict)
+    ]
+    if outcome["history_entry"] is not None:
+        history.append(outcome["history_entry"])
+    revised["conclusion_history"] = history
+    return revised
 
 
 # Route 3 — the one honest sentence about the GeckoTerminal
