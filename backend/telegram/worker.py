@@ -204,6 +204,16 @@ class BackendClient:
                 f"backend unreachable on {method} {path}: "
                 f"{exc.__class__.__name__}"
             ) from exc
+        except (TimeoutError, OSError) as exc:
+            # A read timeout surfaces as a bare TimeoutError, not
+            # URLError (11 Dec 2026: the monitor worker died on
+            # exactly this, uncaught, every ~35 s). Every backend
+            # transport failure is a BackendError — callers must
+            # never need to know urllib's exception taxonomy.
+            raise BackendError(
+                f"backend unreachable on {method} {path}: "
+                f"{exc.__class__.__name__}"
+            ) from exc
 
     def health(self) -> dict:
         status, payload = self._request("GET", "/health", None)
@@ -330,6 +340,57 @@ class BackendClient:
         ):
             return payload["data"]
         return payload
+
+
+def wait_for_backend(
+    backend,
+    *,
+    sleep_fn=None,
+    initial_delay_s: float = 2.0,
+    max_delay_s: float = 60.0,
+    max_attempts: int | None = None,
+) -> bool:
+    """Wait until ``backend.health()`` answers; True when it does.
+
+    Worker startup survival (11 Dec 2026): both workers used to
+    exit when the startup health check failed, so an API outage
+    (the key-absent /health block) put the monitor worker into a
+    platform restart loop that never recovered — monitoring
+    stayed halted after the API returned. A worker must instead
+    stay alive and keep probing with capped exponential backoff
+    (``initial_delay_s`` doubling to ``max_delay_s``), then start
+    ticking as soon as the API answers. ``max_attempts=None``
+    (production) retries indefinitely — the backoff is bounded,
+    the wait is not; a finite bound exists for tests, returning
+    False when exhausted. Health failures of every transport
+    kind (BackendError, TimeoutError, OSError) are retried, never
+    fatal.
+    """
+    sleep = sleep_fn or time.sleep
+    delay = initial_delay_s
+    attempt = 0
+    while max_attempts is None or attempt < max_attempts:
+        attempt += 1
+        try:
+            backend.health()
+            if attempt > 1:
+                logger.info(json.dumps({
+                    "event": "backend_reachable",
+                    "attempts": attempt,
+                }))
+            return True
+        except (BackendError, TimeoutError, OSError) as exc:
+            logger.warning(json.dumps({
+                "event": "backend_health_wait",
+                "attempt": attempt,
+                "retry_in_s": delay,
+                "error": str(exc) or exc.__class__.__name__,
+            }))
+            if max_attempts is not None and attempt >= max_attempts:
+                return False
+            sleep(delay)
+            delay = min(delay * 2, max_delay_s)
+    return False
 
 
 # -- alert delivery seam ----------------------------------------------------
@@ -1558,9 +1619,13 @@ class TelegramWorker:
 
 # -- entrypoint ---------------------------------------------------------------
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *,
+         _health_max_attempts: int | None = None,
+         _sleep_fn=None) -> int:
     """Start the Telegram worker. Fails loudly when the token is
-    absent — never silently runs without it."""
+    absent — never silently runs without it. An unreachable
+    backend at startup is waited out with capped backoff
+    (wait_for_backend), never an exit into a restart loop."""
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     if not token:
         raise SystemExit(
@@ -1577,12 +1642,13 @@ def main(argv: list[str] | None = None) -> int:
         "TAILPROOF_API_BASE_URL", "http://localhost:8000"
     )
     backend = BackendClient(api_base)
-    try:
-        backend.health()
-    except BackendError as exc:
+    if not wait_for_backend(
+        backend, sleep_fn=_sleep_fn,
+        max_attempts=_health_max_attempts,
+    ):
         raise SystemExit(
-            f"Tailproof backend at {api_base} is not reachable "
-            f"({exc}); refusing to start the Telegram worker."
+            f"Tailproof backend at {api_base} is not reachable; "
+            "refusing to start the Telegram worker."
         )
     store = create_store(
         config.database_url, require_postgres=config.require_postgres

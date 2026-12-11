@@ -40,6 +40,22 @@ class TransportError(CoinGeckoError):
     """Network failure, timeout, or unparseable response. Retryable."""
 
 
+class TransportUnavailableError(TransportError):
+    """The transport itself is not configured in this environment.
+
+    Permanent until configuration changes — e.g. no
+    ``COINGECKO_API_KEY`` and the registered helper script does not
+    exist on this host (the Railway image has no workspace helper).
+    NOT retryable: retrying cannot create the missing key/helper,
+    and the retry backoff chain (6 attempts, ~32 s) is what made
+    ``/health`` block past every healthcheck timeout on 11 Dec 2026
+    when the key variable was renamed away. Callers degrade
+    honestly instead. Subclasses :class:`TransportError` so
+    existing transport-failure handling still catches it; the
+    client checks for this class first and never retries it.
+    """
+
+
 class MissingDataError(CoinGeckoError):
     """The API answered but the data needed is absent or malformed.
 

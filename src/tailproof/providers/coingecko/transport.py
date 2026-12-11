@@ -28,7 +28,9 @@ import urllib.error
 import urllib.request
 from typing import Any, Protocol
 
-from .errors import TransportError
+from pathlib import Path
+
+from .errors import TransportError, TransportUnavailableError
 
 BASE_URL = "https://pro-api.coingecko.com/api/v3"
 HELPER_PATH = (
@@ -59,7 +61,7 @@ class UrllibTransport:
     def __init__(self, api_key: str | None = None, timeout: float = 30.0):
         key = api_key if api_key is not None else os.environ.get("COINGECKO_API_KEY")
         if not key:
-            raise TransportError(
+            raise TransportUnavailableError(
                 "no CoinGecko API key: set COINGECKO_API_KEY or use "
                 "HelperTransport (registered custom.coingecko connection)"
             )
@@ -93,13 +95,32 @@ class HelperTransport:
         self.timeout = timeout
 
     def request(self, method: str, path: str) -> tuple[int, dict, Any]:
+        # Key-absent degradation (11 Dec 2026): with no
+        # COINGECKO_API_KEY the client selects this transport, but
+        # the helper script only exists inside the Muse workspace
+        # — on Railway the path is absent. That is a permanent
+        # configuration state, not a transient failure: fail fast
+        # with a non-retryable error instead of spawning a doomed
+        # subprocess per attempt and letting the client's retry
+        # backoff (~32 s over 6 attempts) block /health past every
+        # healthcheck timeout.
+        if not Path(self.helper_path).is_file():
+            raise TransportUnavailableError(
+                "CoinGecko helper not available on this host "
+                f"({self.helper_path} does not exist) and no "
+                "COINGECKO_API_KEY is configured"
+            )
         try:
             proc = subprocess.run(
                 [sys.executable, self.helper_path, method, path],
                 capture_output=True, text=True, timeout=self.timeout,
             )
-        except (subprocess.TimeoutExpired, OSError) as err:
+        except subprocess.TimeoutExpired as err:
             raise TransportError(f"helper subprocess failed for {path}: {err}") from err
+        except OSError as err:
+            raise TransportUnavailableError(
+                f"helper subprocess could not start for {path}: {err}"
+            ) from err
         try:
             env = json.loads(proc.stdout)
         except json.JSONDecodeError as err:

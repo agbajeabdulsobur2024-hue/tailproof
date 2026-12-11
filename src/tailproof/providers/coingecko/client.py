@@ -60,6 +60,7 @@ from .errors import (
     RETRYABLE,
     CoinGeckoError,
     MissingDataError,
+    TransportUnavailableError,
     TruncatedError,
     error_for_status,
 )
@@ -557,6 +558,13 @@ class CoinGeckoClient:
                     **self._request_context,
                 )
                 last_error = err if isinstance(err, CoinGeckoError) else None
+                # Permanent configuration failure (no key and no
+                # helper on this host): retrying cannot fix it and
+                # the backoff chain blocked /health for ~32 s per
+                # probe on 11 Dec 2026. Fail fast, one attempt,
+                # recorded above like every other attempt.
+                if isinstance(err, TransportUnavailableError):
+                    raise
                 if attempt == self.max_retries:
                     raise last_error or CoinGeckoError(str(err)) from err
                 self._backoff(attempt, retry_after=None)
@@ -1255,18 +1263,27 @@ def build_client(
     *,
     use_helper: bool | None = None,
     accounting_path: str | Path | None = None,
+    timeout: float | None = None,
     **client_kwargs,
 ) -> CoinGeckoClient:
     """Build a client the way this workspace does it.
 
     Default: the registered helper transport (key via surrogate, never
     in code/args/logs). Pass ``use_helper=False`` for standalone use
-    with ``COINGECKO_API_KEY`` in the environment.
+    with ``COINGECKO_API_KEY`` in the environment. A present but
+    empty/blank key counts as absent (a renamed-away or blanked
+    variable must degrade, not select a transport that can only
+    fail). ``timeout`` bounds each transport attempt — callers on
+    boot/health paths pass a short bound so a provider call can
+    never block them for the transports' default 30 s/120 s.
     """
     if use_helper is None:
-        use_helper = "COINGECKO_API_KEY" not in os.environ
+        use_helper = not (os.environ.get("COINGECKO_API_KEY") or "").strip()
+    transport_kwargs = {} if timeout is None else {"timeout": timeout}
     transport: Transport = (
-        HelperTransport() if use_helper else UrllibTransport()
+        HelperTransport(**transport_kwargs)
+        if use_helper
+        else UrllibTransport(**transport_kwargs)
     )
     return CoinGeckoClient(
         transport, accounting_path=accounting_path, **client_kwargs
