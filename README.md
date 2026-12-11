@@ -4,11 +4,17 @@ Evidence-backed Solana token intelligence. Paste a token mint and Tailproof
 writes down what it found, what it only identified, and what it does not
 know — in plain language, with the evidence next to every claim.
 
-**Live app:** https://accomplished-optimism-production-d09a7522.up.railway.app
+**Live app / demo:** https://accomplished-optimism-production-d09a7522.up.railway.app
+(judge path: https://accomplished-optimism-production-d09a7522.up.railway.app/judge)
 
-**Repo:** public, `agbajeabdulsobur2024-hue/tailproof`, branch `main`.
+**API:** https://tailproof-production.up.railway.app (`/health` reports the deployed commit)
 
-**Current build on `main`:** `90fcc1e` (11 Dec 2026). Landed since
+**Repo:** public — https://github.com/agbajeabdulsobur2024-hue/tailproof, branch `main`.
+
+**Demo video:** ≤3 minutes, public link to be added by the founder once recorded
+(Long Tail deadline 15 Dec 2026, 23:59 UTC). Recording script: `web/DEMO_SCRIPT.md`.
+
+**Current build on `main`:** `c253c2d` (11 Dec 2026; live `/health` reported `c253c2d`, status ok, 11 Dec 2026 ~18:50 WAT). Landed since
 `8ade577b` (10 Dec 2026; Phase 2 readability lanes R7, R4, F3, F4, R2,
 R5 merged and live on that build — R5 deployment `2922464c`
 live-verified): PR #19 (README header to `8ade577b`), PR #20 (R1
@@ -46,9 +52,14 @@ figure; non-SOL-quote pool-vault labelling fixed), PR #42
 (interactive Bubblemaps-style bubble clusters — clickable bubbles
 with detail, no invented holder links) and PR #43 (vault
 serve-text correction — served report text consistent with the
-corrected conclusion).
+corrected conclusion), PR #44 (README header to `90fcc1e`,
+validation passage, criterion 10, acceptance totals), PR #45
+(monitoring signed-in session sent to the monitoring API;
+footer/settings sign-in state kept current) and PR #46
+(monitoring create reconciled instead of a false failure).
+Signed-in monitoring was proven live 11 Dec 2026, 18:09–18:11 WAT.
 This header names the build current when it
-was written; it does not claim live verification of `90fcc1e` —
+was written; it does not claim live verification of `c253c2d` beyond the `/health` read above —
 the verification figures below keep their own builds and dates (plan-copy fix 4/4 PASS
 on `c608984`, panel-freeze fix 7 PASS / 0 FAIL / 0 INCONCLUSIVE on
 `b6bfdbc`, objective/stale 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be` —
@@ -101,6 +112,37 @@ experiment verdict is INCONCLUSIVE — see `docs/RESEARCH_STATUS.md`.
 Market data in this product is powered by CoinGecko.
 Powered by CoinGecko (https://www.coingecko.com).
 
+## Screenshots
+
+Captured 11 Dec 2026 from the live app (stored genuine records, shown from
+storage — not live market data, no mockup figures). Market figures in these
+screens are CoinGecko data as of each record's generation time; liquidity
+figures are verified on-chain evidence. Powered by CoinGecko
+(https://www.coingecko.com).
+
+![JOB conclusion — Assessment: Inconclusive, 27 pools discovered, 1 measured, boundary liquidity $131,859.82 EXACT](docs/screenshots/job-conclusion.png)
+
+*Demo JOB record `7d9b7560…ca3cdb` (10 Dec 2026): the conclusion states what
+was measured, what was only identified, and why the evidence cannot support
+a reliable overall assessment.*
+
+![CASH conclusion — Assessment: High risk beside an INSUFFICIENT EVIDENCE liquidity verdict](docs/screenshots/cash-high-risk-insufficient-evidence.png)
+
+*CASH record `dc5def94…868f8d`: a High risk assessment beside an
+INSUFFICIENT EVIDENCE verdict, disclosed together — there is no verdict
+gate that hides a material finding.*
+
+![Interactive bubble map — wallet relationships, creator bubble selected](docs/screenshots/interactive-bubble-map.png)
+
+*Interactive relationship / bubble map on the fresh JOB record
+`c703e259…411b3a` (11 Dec 2026): pools, liquidity, market activity and
+wallets, each marked Verified, Partial or Unknown; tap a bubble for its
+evidence. No holder links are invented.*
+
+Signed-in monitoring is proven live (11 Dec 2026, 18:09–18:11 WAT) but no
+signed-in screenshot is included here: it cannot be captured without the
+founder's credentials, and a signed-out gate screen would not prove it.
+
 ## Judge verification (60–90 seconds, zero keys)
 
 A judge with no account, no API key and no env config can verify
@@ -136,8 +178,13 @@ the pool count grows as new pools appear (27 on the demo record vs
 page-capped at 999 trades / $53,796.66 PARTIAL. Boundary liquidity
 is identical in both — $131,859.82 EXACT — because Route C
 re-measures it deterministically from the same boundary transaction.
-The verdict on every report is the engine's own text: "Checks run
-as described below; no risk conclusion is drawn."
+The evidence-sufficiency verdict on every report is the engine's own text: "Checks run
+as described below; no risk conclusion is drawn." Separately, the
+conclusion carries an evidence-governed assessment (Inconclusive, Caution
+advised, Elevated risk, High risk, or No major risks identified within
+the checks completed — PR #20); assessment and verdict answer different
+questions and are shown together, e.g. CASH serves High risk beside
+INSUFFICIENT EVIDENCE with no verdict gate. There is no safety score.
 
 **Frozen replay — check the classifications with no network.**
 Open
@@ -202,27 +249,6 @@ holder census and creator walk need a Helius RPC endpoint, and the
 transfer trace covers only traced wallets. No picture of data that was
 never retrieved is ever drawn.
 
-## Limitations — read before judging
-
-- **Pool coverage is partial.** Only D-19-eligible pools are measured
-  on-chain (Route C scope: Raydium AMM V4 / PumpSwap SOL-quote). JOB, live run 7 Dec 2026: 26 pools discovered, 1 measured (the boundary pool); the other 25 were rejected by the D-19 eligibility gate before measurement and are identified only. The 3 Dec 2026 JOB check measured 1 of 17 pools discovered then. Executable liquidity (PR #35) is landed and live-verified on stored records only: coverage 1 of 27 pools, token-wide liquidity UNKNOWN, aggregation gate not passed, and real-record (fresh-investigation) validation not yet achieved.
-- **Identity is MEDIUM on originality.** The mint is the token
-  (VERIFIED); whether it is the original rather than a copycat is
-  UNKNOWN beyond name/symbol and metadata-authority checks. LaunchLab: Not applicable — launched on Pump.fun.
-- **No safety score, no safe/scam verdict.** The verdict is always
-  "Checks run as described below; no risk conclusion is drawn."
-  Signal A is UNVALIDATED and its experiment verdict is INCONCLUSIVE.
-- **Live verification of the newest merges.** The merges listed
-  under "Since 6 Dec 2026" above are on `main` at `8ade577b`, and
-  PRs #19–#36 and #18 have since landed on top of it (current build
-  in the header above); live verification of that newest build is
-  not claimed here —
-  end-to-end live re-verification for this README passed 5 PASS /
-  0 PARTIAL / 0 FAIL on `0dc99a3` and 4 PASS / 1 PARTIAL / 0 FAIL on
-  `e9aeaf5` (9 Dec 2026; the single partial is the seeded record
-  predating §10), and 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be`
-  (9 Dec 2026; static checks only); Groq error-detail logging (`b04ba62`) 2 PASS / 0 FAIL / 2 AWAITING at verify time (end-to-end capture since proven by natural 429s); 584 retrieval fix (`d5d1908`) 2 PASS / 0 FAIL / 3 OWED-on-budget, rows fix proven end to end in the re-run; panel-freeze fix (`b6bfdbc`) 7 PASS / 0 FAIL / 0 INCONCLUSIVE and plan-copy fix (`c608984`) 4/4 PASS (9 Dec 2026); Phase 2 readability lanes R7, R4, F3, F4, R2, R5 merged and live on `8ade577b` (R5 deployment `2922464c` live-verified).
-
 ## How CoinGecko API is used
 
 CoinGecko is central to Tailproof, not an optional integration. It drives
@@ -247,12 +273,12 @@ token identity, pool discovery and market intelligence.
   endpoints (`top_holders`, `top_traders`, `liquidity_events`) is
   **UNKNOWN** and must be confirmed in writing before paying. See
   `docs/DATA_SOURCES.md` (6 Dec 2026 refresh).
-- **Measured cost:** 16 calls per fresh investigation with checkpoints present (ABR and GROKTIMUS, 4 Dec 2026 — the earlier 15-call assumption was falsified by measurement). A cold first run after a deploy previously cost 178–236 calls, but checkpoint reuse across a redeploy is now proven in use: Investigation A (record `419643d23a6e4b0da72b9cbd3b9839e6`) ran on build `8ecf916`; the bubble-map landing redeployed production to `99ac75e`; and Investigation B (record `4e2ff424980e4913bd269e5252cdcae8`), the first JOB investigation on the new build, reproduced identical figures (16,910 trades, $903,181.48 complete, 172 pages) with 2 trades/range calls versus roughly 171 for a full refetch, so the checkpoint/aggregate survived the redeploy on the evidence volume and was reused — although why 2 trades/range calls recur every run is unexplained and disclosed. Criterion 10 is DONE on founder ruling (11 Dec 2026) on the combined persistence and failure-survival evidence, with one disclosed limit: the live CoinGecko-key-disabled production observation was not completed (first attempt inconclusive; the defect it exposed was root-caused, fixed in PR #40, independently verified and deployed, with monitor-worker recovery observed live). The key reported 15,532 used / 500,000 at the last observed read (live `/health`, 11 Dec 2026 ~10:24 WAT, deployed SHA `0251ec8`, usage status `live`, observed_at 2026-12-11T09:24:54Z). Note: successive `/health` reads drift by +1 per read
+- **Measured cost:** 16 calls per fresh investigation with checkpoints present (ABR and GROKTIMUS, 4 Dec 2026 — the earlier 15-call assumption was falsified by measurement). A cold first run after a deploy previously cost 178–236 calls, but checkpoint reuse across a redeploy is now proven in use: Investigation A (record `419643d23a6e4b0da72b9cbd3b9839e6`) ran on build `8ecf916`; the bubble-map landing redeployed production to `99ac75e`; and Investigation B (record `4e2ff424980e4913bd269e5252cdcae8`), the first JOB investigation on the new build, reproduced identical figures (16,910 trades, $903,181.48 complete, 172 pages) with 2 trades/range calls versus roughly 171 for a full refetch, so the checkpoint/aggregate survived the redeploy on the evidence volume and was reused — although why 2 trades/range calls recur every run is unexplained and disclosed. Criterion 10 is DONE on founder ruling (11 Dec 2026) on the combined persistence and failure-survival evidence, with one disclosed limit: the live CoinGecko-key-disabled production observation was not completed (first attempt inconclusive; the defect it exposed was root-caused, fixed in PR #40, independently verified and deployed, with monitor-worker recovery observed live). The key reported 16,232 used / 500,000 at the last observed read (live `/health`, 11 Dec 2026 ~18:50 WAT, deployed SHA `c253c2d`, usage status `cached`, observed_at 2026-12-11T17:50:26Z; the earlier 15,532 reading at ~10:24 WAT on `0251ec8` is superseded). Note: successive `/health` reads drift by +1 per read
   even with no investigation between them — the read itself is
   counted, and `/health` itself can refresh usage on its cache
   cadence — so small deltas between reads are not investigations.
   The 4 Dec figures (6,579 used at ~21:55 WAT; derived 6,595 never
-  observed) are superseded by the 15,532 reading above.
+  observed) are superseded by the 16,232 reading above.
   Unattributed usage since the 5,172 reading totals 1,383 calls (542 at
   the R4 decision + 841 more to the 6,555 reading on 4 Dec 2026); per
   founder decision R4 (FD-2026-12-04-04) they are treated as consumed
@@ -306,6 +332,68 @@ complements CoinGecko, it does not replace it.
   GeckoTerminal fallback, probe-verified 8 Dec 2026). Identity
   confidence on originality stays at MEDIUM for exactly the reasons in
   "Limitations" above.
+
+## Quick start
+
+Backend (Python 3.12):
+
+```sh
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r backend/requirements.txt
+pip install -e .
+pip install pytest   # not in requirements.txt; the test run below needs it
+cp .env.example .env   # fill in COINGECKO_API_KEY; never commit .env
+python3 -m pytest -q --ignore=tests/integration/test_route_c_live.py --ignore=tests/integration/test_route_c_accuracy_live.py
+```
+
+The two excluded test files call the real CoinGecko API and spend quota;
+they are excluded from routine runs and need an explicit live run.
+
+```sh
+uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+Frontend (Node 24, in `web/`):
+
+```sh
+npm ci
+API_INTERNAL_URL=http://127.0.0.1:8000 npm run build
+API_INTERNAL_URL=http://127.0.0.1:8000 npm run start
+```
+
+`API_INTERNAL_URL` is needed at build time as well as runtime — the build
+bakes the `/api/*` rewrite destinations from it. With no backend running,
+the frontend serves the frozen demo replay only.
+
+## Deployment
+
+Railway: API service `tailproof` (FastAPI, `backend/Dockerfile`), Web
+(Next.js), Postgres. Environment variables come from `.env.example`; in
+production `DATABASE_URL` is mandatory — the app fails startup rather than
+silently falling back to an in-memory store (D-30 guard). No `railway.json`
+by design. See `docs/ARCHITECTURE_DEPLOYMENT_UI_BRIEF.md`.
+
+### Health check
+
+`GET /health` (proxied at `/api/health` on the web app) reports `status`,
+`version`, `coingecko`, `store`, `database`, `queue`, `public_api` and
+`monitoring`. By default it never spends a CoinGecko call: usage comes
+from the 60 s cache or the persisted last-known snapshot, labelled
+"snapshot" or "stale" — a live `/key` read happens only with
+`TAILPROOF_HEALTH_LIVE_USAGE=1`.
+
+Deployment identification (WS7 gap 65, spec §17 ID 65) is implemented
+(commit `927cddd`), independently verified, and merged 5 Dec 2026
+(merge `494fe03`). It adds an
+additive `deployment` key to `/health`: the exact deployed commit SHA,
+resolved `RAILWAY_GIT_COMMIT_SHA` → `TAILPROOF_DEPLOY_SHA` override →
+build-time `backend/VERSION` → local git HEAD → honest `"unknown"`,
+plus branch, environment, Railway environment/service/deployment ids,
+and behaviour flags — names and booleans only, no secrets. All existing
+health fields are unchanged. Two limits: the Dockerfile build-time step
+was read-verified only (no Docker binary locally), and the live check —
+deployed `deployment.commit_sha` against the Railway deploy log — is
+still outstanding; it needs a fresh authorised `/health` hit.
 
 ## The AI investigator
 
@@ -366,6 +454,29 @@ is set on both the Worker and API services (6 Dec ~02:11 WAT). Full detail:
 - Every finding carries its evidence: transaction signatures, pool addresses,
   and stored files with sha256 hashes. If a hash doesn't match, the evidence
   doesn't support the finding.
+
+## Limitations — read before judging
+
+- **Pool coverage is partial.** Only D-19-eligible pools are measured
+  on-chain (Route C scope: Raydium AMM V4 / PumpSwap SOL-quote). JOB, live run 7 Dec 2026: 26 pools discovered, 1 measured (the boundary pool); the other 25 were rejected by the D-19 eligibility gate before measurement and are identified only. The 3 Dec 2026 JOB check measured 1 of 17 pools discovered then. Executable liquidity (PR #35) is landed and live-verified on stored records only: coverage 1 of 27 pools, token-wide liquidity UNKNOWN, aggregation gate not passed, and real-record (fresh-investigation) validation not yet achieved.
+- **Identity is MEDIUM on originality.** The mint is the token
+  (VERIFIED); whether it is the original rather than a copycat is
+  UNKNOWN beyond name/symbol and metadata-authority checks. LaunchLab: Not applicable — launched on Pump.fun.
+- **No safety score, no safe/scam verdict.** The verdict is always
+  "Checks run as described below; no risk conclusion is drawn."
+  Signal A is UNVALIDATED and its experiment verdict is INCONCLUSIVE.
+- **Live verification of the newest merges.** The merges listed
+  under "Since 6 Dec 2026" above are on `main` at `8ade577b`, and
+  PRs #18–#46 have since landed on top of it (current build
+  `c253c2d` in the header above; live `/health` ok at that SHA,
+  11 Dec 2026 ~18:50 WAT, and signed-in monitoring proven live
+  18:09–18:11 WAT the same day); full end-to-end live
+  re-verification of that newest build is not claimed here —
+  end-to-end live re-verification for this README passed 5 PASS /
+  0 PARTIAL / 0 FAIL on `0dc99a3` and 4 PASS / 1 PARTIAL / 0 FAIL on
+  `e9aeaf5` (9 Dec 2026; the single partial is the seeded record
+  predating §10), and 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be`
+  (9 Dec 2026; static checks only); Groq error-detail logging (`b04ba62`) 2 PASS / 0 FAIL / 2 AWAITING at verify time (end-to-end capture since proven by natural 429s); 584 retrieval fix (`d5d1908`) 2 PASS / 0 FAIL / 3 OWED-on-budget, rows fix proven end to end in the re-run; panel-freeze fix (`b6bfdbc`) 7 PASS / 0 FAIL / 0 INCONCLUSIVE and plan-copy fix (`c608984`) 4/4 PASS (9 Dec 2026); Phase 2 readability lanes R7, R4, F3, F4, R2, R5 merged and live on `8ade577b` (R5 deployment `2922464c` live-verified).
 
 ## Verification status
 
@@ -515,6 +626,30 @@ product work.
 
 - **7 Dec 2026:** Public API enabled on the deployment (founder approval; `TAILPROOF_PUBLIC_API_ENABLED=1`, `TAILPROOF_API_KEYS` set; live `/health`: `public_api_enabled: true`, `keys_configured: 1`, `oidc_configured: true`, deployed SHA `409caf8`). Full web login deployed (F3 closed — OIDC client secret set and proven; sign-in verified live twice). Monitor worker deployed and running (live `/health`: `worker.status: healthy`, `tick_count: 502`); live subscription observation proven (baseline + worker-run, 7 Dec). External-key PAPI tests PASS (invalid key 401; full task/subscription lifecycle). Telegram `/investigate` run live (6 Dec 22:47 WAT). Proper frontend merged (`600d688`) and deployed, spec rework also merged (`d0cde4a`) and deployed; the deployed app serves the current frontend. A real investigation through the frontend build ran live 6 Dec 2026 (JOB, investigation `af7b9525fb434d489f5137c180ee1427`). Settings copy corrected (sign-in/session storage; the "no account" wording is superseded).
 
+- **8–11 Dec 2026:** readability lanes (conclusion-led presentation,
+  relationship map, validator-guided retry, LaunchLab follow-through);
+  R1 evidence-governed risk-conclusion model (PR #20) with serve-time
+  re-derivation (PR #24) and conclusion revision on new evidence (R6,
+  PR #30, fired live 11 Dec); demo-record pointer swap to the genuine
+  10 Dec JOB investigation `7d9b7560…` (PR #18); Ko-Rema price
+  verification (PR #34 — §11 rendered on a fresh record with a genuine
+  material disagreement, residual about +119.82 bps) and executable
+  liquidity (PR #35 — coverage 1 of 27 pools, token-wide UNKNOWN behind
+  the 80% aggregation gate); adversarial investigation (PR #38 —
+  deterministic challenges to its own conclusion, a genuine
+  did_not_survive on the fresh record; survival never means safe);
+  manipulation-cost report (PR #39 — measured pool only, coverage
+  1 of 27, token-wide cost UNKNOWN; low cost is economic vulnerability,
+  not proof manipulation occurred); vault-concentration ruling
+  (PR #41 — labelled pool vaults excluded from the top-10 figure,
+  still labelled and visible) and serve-text correction (PR #43);
+  interactive Bubblemaps-style bubble clusters (PR #42); monitoring
+  signed-in fixes (PRs #45–#46, proven live 11 Dec 18:09–18:11 WAT).
+  R1 validation: rows 1, 2 and 5 exercised on genuine fresh
+  investigations (row 2 twice, both Elevated risk); rows 3, 4, 6 and 7
+  remain unvalidated, disclosed in "What's next" below. Acceptance:
+  11 DONE / 3 PARTIAL (criteria 9, 11, 14) / 0 NOT DONE, 11 Dec 2026.
+
 ## In progress — not yet shipped
 
 The following work is not in the deployed app and is not described
@@ -576,77 +711,13 @@ Threading through all of this is evidence-governed autonomous investigation. The
 
 Acceptance status (11 Dec 2026): 11 DONE / 3 PARTIAL (criteria 9, 11, 14) / 0 NOT DONE against the founder's 14-point acceptance list. Criteria 9 and 11 remain PARTIAL with cross-tenant and external-key production tests disclosed as unrun (Railway free tier provides no API key; a second test account was skipped by founder decision). Criterion 14 remains PARTIAL pending independent fresh-reader verification.
 
-## Quick start
-
-Backend (Python 3.12):
-
-```sh
-python3 -m venv .venv && . .venv/bin/activate
-pip install -r backend/requirements.txt
-pip install -e .
-pip install pytest   # not in requirements.txt; the test run below needs it
-cp .env.example .env   # fill in COINGECKO_API_KEY; never commit .env
-python3 -m pytest -q --ignore=tests/integration/test_route_c_live.py --ignore=tests/integration/test_route_c_accuracy_live.py
-```
-
-The two excluded test files call the real CoinGecko API and spend quota;
-they are excluded from routine runs and need an explicit live run.
-
-```sh
-uvicorn backend.main:app --host 127.0.0.1 --port 8000
-```
-
-Frontend (Node 24, in `web/`):
-
-```sh
-npm ci
-API_INTERNAL_URL=http://127.0.0.1:8000 npm run build
-API_INTERNAL_URL=http://127.0.0.1:8000 npm run start
-```
-
-`API_INTERNAL_URL` is needed at build time as well as runtime — the build
-bakes the `/api/*` rewrite destinations from it. With no backend running,
-the frontend serves the frozen demo replay only.
-
-## Deployment
-
-Railway: API service `tailproof` (FastAPI, `backend/Dockerfile`), Web
-(Next.js), Postgres. Environment variables come from `.env.example`; in
-production `DATABASE_URL` is mandatory — the app fails startup rather than
-silently falling back to an in-memory store (D-30 guard). No `railway.json`
-by design. See `docs/ARCHITECTURE_DEPLOYMENT_UI_BRIEF.md`.
-
-### Health check
-
-`GET /health` (proxied at `/api/health` on the web app) reports `status`,
-`version`, `coingecko`, `store`, `database`, `queue`, `public_api` and
-`monitoring`. By default it never spends a CoinGecko call: usage comes
-from the 60 s cache or the persisted last-known snapshot, labelled
-"snapshot" or "stale" — a live `/key` read happens only with
-`TAILPROOF_HEALTH_LIVE_USAGE=1`.
-
-Deployment identification (WS7 gap 65, spec §17 ID 65) is implemented
-(commit `927cddd`), independently verified, and merged 5 Dec 2026
-(merge `494fe03`). It adds an
-additive `deployment` key to `/health`: the exact deployed commit SHA,
-resolved `RAILWAY_GIT_COMMIT_SHA` → `TAILPROOF_DEPLOY_SHA` override →
-build-time `backend/VERSION` → local git HEAD → honest `"unknown"`,
-plus branch, environment, Railway environment/service/deployment ids,
-and behaviour flags — names and booleans only, no secrets. All existing
-health fields are unchanged. Two limits: the Dockerfile build-time step
-was read-verified only (no Docker binary locally), and the live check —
-deployed `deployment.commit_sha` against the Railway deploy log — is
-still outstanding; it needs a fresh authorised `/health` hit.
-
 ## Demo video
 
 Demo video (≤3 minutes, YouTube / Loom / X, viewable by anyone with the
-link) — not yet recorded; the link will be added once the video is
-recorded. Working deadline 15 Dec 2026 — **the official date has not
-been re-verified** (a "15 Dec vs 18 Dec" discrepancy is flagged in the
-remaining-work register; treat 15 Dec as the working deadline, not a
-confirmed close). Screenshots (2–4) are
-deferred until the product is finished, per founder decision.
+link) — not yet recorded; the founder records it and adds the public link
+here and in the submission. Deadline: 15 Dec 2026, 23:59 UTC (verified
+Long Tail listing). Recording script with exact clicks, URLs and timing:
+`web/DEMO_SCRIPT.md`. Screenshots (3) are in "Screenshots" above.
 
 ## Layout
 
