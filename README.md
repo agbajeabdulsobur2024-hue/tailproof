@@ -503,6 +503,22 @@ as shipped anywhere above.
   running, 6 Dec), F3 client secret (set and proven, closed 6 Dec),
   live `/investigate` (ran live 6 Dec 22:47 WAT).
 
+## What's next
+
+Tailproof already investigates what a token is, where it trades, and what the evidence does and does not support. The next work follows from a capability audit conducted on 10 December 2026, which examined what the investigation still cannot answer. Some of this work has since been implemented and verified; the remaining capabilities are not yet built.
+
+- Landing the approved risk-conclusion model (R1). The methodology and implementation have passed independent verification, and the change has been merged and deployed. It enables Tailproof to draw an evidence-governed assessment — Inconclusive, Caution advised, Elevated risk, High risk, or No major risks identified within the checks completed — with the direction of the evidence shown separately. There is no safety score. The assessment must not be confused with the investigation's existing evidence-sufficiency verdict.
+
+- Revising conclusions when evidence changes (R6). Today, a stored conclusion does not change even when new evidence contradicts it. The next capability will allow a follow-up investigation that materially changes the evidence to trigger reassessment and revision of the stored conclusion. Previous conclusions and their reasoning remain traceable; the current conclusion reflects the latest accepted evidence.
+
+- Executable Liquidity & Exit Intelligence. Today, the exit evidence covers one measured pool at three fixed sizes ($500 / $2,500 / $10,000). The next capability will investigate what a sale could actually realise at realistic quantities, how much can be sold before the price moves, and whether available liquidity supports the apparent valuation — comparing reported value against executable value.
+
+- Market Manipulation & Resilience Intelligence. Tailproof will investigate what it could cost to move a token's price, how concentrated its liquidity is, and whether multiple pools independently support the valuation. A low estimated manipulation cost indicates economic vulnerability, not proof that manipulation has occurred. Market-wide conclusions will remain subject to evidence coverage.
+
+- Adversarial Evidence Investigation. The agent already detects disagreements and replans its investigation. The next capability will make it challenge its own findings, including price disagreements between pools, and qualify or revise an interpretation when it does not survive scrutiny.
+
+Threading through all of this is evidence-governed autonomous investigation. The agent decides what to investigate next, but deterministic systems retain authority over what the evidence establishes and what Tailproof is permitted to conclude.
+
 ## Quick start
 
 Backend (Python 3.12):
