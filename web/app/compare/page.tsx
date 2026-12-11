@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import CompareView from "@/components/CompareView";
 import { EyebrowLabel } from "@/components/ui/telemetry";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AudienceLead } from "@/components/AudienceMode";
 
 /**
  * Screen D route — /compare?a=<investigation_id>&b=<investigation_id>.
@@ -48,12 +49,10 @@ export default function CompareRoute({
         <h1 className="mt-3 text-[28px] font-bold leading-[1.2] tracking-[-0.025em] text-ink">
           Compare
         </h1>
-        <p className="mt-4 max-w-2xl text-sm leading-[1.6] text-muted">
-          Two completed investigations, side by side over the same
-          fields. A difference is only stated where both values were
-          measured the same way — otherwise the row says why they
-          can&apos;t be compared. No score, no winner: just the two
-          reports, next to each other.
+        <AudienceLead surface="compare" className="mt-4 max-w-2xl" headingClassName="sr-only" />
+        <p className="mt-2 max-w-2xl text-sm leading-[1.6] text-muted">
+          No score, no winner: just the two reports, next to each
+          other.
         </p>
       </section>
       <Suspense

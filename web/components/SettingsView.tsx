@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { FEATURE_WALKTHROUGH_KEY_PREFIX, WALKTHROUGH_SEEN_KEY } from "@/components/Walkthrough";
 import { fetchAuthMe } from "@/lib/auth";
 import { AUTH_SESSION_KEY, getAuthSessionId } from "@/lib/persistence";
+import { AudienceLead, AudienceModeToggle } from "@/components/AudienceMode";
 
 /**
  * Settings (spec §3.1): access, monitoring & notifications,
@@ -238,6 +239,20 @@ export function SettingsView() {
 
   return (
     <div className="space-y-10">
+      <section aria-label="How Tailproof explains things">
+        <AudienceLead surface="settings" />
+        <AudienceModeToggle showHint className="mt-4" />
+        <p className="mt-3 text-sm leading-relaxed text-fg-muted">
+          This choice applies everywhere on the web — home,
+          investigations, monitoring, history and the assistant —
+          and is remembered on this device. Telegram cannot read
+          it, so Telegram has its own choice: send{" "}
+          <span className="font-mono text-xs">/mode beginner</span> or{" "}
+          <span className="font-mono text-xs">/mode professional</span>{" "}
+          there. Clearing local data below does not remove this
+          choice.
+        </p>
+      </section>
       <section aria-label="Access">
         <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           Access

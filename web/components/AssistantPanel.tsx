@@ -26,6 +26,7 @@ import {
   solscanTxUrl,
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { AudienceLead, useAudienceMode } from "@/components/AudienceMode";
 /* Beginner readability (slice 1): the guided questions are
    derived from this investigation's own report, and a guided
    answer is a deterministic plain-language answer written from
@@ -781,6 +782,7 @@ export function AssistantPanel({
    *  their own, with the same answers. */
   showIntro?: boolean;
 }) {
+  const { mode: audience } = useAudienceMode();
   const [messages, setMessages] = useState<ChatMessage[]>(() =>
     // Lazy initializer: restore the persisted transcript once.
     readTranscript(investigationId),
@@ -1136,6 +1138,7 @@ export function AssistantPanel({
         mint,
         investigation_id: investigationId,
         retry: opts?.retry ?? false,
+        audience_mode: audience,
       });
       // A changed id is not an error, but context was lost — say
       // so honestly instead of pretending the follow-up carried
@@ -1330,6 +1333,7 @@ export function AssistantPanel({
             </button>
           )}
         </div>
+        <AudienceLead surface="assistant" className="mt-2" headingClassName="sr-only" />
         <p className="mt-1 text-xs leading-relaxed text-fg-faint">
           Ask follow-up questions — the investigation stays in context.
         </p>

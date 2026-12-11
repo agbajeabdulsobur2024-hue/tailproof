@@ -467,6 +467,7 @@ def route_assistant_turn(
     store, tools, session, message, mint, investigation_id, *,
     retry: bool = False,
     comparison_context: tuple[str, str] | None = None,
+    audience_mode: str = "beginner",
     task_service=None,
     runtime=None,
     run_task=None,
@@ -542,6 +543,7 @@ def route_assistant_turn(
             store, tools, session, message, mint, investigation_id,
             retry=retry,
             comparison_context=comparison_context,
+            audience_mode=audience_mode,
             staleness_note=staleness_note(record_a),
         )
         response["task_id"] = None
@@ -841,6 +843,7 @@ def route_assistant_turn(
             response = handle_assistant(
                 store, tools, session, message, mint,
                 investigation_id, retry=retry,
+                audience_mode=audience_mode,
                 staleness_note=staleness_note(record),
             )
             response["task_id"] = current_task["task_id"]
@@ -887,7 +890,8 @@ def route_assistant_turn(
         )
     response = handle_assistant(
         store, tools, session, message, mint, investigation_id,
-        retry=retry, staleness_note=staleness_note(record),
+        retry=retry, audience_mode=audience_mode,
+        staleness_note=staleness_note(record),
     )
     response["task_id"] = session.get("current_task_id")
     response["task_state"] = (

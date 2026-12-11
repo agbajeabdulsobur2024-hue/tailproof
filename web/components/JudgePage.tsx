@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { AudienceLead } from "@/components/AudienceMode";
 import { useRouter, useSearchParams } from "next/navigation";
 import { DetailPanel, type WorkspaceSelection } from "@/components/DetailPanel";
 import type { EvidenceRefId } from "@/components/EvidenceIndex";
@@ -220,7 +221,8 @@ export function JudgePage() {
           <br />
           <span className="text-accent">in 60–90 seconds on a warm run.</span>
         </h1>
-        <p className="mt-4 max-w-[34em] text-sm leading-[1.6] text-muted">
+        <AudienceLead surface="judge" className="mt-4 max-w-[34em]" headingClassName="sr-only" />
+        <p className="mt-2 max-w-[34em] text-sm leading-[1.6] text-muted">
           Two ways in. Live runs a fresh JOB investigation on the
           deployed app and shows the classifications table when it
           lands. The frozen replay shows the same table from the

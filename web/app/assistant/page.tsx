@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AssistantPanel } from "@/components/AssistantPanel";
+import { AudienceLead } from "@/components/AudienceMode";
 import {
   Button,
   ClassificationPill,
@@ -128,9 +129,9 @@ function AssistantPageInner() {
         <h1 className="mt-3 text-[28px] font-bold leading-[1.2] tracking-[-0.025em] text-ink">
           Assistant
         </h1>
-        <p className="mt-4 max-w-2xl text-sm leading-[1.6] text-muted">
-          Ask questions about the investigation you&apos;re looking
-          at. Answers quote the stored report — market figures are
+        <AudienceLead surface="assistant" className="mt-4 max-w-2xl" headingClassName="sr-only" />
+        <p className="mt-2 max-w-2xl text-sm leading-[1.6] text-muted">
+          Answers quote the stored report — market figures are
           CoinGecko data from when the investigation ran, not live.
         </p>
         <p className="mt-2 text-xs leading-relaxed text-muted">

@@ -51,6 +51,7 @@ import {
   solscanAccountUrl,
 } from "@/lib/format";
 import { EyebrowLabel, SurfaceCard } from "@/components/ui/telemetry";
+import { AudienceLead, useAudienceMode } from "@/components/AudienceMode";
 
 /** One pool with a usable, classified boundary measurement. */
 export interface MeasuredPoolEntry {
@@ -280,6 +281,7 @@ export function InvestigationMap({
   report: CheckReport;
   className?: string;
 }) {
+  const { mode: audience } = useAudienceMode();
   const data = deriveInvestigationMap(report);
   const measuredCount = data.measuredPools.length;
   const identifiedOnlyCount = data.totalPools - measuredCount;
@@ -296,13 +298,14 @@ export function InvestigationMap({
     <section aria-labelledby="investigation-map-heading" className={className}>
       <SurfaceCard className="space-y-5">
         <div>
-          <EyebrowLabel>Investigation map</EyebrowLabel>
+          <EyebrowLabel>{audience === "beginner" ? "The picture in one view" : "Investigation map"}</EyebrowLabel>
           <h2
             id="investigation-map-heading"
             className="mt-1 text-base sm:text-lg font-semibold text-ink leading-snug"
           >
-            What the investigation covered
+            {audience === "beginner" ? "What we checked, and what we could not see" : "What the investigation covered"}
           </h2>
+          <AudienceLead surface="evidence-map" className="mt-2" headingClassName="sr-only" />
           <p className="mt-1 text-sm leading-relaxed text-muted">
             {tokenLabel}
             {data.token.symbol ? ` (${data.token.symbol})` : ""}
@@ -319,7 +322,7 @@ export function InvestigationMap({
             proportion, not a chart — the counts sit in text above
             it so the 1-of-17 slice stays readable at 390px. */}
         <div>
-          <EyebrowLabel>Pool coverage</EyebrowLabel>
+          <EyebrowLabel>{audience === "beginner" ? "Pools we could measure" : "Pool coverage"}</EyebrowLabel>
           <p className="mt-2 text-sm leading-relaxed text-muted">
             <span className="font-semibold text-ink">
               {measuredCount} of {data.totalPools} pools measured
@@ -347,7 +350,7 @@ export function InvestigationMap({
         {/* Measured pool(s): full detail, one block each. */}
         {data.measuredPools.length > 0 && (
           <div>
-            <EyebrowLabel>Measured pool</EyebrowLabel>
+            <EyebrowLabel>{audience === "beginner" ? "The pool we measured" : "Measured pool"}</EyebrowLabel>
             <ul className="mt-2 space-y-3">
               {data.measuredPools.map((pool) => (
                 <li

@@ -28,6 +28,7 @@
 import { Badge } from "@/components/ui/badge";
 import { SurfaceCard } from "@/components/ui/telemetry";
 import { collectUnknowns } from "@/lib/unknowns";
+import { AudienceLead, useAudienceMode } from "@/components/AudienceMode";
 import type { Investigation } from "@/lib/types";
 
 /**
@@ -41,6 +42,7 @@ export function UnknownsPanel({
 }: {
   investigation: Investigation;
 }) {
+  const { mode } = useAudienceMode();
   const items = collectUnknowns(investigation);
   if (!investigation.report) return null;
   const count = items.length;
@@ -48,13 +50,12 @@ export function UnknownsPanel({
   return (
     <section
       id="unknowns"
-      aria-label="What this investigation could not establish"
+      aria-label={mode === "beginner" ? "Blind spots — what we still cannot see" : "What this investigation could not establish"}
+      data-audience-mode={mode}
       data-unknowns-count={count}
     >
       <SurfaceCard>
-        <p className="font-mono text-label tracking-widest text-fg-faint uppercase">
-          What this investigation could not establish
-        </p>
+        <AudienceLead surface="unknowns" />
         <p className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span className="font-mono text-2xl font-semibold text-fg tabular-nums">
             {count} unknown{count === 1 ? "" : "s"}
@@ -62,9 +63,9 @@ export function UnknownsPanel({
           <Badge variant="muted">UNKNOWN</Badge>
         </p>
         <p className="mt-2 text-sm leading-relaxed text-fg-muted">
-          UNKNOWN means not established by this investigation. Missing
-          is never zero — an unanswered question is listed here,
-          never filled in with an assumption.
+          {mode === "beginner"
+            ? "Unknown means we could not prove it. It is never counted as zero, and never filled in with a guess."
+            : "UNKNOWN means not established by this investigation. Missing is never zero — an unanswered question is listed here, never filled in with an assumption."}
         </p>
         {count === 0 ? (
           <p className="mt-3 text-sm leading-relaxed text-fg-muted">

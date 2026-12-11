@@ -22,6 +22,21 @@ import re
 
 MAX_TELEGRAM_MESSAGE = 4096
 
+# Product-wide Beginner/Professional (founder, 11 Dec 2026).
+# Telegram cannot read the web preference (localStorage), so each
+# chat carries its own mode on its session (/mode command); the
+# formatter only renders the mode it is given and says so plainly.
+# Beginner is the default. Same evidence and figures both modes.
+TELEGRAM_MODE_NOTE = (
+    "Telegram cannot read your web Beginner/Professional choice, "
+    "so this chat has its own: send /mode beginner or "
+    "/mode professional."
+)
+
+
+def parse_audience_mode(value) -> str:
+    return "professional" if value == "professional" else "beginner"
+
 # Bound on follow-up splits after the summary message, so a long
 # report cannot spam a chat with dozens of messages. The remainder
 # is always reachable through the web-report link.
@@ -347,7 +362,7 @@ def _gist_lines(report: dict, conclusion: dict) -> list[str]:
     return lines
 
 
-def _conclusion_block(report: dict) -> list[str]:
+def _conclusion_block(report: dict, audience_mode: str = "beginner") -> list[str]:
     """Plain-English conclusion lines from a report's L1 conclusion.
 
     The summary message leads with the plain gist, then the
@@ -367,7 +382,9 @@ def _conclusion_block(report: dict) -> list[str]:
         return []
     if not isinstance(summary, str) or not summary.strip():
         return []
-    lines = _gist_lines(report, conclusion)
+    mode = parse_audience_mode(audience_mode)
+    gist = _gist_lines(report, conclusion)
+    lines = gist if mode == "beginner" else []
     lines.extend(["", "Full detail:", f"Conclusion: {assessment.strip()}"])
     stance = conclusion.get("stance")
     if isinstance(stance, str) and stance.strip():
@@ -401,6 +418,9 @@ def _conclusion_block(report: dict) -> list[str]:
             lines.append("")
             lines.append("What could not be established:")
             lines.extend(f"- {s.strip()}" for s in not_established[:4])
+    if mode == "professional":
+        lines.extend(["", *gist])
+    lines.extend(["", TELEGRAM_MODE_NOTE])
     return lines
 
 
@@ -444,7 +464,8 @@ def _next_steps_lines(report: dict) -> list[str]:
 
 
 def format_investigation_summary(
-    record: dict, frontend_origin: str
+    record: dict, frontend_origin: str,
+    audience_mode: str = "beginner",
 ) -> list[str]:
     """Render a completed investigation as Telegram messages.
 
@@ -487,7 +508,7 @@ def format_investigation_summary(
     # path, when no conclusion exists.
     report = record.get("report")
     report = report if isinstance(report, dict) else {}
-    conclusion_lines = _conclusion_block(report)
+    conclusion_lines = _conclusion_block(report, audience_mode)
     lines = ["Tailproof investigation", ""]
     if conclusion_lines:
         lines.extend(conclusion_lines)
@@ -588,7 +609,8 @@ def request_attribution(sender: dict, source_label: str) -> str:
 
 
 def format_channel_publication(
-    record: dict, frontend_origin: str, *, attribution: str
+    record: dict, frontend_origin: str, *, attribution: str,
+    audience_mode: str = "beginner",
 ) -> list[str]:
     """Render a completed investigation for publication in a channel.
 
@@ -598,7 +620,9 @@ def format_channel_publication(
     and where. The channel is an audience, not a conversation:
     the publication carries the result, not a prompt for replies.
     """
-    messages = format_investigation_summary(record, frontend_origin)
+    messages = format_investigation_summary(
+        record, frontend_origin, audience_mode=audience_mode
+    )
     if not messages:
         return messages
     first = messages[0].rstrip()
@@ -645,17 +669,41 @@ def format_group_publish_notice(
     return "\n".join(lines)
 
 
-def format_assistant_reply(reply: str) -> list[str]:
-    """Split an assistant reply into ≤4096-char Telegram messages."""
-    return split_text(strip_markdown(reply))
+def format_assistant_reply(
+    reply: str, audience_mode: str = "beginner"
+) -> list[str]:
+    """Split an assistant reply into ≤4096-char Telegram messages.
+
+    The reply text itself is the assistant's, already worded for
+    the mode (the worker passes the chat's mode to the assistant);
+    the formatter adds only the honest mode note."""
+    mode = parse_audience_mode(audience_mode)
+    lead = (
+        "The gist, in plain words:" if mode == "beginner"
+        else "Full detail:"
+    )
+    return split_text(
+        f"{lead}\n\n{strip_markdown(reply)}\n\n{TELEGRAM_MODE_NOTE}"
+    )
 
 
-def format_evidence_links(record: dict, frontend_origin: str) -> list[str]:
+def format_evidence_links(
+    record: dict, frontend_origin: str,
+    audience_mode: str = "beginner",
+) -> list[str]:
     """Evidence message(s) for the chat's current investigation."""
     mint = record.get("mint") or "unknown mint"
     investigation_id = record.get("investigation_id") or ""
+    mode = parse_audience_mode(audience_mode)
     lines = [
-        "Evidence",
+        "The proof (Evidence)" if mode == "beginner" else "Evidence",
+        "",
+        (
+            "Every record behind the findings, so you can check "
+            "it yourself."
+            if mode == "beginner"
+            else "Stored evidence entries for this investigation."
+        ),
         "",
         f"Mint: {mint}",
         f"Full report: {web_report_url(frontend_origin, investigation_id)}",
@@ -710,7 +758,10 @@ def describe_condition(condition: dict) -> str:
     return label
 
 
-def format_alert(alert_record: dict, frontend_origin: str) -> str:
+def format_alert(
+    alert_record: dict, frontend_origin: str,
+    audience_mode: str = "beginner",
+) -> str:
     """Render one deterministic alert as a single Telegram message.
 
     ``alert_record`` shape (set by the future detection worker):
@@ -734,7 +785,13 @@ def format_alert(alert_record: dict, frontend_origin: str) -> str:
     detail = alert_record.get("detail") or ""
     mint = alert_record.get("mint") or ""
     occurred_at = alert_record.get("occurred_at") or ""
-    lines = ["Tailproof alert", "", str(title)]
+    mode = parse_audience_mode(audience_mode)
+    lines = [
+        "Tailproof alert — what changed" if mode == "beginner"
+        else "Tailproof alert",
+        "",
+        str(title),
+    ]
     # R5: when the alert carries its follow-up investigation's
     # conclusion (set by compose_notification from the stored
     # follow-up record), it leads the alert — assessment + stance,

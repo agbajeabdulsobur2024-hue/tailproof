@@ -27,6 +27,7 @@ import {
 } from "@/components/EvidenceIndex";
 import type { WorkspaceMode } from "@/components/ReportView";
 import { cn } from "@/lib/utils";
+import { AudienceLead } from "@/components/AudienceMode";
 
 export type WorkspaceSelection =
   | { kind: "pool"; poolAddress: string }
@@ -200,6 +201,9 @@ export function DetailPanel({
         >
           <X className="size-4" aria-hidden />
         </button>
+      </div>
+      <div className="px-4 pt-4">
+        <AudienceLead surface="detail-panel" />
       </div>
       <div className="px-4 py-4">
         {selection.kind === "pool" ? (

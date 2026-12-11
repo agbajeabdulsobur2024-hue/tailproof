@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui/badge";
+import { AudienceLead } from "@/components/AudienceMode";
 import { formatGeneratedAt } from "@/lib/format";
 
 /**
@@ -158,6 +159,8 @@ export default function DisagreementSection({
     );
   }
   return (
+    <div>
+      <AudienceLead surface="price-verification" className="mb-3" />
     <ol className="space-y-5">
       {disagreements.map((record) => (
         <li
@@ -255,5 +258,6 @@ export default function DisagreementSection({
         </li>
       ))}
     </ol>
+    </div>
   );
 }

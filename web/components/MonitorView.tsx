@@ -33,6 +33,7 @@ import {
   validateMint,
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { AudienceLead, useAudienceMode } from "@/components/AudienceMode";
 
 /**
  * Monitoring (spec §3.1): subscriptions, observations and events on
@@ -197,6 +198,7 @@ interface ConditionRow {
 type LoadState = "loading" | "gated" | "ready" | "error";
 
 export function MonitorView() {
+  const { mode: audience } = useAudienceMode();
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [subscriptions, setSubscriptions] = useState<MonitorSubscription[]>(
@@ -414,6 +416,7 @@ export function MonitorView() {
   if (loadState === "gated") {
     return (
       <div className="glass space-y-3 p-6">
+        <AudienceLead surface="monitoring" />
         <h2 className="text-base font-semibold text-fg">
           Monitoring needs sign-in
         </h2>
@@ -470,6 +473,7 @@ export function MonitorView() {
 
   return (
     <div className="space-y-10">
+      <AudienceLead surface="monitoring" />
       <section aria-label="Create a subscription" className="glass p-6">
         <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           Watch a token
@@ -701,7 +705,7 @@ export function MonitorView() {
 
       <section aria-label="Subscriptions">
         <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
-          Subscriptions
+          {audience === "beginner" ? "Tokens you are watching" : "Subscriptions"}
         </h2>
         {subscriptions.length === 0 ? (
           <p className="mt-3 border-y border-line py-4 text-sm text-fg-muted">
@@ -810,7 +814,7 @@ export function MonitorView() {
       {selected && (
         <section aria-label="Observations">
           <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
-            Observations — {shortAddress(selected.mint, 8, 8)}
+            {audience === "beginner" ? "What each check saw" : "Observations"} — {shortAddress(selected.mint, 8, 8)}
           </h2>
           <p className="mt-2 text-xs leading-relaxed text-fg-faint">
             Volume and trade count describe the token&apos;s first 24
@@ -910,7 +914,7 @@ export function MonitorView() {
 
       <section aria-label="Recent events">
         <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
-          Recent events
+          {audience === "beginner" ? "Changes we spotted" : "Recent events"}
         </h2>
         {events.length === 0 ? (
           <p className="mt-3 border-y border-line py-4 text-sm text-fg-muted">
