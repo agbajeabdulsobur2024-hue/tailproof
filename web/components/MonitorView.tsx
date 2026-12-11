@@ -7,11 +7,12 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
   cancelSubscription,
-  createSubscription,
+  createSubscriptionReconciled,
   fetchInvestigation,
   fetchSubscriptionObservations,
   isAuthDeniedError,
   isStoreUnavailableError,
+  isUnresolvedCreateError,
   listMonitorEvents,
   listSubscriptions,
   pauseSubscription,
@@ -216,6 +217,7 @@ export function MonitorView() {
   const [cadence, setCadence] = useState(3600);
   const [cooldown, setCooldown] = useState(3600);
   const [formError, setFormError] = useState<string | null>(null);
+  const [formNotice, setFormNotice] = useState<string | null>(null);
   const [formBusy, setFormBusy] = useState(false);
   const nextConditionId = useRef(2);
 
@@ -329,22 +331,45 @@ export function MonitorView() {
       return;
     }
     setFormError(null);
+    setFormNotice(null);
     setFormBusy(true);
     try {
-      const created = await createSubscription({
-        mint: mint.trim(),
-        pool: pool.trim() || null,
-        objective: objective.trim() || undefined,
-        conditions: conditions.map((row) => {
-          const def = CONDITION_TYPES.find((c) => c.value === row.type);
-          return def?.needsThreshold
-            ? { type: row.type, threshold_pct: Number(row.threshold) }
-            : { type: row.type };
-        }),
-        cadence_seconds: cadence,
-        cooldown_seconds: cooldown,
-      });
-      setSubscriptions((subs) => [created, ...subs]);
+      // Reconciling create (11 Dec 2026 false-error defect): the
+      // baseline is collected inline server-side and can outlast
+      // the proxy, so a lost response is checked against the list
+      // before any failure is reported — a creation that succeeded
+      // is reported as success, never as "try again" (which would
+      // duplicate it). The id snapshot makes the match a NEW
+      // subscription, not a pre-existing identical one.
+      const { subscription: created } =
+        await createSubscriptionReconciled(
+          {
+            mint: mint.trim(),
+            pool: pool.trim() || null,
+            objective: objective.trim() || undefined,
+            conditions: conditions.map((row) => {
+              const def = CONDITION_TYPES.find((c) => c.value === row.type);
+              return def?.needsThreshold
+                ? { type: row.type, threshold_pct: Number(row.threshold) }
+                : { type: row.type };
+            }),
+            cadence_seconds: cadence,
+            cooldown_seconds: cooldown,
+          },
+          null,
+          {
+            existingIds: subscriptions.map((s) => s.subscription_id),
+          },
+        );
+      setSubscriptions((subs) => [
+        created,
+        ...subs.filter(
+          (s) => s.subscription_id !== created.subscription_id,
+        ),
+      ]);
+      setFormNotice(
+        `Watching ${shortAddress(created.mint, 8, 8)} — subscription ${created.subscription_id}.`,
+      );
       setMint("");
       setPool("");
       setObjective("");
@@ -352,11 +377,27 @@ export function MonitorView() {
       setCadence(3600);
       setCooldown(3600);
     } catch (err) {
-      setFormError(
-        isStoreUnavailableError(err)
-          ? err.message
-          : "That subscription couldn't be created. Try again.",
-      );
+      if (isUnresolvedCreateError(err)) {
+        // The outcome could not be confirmed even after polling:
+        // refresh the list and say so plainly. Never "try again" —
+        // the subscription may exist, and retrying would duplicate.
+        try {
+          setSubscriptions(await listSubscriptions());
+        } catch {
+          // Keep the last known list; the message still stands.
+        }
+        setFormError(
+          "We couldn't confirm whether that subscription was created. " +
+            "Check the subscriptions below before creating it again — " +
+            "creating it twice would watch the same token twice.",
+        );
+      } else {
+        setFormError(
+          isStoreUnavailableError(err)
+            ? err.message
+            : "That subscription couldn't be created. Try again.",
+        );
+      }
     } finally {
       setFormBusy(false);
     }
@@ -647,6 +688,11 @@ export function MonitorView() {
               {formError}
             </p>
           )}
+          {formNotice && (
+            <p role="status" className="text-sm text-ok">
+              {formNotice}
+            </p>
+          )}
           <Button type="submit" disabled={formBusy}>
             {formBusy ? "Creating…" : "Start watching"}
           </Button>
@@ -690,6 +736,9 @@ export function MonitorView() {
                 {sub.objective && (
                   <p className="mt-1 text-sm text-fg-muted">{sub.objective}</p>
                 )}
+                <p className="mt-1 font-mono text-xs text-fg-faint">
+                  Subscription {sub.subscription_id}
+                </p>
                 <ul className="mt-1.5 space-y-0.5 text-sm text-fg-muted">
                   {sub.conditions.map((c, i) => (
                     <li key={i}>
