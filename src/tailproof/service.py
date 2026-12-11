@@ -112,6 +112,75 @@ LIQUIDITY_MEASUREMENT_FAILED = (
     "Liquidity measurement failed for this pool"
 )
 
+# Investigation time budget (large-token timeout fix, 11 Dec 2026).
+# Each optional identity stage was individually page-bounded, but
+# the bounds summed far beyond the starter's 600s timeout for large
+# tokens (creator 200p + pool creations 200p/pool + census 100p +
+# owner scan 500 batches + trace 1,000 sig/wallet, all sequential):
+# mSOL/bSOL/rhea/chex/HNT timed out at 600s with no report. Optional
+# stages now share a soft time budget: each stage's page/batch cap
+# is scaled to the time remaining (per-unit estimates include the
+# 0.2s pacing plus typical RPC latency), with a small floor so
+# zero-call prior-record reuse still runs. A scaled stage returns
+# its existing incomplete/partial record and the reduction is
+# disclosed in the report errors — coverage is partial and
+# labelled, never silently truncated as complete. The core
+# (pool selection, market summary, Route C, report) always runs;
+# the market trade-page cap is scaled to the hard budget so the
+# report is produced inside the starter timeout.
+INVESTIGATION_SOFT_BUDGET_S = 420.0
+INVESTIGATION_HARD_BUDGET_S = 540.0
+
+
+class _InvestigationBudget:
+    """Remaining-time scaler for optional-stage page/batch caps."""
+
+    def __init__(self, soft_budget_s: float = INVESTIGATION_SOFT_BUDGET_S):
+        self.soft_budget_s = float(soft_budget_s)
+        self._started = time.monotonic()
+        self.reductions: list[str] = []
+
+    def elapsed_s(self) -> float:
+        return time.monotonic() - self._started
+
+    def remaining_s(self) -> float:
+        return self.soft_budget_s - self.elapsed_s()
+
+    def scaled(self, stage: str, cap: int, unit_s: float,
+               floor: int = 1) -> int:
+        """Cap scaled to remaining soft-budget time.
+
+        Returns ``cap`` unchanged while the remaining time covers
+        it (small-token behaviour unchanged); otherwise the number
+        of units that fit, at least ``floor``. A reduction is
+        recorded for disclosure in the report errors.
+        """
+        fits = int(self.remaining_s() // unit_s)
+        value = max(floor, min(cap, fits))
+        if value < cap:
+            self.reductions.append(
+                f"{stage} budget reduced from {cap} to {value} by "
+                "the investigation time budget; coverage for this "
+                "stage is partial and resumes in a later "
+                "investigation"
+            )
+        return value
+
+    def core_scaled(self, stage: str, cap: int, unit_s: float,
+                    floor: int = 10) -> int:
+        """Like :meth:`scaled` against the hard budget (core)."""
+        remaining = INVESTIGATION_HARD_BUDGET_S - self.elapsed_s()
+        fits = int(remaining // unit_s)
+        value = max(floor, min(cap, fits))
+        if value < cap:
+            self.reductions.append(
+                f"{stage} budget reduced from {cap} to {value} by "
+                "the investigation time budget; coverage for this "
+                "stage is partial"
+            )
+        return value
+
+
 _PROGRAM_NAMES = {
     RAYDIUM_AMM_V4_PROGRAM_ID: "raydium_amm_v4",
     PUMPSWAP_PROGRAM_ID: "pumpswap",
@@ -230,6 +299,7 @@ def _collect_creator(
     checkpoint_dir: str | Path | None = None,
     prior_creator_record: dict | None = None,
     largest_accounts: dict | None = None,
+    max_pages: int | None = None,
 ) -> dict | None:
     """Deployer/creator identification + current holding.
 
@@ -251,6 +321,7 @@ def _collect_creator(
             rpc, mint,
             checkpoint_dir=checkpoint_dir,
             prior_creator_record=prior_creator_record,
+            **({"max_pages": max_pages} if max_pages is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, not raised
         logger.warning(
@@ -307,6 +378,7 @@ def _collect_pool_creations(
     checkpoint_dir: str | Path | None = None,
     prior_pool_creations_record: dict | None = None,
     creator_record: dict | None = None,
+    max_pages_total: int | None = None,
 ) -> dict | None:
     """Pool creation signatures: one attestation per base-side pool.
 
@@ -333,6 +405,8 @@ def _collect_pool_creations(
             checkpoint_dir=checkpoint_dir,
             prior_record=prior_pool_creations_record,
             creator_record=creator_record,
+            **({"max_pages_total": max_pages_total}
+               if max_pages_total is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, not raised
         logger.warning(
@@ -361,6 +435,7 @@ def _collect_originality(
     name: str | None,
     symbol: str | None,
     prior_originality_record: dict | None = None,
+    max_pages: int | None = None,
 ) -> dict | None:
     """Same-name/same-symbol first-creation ordering.
 
@@ -381,6 +456,7 @@ def _collect_originality(
             coingecko,
             mint=mint, name=name, symbol=symbol,
             prior_record=prior_originality_record,
+            **({"max_pages": max_pages} if max_pages is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, not raised
         logger.warning(
@@ -421,6 +497,7 @@ def _collect_candidate_discovery(
     name: str | None,
     symbol: str | None,
     submitted_metadata: dict | None = None,
+    max_pages: int | None = None,
 ) -> dict | None:
     """Candidate discovery (D-19A): competing mints, never verdicts.
 
@@ -450,6 +527,7 @@ def _collect_candidate_discovery(
             coingecko, jupiter_tokens, das,
             mint=mint, name=name, symbol=symbol,
             submitted_metadata=submitted_metadata,
+            **({"max_pages": max_pages} if max_pages is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, not raised
         logger.warning(
@@ -520,6 +598,7 @@ def _collect_holder_census(
     prior_census_record: dict | None = None,
     largest_accounts: dict | None = None,
     supply: int | None = None,
+    max_pages: int | None = None,
 ) -> dict | None:
     """Full holder census via Helius DAS ``getTokenAccounts``.
 
@@ -544,6 +623,7 @@ def _collect_holder_census(
             checkpoint_dir=checkpoint_dir,
             prior_census_record=prior_census_record,
             supply=supply,
+            **({"max_pages": max_pages} if max_pages is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, not raised
         logger.warning(
@@ -583,6 +663,7 @@ def _collect_liquidity_lock(
     *,
     pools: list | None = None,
     creator_wallet: str | None = None,
+    max_pools: int | None = None,
 ) -> dict | None:
     """Liquidity-lock status per pool, from on-chain evidence (R4).
 
@@ -607,6 +688,7 @@ def _collect_liquidity_lock(
             rpc, das, mint,
             pools=pools,
             creator_wallet=creator_wallet,
+            **({"max_pools": max_pools} if max_pools is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, not raised
         logger.warning(
@@ -641,6 +723,8 @@ def _collect_owner_scan(
     checkpoint_dir: str | Path | None = None,
     supply: int | None = None,
     provider_addresses=None,
+    max_batches: int | None = None,
+    census_max_pages: int | None = None,
 ) -> tuple[dict | None, dict | None]:
     """On-chain owner scan: enumerate the mint's in-scope pools.
 
@@ -670,6 +754,10 @@ def _collect_owner_scan(
             census_record=census_record,
             supply=supply,
             provider_addresses=provider_addresses,
+            **({"max_batches": max_batches}
+               if max_batches is not None else {}),
+            **({"census_max_pages": census_max_pages}
+               if census_max_pages is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, not raised
         logger.warning(
@@ -708,6 +796,7 @@ def _collect_transfer_trace(
     checkpoint_dir: str | Path | None = None,
     prior_trace_record: dict | None = None,
     creator_record: dict | None = None,
+    max_signatures: int | None = None,
 ) -> dict | None:
     """Observed direct token transfers for the traced wallets.
 
@@ -744,6 +833,8 @@ def _collect_transfer_trace(
             checkpoint_dir=checkpoint_dir,
             prior_trace_record=prior_trace_record,
             creator_record=creator_record,
+            **({"max_signatures": max_signatures}
+               if max_signatures is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, not raised
         logger.warning(
@@ -1410,6 +1501,7 @@ def _run_degraded_investigation(
     prior_trace_record: dict | None = None,
     prior_pool_creations_record: dict | None = None,
     das=None,
+    budget: _InvestigationBudget | None = None,
 ) -> CheckOutcome:
     """Full degraded-mode investigation (WS7 gap 46).
 
@@ -1445,7 +1537,11 @@ def _run_degraded_investigation(
         if callable(progress):
             progress(message)
 
+    if budget is None:
+        budget = _InvestigationBudget()
     errors: list[str] = [resolution.pools_error or "Pool discovery failed"]
+    # Budget reductions disclose directly in the report errors.
+    budget.reductions = errors
     evidence_entries: list[dict] = []
     identity_evidence_refs: list[str] = []
 
@@ -1459,6 +1555,7 @@ def _run_degraded_investigation(
         checkpoint_dir=creator_checkpoint_dir,
         prior_creator_record=prior_creator_record,
         largest_accounts=largest_accounts,
+        max_pages=budget.scaled("creator walk", 200, 0.6),
     )
     # Holder census is DAS-only, so it runs in degraded mode
     # too: the walk needs no CoinGecko data. The supply
@@ -1470,6 +1567,7 @@ def _run_degraded_investigation(
         das_client, mint,
         checkpoint_dir=creator_checkpoint_dir,
         prior_census_record=prior_census_record,
+        max_pages=budget.scaled("holder census", 50, 2.0),
         largest_accounts=largest_accounts,
         supply=_census_supply(solana_mint),
     )
@@ -1491,6 +1589,7 @@ def _run_degraded_investigation(
         checkpoint_dir=creator_checkpoint_dir,
         prior_trace_record=prior_trace_record,
         creator_record=creator,
+        max_signatures=budget.scaled("transfer trace", 1000, 0.25, floor=10),
     )
     if transfer_trace is not None:
         _say(
@@ -1565,6 +1664,7 @@ def _run_degraded_investigation(
         checkpoint_dir=creator_checkpoint_dir,
         prior_pool_creations_record=prior_pool_creations_record,
         creator_record=creator,
+        max_pages_total=budget.scaled("pool creations", 400, 0.6),
     )
     if pool_creations is not None:
         _say(
@@ -1619,6 +1719,7 @@ def _run_degraded_investigation(
             and creator.get("status") == "complete"
             else None
         ),
+        max_pools=budget.scaled("liquidity lock", 10, 6.0),
     )
     if liquidity_lock is not None:
         _say(
@@ -1753,6 +1854,7 @@ def check_mint(
     prior_pool_creations_record: dict | None = None,
     prior_originality_record: dict | None = None,
     das=None,
+    time_budget_s: float = INVESTIGATION_SOFT_BUDGET_S,
 ) -> CheckOutcome:
     """Run one full mint check through the shared engine.
 
@@ -1878,12 +1980,15 @@ def check_mint(
     displace the earliest mint.
     """
     mint = validate_mint_address(mint)
+    budget = _InvestigationBudget(time_budget_s)
 
     def _say(message: str) -> None:
         if callable(progress):
             progress(message)
 
     errors: list[str] = []
+    # Budget reductions disclose directly in the report errors.
+    budget.reductions = errors
     evidence_entries: list[dict] = []
     # WS3 (§7.1): the identity finding's evidence refs. Empty on
     # the could_not_run path (no token→pools response exists);
@@ -1928,6 +2033,7 @@ def check_mint(
             prior_trace_record=prior_trace_record,
             prior_pool_creations_record=prior_pool_creations_record,
             das=das,
+            budget=budget,
         )
     resolution = resolve_token(mint, coingecko)
     _say(
@@ -1957,6 +2063,7 @@ def check_mint(
             prior_trace_record=prior_trace_record,
             prior_pool_creations_record=prior_pool_creations_record,
             das=das,
+            budget=budget,
         )
 
     # B7 (master closure): the normal CoinGecko path never
@@ -2001,6 +2108,7 @@ def check_mint(
         checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
         prior_creator_record=prior_creator_record,
         largest_accounts=largest_accounts,
+        max_pages=budget.scaled("creator walk", 200, 0.6),
     )
     if creator is not None:
         _say(
@@ -2027,6 +2135,7 @@ def check_mint(
         checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
         prior_pool_creations_record=prior_pool_creations_record,
         creator_record=creator,
+        max_pages_total=budget.scaled("pool creations", 400, 0.6),
     )
     if pool_creations is not None:
         apply_pool_creations(resolution, pool_creations)
@@ -2051,6 +2160,7 @@ def check_mint(
         name=resolution.name,
         symbol=resolution.symbol,
         prior_originality_record=prior_originality_record,
+        max_pages=budget.scaled("same-symbol ordering", 30, 0.6),
     )
     if originality is not None:
         _say(
@@ -2081,6 +2191,7 @@ def check_mint(
         mint=mint,
         name=resolution.name,
         symbol=resolution.symbol,
+        max_pages=budget.scaled("candidate discovery", 30, 0.6),
     )
     if candidate_discovery is not None:
         _say(
@@ -2113,6 +2224,7 @@ def check_mint(
         prior_census_record=prior_census_record,
         largest_accounts=largest_accounts,
         supply=_census_supply(solana_mint),
+        max_pages=budget.scaled("holder census", 50, 2.0),
     )
     if holder_census is not None:
         _say(
@@ -2165,6 +2277,8 @@ def check_mint(
         checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
         supply=_census_supply(solana_mint),
         provider_addresses=provider_addresses,
+        max_batches=budget.scaled("owner scan", 500, 0.6),
+        census_max_pages=budget.scaled("owner-scan census", 50, 2.0),
     )
     if owner_scan is not None:
         _say(
@@ -2199,6 +2313,7 @@ def check_mint(
             and creator.get("status") == "complete"
             else None
         ),
+        max_pools=budget.scaled("liquidity lock", 10, 6.0),
     )
     if liquidity_lock is not None:
         _say(
@@ -2227,6 +2342,7 @@ def check_mint(
         checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
         prior_trace_record=prior_trace_record,
         creator_record=creator,
+        max_signatures=budget.scaled("transfer trace", 1000, 0.25, floor=10),
     )
     if transfer_trace is not None:
         _say(
@@ -2432,6 +2548,7 @@ def check_mint(
         from_iso=from_iso, to_iso=to_iso, dex=selected.dex,
         checkpoint_dir=market_checkpoint_dir,
         geckoterminal=geckoterminal,
+        max_new_pages=budget.core_scaled("market summary", 200, 0.5),
     )
     if market.error:
         _say(f"market summary incomplete: {market.error}")
