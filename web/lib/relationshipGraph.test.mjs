@@ -1231,6 +1231,141 @@ describe("deriveHubGroups — hub-and-spoke redesign", () => {
     assert.equal(events.confidence, "verified");
     assert.equal(liquidity.items.length, 5);
   });
+
+  // Stale-copy fix (11 Dec 2026): the Liquidity Evidence intro
+  // must follow the record's actual lock state — the same signal
+  // as the hub summary ("lock recorded"), the bubble ("Locked")
+  // and the lock row. A recorded lock fact is OBSERVED, not
+  // VERIFIED, so the group stays partial; the intro must not
+  // call that "not determined". "Not determined" is said only
+  // when the fact is absent (seeded record) or UNKNOWN.
+  it("liquidity intro follows a recorded lock state", () => {
+    const report = freshLikeReport();
+    const lock = report.risk_facts.find(
+      (fact) => fact.subject === "Liquidity lock status",
+    );
+    lock.classification = "OBSERVED";
+    lock.value =
+      `Locked — pool \`${MEASURED_POOL}\` (pumpswap): all LP tokens burned: ` +
+      "the LP mint supply is 0 and no LP token account holds a balance";
+    lock.means =
+      "Where locked, no holder can remove the liquidity: every LP token has been burned.";
+    const liquidity = hubOf(report).groups.find(
+      (group) => group.id === "liquidity",
+    );
+    assert.equal(liquidity.status, "partial");
+    assert.equal(liquidity.summary, "1 pool measured · lock recorded");
+    assert.equal(liquidity.lockWord, "recorded");
+    assert.equal(
+      liquidity.statusReason,
+      "Boundary liquidity was measured and the lock status is recorded as Locked, but no provider identities exist.",
+    );
+  });
+
+  it("liquidity intro stays not-determined when no lock is recorded", () => {
+    // Seeded record: no lock fact at all.
+    const seeded = hubOf(jobReport()).groups.find(
+      (group) => group.id === "liquidity",
+    );
+    assert.equal(seeded.lockWord, "not recorded");
+    assert.equal(
+      seeded.statusReason,
+      "Boundary liquidity was measured, but the lock status is not determined and no provider identities exist.",
+    );
+    // Fresh-like fixture: lock fact present but UNKNOWN.
+    const unknown = hubOf(freshLikeReport()).groups.find(
+      (group) => group.id === "liquidity",
+    );
+    assert.equal(unknown.lockWord, "unknown");
+    assert.equal(
+      unknown.statusReason,
+      "Boundary liquidity was measured, but the lock status is not determined and no provider identities exist.",
+    );
+  });
+
+  it("liquidity intro does not summarise a multi-pool lock by its first pool", () => {
+    const report = freshLikeReport();
+    const lock = report.risk_facts.find(
+      (fact) => fact.subject === "Liquidity lock status",
+    );
+    lock.classification = "OBSERVED";
+    lock.value =
+      `Locked — pool \`${MEASURED_POOL}\` (pumpswap): all LP tokens burned; ` +
+      "Unresolved — pool `OtherPool111111111111111111111111111111111` (raydium): no reason recorded";
+    const liquidity = hubOf(report).groups.find(
+      (group) => group.id === "liquidity",
+    );
+    assert.equal(
+      liquidity.statusReason,
+      "Boundary liquidity was measured and the lock status is recorded, but no provider identities exist.",
+    );
+  });
+
+  // Sibling intros, same stale-premise class: copy must not
+  // claim a premise its status condition never required.
+  function hubDataOf(nodes) {
+    return deriveHubGroups(
+      {
+        token: { name: "T", symbol: "T", mint: "Mint111", confidence: null },
+        nodes,
+        edges: [],
+        unresolved: [],
+        timeline: [],
+        riskFacts: [],
+        disagreements: [],
+      },
+      null,
+    );
+  }
+  function walletNode(id, label) {
+    return {
+      id,
+      kind: "wallet",
+      label,
+      detail: null,
+      address: "Wallet1111111111111111111111111111111111111",
+      confidence: "verified",
+      confidenceReason: "test",
+      facts: [],
+      memberAddresses: null,
+    };
+  }
+
+  it("wallets intro does not claim a creation signer that is not established", () => {
+    const hub = hubDataOf([
+      walletNode("wallet:creator", "Creator — Wallet111…111111"),
+      walletNode("wallet:holder", "Holder — Wallet111…111111"),
+    ]);
+    const wallets = hub.groups.find((group) => group.id === "wallets");
+    assert.equal(wallets.status, "verified");
+    assert.equal(
+      wallets.statusReason,
+      "Creator is established, and the holder census read top holders with every transfer counterparty established.",
+    );
+  });
+
+  it("market intro does not claim a first-24h read when no trading row exists", () => {
+    const hub = hubDataOf([
+      {
+        id: "activity:transfers",
+        kind: "activity",
+        label: "Observed transfers",
+        detail: null,
+        address: null,
+        confidence: "inferred",
+        confidenceReason: "test",
+        facts: [],
+        memberAddresses: null,
+      },
+    ]);
+    const market = hub.groups.find((group) => group.id === "market");
+    assert.equal(market.status, "partial");
+    assert.equal(market.summary, "No market activity recorded");
+    assert.equal(
+      market.statusReason,
+      "No first-24h trading row was recorded in this report; the activity below is what was recorded.",
+    );
+  });
 });
 
 /* ------------------------------------------------------------------ */
