@@ -8,7 +8,7 @@ know — in plain language, with the evidence next to every claim.
 
 **Repo:** public, `agbajeabdulsobur2024-hue/tailproof`, branch `main`.
 
-**Current build on `main`:** `f5e771d` (11 Dec 2026). Landed since
+**Current build on `main`:** `5c423a1` (11 Dec 2026). Landed since
 `8ade577b` (10 Dec 2026; Phase 2 readability lanes R7, R4, F3, F4, R2,
 R5 merged and live on that build — R5 deployment `2922464c`
 live-verified): PR #19 (README header to `8ade577b`), PR #20 (R1
@@ -17,9 +17,10 @@ next"), PR #22 (R2 relationship-map mobile readability), PR #23 (R4
 conclusion / liquidity-lock contradiction fix), PR #18 (R3 demo-record
 pointer swap to `7d9b7560…`), PR #24 (R1 serve-time re-derivation of
 pre-R1 stored conclusions), PR #25 (R2 relationship-map hub-and-spoke
-redesign) and PR #26 (stale lib-test expectations updated to the
-landed R1/R4 wording). This header names the build current when it
-was written; it does not claim live verification of `f5e771d` —
+redesign), PR #26 (stale lib-test expectations updated to the
+landed R1/R4 wording) and PR #27 (stale demo/seeded copies fixed).
+This header names the build current when it
+was written; it does not claim live verification of `5c423a1` —
 the verification figures below keep their own builds and dates (plan-copy fix 4/4 PASS
 on `c608984`, panel-freeze fix 7 PASS / 0 FAIL / 0 INCONCLUSIVE on
 `b6bfdbc`, objective/stale 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be` —
@@ -185,7 +186,7 @@ never retrieved is ever drawn.
   Signal A is UNVALIDATED and its experiment verdict is INCONCLUSIVE.
 - **Live verification of the newest merges.** The merges listed
   under "Since 6 Dec 2026" above are on `main` at `8ade577b`, and
-  PRs #19–#26 and #18 have since landed on top of it (current build
+  PRs #19–#27 and #18 have since landed on top of it (current build
   in the header above); live verification of that newest build is
   not claimed here —
   end-to-end live re-verification for this README passed 5 PASS /
@@ -532,7 +533,7 @@ as shipped anywhere above.
 Tailproof already investigates what a token is, where it trades, and what the evidence does and does not support. The next work follows from a capability audit conducted on 10 December 2026, which examined what the investigation still cannot answer. Some of this work has since been implemented and verified; the remaining capabilities are not yet built.
 
 - Landing the approved risk-conclusion model (R1). The methodology and implementation have passed independent verification, and the change has been merged and deployed. It enables Tailproof to draw an evidence-governed assessment — Inconclusive, Caution advised, Elevated risk, High risk, or No major risks identified within the checks completed — with the direction of the evidence shown separately. There is no safety score. The assessment must not be confused with the investigation's existing evidence-sufficiency verdict.
-  - Validation limits, kept visible: rows 2, 3, 4, 6 and 7 of the assessment model remain unvalidated on genuine records. Row 6 cannot currently pass: liquidity-lock and deployer-share evidence remains UNKNOWN in every genuine record, so the assessment it would produce has never been exercised live. What has been validated live: CASH serves a High risk assessment (direction `not_established`, confidence `limited`) beside an INSUFFICIENT EVIDENCE verdict — the assessment and the verdict are different things, neither is altered to reconcile them, and there is no verdict gate; FIGHT and QEPE serve Inconclusive (`not_established`, `limited`).
+  - Validation limits, kept visible: rows 2, 3, 4, 6 and 7 of the assessment model remain unvalidated on genuine records. Row 6 cannot currently pass: liquidity-lock evidence was UNKNOWN in every V2 record and has since been determined on a fresh record (Locked — all LP tokens burned, LP mint supply 0), while deployer-share evidence remains UNKNOWN, so the assessment it would produce has never been exercised live. What has been validated live: CASH serves a High risk assessment (direction `not_established`, confidence `limited`) beside an INSUFFICIENT EVIDENCE verdict — the assessment and the verdict are different things, neither is altered to reconcile them, and there is no verdict gate; FIGHT and QEPE serve Inconclusive (`not_established`, `limited`).
 
 - Revising conclusions when evidence changes (R6). Today, a stored conclusion does not change even when new evidence contradicts it. The next capability will allow a follow-up investigation that materially changes the evidence to trigger reassessment and revision of the stored conclusion. Previous conclusions and their reasoning remain traceable; the current conclusion reflects the latest accepted evidence.
 
