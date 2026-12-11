@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { FEATURE_WALKTHROUGH_KEY_PREFIX, WALKTHROUGH_SEEN_KEY } from "@/components/Walkthrough";
+import { fetchAuthMe } from "@/lib/auth";
+import { getAuthSessionId } from "@/lib/persistence";
 
 /**
  * Settings (spec §3.1): access, monitoring & notifications,
@@ -19,8 +21,9 @@ import { FEATURE_WALKTHROUGH_KEY_PREFIX, WALKTHROUGH_SEEN_KEY } from "@/componen
  *   sign-in set up. No login button is faked anywhere.
  * - There is no backend preferences store — web notification
  *   preferences are stated as unavailable, not invented.
- * - The public API is enabled on this deployment, bearer-key
- *   authenticated (decision 6, founder-approved); MCP is not
+ * - The public API is enabled on this deployment (decision 6,
+ *   founder-approved): bearer-key authenticated for integrations,
+ *   and the signed-in web session for this browser; MCP is not
  *   exposed. Nothing here holds a key.
  * - Data controls act on this browser's localStorage only — the
  *   keys the app itself writes (assistant sessions/transcripts,
@@ -59,11 +62,18 @@ function countLocalKeys(): { sessions: number; total: number } {
 export function SettingsView() {
   const [counts, setCounts] = useState({ sessions: 0, total: 0 });
   const [cleared, setCleared] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
 
   useEffect(() => {
     async function run() {
       await Promise.resolve();
       setCounts(countLocalKeys());
+      try {
+        const me = await fetchAuthMe(getAuthSessionId());
+        setSignedIn(me.authenticated);
+      } catch {
+        setSignedIn(false);
+      }
     }
     void run();
   }, []);
@@ -95,25 +105,37 @@ export function SettingsView() {
         <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           Access
         </h2>
-        <p className="mt-3 text-sm leading-relaxed text-fg-muted">
-          Signed out, this browser uses anonymous sessions — one per
-          investigation, with the session id kept only in this
-          browser. There is no account, no password, and nothing to
-          recover.{" "}
-          <Link
-            href="/signin"
-            className="text-accent underline-offset-4 hover:underline"
-          >
-            Sign in
-          </Link>{" "}
-          creates a session stored on the server, tied to your
-          account; the browser holds only the session id. Signed in,
-          your tasks, subscriptions, investigations, and Telegram
-          link belong to your account, and only your account can read
-          or change them. Your investigations are reachable from
-          History, and your assistant conversations are restored per
-          investigation.
-        </p>
+        {signedIn ? (
+          <p className="mt-3 text-sm leading-relaxed text-fg-muted">
+            You are signed in. Your session is stored on the server,
+            tied to your account; the browser holds only the session
+            id. Your tasks, subscriptions, investigations, and
+            Telegram link belong to your account, and only your
+            account can read or change them. Your investigations are
+            reachable from History, and your assistant conversations
+            are restored per investigation.
+          </p>
+        ) : (
+          <p className="mt-3 text-sm leading-relaxed text-fg-muted">
+            Signed out, this browser uses anonymous sessions — one per
+            investigation, with the session id kept only in this
+            browser. There is no account, no password, and nothing to
+            recover.{" "}
+            <Link
+              href="/signin"
+              className="text-accent underline-offset-4 hover:underline"
+            >
+              Sign in
+            </Link>{" "}
+            creates a session stored on the server, tied to your
+            account; the browser holds only the session id. Signed in,
+            your tasks, subscriptions, investigations, and Telegram
+            link belong to your account, and only your account can read
+            or change them. Your investigations are reachable from
+            History, and your assistant conversations are restored per
+            investigation.
+          </p>
+        )}
         <p className="mt-2 text-sm leading-relaxed text-fg-muted">
           {counts.sessions === 0
             ? "No assistant sessions stored in this browser yet."
@@ -133,7 +155,9 @@ export function SettingsView() {
           alert alone is not a risk verdict. Web notification
           preferences aren&apos;t stored yet — there
           is no backend preferences store — so there is nothing to
-          configure here. Set up monitoring in Telegram (
+          configure here. {signedIn
+            ? "You are signed in, so your subscriptions and events are on the Monitoring page; you can also set up monitoring in Telegram ("
+            : "Sign in to use the Monitoring page, or set up monitoring in Telegram ("}
           <a
             href="https://t.me/tailproof_bot"
             target="_blank"
@@ -177,9 +201,10 @@ export function SettingsView() {
           </li>
           <li className="py-3">
             <span className="font-medium text-fg">Public API &amp; MCP</span>{" "}
-            — the public API is enabled on this deployment, bearer-key
-            authenticated. MCP is not exposed. Nothing here holds a
-            key.
+            — the public API is enabled on this deployment: bearer-key
+            authenticated for integrations, and your signed-in session
+            for this browser. MCP is not exposed. Nothing here holds
+            a key.
           </li>
         </ul>
       </section>

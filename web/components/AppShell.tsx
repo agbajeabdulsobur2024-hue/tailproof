@@ -1,11 +1,13 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AppNav } from "@/components/AppNav";
 import { TourMount } from "@/components/TourMount";
 import { FeatureWalkthroughProvider } from "@/components/Walkthrough";
+import { fetchAuthMe } from "@/lib/auth";
+import { getAuthSessionId } from "@/lib/persistence";
 
 /**
  * Site shell — spec §5.1 AppNav is the header (sticky 64px, desktop
@@ -96,6 +98,30 @@ function FooterLinkGroup({
  *  CoinGecko attribution badge. No invented links, no claimed
  *  capability Tailproof does not have. */
 function FooterContent() {
+  // Footer sign-in state matches the header (AppNav AuthStatus):
+  // a signed-in browser must not be told to "Sign in" here. Same
+  // check — stored session id confirmed via /api/auth/me; any
+  // failure degrades to the Sign in link.
+  const [signedIn, setSignedIn] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    async function check() {
+      await Promise.resolve();
+      try {
+        const me = await fetchAuthMe(getAuthSessionId());
+        if (!cancelled) setSignedIn(me.authenticated);
+      } catch {
+        if (!cancelled) setSignedIn(false);
+      }
+    }
+    void check();
+    const onStorage = () => void check();
+    window.addEventListener("storage", onStorage);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
   return (
     <footer className="border-t border-border">
       <div className="mx-auto w-full max-w-[1180px] px-5 py-10 sm:px-10">
@@ -143,12 +169,16 @@ function FooterContent() {
             >
               Powered by CoinGecko
             </a>
-            <Link
-              href="/signin"
-              className="text-xs text-muted transition-[color] duration-[200ms] ease-out-strong hover:text-ink"
-            >
-              Sign in
-            </Link>
+            {signedIn ? (
+              <span className="text-xs text-muted">Signed in</span>
+            ) : (
+              <Link
+                href="/signin"
+                className="text-xs text-muted transition-[color] duration-[200ms] ease-out-strong hover:text-ink"
+              >
+                Sign in
+              </Link>
+            )}
             <span>Rules 2026-12-03.3</span>
           </p>
         </div>

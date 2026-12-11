@@ -207,8 +207,10 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
           Agent tasks need sign-in
         </h2>
         <p className="text-sm leading-relaxed text-fg-muted">
-          This browser doesn&apos;t hold credentials for the agent API
-          yet — sign-in arrives with the Auth0 login.
+          <Link href="/signin" className="text-accent underline-offset-4 hover:underline">
+            Sign in
+          </Link>{" "}
+          to see your agent tasks here.
         </p>
         <p>
           <Link href="/settings" className="text-sm text-accent underline-offset-4 hover:underline">

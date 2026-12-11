@@ -38,10 +38,12 @@ import { cn } from "@/lib/utils";
  * the real WS5 backend — the same store Telegram's /monitor uses.
  *
  * The routes are decision-6 gated: the public surface must be
- * enabled on the deployment AND the caller must hold a valid bearer
- * key. The web UI holds no key today (sign-in arrives with the
- * Auth0 login, G55-B), so an unauthenticated browser gets an honest
- * gated panel — never a failure, never fake data. The create form
+ * enabled on the deployment AND the caller must authenticate —
+ * a signed-in browser sends its Auth0 session id as X-Session-Id
+ * (lib/api.ts `publicHeaders`), so its own subscriptions, events
+ * and lifecycle controls load here. A signed-out browser gets an
+ * honest gated panel with a sign-in link — never a failure, never
+ * fake data. The create form
  * enforces the backend's own validation rules
  * (backend/monitoring.py): 6 supported condition types, thresholds
  * 0.0001–10000%, cadence 15 min–1 week, cooldown 5 min–24 h.
@@ -375,9 +377,11 @@ export function MonitorView() {
           Monitoring needs sign-in
         </h2>
         <p className="text-sm leading-relaxed text-fg-muted">
-          This browser doesn&apos;t hold credentials for the monitoring
-          API yet — sign-in arrives with the Auth0 login. Monitoring
-          works today in Telegram: open{" "}
+          <Link href="/signin" className="text-accent underline-offset-4 hover:underline">
+            Sign in
+          </Link>{" "}
+          to see and manage your subscriptions here. Monitoring also
+          works in Telegram: open{" "}
           <a
             href="https://t.me/tailproof_bot"
             target="_blank"
@@ -388,8 +392,8 @@ export function MonitorView() {
           </a>{" "}
           and send <span className="font-mono text-xs">/monitor</span>.
           Subscriptions live in the same store on both sides, so
-          anything set up in Telegram will show here once sign-in
-          arrives.
+          anything set up in Telegram under your account shows here
+          once you are signed in.
         </p>
         <p className="text-sm leading-relaxed text-fg-muted">
           What monitoring does: watch a token for changes — boundary
