@@ -444,6 +444,7 @@ def main(argv: list[str] | None = None) -> int:
     import os
 
     from backend.agent_service import build_runtime
+    from backend.conclusion_revision import revise_stored_conclusion
     from backend.config import load_backend_config
     from backend.investigation_starter import (
         make_investigation_starter,
@@ -463,10 +464,19 @@ def main(argv: list[str] | None = None) -> int:
     recover_tasks(store)
     from backend.engine import run_investigation
 
+    def _on_completed(record, source):
+        # R6: re-evaluate the stored conclusion from the latest
+        # evidence, preserving history (backend/conclusion_revision.py).
+        # The caller persists the record; the prior record is
+        # annotated superseded inside the revision.
+        if revise_stored_conclusion(store, record, source) is not None:
+            store.save_investigation(record)
+
     runner = make_investigation_starter(
         store,
         lambda mint, pool: run_investigation(mint, pool, config),
         config,
+        on_completed=_on_completed,
         # Degraded mode (WS7 gap 46): a budget refusal runs the
         # investigation on Solana evidence instead of failing it.
         degraded_runner=lambda mint, pool, reason: run_investigation(
