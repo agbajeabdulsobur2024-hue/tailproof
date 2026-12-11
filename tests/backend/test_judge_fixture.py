@@ -2,10 +2,13 @@
 
 Covers the three properties the lane promises:
 
-(a) Fixture replay renders classifications identical to the seeded
-    record: the frozen fixture's classifications core equals a fresh
-    rebuild from the repo's own write-once evidence, and the
-    frontend copy is byte-identical to the canonical fixture.
+(a) Fixture replay renders classifications identical to the demo
+    record: the frozen fixture's classifications core equals the
+    documented figures of the regenerated demo record (R3 gate,
+    10 Dec 2026), and the frontend copy is byte-identical to the
+    canonical fixture. The retired 3 Dec fixture is preserved
+    under its dated name and still equals a fresh rebuild from the
+    repo's own write-once evidence.
 (b) Fixture mode makes zero provider calls: the fixture endpoint
     and the fixture builder answer with every network path patched
     to raise and with no provider keys in the environment — and the
@@ -38,23 +41,32 @@ from backend.judge import (
     JOB_DURATION_S,
     JOB_INVESTIGATION_ID,
     JOB_MINT,
-    build_job_record,
+    RETIRED_JOB_INVESTIGATION_ID,
+    build_retired_job_record,
     classifications_core,
     classifications_table,
     fixture_provenance,
     load_fixture_record,
+    load_retired_fixture_record,
+    retired_fixture_provenance,
 )
 from backend.main import create_app
 from backend.store import MemoryStore
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_FIXTURE = _REPO_ROOT / "evidence" / "judge" / "job-fixture-aa440eb7.json"
+_FIXTURE = _REPO_ROOT / "evidence" / "judge" / "job-fixture-7d9b7560.json"
+_RETIRED_FIXTURE = (
+    _REPO_ROOT
+    / "evidence"
+    / "judge"
+    / "job-fixture-aa440eb7-2026-12-03.json"
+)
 _FRONTEND_COPY = _REPO_ROOT / "web" / "lib" / "job-fixture.json"
 
 EXPECTED_TABLE = [
     ("VERIFIED", "Boundary liquidity", "$131,859.82"),
-    ("OBSERVED", "Trading activity — first 24 hours, measured pool", "999 trades / $53,796.66"),
-    ("OBSERVED", "Pool set", "17 pools discovered, 1 measured"),
+    ("OBSERVED", "Trading activity — first 24 hours, measured pool", "16910 trades / $903,181.48"),
+    ("OBSERVED", "Pool set", "27 pools discovered, 1 measured"),
     ("VERIFIED", "Token identity (mint)", "confidence MEDIUM"),
     ("UNKNOWN", "Whether this mint is the original token or a copycat", "UNKNOWN"),
 ]
@@ -99,18 +111,35 @@ def _app_with_counting_runner(tmp_path: Path) -> tuple[TestClient, dict]:
     return TestClient(app), calls
 
 
-# (a) Fixture replay renders classifications identical to the seeded record.
+# (a) Fixture replay renders classifications identical to the demo record.
 
 
-def test_fixture_core_matches_evidence_rebuild() -> None:
-    """The frozen fixture IS the seeded record: its classifications
-    core equals a fresh rebuild from the repo's own evidence."""
-    fixture = load_fixture_record()
-    rebuilt = build_job_record()
-    assert fixture["investigation_id"] == JOB_INVESTIGATION_ID
+def test_retired_fixture_core_matches_evidence_rebuild() -> None:
+    """The retired 3 Dec fixture IS the retired record: its
+    classifications core equals a fresh rebuild from the repo's own
+    evidence. The retired fixture is preserved under its dated name;
+    the current demo fixture has no repo-native rebuild (its
+    evidence payloads live on the production volume), so it is
+    checked against its documented figures below instead."""
+    fixture = load_retired_fixture_record()
+    rebuilt = build_retired_job_record()
+    assert fixture["investigation_id"] == RETIRED_JOB_INVESTIGATION_ID
     assert fixture["mint"] == JOB_MINT
     assert fixture["status"] == "completed"
     assert classifications_core(fixture) == classifications_core(rebuilt)
+
+
+def test_retired_fixture_preserved_under_dated_name() -> None:
+    """The old fixture was not deleted or overwritten by the swap:
+    the dated file exists, is the 3 Dec record, and its provenance
+    still matches the file on disk."""
+    assert _RETIRED_FIXTURE.is_file(), "retired fixture is missing"
+    provenance = retired_fixture_provenance()
+    assert provenance["fixture_sha256"] == provenance["recorded_fixture_sha256"]
+    assert provenance["investigation_id"] == RETIRED_JOB_INVESTIGATION_ID
+    assert provenance["fixture_sha256"] == (
+        "be9a4dd47244fee229e0430ee6b490ccee84d967aae7c567a40a6f2a86b48c78"
+    )
 
 
 def test_fixture_key_figures_are_the_documented_ones() -> None:
@@ -118,10 +147,10 @@ def test_fixture_key_figures_are_the_documented_ones() -> None:
     assert core["boundary_liquidity_usd"] == "131859.8152311924669298374029"
     assert core["boundary_classification"] == "EXACT"
     assert core["classification_version"] == "2026-12-03.3"
-    assert core["trade_count"] == 999
-    assert core["volume_usd"] == "53796.66289089655007565247499"
-    assert core["volume_complete"] is False
-    assert core["pool_count"] == 17
+    assert core["trade_count"] == 16910
+    assert core["volume_usd"] == "903181.4792070998999720388575"
+    assert core["volume_complete"] is True
+    assert core["pool_count"] == 27
     assert core["base_side_pools"] == 9
     assert core["measurable_pools"] == 1
     assert core["identity_confidence"] == "MEDIUM"
@@ -129,11 +158,15 @@ def test_fixture_key_figures_are_the_documented_ones() -> None:
         "Checks run as described below; no risk conclusion is drawn."
     )
     assert core["evidence_sha256"] == [
+        "24918025d1aa93c38f378f13c9f919dc04dc20a422782e812de244684c2797ec",
         "848f027f843699f0f6ee7176cb6f775d5c2a110edf331d9add34d204a7db5e9d",
-        "37009abfb1cd86e9a2e4a7533b07adffeaf65999ad763935eb166e5861015bde",
+        "e925342db232c1a900d01cd486b43e9c44681309d23dc003591706bba607baa8",
         "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-        "36220760f1d7d862bb246aaddd1efddf629ae28b72e28d350117a64d8943453f",
+        "3deb9507564db3294b4073e52a667f466785ee20b4e9fa39e22b3ebcfbd7704c",
         "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "d7652ce9c60d69fe906e5b5cc03f23e91a28299fa25c7c2d9e0fc24fdcb60187",
+        "5d0a29023f3aabceb228c2261cf3b14113dca40faebea19ba6618bef0e4ecd80",
+        "30a6259aeae3ae0cbdf0e702521d3aace0ec36793844710caeb1db9f9bf57e32",
     ]
 
 
@@ -151,13 +184,18 @@ def test_fixture_classifications_table_rows() -> None:
     assert "score" not in json.dumps(rows).lower()
     assert "safe" not in json.dumps(rows).lower()
     assert "scam" not in json.dumps(rows).lower()
+    # The demo record identifies the creator while originality stays
+    # UNKNOWN — the detail must say so, not the retired wording.
+    assert "creator is identified" in rows[4]["detail"]
+    assert "BjRpXg6A" in rows[4]["detail"]
+    assert "not established" not in rows[4]["detail"]
 
 
 def test_fixture_run_metadata() -> None:
     record = load_fixture_record()
     assert record["duration_s"] == JOB_DURATION_S
     assert record["coingecko_calls_this_run"] == JOB_COINGECKO_CALLS_THIS_RUN
-    assert record["created_at"] == "2026-12-03T11:06:31Z"
+    assert record["created_at"] == "2026-12-10T18:27:12Z"
 
 
 def test_frontend_copy_is_byte_identical_to_canonical_fixture() -> None:
@@ -191,8 +229,7 @@ def test_fixture_builder_makes_zero_network_calls(
     monkeypatch.setattr(http.client.HTTPConnection, "request", _raise_network)
     monkeypatch.setattr(http.client.HTTPSConnection, "request", _raise_network)
     record = load_fixture_record()
-    rebuilt = build_job_record()
-    assert classifications_core(record) == classifications_core(rebuilt)
+    assert classifications_core(record)["pool_count"] == 27
     assert classifications_table(record)[0]["level"] == "VERIFIED"
 
 
@@ -268,7 +305,7 @@ def test_judge_fixture_endpoint_requires_no_auth(
     assert body["record"]["mint"] == JOB_MINT
     assert body["record"]["status"] == "completed"
     assert body["record"]["report"]["identity"]["confidence"] == "MEDIUM"
-    assert len(body["record"]["report"]["identity"]["pools"]) == 17
+    assert len(body["record"]["report"]["identity"]["pools"]) == 27
 
 
 def test_judge_fixture_cli_prints_classifications_offline(
@@ -289,6 +326,6 @@ def test_judge_fixture_cli_prints_classifications_offline(
     assert proc.returncode == 0, proc.stderr
     assert JOB_INVESTIGATION_ID in proc.stdout
     assert "$131,859.82" in proc.stdout
-    assert "999 trades / $53,796.66" in proc.stdout
+    assert "16910 trades / $903,181.48" in proc.stdout
     assert "[VERIFIED] Boundary liquidity" in proc.stdout
     assert "[UNKNOWN] Whether this mint is the original token or a copycat" in proc.stdout

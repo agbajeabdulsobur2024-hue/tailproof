@@ -3,10 +3,10 @@
 Two entry points, both $0, no keys, no sign-in:
 
 - ``python scripts/judge.py fixture [--json]``
-  Replay the frozen seeded JOB investigation
-  (``aa440eb7c9ec487884b20011717af3f9``) and print its
+  Replay the frozen demo JOB investigation
+  (``7d9b7560e66d43beaeb0bc0062ca3cdb``) and print its
   classifications table. Reads only the committed fixture file
-  (``evidence/judge/job-fixture-aa440eb7.json``) — zero network
+  (``evidence/judge/job-fixture-7d9b7560.json``) — zero network
   calls, so it runs with the providers disabled or the network
   unavailable. ``--json`` prints the frozen record instead.
 
@@ -18,8 +18,9 @@ Two entry points, both $0, no keys, no sign-in:
   investigation id — then print the elapsed time and the
   classifications table from the completed report. Target: 60–90
   seconds end to end. One live run costs one investigation's
-  provider calls (~15 CoinGecko calls); that is the cost of the
-  live judge path itself, not an extra.
+  provider calls (68 CoinGecko calls on the 10 Dec 2026
+  regeneration run; a warm run with checkpoints present costs
+  fewer); that is the cost of the live judge path itself, not an extra.
 
 No score, no safe/scam verdict, ever. The table is a projection
 of the stored record (see ``backend.judge.classifications_table``).
@@ -77,7 +78,7 @@ def cmd_fixture(args: argparse.Namespace) -> int:
         print(json.dumps(record, indent=2, sort_keys=True))
         return 0
     provenance = fixture_provenance()
-    print("fixture replay — frozen seeded JOB record (zero network calls)")
+    print("fixture replay — frozen demo JOB record (zero network calls)")
     print(f"fixture sha256: {provenance['fixture_sha256']}")
     print(f"source: {provenance['source_url']}")
     print(f"fetched: {provenance['fetched_at_utc']}")
@@ -177,7 +178,7 @@ def cmd_live(args: argparse.Namespace) -> int:
     if investigation_id != JOB_INVESTIGATION_ID:
         print(
             "note: a fresh live run has a new investigation id — "
-            "the seeded replay keeps aa440eb7…af3f9."
+            "the frozen replay keeps 7d9b7560…ca3cdb."
         )
     print()
     _print_table(record)
