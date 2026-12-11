@@ -62,9 +62,21 @@ export interface IdentitySection {
   pools: DiscoveredPool[];
   launchpad_hint: Record<string, unknown> | null;
   launchpad_note: string | null;
+  /** Attested migration links (F3). Absent on records that predate
+   *  the backend fix — never invented, never backfilled. */
+  migration_links?: MigrationLink[] | null;
   token_lookup_error: string | null;
   pools_error: string | null;
   pools_complete: boolean;
+}
+
+/** One attested Pump.fun migration link, as serialised in the report JSON. */
+export interface MigrationLink {
+  source_pool: string;
+  destination_pool: string;
+  slot: number | null;
+  signature: string | null;
+  evidence_ref: string | null;
 }
 
 /** One hourly OHLCV candle from the report data
@@ -376,6 +388,68 @@ export interface HolderCensus {
   error?: string | null;
 }
 
+/** One LP holder of a pool (report.py:
+ *  `liquidity_lock.pools[].lp_top_holders[]` — owner, summed
+ *  raw LP balance across its accounts for the LP mint, share
+ *  of LP supply, and whether the owner is the identified
+ *  creator wallet). */
+export interface LiquidityLockTopHolder {
+  owner: string;
+  amount_raw: number;
+  share_of_lp_supply_pct: number | null;
+  account_addresses?: string[];
+  is_creator: boolean;
+}
+
+/** One pool's lock determination (report.py:
+ *  `liquidity_lock.pools[]` — pool address, program, LP mint,
+ *  status, LP mint supply and authorities, holder walk, top LP
+ *  holders, supply reconciliation, evidence references,
+ *  reason, and the locker-registry limitation). Only "locked"
+ *  and "unlocked" are determinations; "unresolved" is the
+ *  honest outcome when the evidence does not decide. */
+export interface LiquidityLockPool {
+  pool: string;
+  dex?: string | null;
+  lp_mint?: string | null;
+  status: "locked" | "unlocked" | "unresolved";
+  lp_mint_supply?: number | null;
+  lp_mint_decimals?: number | null;
+  lp_mint_authority?: string | null;
+  lp_mint_freeze_authority?: string | null;
+  lp_holder_count?: number | null;
+  lp_accounts_walked?: number | null;
+  lp_pages_walked?: number | null;
+  lp_walk_complete?: boolean | null;
+  lp_top_holders?: LiquidityLockTopHolder[];
+  lp_non_zero_sum_raw?: number | null;
+  lp_supply_reconciled?: boolean | null;
+  evidence?: string[];
+  observed_at_utc?: string | null;
+  reason?: string | null;
+  limitation?: string | null;
+}
+
+/** The liquidity-lock check (report.py: `liquidity_lock` —
+ *  from the LP mint read + DAS holder walk, R4). Only
+ *  "complete" means every attempted pool was determined;
+ *  "incomplete" means some were, the rest unresolved with
+ *  their reasons. Every pool carries its own status and
+ *  reason; unresolved is never a guess. Absent on records
+ *  completed before the lock check. */
+export interface LiquidityLock {
+  status: "complete" | "incomplete" | "failed" | "not_attempted";
+  mint?: string | null;
+  observed_at_utc?: string | null;
+  pools?: LiquidityLockPool[];
+  pools_attempted?: number | null;
+  pools_determined?: number | null;
+  pools_unresolved?: number | null;
+  pools_skipped?: number | null;
+  retrieved_from?: string | null;
+  error?: string | null;
+}
+
 /** One in-scope pool found by the owner scan (report.py:
  *  `owner_scan.pools[]` — pool address, program, mints, vaults,
  *  whether it is in the provider lists, and vault balances as
@@ -560,48 +634,63 @@ export interface ExecutabilityResult {
   evidence_refs: string[];
 }
 
-/** L1 conclusion block (readability programme, Phase 1; founder D0).
- *  The JSON contract — field names are stable; lanes L2–L6 build on
- *  them. Built in src/tailproof/report.py::conclusion_from_report_data
- *  from data the engine already computes (verdict, verdict_reason,
- *  gaps, unknowns, coverage, identity confidence). Assessment is
- *  "Inconclusive" in every case in this build (no risk methodology
- *  exists yet); stance is the fixed insufficient-information string;
- *  confidence level is "low" | "limited" | "moderate", never "high".
- *  No risk tier, no score, no recommendation. Absent on records
- *  served before the conclusion existed — the API derives it at
- *  serve time, so the frontend treats absence as "not served", never
- *  as a conclusion of its own. */
+/** R1 conclusion block (readability programme; founder D1, 10 Dec
+ *  2026). The JSON contract — field names are stable. The
+ *  assessment is one of the five R1 values, derived by the §7
+ *  decision table in src/tailproof/report.py; `direction` is the
+ *  extended D4 direction (one unified conclusion object, one
+ *  direction signal — D4 subsumed, no separate `lean` key);
+ *  confidence level is "limited" | "moderate" | "substantial"
+ *  (confidence in the assessment's evidential basis, not
+ *  confidence the token is safe or dangerous). No risk tier, no
+ *  score, no recommendation. Absent on records served before the
+ *  conclusion existed — the API derives it at serve time, so the
+ *  frontend treats absence as "not served", never as a conclusion
+ *  of its own. */
 export interface ReportConclusionReason {
   title: string;
   detail: string;
   evidence_refs: string[];
 }
 
-/** D4 evidence lean (founder decision, 10 Dec 2026): what the
- *  available evidence suggests, with the evidence below. The
- *  assessment stays "Inconclusive"; the lean is a direction only.
- *  `direction` is "towards_risk" | "away_from_identified_risk" |
- *  "not_established" (the conservative default — set only when
- *  specific verified findings meet the rules in
- *  src/tailproof/report.py). No score, no risk tier. Absent on
- *  records served before the lean existed — the API derives it at
- *  serve time, so the frontend treats absence as "not served",
- *  never as a lean of its own. */
-export interface ReportConclusionLeanReason {
+/** One severity finding (§2): the finding, its severity class
+ *  (Material | Significant | Noting) and its evidence refs. */
+export interface ReportConclusionSeverityFinding {
+  finding: string;
+  severity_class: "Material" | "Significant" | "Noting" | string;
+  evidence_refs: string[];
+}
+
+/** One reassuring finding (§5 left column). */
+export interface ReportConclusionReassuring {
   text: string;
   evidence_refs: string[];
 }
 
-export interface ReportConclusionLean {
-  direction: "towards_risk" | "away_from_identified_risk" | "not_established";
-  statement: string;
-  reasoning: ReportConclusionLeanReason[];
-  unresolved: string[];
+/** One check that simply found nothing (§5 middle column),
+ *  recorded with its scope. */
+export interface ReportConclusionFoundNothing {
+  text: string;
+  scope: string;
+  evidence_refs: string[];
+}
+
+/** Coverage (§3 C5): what the assessment does and does not
+ *  rest on, shown in the same block as the assessment. */
+export interface ReportConclusionCoverage {
+  pools_measured: number;
+  pools_discovered: number;
+  volume_complete: boolean;
+  material_unknown_count: number;
 }
 
 export interface ReportConclusion {
   assessment: string;
+  /** Extended D4 direction, shown for all five outcomes. */
+  direction:
+    | "towards_risk"
+    | "away_from_identified_risk"
+    | "not_established";
   summary: string;
   stance: string;
   confidence: {
@@ -614,9 +703,84 @@ export interface ReportConclusion {
     why_caution: string;
   };
   reasons: ReportConclusionReason[];
-  /** D4 evidence lean (see ReportConclusionLean). Absent on records
-   *  served before the lean existed. */
-  lean?: ReportConclusionLean | null;
+  /** Severity findings (Classes A–C), Material first. */
+  severity: ReportConclusionSeverityFinding[];
+  /** Reassuring findings (§5 left column). */
+  reassuring: ReportConclusionReassuring[];
+  /** Checks that simply found nothing (§5 middle column). */
+  found_nothing: ReportConclusionFoundNothing[];
+  /** Coverage (§3 C5). */
+  coverage: ReportConclusionCoverage;
+  /** Unresolved questions, most-material first (§4 M5). */
+  unresolved: string[];
+}
+
+/** One pool's attested creation record (report.py:
+ *  `pool_creations.pools[address]`). `status` is "complete" when
+ *  the creation was attested on-chain (oldest-signature match or
+ *  a creation instruction); "unattested" when first appearance
+ *  is not creation evidence (e.g. Manifest market accounts are
+ *  not program-derived addresses). `migration` is present only
+ *  when the pool was created by a migration from another pool —
+ *  the source pool, destination pool and the migration
+ *  transaction. Absent on records completed before pool
+ *  creations were recorded. */
+export interface PoolCreationRecord {
+  pool: string;
+  dex: string | null;
+  status: "complete" | "unattested" | string;
+  creation_block_time: string | null;
+  creation_slot: number | null;
+  creation_signature: string | null;
+  verification_method: string | null;
+  evidence: string | null;
+  error: string | null;
+  migration: {
+    slot: number | null;
+    signature: string | null;
+    source_pool: string | null;
+    destination_pool: string | null;
+    evidence_ref: string | null;
+  } | null;
+  walk_complete?: boolean | null;
+}
+
+/** Pool-creation attestation for the report (report.py:
+ *  `pool_creations`). `pools` is keyed by pool address. Absent
+ *  on records completed before the attestation. */
+export interface PoolCreations {
+  status: string;
+  pool_count?: number | null;
+  attested_count?: number | null;
+  pools: Record<string, PoolCreationRecord>;
+  observed_at_utc?: string | null;
+  error?: string | null;
+}
+
+/** Same-name / same-symbol candidate discovery (report.py:
+ *  `candidate_discovery`). `error` carries the incompleteness
+ *  reason when the search hit a page cap — the candidate set is
+ *  then incomplete and no earlier-mint claim can be made from
+ *  it. Absent on records completed before candidate discovery. */
+export interface CandidateDiscovery {
+  status?: string | null;
+  candidate_count?: number | null;
+  error: string | null;
+}
+
+/** Originality outcome (report.py: `originality`). `is_earliest`
+ *  is the engine's verdict among the candidates checked; it is
+ *  not a proof that no earlier mint exists when
+ *  `candidate_discovery.error` records an incomplete search.
+ *  Absent on records completed before originality. */
+export interface OriginalityRecord {
+  status: string;
+  is_earliest?: boolean | null;
+  earliest_mint?: string | null;
+  earlier_mint?: string | null;
+  candidate_count?: number | null;
+  complete?: boolean | null;
+  error?: string | null;
 }
 
 /** The engine's JSON report (src/tailproof/report.py::build_report). */
@@ -651,6 +815,9 @@ export interface CheckReport {
   /** Holder census (report.py: `holder_census`, §10). Absent
    *  on records completed before the census. */
   holder_census?: HolderCensus | null;
+  /** Liquidity-lock check (report.py: `liquidity_lock`, §10).
+   *  Absent on records completed before the lock check. */
+  liquidity_lock?: LiquidityLock | null;
   /** Owner scan (report.py: `owner_scan`, §B/§10). Absent on
    *  records completed before the owner scan. */
   owner_scan?: OwnerScan | null;
@@ -669,6 +836,16 @@ export interface CheckReport {
   /** Deployer/creator record (report.py: `creator`, §10).
    *  Absent on records completed before the creator fact. */
   creator?: CreatorRecord | null;
+  /** Pool-creation attestation (report.py: `pool_creations`).
+   *  Absent on records completed before the attestation. */
+  pool_creations?: PoolCreations | null;
+  /** Same-name / same-symbol candidate discovery (report.py:
+   *  `candidate_discovery`). Absent on records completed before
+   *  candidate discovery. */
+  candidate_discovery?: CandidateDiscovery | null;
+  /** Originality outcome (report.py: `originality`). Absent on
+   *  records completed before originality. */
+  originality?: OriginalityRecord | null;
   solana_pools?: unknown;
   sections: string[];
   identity: IdentitySection;
@@ -687,6 +864,17 @@ export interface Investigation extends InvestigationSummary {
    *  (claims, coverage matrix, completion status, action trace).
    *  Absent on records completed before WS6 attached it. */
   classification?: ReportClassification | null;
+  /** F4 (readability programme, Phase 2): the agent task that
+   *  produced this investigation, when one did — written by the
+   *  runtime when the investigation reaches a terminal state
+   *  (with finish-path backstops). Absent on direct engine
+   *  checks and on records completed before F4; absence is
+   *  honest, never backfilled. */
+  task_id?: string | null;
+  /** F4: the objective as the agent understood it (the task's
+   *  objective request, verbatim), when the producing task had
+   *  one. Absent on direct engine checks and pre-F4 records. */
+  objective?: string | null;
 }
 
 /** WS6: WS3 report-level classification (backend/agent_classification.py).
@@ -888,6 +1076,9 @@ export interface MonitorEvent {
   subscription_id: string;
   mint: string;
   event_type: string;
+  /** R5 (M1): plain-language description, derived at serve time by
+   *  describe_event — the same wording the alert pipeline uses. */
+  description?: string | null;
   scope: string | null;
   rule: string | null;
   baseline_value: string | null;

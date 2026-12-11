@@ -127,7 +127,11 @@ export function SettingsView() {
         </h2>
         <p className="mt-3 text-sm leading-relaxed text-fg-muted">
           Alerts arrive in Telegram and in-app on the Monitoring page.
-          Web notification preferences aren&apos;t stored yet — there
+          When a watched change fires, the alert names what changed,
+          its baseline, and the follow-up investigation. Open the
+          linked investigation and read its conclusion first — the
+          alert alone is not a risk verdict. Web notification
+          preferences aren&apos;t stored yet — there
           is no backend preferences store — so there is nothing to
           configure here. Set up monitoring in Telegram (
           <a

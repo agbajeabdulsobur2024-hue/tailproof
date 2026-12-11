@@ -61,6 +61,13 @@ function retiredJobRecord() {
   };
 }
 
+/** Merge alias: main's F4 tests call the retired 3 Dec record
+ *  `seededJobRecord()`; the swap renamed it `retiredJobRecord()`
+ *  when the demo record took over. Same record, same shape. */
+function seededJobRecord() {
+  return retiredJobRecord();
+}
+
 /** The demo JOB record's stored shape (10 Dec 2026): a
  *  classification is present, but its action trace is empty and
  *  completion is "unknown" — the strip is still the engine-only
@@ -200,6 +207,66 @@ describe("agentStripFromInvestigation — demo JOB record", () => {
     assert.equal(model.engine.durationS, 47.5);
     assert.equal(model.engine.coingeckoCalls, 68);
     assert.equal(model.engine.status, "completed");
+  });
+});
+
+describe("agentStripFromInvestigation — F4 task link + objective", () => {
+  it("renders the task link and the stored objective from the record", () => {
+    const record = {
+      ...storedTraceRecord(),
+      task_id: "2b4cff80e83f4aabae206a8e5417cee9",
+      objective: "Investigate 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+    };
+    const model = agentStripFromInvestigation(record, null);
+    assert.equal(model.taskId, "2b4cff80e83f4aabae206a8e5417cee9");
+    assert.equal(model.taskLinkMissing, false);
+    assert.equal(
+      model.objective,
+      "Investigate 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+    );
+    assert.equal(model.objectiveMissing, false);
+  });
+
+  it("prefers the stored objective over a caller-supplied one", () => {
+    const record = {
+      ...seededJobRecord(),
+      task_id: "task-abc",
+      objective: "Investigate the token, focus on risk",
+    };
+    const model = agentStripFromInvestigation(
+      record,
+      "A different caller message",
+    );
+    assert.equal(model.objective, "Investigate the token, focus on risk");
+    assert.equal(model.taskId, "task-abc");
+    assert.equal(model.taskLinkMissing, false);
+  });
+
+  it("falls back to the caller objective when the record has none", () => {
+    const record = { ...seededJobRecord(), task_id: "task-abc" };
+    const model = agentStripFromInvestigation(
+      record,
+      "Investigate 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+    );
+    assert.equal(model.taskId, "task-abc");
+    assert.equal(model.taskLinkMissing, false);
+    assert.equal(
+      model.objective,
+      "Investigate 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+    );
+  });
+
+  it("treats a blank stored task id / objective as absent", () => {
+    const record = {
+      ...seededJobRecord(),
+      task_id: "   ",
+      objective: "  ",
+    };
+    const model = agentStripFromInvestigation(record, null);
+    assert.equal(model.taskId, null);
+    assert.equal(model.taskLinkMissing, true);
+    assert.equal(model.objective, null);
+    assert.equal(model.objectiveMissing, true);
   });
 });
 

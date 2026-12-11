@@ -80,6 +80,7 @@ import {
 import DisagreementSection from "@/components/DisagreementSection";
 import { ExecutabilitySection } from "@/components/ExecutabilitySection";
 import { InvestigationMap } from "@/components/InvestigationMap";
+import { RelationshipGraph } from "@/components/RelationshipGraph";
 import { UnknownsPanel } from "@/components/UnknownsPanel";
 import {
   ClaimFreshness,
@@ -87,6 +88,12 @@ import {
   FreshnessLegend,
 } from "@/components/FreshnessLabel";
 import { resolveEvidenceAsOf } from "@/lib/freshness";
+import {
+  LAUNCHLAB_NOT_APPLICABLE,
+  attestedMigrationLinks,
+  launchedOnPumpFun,
+  lineageSentence,
+} from "@/lib/launchpad";
 import type {
   CheckReport,
   DiscoveredPool,
@@ -175,6 +182,20 @@ function formatTokenAmount(
  * Identity confidence renders neutral — grey hairline, no colour.
  * UNRESOLVED is an unknown, never an error, so it never wears red.
  */
+/** R1 direction statement (founder D1): the one direction signal
+ *  of the unified conclusion, in one plain-English sentence —
+ *  the same three sentences D4's lean carried. Rendered from
+ *  `direction`; the served conclusion carries no separate `lean`
+ *  key. */
+function directionStatement(
+  direction: "towards_risk" | "away_from_identified_risk" | "not_established" | string,
+): string {
+  if (direction === "towards_risk") return "The evidence leans towards risk.";
+  if (direction === "away_from_identified_risk")
+    return "The evidence leans away from the identified risk.";
+  return "The direction cannot yet be established.";
+}
+
 function ConfidenceBadge({ confidence }: { confidence: string | null }) {
   return <Badge variant="muted">{confidence ?? "Unknown"}</Badge>;
 }
@@ -1377,45 +1398,94 @@ export function ReportHeader({
               {" — "}
               {report.conclusion.confidence.basis}
             </p>
-            {/* D4 evidence lean (founder decision, 10 Dec 2026) —
-                what the available evidence suggests, under the
-                verdict: the direction, the specific findings
-                behind it with their evidence refs, and what
-                prevents a firmer conclusion. Rendered only when
-                the report carries a lean; absence renders nothing,
-                never a fallback lean. No score, no risk tier. */}
-            {report.conclusion.lean && (
-              <div className="space-y-2">
-                <EyebrowLabel>What the evidence suggests</EyebrowLabel>
+            {/* R1 unified conclusion (founder D1, 10 Dec 2026) —
+                D4 subsumed into the one conclusion object: the
+                direction, shown for all five outcomes, with the
+                severity findings behind it, the reassuring
+                findings, what the checks found nothing on, the
+                coverage, and what would settle it. Rendered from
+                `direction` — the served conclusion carries no
+                separate `lean` key. No score, no risk tier. */}
+            <div className="space-y-2">
+              <EyebrowLabel>What the evidence suggests</EyebrowLabel>
+              <p className="text-sm leading-relaxed text-muted">
+                <span className="font-semibold text-ink">
+                  {directionStatement(report.conclusion.direction)}
+                </span>
+              </p>
+              {(report.conclusion.severity ?? []).length > 0 && (
+                <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
+                  {(report.conclusion.severity ?? []).map((finding) => (
+                    <li key={finding.finding}>
+                      <span className="font-semibold text-ink">
+                        {finding.severity_class}:{" "}
+                      </span>
+                      {finding.finding}
+                      {finding.evidence_refs.length > 0 && (
+                        <span className="mt-1 block font-mono text-xs leading-relaxed text-faint">
+                          Evidence: {finding.evidence_refs.join(" · ")}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(report.conclusion.reassuring ?? []).length > 0 && (
+                <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
+                  {(report.conclusion.reassuring ?? []).map((item) => (
+                    <li key={item.text}>
+                      {item.text}
+                      {item.evidence_refs.length > 0 && (
+                        <span className="mt-1 block font-mono text-xs leading-relaxed text-faint">
+                          Evidence: {item.evidence_refs.join(" · ")}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(report.conclusion.found_nothing ?? []).length > 0 && (
+                <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
+                  {(report.conclusion.found_nothing ?? []).map((item) => (
+                    <li key={item.text}>
+                      {item.text} ({item.scope})
+                      {item.evidence_refs.length > 0 && (
+                        <span className="mt-1 block font-mono text-xs leading-relaxed text-faint">
+                          Evidence: {item.evidence_refs.join(" · ")}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {report.conclusion.coverage && (
                 <p className="text-sm leading-relaxed text-muted">
                   <span className="font-semibold text-ink">
-                    {report.conclusion.lean.statement}
+                    Coverage:{" "}
                   </span>
+                  {report.conclusion.coverage.pools_measured} of{" "}
+                  {report.conclusion.coverage.pools_discovered} pools
+                  measured; first-24h volume{" "}
+                  {report.conclusion.coverage.volume_complete
+                    ? "complete"
+                    : "a partial lower bound"}
+                  ; {report.conclusion.coverage.material_unknown_count}{" "}
+                  material fact
+                  {report.conclusion.coverage.material_unknown_count === 1
+                    ? ""
+                    : "s"}{" "}
+                  unknown.
                 </p>
-                {report.conclusion.lean.reasoning.length > 0 && (
-                  <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted">
-                    {report.conclusion.lean.reasoning.map((reason) => (
-                      <li key={reason.text}>
-                        {reason.text}
-                        {reason.evidence_refs.length > 0 && (
-                          <span className="mt-1 block font-mono text-xs leading-relaxed text-faint">
-                            Evidence: {reason.evidence_refs.join(" · ")}
-                          </span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {report.conclusion.lean.unresolved.length > 0 && (
-                  <p className="text-sm leading-relaxed text-muted">
-                    <span className="font-semibold text-ink">
-                      What would settle it:{" "}
-                    </span>
-                    {report.conclusion.lean.unresolved.join("; ")}.
-                  </p>
-                )}
-              </div>
-            )}
+              )}
+              {(report.conclusion.unresolved ?? []).length > 0 && (
+                <p className="text-sm leading-relaxed text-muted">
+                  <span className="font-semibold text-ink">
+                    What would settle it:{" "}
+                  </span>
+                  {(report.conclusion.unresolved ?? []).join("; ")}.
+                </p>
+              )}
+            </div>
             {report.conclusion.meaning.established.length > 0 && (
               <div className="space-y-2">
                 <EyebrowLabel>What was established</EyebrowLabel>
@@ -1654,6 +1724,15 @@ export function ReportHeader({
             sits after the KPI grid (max-sm:order-4), never before
             the Tabs/Verdict. */}
         <InvestigationMap report={report} className="max-sm:order-4" />
+
+        {/* R2 (readability programme, Phase 2): the full visual
+            relationship system — token → pools → venues → wallets
+            → activity, navigable, every relationship labelled
+            verified / inferred / unverified / unresolved with a
+            route to its supporting evidence. Sits alongside L4's
+            coverage visual, after the KPI grid. The conclusion
+            block is untouched. */}
+        <RelationshipGraph report={report} className="max-sm:order-4" />
 
         {/* Radix Tabs segmented control (spec §6.1 item 3): after the
             KPI grid, before the Verdict & Reason card. The Tabs are
@@ -2778,12 +2857,16 @@ export function ReportView({
       ? shortAddress(creatorComplete.creation_signature ?? "", 8, 8)
       : (creatorComplete.creation_signature ?? "")
     : null;
+  /* F3: the lineage sentence follows the report's own evidence —
+     a Pump.fun launch is "not applicable", anything else UNKNOWN —
+     so the finding can never contradict the Overview row above it. */
+  const lineage = lineageSentence(identity);
   findings.push({
     level: "UNKNOWN",
     title: "Whether this mint is the original token or a copycat",
     body: creatorComplete
-      ? `Whether this mint is the original token or a copycat is UNKNOWN. The token's creator is identified: ${creatorWallet} (creation transaction ${creatorSignature}, slot ${creatorComplete.creation_slot ?? "UNKNOWN"}, block time ${creatorComplete.creation_block_time ?? "UNKNOWN"}); see §10. LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.`
-      : "Whether this mint is the original token or a copycat is UNKNOWN. Deployer and creator are not established by this investigation — both are UNKNOWN — and LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.",
+      ? `Whether this mint is the original token or a copycat is UNKNOWN. The token's creator is identified: ${creatorWallet} (creation transaction ${creatorSignature}, slot ${creatorComplete.creation_slot ?? "UNKNOWN"}, block time ${creatorComplete.creation_block_time ?? "UNKNOWN"}); see §10. ${lineage} No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.`
+      : `Whether this mint is the original token or a copycat is UNKNOWN. Deployer and creator are not established by this investigation — both are UNKNOWN — and ${lineage} No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.`,
     soWhat: soWhatForFinding("originality", report),
     // Freshness M2-local: the creator record's own observation
     // time; null when no creator was established.
@@ -2882,12 +2965,73 @@ export function ReportView({
                 )}
               </span>
             </Rowline>
+            {/* F3: the lineage label follows the report's own
+                evidence — the backend note on fresh records, the
+                pools list on frozen records (whose note predates
+                the fix). Never hardcoded per token. The attested
+                migration link, when the JSON carries one, is shown
+                as its own row below, separately from the label. */}
             <Rowline
               label="LaunchLab lineage"
               note={plainLine("LaunchLab lineage")}
             >
-              Not applicable — launched on Pump.fun
+              {launchedOnPumpFun(identity)
+                ? LAUNCHLAB_NOT_APPLICABLE
+                : "Unknown"}
             </Rowline>
+            {attestedMigrationLinks(identity).map((link) => (
+              <Rowline
+                key={link.destination_pool}
+                label="Pump.fun migration"
+                stack
+                note={plainLine("Migration relationship")}
+              >
+                {mode === "verify" ? (
+                  <span className="flex flex-wrap items-center gap-1">
+                    <a
+                      href={solscanAccountUrl(link.source_pool)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono text-xs text-accent underline-offset-4 hover:underline"
+                    >
+                      {link.source_pool}
+                    </a>
+                    {" → "}
+                    <a
+                      href={solscanAccountUrl(link.destination_pool)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono text-xs text-accent underline-offset-4 hover:underline"
+                    >
+                      {link.destination_pool}
+                    </a>
+                    {link.slot != null ? ` · slot ${link.slot}` : null}
+                    {link.signature ? (
+                      <>
+                        {" · signature "}
+                        <a
+                          href={solscanTxUrl(link.signature)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-mono text-xs text-accent underline-offset-4 hover:underline"
+                        >
+                          {link.signature}
+                        </a>
+                      </>
+                    ) : null}
+                  </span>
+                ) : (
+                  <span>
+                    {shortAddress(link.source_pool)} →{" "}
+                    {shortAddress(link.destination_pool)}
+                    {link.slot != null ? ` · slot ${link.slot}` : null}
+                    {link.signature
+                      ? ` · signature ${shortAddress(link.signature, 8, 8)}`
+                      : null}
+                  </span>
+                )}
+              </Rowline>
+            ))}
             <Rowline label="Decimals" note={plainLine("Decimals")}>
               {identity.decimals ?? "Unknown"}
             </Rowline>
@@ -3474,9 +3618,17 @@ export function ReportView({
             {identifiedOnlyCount} pools were identified but not
             measured. No liquidity figures are shown for them, because
             none were retrieved — their venue and creation time were
-            retrieved and are shown above. No migration relationship is
-            asserted for{" "}
-            {identity.symbol ?? "this token"} — none has been verified.
+            retrieved and are shown above.
+            {/* F3: the "none has been verified" claim is false on
+                records where the migration link is attested — the
+                link is shown in the Overview above instead. */}
+            {attestedMigrationLinks(identity).length === 0 ? (
+              <>
+                {" "}
+                No migration relationship is asserted for{" "}
+                {identity.symbol ?? "this token"} — none has been verified.
+              </>
+            ) : null}
             {!hasUsableCurrentLiquidityRead ? (
               <>
                 {" "}

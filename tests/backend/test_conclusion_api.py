@@ -51,12 +51,24 @@ def test_retired_job_served_with_d0_conclusion(tmp_path):
     assert resp.status_code == 200
     conclusion = resp.json()["report"]["conclusion"]
     assert conclusion["assessment"] == "Inconclusive"
+    assert conclusion["direction"] == "not_established"
+    assert "lean" not in conclusion
     assert conclusion["stance"] == STANCE
     assert conclusion["confidence"]["level"] == "limited"
     assert conclusion["confidence"]["basis"] == (
-        "Identity confidence is MEDIUM; 1 of 17 discovered pools "
-        "measured; first-24h volume is a partial lower bound."
+        "Identity confidence is MEDIUM (moderate); 1 of 17 "
+        "discovered pools measured (6%, limited); first-24h volume "
+        "is a partial lower bound and 2 material fact(s) are unknown "
+        "(limited). Confidence is capped at limited because the "
+        "liquidity-lock status could change the assessment."
     )
+    assert conclusion["coverage"] == {
+        "pools_measured": 1,
+        "pools_discovered": 17,
+        "volume_complete": False,
+        "material_unknown_count": 2,
+    }
+    assert conclusion["unresolved"][0].startswith("Liquidity lock status")
     assert [r["title"] for r in conclusion["reasons"]] == [
         "16 of 17 discovered pools unmeasured",
         "First-24h volume is a partial lower bound",

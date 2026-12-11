@@ -295,6 +295,32 @@ def test_difference_summary_is_deterministic_and_names_limits():
     )
 
 
+def test_difference_summary_formats_usd_figures():
+    # R5 (C3): the summary renders formatted USD figures, never raw
+    # Decimal strings.
+    record_a = _record(
+        "aaa", MINT_A,
+        volume_usd="53796.66289089655007565247499",
+        volume_complete=True,
+        liquidity_value="131859.823456789",
+    )
+    record_b = _record(
+        "bbb", MINT_B,
+        volume_usd="10000.25",
+        volume_complete=True,
+        liquidity_value="50000.1",
+    )
+    summary = compute_field_comparisons(record_a, record_b)[
+        "difference_summary"
+    ]
+    assert "$53,796.66" in summary
+    assert "53796.66289089655007565247499" not in summary
+    assert "$10,000.25" in summary
+    assert "$131,859.82" in summary
+    assert "131859.823456789" not in summary
+    assert "$50,000.10" in summary
+
+
 def test_build_comparison_record_shape():
     record = build_comparison(_record("aaa", MINT_A), _record("bbb", MINT_B))
     assert record["slot_a_investigation_id"] == "aaa"

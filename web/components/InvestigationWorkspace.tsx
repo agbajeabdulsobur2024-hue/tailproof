@@ -175,9 +175,9 @@ export function InvestigationWorkspace({
           "How this was investigated" sits directly after the
           header, before the spine sections. It renders only what
           the stored record carries (action trace when present,
-          engine-run facts otherwise) and states the recorded gaps
-          (no task link on the record, no stored objective)
-          instead of filling them in. */}
+          engine-run facts otherwise; the stored task link and
+          objective when present, F4 Phase 2) and states the
+          recorded gaps instead of filling them in. */}
       {showAgentStrip && ready ? (
         <AgentStrip
           investigation={investigation}

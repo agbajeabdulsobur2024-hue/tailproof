@@ -28,9 +28,11 @@ import {
   shortAddress,
 } from "@/lib/format";
 import type {
+  CheckReport,
   Comparison,
   ComparisonFieldRow,
   Investigation,
+  ReportConclusion,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -576,6 +578,195 @@ function RecentComparisons() {
   );
 }
 
+/** R5 (C1–C2) — one slot's conclusion, rendered from the slot
+ *  investigation's own L1 conclusion object (fetched through the
+ *  API, which derives it at serve time for older records). The
+ *  first §9 next step renders with it when the slot's report
+ *  carries `next_steps` (post-L3 records only); absence renders
+ *  the honest line, never a fabricated step. Nothing here merges
+ *  next steps across tokens: each stays attached to its own token.
+ */
+function SlotConclusion({
+  slot,
+  name,
+  investigationId,
+  conclusion,
+  report,
+}: {
+  slot: "A" | "B";
+  name: string;
+  investigationId: string | null;
+  conclusion: ReportConclusion | null;
+  report: CheckReport | null;
+}) {
+  if (!conclusion) {
+    return (
+      <div className="min-w-0">
+        <EyebrowLabel>
+          {slot === "A" ? "First investigation" : "Second investigation"}
+          {" · "}
+          {name}
+        </EyebrowLabel>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          No conclusion is recorded for this investigation&apos;s stored
+          report — open the full report to read what it established.
+        </p>
+      </div>
+    );
+  }
+  const steps = nextStepsOf(report);
+  return (
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <EyebrowLabel>
+          {slot === "A" ? "First investigation" : "Second investigation"}
+          {" · "}
+          {name}
+        </EyebrowLabel>
+        <ClassificationPill label={conclusion.assessment} tone="partial" />
+      </div>
+      <p className="mt-2 text-sm font-semibold leading-snug text-ink">
+        {conclusion.summary}
+      </p>
+      <p className="mt-1 text-sm leading-relaxed text-muted">
+        <span className="font-semibold text-ink">Stance: </span>
+        {conclusion.stance}
+      </p>
+      <p className="mt-1 text-sm leading-relaxed text-muted">
+        <span className="font-semibold text-ink">Confidence: </span>
+        {conclusion.confidence.level}
+        {" — "}
+        {conclusion.confidence.basis}
+      </p>
+      {steps.length > 0 ? (
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          <span className="font-semibold text-ink">Next step: </span>
+          {steps[0].step}
+          {steps[0].blocker ? ` (Blocker: ${steps[0].blocker})` : ""}
+        </p>
+      ) : (
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          No next steps were recorded for this check.
+        </p>
+      )}
+      {investigationId && (
+        <Link
+          href={`/investigations/${investigationId}#conclusion`}
+          className="mt-2 inline-block text-sm text-accent underline-offset-4 hover:underline"
+        >
+          Read the full conclusion →
+        </Link>
+      )}
+    </div>
+  );
+}
+
+/** R5 (C1) — the combined conclusion for a pair.
+ *
+ * Each slot's own conclusion renders first (assessment, summary,
+ * stance, confidence, next step). The combined sentence is a fixed
+ * template over the two assessments only: both "Inconclusive" —
+ * the only assessment this build produces — yields the sentence
+ * below. Any other pair of assessments renders no combined
+ * sentence at all, only the two conclusions side by side: a
+ * combined verdict across tokens would be a new inference, and
+ * this build makes none. The block is rendered from the fresh slot
+ * fetches, never stored in the comparison record (C5), so
+ * re-opening a stored comparison cannot serve a stale conclusion.
+ */
+function CombinedConclusion({
+  invA,
+  invB,
+  nameA,
+  nameB,
+  aId,
+  bId,
+}: {
+  invA: Investigation | null;
+  invB: Investigation | null;
+  nameA: string;
+  nameB: string;
+  aId: string | null;
+  bId: string | null;
+}) {
+  const conclusionA = invA?.report?.conclusion ?? null;
+  const conclusionB = invB?.report?.conclusion ?? null;
+  if (!conclusionA && !conclusionB) return null;
+  const bothInconclusive =
+    conclusionA?.assessment === "Inconclusive" &&
+    conclusionB?.assessment === "Inconclusive";
+  return (
+    <SurfaceCard
+      id="combined-conclusion"
+      className="border-l-4 border-l-accent space-y-4"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <EyebrowLabel>Combined conclusion</EyebrowLabel>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <SlotConclusion
+          slot="A"
+          name={nameA}
+          investigationId={aId}
+          conclusion={conclusionA}
+          report={invA?.report ?? null}
+        />
+        <SlotConclusion
+          slot="B"
+          name={nameB}
+          investigationId={bId}
+          conclusion={conclusionB}
+          report={invB?.report ?? null}
+        />
+      </div>
+      {bothInconclusive ? (
+        <p className="text-sm leading-relaxed text-muted">
+          <span className="font-semibold text-ink">
+            What the comparison establishes:{" "}
+          </span>
+          Neither investigation reaches a firmer conclusion on its
+          own, so the comparison cannot establish which token is
+          better supported by evidence — it can only show where their
+          evidence differs. The field differences below are the
+          comparison.
+        </p>
+      ) : (
+        <p className="text-sm leading-relaxed text-muted">
+          The two investigations reach different assessments, so no
+          single combined statement is drawn — read each conclusion
+          above, then the field differences below.
+        </p>
+      )}
+    </SurfaceCard>
+  );
+}
+
+/** R5 — §9 next steps from a report's `next_steps` JSON list
+ *  ("- <step>[ Blocker: <blocker>]"). Same split as ReportView's
+ *  L3 parser, kept local so this lane does not touch
+ *  ReportView.tsx (D4's file). Absent or unparseable yields no
+ *  steps, never a made-up one. */
+function nextStepsOf(report: CheckReport | null): {
+  step: string;
+  blocker: string | null;
+}[] {
+  if (!report) return [];
+  const raw = (report as unknown as { next_steps?: unknown }).next_steps;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is string => typeof item === "string")
+    .map((bullet) => {
+      const text = bullet.startsWith("- ") ? bullet.slice(2) : bullet;
+      const at = text.indexOf(" Blocker: ");
+      if (at < 0) return { step: text, blocker: null };
+      return {
+        step: text.slice(0, at),
+        blocker: text.slice(at + " Blocker: ".length),
+      };
+    })
+    .filter(({ step }) => step.trim().length > 0);
+}
+
 export default function CompareView({
   aId,
   bId,
@@ -854,6 +1045,15 @@ export default function CompareView({
               </p>
             </div>
           )}
+
+          <CombinedConclusion
+            invA={invA}
+            invB={invB}
+            nameA={nameA}
+            nameB={nameB}
+            aId={aId}
+            bId={bId}
+          />
 
           <section aria-label="Difference summary">
             <EyebrowLabel>Difference summary</EyebrowLabel>

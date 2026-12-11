@@ -10,6 +10,8 @@ import { AgentTaskProgress } from "@/components/AgentTaskProgress";
 import { DetailPanel, type WorkspaceSelection } from "@/components/DetailPanel";
 import { InvestigationWorkspace } from "@/components/InvestigationWorkspace";
 import { TimeComparisonView } from "@/components/TimeComparisonView";
+import { CrossInvestigationTimeline } from "@/components/CrossInvestigationTimeline";
+import type { CrossInvestigationRun } from "@/lib/relationshipGraph";
 import {
   fetchTimeComparison,
   type TimeComparison,
@@ -368,6 +370,47 @@ function InvestigationPageInner({
       cancelled = true;
     };
   }, [inv?.status, inv?.mint]);
+
+  /** Cross-investigation timeline (readability programme, Phase
+   *  2, R2): the first and latest completed runs for this mint,
+   *  fetched as stored records (pure reads, $0) once the time
+   *  comparison names them. Null while loading and when the
+   *  mint has fewer than two completed runs — a failed fetch
+   *  renders nothing, not an error banner. Duplicate ids (one
+   *  run serving as both first and latest) collapse to one. */
+  const [crossRuns, setCrossRuns] = useState<
+    CrossInvestigationRun[] | null
+  >(null);
+  useEffect(() => {
+    if (inv?.status !== "completed" || !timeComparison) return;
+    let cancelled = false;
+    const ids = [
+      ...new Set([
+        timeComparison.first_investigation_id,
+        timeComparison.latest_investigation_id,
+      ]),
+    ];
+    Promise.all(
+      ids.map((id) =>
+        fetchInvestigation(id)
+          .then((record) =>
+            record.report !== null
+              ? { investigationId: id, report: record.report }
+              : null,
+          )
+          .catch(() => null),
+      ),
+    ).then((results) => {
+      if (cancelled) return;
+      const runs = results.filter(
+        (run): run is CrossInvestigationRun => run !== null,
+      );
+      setCrossRuns(runs.length > 0 ? runs : null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [inv?.status, timeComparison]);
 
   /* ---- Verdict/Evidence mode: controlled when the parent passes
      `mode`, otherwise owned by UnderstandVerifyProvider (default
@@ -1002,6 +1045,20 @@ function InvestigationPageInner({
               timeComparison?.mint === inv.mint ? (
                 <div className="mt-12">
                   <TimeComparisonView comparison={timeComparison} />
+                </div>
+              ) : null}
+              {/* Cross-investigation timeline (readability
+                  programme, Phase 2, R2): the first and latest
+                  runs' events on one timeline, with the run
+                  comparison — what each run actually established.
+                  Renders only once both stored run reports have
+                  been fetched; a single-run mint shows nothing
+                  here. */}
+              {inv.status === "completed" &&
+              crossRuns !== null &&
+              crossRuns.length > 0 ? (
+                <div className="mt-12">
+                  <CrossInvestigationTimeline runs={crossRuns} />
                 </div>
               ) : null}
             </div>

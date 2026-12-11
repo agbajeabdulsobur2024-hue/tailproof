@@ -1,4 +1,5 @@
-"""Tests for the L1 conclusion block (readability programme, Phase 1).
+"""Tests for the L1 conclusion block (readability programme, Phase 1)
+as extended by the R1 risk-conclusion model (founder D1, 10 Dec 2026).
 
 The conclusion object (``tailproof.report.conclusion_from_report_data``,
 stored in the report JSON by ``build_report``) is a conclusion-shaped
@@ -7,13 +8,16 @@ only from data the engine already computes. These tests prove the
 builder is honest; they are NOT historical validation.
 
 Covered: the seeded JOB record produces the founder-approved D0
-content; a complete record still says Inconclusive (no risk model
-exists) with moderate confidence and no gaps; an INSUFFICIENT
-EVIDENCE record leads with the verdict blocker at low confidence;
-build_report stores the object without changing the verdict; no
-forbidden risk-tier / score / safe / scam claim appears anywhere in
-the conclusion; a record predating every field still yields a valid
-object instead of crashing.
+content with the R1 fields added (assessment Inconclusive,
+direction not_established, the M3-ordered unresolved list, the
+coverage block); a complete record still says Inconclusive (no
+directional evidence) with limited confidence (the material
+UNKNOWN facts cap it — see the R1 methodology §4 M3); an
+INSUFFICIENT EVIDENCE record leads with the verdict blocker at
+limited confidence; build_report stores the object without
+changing the verdict; no forbidden risk-tier / score / safe /
+scam claim appears anywhere in the conclusion; a record predating
+every field still yields a valid object instead of crashing.
 """
 
 from __future__ import annotations
@@ -58,6 +62,10 @@ _SEEDED_JOB_JSON = (
 # the main reasons, each linked to its evidence.
 EXPECTED_JOB_CONCLUSION = {
     "assessment": "Inconclusive",
+    # R1 (founder D1): one unified conclusion — direction subsumes
+    # D4's lean, so there is no separate "lean" key. Seeded JOB
+    # (§8.1): no countable evidence, direction not_established.
+    "direction": "not_established",
     "summary": (
         "Assessment: Inconclusive. DogWifJob (JOB) was identified at "
         "MEDIUM confidence. 17 pools were discovered where this token "
@@ -79,10 +87,63 @@ EXPECTED_JOB_CONCLUSION = {
     "confidence": {
         "level": "limited",
         "basis": (
-            "Identity confidence is MEDIUM; 1 of 17 discovered pools "
-            "measured; first-24h volume is a partial lower bound."
+            "Identity confidence is MEDIUM (moderate); 1 of 17 "
+            "discovered pools measured (6%, limited); first-24h "
+            "volume is a partial lower bound and 2 material fact(s) "
+            "are unknown (limited). Confidence is capped at limited "
+            "because the liquidity-lock status could change the "
+            "assessment."
         ),
     },
+    "severity": [],
+    "reassuring": [],
+    "found_nothing": [
+        {
+            "text": (
+                "Nothing was found that would change the boundary "
+                "balance before T."
+            ),
+            "scope": (
+                "vault walk over (boundary, T] for the measured pool"
+            ),
+            "evidence_refs": [
+                "liquidity_observations: walk complete, "
+                "0 LP events, 0 unknown events"
+            ],
+        },
+    ],
+    "coverage": {
+        "pools_measured": 1,
+        "pools_discovered": 17,
+        "volume_complete": False,
+        "material_unknown_count": 2,
+    },
+    # R1 unresolved (§4 M5): M3 questions first, each carrying
+    # "Answering this could change the assessment.", then the
+    # remaining L1 not_established phrases in order.
+    "unresolved": [
+        "Liquidity lock status — no liquidity-lock check runs in "
+        "this check, so whether the pool's LP tokens are locked or "
+        "burned is unknown. Answering this could change the "
+        "assessment.",
+        "Deployer's total share of supply — no multi-wallet "
+        "attribution source is wired into this check, so the "
+        "deployer's total share is unknown. Answering this could "
+        "change the assessment.",
+        "liquidity in the other 16 discovered pools. Answering "
+        "this could change the assessment.",
+        "the true first-24h trading total. Answering this could "
+        "change the assessment.",
+        "full attestation of the token's identity. Answering this "
+        "could change the assessment.",
+        "who holds this token. Answering this could change the "
+        "assessment.",
+        "whether this is the original JOB or a copy",
+        "whether the provider pool list is complete",
+        "the token's transfer history",
+        "current liquidity for the measured pool",
+        "OHLCV candles for this pool",
+    ],
     "meaning": {
         "established": [
             "DogWifJob (JOB) was identified at MEDIUM confidence.",
@@ -149,48 +210,10 @@ EXPECTED_JOB_CONCLUSION = {
             "evidence_refs": ["identity.confidence: MEDIUM"],
         },
     ],
-    # D4 evidence lean (founder decision, 10 Dec 2026): JOB leans
-    # nowhere — 16 of 17 pools unmeasured and partial volume are
-    # uncertainty, not evidence of risk. The reasoning says so
-    # explicitly; the full expected lean lives in
+    # R1 subsumes D4 (founder decision Q4): the direction above is
+    # the one direction signal; there is no separate "lean" key.
+    # The D4 lean computation itself is still tested directly in
     # tests/unit/test_conclusion_lean.py::EXPECTED_JOB_LEAN.
-    "lean": {
-        "direction": "not_established",
-        "statement": "The direction cannot yet be established.",
-        "reasoning": [
-            {
-                "text": (
-                    "No verified finding indicates suspicious activity; "
-                    "the uncertainty comes from the unmeasured pools and "
-                    "the partial volume."
-                ),
-                "evidence_refs": [
-                    "identity.pools: 17 discovered",
-                    "liquidity_observations: 1 measured",
-                    "market: volume_complete=false, 999 trades, "
-                    "10 pages fetched",
-                ],
-            },
-            {
-                "text": (
-                    "No verified reassuring finding was recorded in this "
-                    "check."
-                ),
-                "evidence_refs": ["solana_mint: not recorded"],
-            },
-        ],
-        "unresolved": [
-            "liquidity in the other 16 discovered pools",
-            "the true first-24h trading total",
-            "full attestation of the token's identity",
-            "whether this is the original JOB or a copy",
-            "who holds this token",
-            "whether the provider pool list is complete",
-            "the token's transfer history",
-            "current liquidity for the measured pool",
-            "OHLCV candles for this pool",
-        ],
-    },
 }
 
 FORBIDDEN_IN_CONCLUSION = (
@@ -337,17 +360,26 @@ def _complete_record() -> dict:
 
 def test_complete_record_is_still_inconclusive_with_moderate_confidence():
     """Even with nothing unknown, the assessment stays Inconclusive:
-    no risk methodology exists in this build. Confidence is moderate
-    (HIGH identity, full coverage, complete volume) — never high."""
+    no directional evidence exists in this record. Confidence is
+    limited under R1 (HIGH identity and full coverage, but the two
+    material UNKNOWN facts — liquidity lock, deployer share —
+    cap it via §4 M3), never substantial on a record that leaves
+    material questions open."""
     conclusion = conclusion_from_report_data(_complete_record())
     assert conclusion["assessment"] == "Inconclusive"
+    assert conclusion["direction"] == "not_established"
     assert conclusion["stance"] == STANCE
-    assert conclusion["confidence"]["level"] == "moderate"
+    assert conclusion["confidence"]["level"] == "limited"
     assert conclusion["confidence"]["basis"] == (
-        "Identity confidence is HIGH; 2 of 2 discovered pools measured; "
-        "first-24h volume is complete."
+        "Identity confidence is HIGH (substantial); 2 of 2 "
+        "discovered pools measured (100%, substantial); first-24h "
+        "volume is complete but 2 material fact(s) are unknown "
+        "(moderate). Confidence is capped at limited because the "
+        "liquidity-lock status could change the assessment."
     )
     assert conclusion["reasons"] == []
+    assert conclusion["severity"] == []
+    assert conclusion["reassuring"] == []
     assert conclusion["meaning"]["not_established"] == []
     assert conclusion["meaning"]["established"] == [
         "TestToken (TEST) was identified at HIGH confidence.",
@@ -357,7 +389,7 @@ def test_complete_record_is_still_inconclusive_with_moderate_confidence():
         "In the first 24 hours, $1,000.00 changed hands across 10 trades, "
         "and the count is complete.",
     ]
-    assert "No risk assessment is generated in this build" in (
+    assert "The checks that ran establish what they measured" in (
         conclusion["meaning"]["why_caution"]
     )
     _check_no_forbidden(conclusion, where="complete-record conclusion")
@@ -391,11 +423,13 @@ def test_insufficient_evidence_record_leads_with_verdict_blocker():
     conclusion = conclusion_from_report_data(record)
     assert conclusion["assessment"] == "Inconclusive"
     assert conclusion["stance"] == STANCE
-    assert conclusion["confidence"]["level"] == "low"
+    assert conclusion["confidence"]["level"] == "limited"
     assert conclusion["confidence"]["basis"] == (
-        "Identity confidence is UNRESOLVED; no pools were discovered; "
-        "no trading window was measured; "
-        "the verdict is INSUFFICIENT EVIDENCE."
+        "Identity confidence is UNRESOLVED (limited); no pools were "
+        "discovered (limited); no trading window was measured and 2 "
+        "material fact(s) are unknown (limited). Confidence is "
+        "capped at limited because the liquidity-lock status could "
+        "change the assessment."
     )
     assert conclusion["reasons"][0]["title"] == "Insufficient evidence"
     assert conclusion["reasons"][0]["detail"] == record["verdict_reason"]
@@ -411,11 +445,11 @@ def test_insufficient_evidence_record_leads_with_verdict_blocker():
 
 def test_record_predating_every_field_still_yields_valid_conclusion():
     """An empty dict (a record with no usable fields at all) degrades
-    to Inconclusive / low confidence instead of crashing."""
+    to Inconclusive / limited confidence instead of crashing."""
     conclusion = conclusion_from_report_data({})
     assert conclusion["assessment"] == "Inconclusive"
     assert conclusion["stance"] == STANCE
-    assert conclusion["confidence"]["level"] == "low"
+    assert conclusion["confidence"]["level"] == "limited"
     assert conclusion["reasons"][0]["title"] == "Insufficient evidence"
     assert conclusion["meaning"]["established"] == []
     _check_no_forbidden(conclusion, where="empty-record conclusion")
@@ -484,6 +518,8 @@ def test_build_report_stores_conclusion_without_changing_verdict():
     assert report.data["verdict"] == CHECKS_RUN
     conclusion = report.data["conclusion"]
     assert conclusion["assessment"] == "Inconclusive"
+    assert conclusion["direction"] == "not_established"
+    assert "lean" not in conclusion
     assert conclusion["stance"] == STANCE
     assert conclusion["confidence"]["level"] == "limited"
     assert [r["title"] for r in conclusion["reasons"]] == [

@@ -542,6 +542,34 @@ def test_threshold_crossing_creates_event_followup_and_notification():
     )["last_notification_id"] == notifications[0]["notification_id"]
 
 
+def test_follow_up_notification_carries_the_follow_up_conclusion():
+    # R5 (M3): the alert record carries the follow-up
+    # investigation's L1 conclusion — read from the stored
+    # follow-up record (derived with the same builder the API uses
+    # when the record predates the conclusion) — and the rendered
+    # alert leads with it.
+    from backend.telegram.formatter import format_alert
+
+    service, sub, outcome, events = _event_flow()
+    assert len(events) == 1
+    assert events[0]["investigation_id"]
+    notifications = service.list_notifications(sub["subscription_id"])
+    assert len(notifications) == 1
+    alert = notifications[0]["alert_record"]
+    follow_up = alert.get("follow_up_conclusion")
+    assert follow_up is not None
+    assert follow_up["assessment"] == "Inconclusive"
+    assert follow_up["stance"] == (
+        "insufficient information to make a reliable assessment"
+    )
+    text = format_alert(alert, "https://x.test")
+    assert (
+        "Follow-up conclusion: Inconclusive — insufficient "
+        "information to make a reliable assessment" in text
+    )
+    assert text.index("Follow-up conclusion") < text.index("500")
+
+
 def test_duplicate_event_is_deduplicated():
     service, sub, outcome, events = _event_flow()
     assert len(events) == 1

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,6 +32,55 @@ interface PoolMatch {
   mint: string;
   kind: "pool" | "transaction" | "evidence" | "token";
   detail: string;
+  /** R5 (E1): the investigation's conclusion assessment, from the
+   *  full record the deep scan already read (the API derives it at
+   *  serve time for older records). */
+  conclusion?: string | null;
+}
+
+/**
+ * R5 (E1) — one matched investigation's conclusion assessment,
+ * fetched lazily per matched row (the list summaries carry status
+ * and verdict only). Cached per investigation id for the page's
+ * lifetime. A failed fetch renders nothing, never a fallback
+ * conclusion.
+ */
+const rowConclusionCache = new Map<string, string | null>();
+
+function RowConclusion({ investigationId }: { investigationId: string }) {
+  const [conclusion, setConclusion] = useState<string | null | "loading">(
+    "loading",
+  );
+  useEffect(() => {
+    let cancelled = false;
+    async function run() {
+      // Yield once so no state update runs synchronously inside
+      // the effect body (react-hooks/set-state-in-effect): the
+      // fetch below is the effect's external-system sync, and its
+      // state updates land in the async callback.
+      await Promise.resolve();
+      const cached = rowConclusionCache.get(investigationId);
+      if (cached !== undefined) {
+        if (!cancelled) setConclusion(cached);
+        return;
+      }
+      try {
+        const inv = await fetchInvestigation(investigationId);
+        const value = inv.report?.conclusion?.assessment ?? null;
+        rowConclusionCache.set(investigationId, value);
+        if (!cancelled) setConclusion(value);
+      } catch {
+        rowConclusionCache.set(investigationId, null);
+        if (!cancelled) setConclusion(null);
+      }
+    }
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [investigationId]);
+  if (conclusion === "loading" || conclusion === null) return null;
+  return <span> · {conclusion}</span>;
 }
 
 export function EvidenceSearchView({
@@ -97,6 +146,10 @@ export function EvidenceSearchView({
         const inv = records[j];
         const item = slice[j];
         if (!inv?.report) continue;
+        // R5 (E1): the deep scan already holds the full record, so
+        // each match carries its investigation's conclusion
+        // assessment — no extra fetch.
+        const conclusion = inv.report.conclusion?.assessment ?? null;
         const name = inv.report.identity?.name ?? "";
         const symbol = inv.report.identity?.symbol ?? "";
         if (
@@ -108,6 +161,7 @@ export function EvidenceSearchView({
             mint: item.mint,
             kind: "token",
             detail: `${name || "Unnamed"}${symbol ? ` (${symbol})` : ""}`,
+            conclusion,
           });
         }
         for (const pool of inv.report.identity?.pools ?? []) {
@@ -117,6 +171,7 @@ export function EvidenceSearchView({
               mint: item.mint,
               kind: "pool",
               detail: `Pool ${shortAddress(pool.address, 8, 8)}${pool.dex ? ` · ${pool.dex}` : ""}${pool.name ? ` · ${pool.name}` : ""}`,
+              conclusion,
             });
           }
         }
@@ -127,6 +182,7 @@ export function EvidenceSearchView({
               mint: item.mint,
               kind: "transaction",
               detail: `Boundary transaction ${shortAddress(obs.boundary_tx_hash, 8, 8)} for pool ${shortAddress(obs.pool, 8, 8)}`,
+              conclusion,
             });
           }
         }
@@ -140,6 +196,7 @@ export function EvidenceSearchView({
               mint: item.mint,
               kind: "evidence",
               detail: `Evidence file ${entry.filename} · sha256 ${entry.sha256.slice(0, 16)}…`,
+              conclusion,
             });
           }
         }
@@ -217,6 +274,9 @@ export function EvidenceSearchView({
                         <span className="ml-3 text-xs text-fg-faint">
                           {it.status}
                           {it.verdict ? ` · ${it.verdict}` : ""}
+                          <RowConclusion
+                            investigationId={it.investigation_id}
+                          />
                           {it.created_at
                             ? ` · ${formatUtcShort(it.created_at)}`
                             : ""}
@@ -241,8 +301,9 @@ export function EvidenceSearchView({
                           {m.detail}
                         </Link>
                         <span className="ml-3 text-xs text-fg-faint">
-                          {m.kind} · in the {shortAddress(m.mint, 8, 8)}{" "}
-                          investigation
+                          {m.kind}
+                          {m.conclusion ? ` · ${m.conclusion}` : ""} · in
+                          the {shortAddress(m.mint, 8, 8)} investigation
                         </span>
                       </li>
                     ))}

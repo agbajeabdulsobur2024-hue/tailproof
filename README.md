@@ -8,7 +8,7 @@ know — in plain language, with the evidence next to every claim.
 
 **Repo:** public, `agbajeabdulsobur2024-hue/tailproof`, branch `main`.
 
-**Verified against build:** `c608984` (9 Dec 2026; production verification 4/4 PASS for the plan-copy fix on this build; panel-freeze fix 7 PASS / 0 FAIL / 0 INCONCLUSIVE on `b6bfdbc`; objective/stale 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be` — static checks only; the typed-objective live run is still owed). Dated status and verification figures
+**Verified against build:** `8ade577b` (10 Dec 2026; Phase 2 readability lanes R7, R4, F3, F4, R2, R5 merged and live on this build — R5 deployment `2922464c` live-verified; earlier figures: plan-copy fix 4/4 PASS on `c608984`, panel-freeze fix 7 PASS / 0 FAIL / 0 INCONCLUSIVE on `b6bfdbc`, objective/stale 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be` — static checks only; the typed-objective live run is still owed). Dated status and verification figures
 below are as of 6 Dec 2026 at `8554a5b` unless a later date is stated.
 
 **Demo record (10 Dec 2026, R3 pointer swap; D2):** the demo/seeded JOB record is now investigation `7d9b7560e66d43beaeb0bc0062ca3cdb`, generated 2026-12-10T18:28:00Z (live build `ac86f39e`; 47.5 s, 68 CoinGecko calls). It carries the fields the retired record predates: 18 risk facts (§10), 4 next steps (§9), 5 disagreements (§11), 9/9 resolved citations, a complete first-24h window (16,910 trades / $903,181.48), 27 pools with 1 measured, holder census 2,858, and an identified creator. The 3 Dec 2026 record `aa440eb7c9ec487884b20011717af3f9` is retired as the demo and retained for audit history — in Postgres, and as the frozen file `evidence/judge/job-fixture-aa440eb7-2026-12-03.json`. Figures below that name a 3 Dec date stay true as 3 Dec history.
@@ -28,7 +28,7 @@ are all on `main`. The proper frontend rework is merged (`600d688`,
 (`d0cde4a`) and deployed — the deployed app serves the current
 frontend.
 
-**Since 6 Dec 2026 (on `main` as of `c608984`, 9 Dec 2026):**
+**Since 6 Dec 2026 (on `main` as of `8ade577b`, 10 Dec 2026):**
 landing polish and its caveats fix; deterministic fast-path for forced
 planner steps (panel lag); market-overview data-path fix; P0
 web-to-agent entry; evaluator P0 fix; pump.fun create/create_v2
@@ -48,7 +48,7 @@ are merged on `main`; end-to-end live re-verification for this README
 passed 5 PASS / 0 PARTIAL / 0 FAIL on `0dc99a3` and 4 PASS / 1 PARTIAL
 / 0 FAIL on `e9aeaf5` (9 Dec 2026; the single partial is the seeded
 record predating §10, so it carries 0 facts), and 7 PASS / 0 PARTIAL
-/ 0 FAIL on `e97e9be` (9 Dec 2026; static checks only); Groq error-detail logging (`b04ba62`) 2 PASS / 0 FAIL / 2 AWAITING at verify time (end-to-end capture since proven by natural 429s); 584 retrieval fix (`d5d1908`) 2 PASS / 0 FAIL / 3 OWED-on-budget, rows fix proven end to end in the re-run; panel-freeze fix (`b6bfdbc`) 7 PASS / 0 FAIL / 0 INCONCLUSIVE and plan-copy fix (`c608984`) 4/4 PASS (9 Dec 2026).
+/ 0 FAIL on `e97e9be` (9 Dec 2026; static checks only); Groq error-detail logging (`b04ba62`) 2 PASS / 0 FAIL / 2 AWAITING at verify time (end-to-end capture since proven by natural 429s); 584 retrieval fix (`d5d1908`) 2 PASS / 0 FAIL / 3 OWED-on-budget, rows fix proven end to end in the re-run; panel-freeze fix (`b6bfdbc`) 7 PASS / 0 FAIL / 0 INCONCLUSIVE and plan-copy fix (`c608984`) 4/4 PASS (9 Dec 2026); Phase 2 readability (10 Dec 2026): R7 validator-guided retry on figure mismatches (`333cae9`); R4 liquidity-lock status + holder-census gap probe (`eb95285`); F3 LaunchLab follow-through (`1abfe34`); F4 investigation-to-task link + objective persistence (`2f34d16`); R2 visual relationship map + cross-investigation timeline (`eba04b3`); R5 conclusion-led presentation across Telegram, compare, monitoring, judge, settings, evidence (`8ade577`).
 
 No safety score, no trading, no signal. Signal A is UNVALIDATED; the
 experiment verdict is INCONCLUSIVE — see `docs/RESEARCH_STATUS.md`.
@@ -168,12 +168,12 @@ never retrieved is ever drawn.
   "Checks run as described below; no risk conclusion is drawn."
   Signal A is UNVALIDATED and its experiment verdict is INCONCLUSIVE.
 - **Live verification of the newest merges.** The merges listed
-  under "Since 6 Dec 2026" above are on `main` at `c608984`;
+  under "Since 6 Dec 2026" above are on `main` at `8ade577b`;
   end-to-end live re-verification for this README passed 5 PASS /
   0 PARTIAL / 0 FAIL on `0dc99a3` and 4 PASS / 1 PARTIAL / 0 FAIL on
   `e9aeaf5` (9 Dec 2026; the single partial is the seeded record
   predating §10), and 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be`
-  (9 Dec 2026; static checks only); Groq error-detail logging (`b04ba62`) 2 PASS / 0 FAIL / 2 AWAITING at verify time (end-to-end capture since proven by natural 429s); 584 retrieval fix (`d5d1908`) 2 PASS / 0 FAIL / 3 OWED-on-budget, rows fix proven end to end in the re-run; panel-freeze fix (`b6bfdbc`) 7 PASS / 0 FAIL / 0 INCONCLUSIVE and plan-copy fix (`c608984`) 4/4 PASS (9 Dec 2026).
+  (9 Dec 2026; static checks only); Groq error-detail logging (`b04ba62`) 2 PASS / 0 FAIL / 2 AWAITING at verify time (end-to-end capture since proven by natural 429s); 584 retrieval fix (`d5d1908`) 2 PASS / 0 FAIL / 3 OWED-on-budget, rows fix proven end to end in the re-run; panel-freeze fix (`b6bfdbc`) 7 PASS / 0 FAIL / 0 INCONCLUSIVE and plan-copy fix (`c608984`) 4/4 PASS (9 Dec 2026); Phase 2 readability lanes R7, R4, F3, F4, R2, R5 merged and live on `8ade577b` (R5 deployment `2922464c` live-verified).
 
 ## How CoinGecko API is used
 
@@ -507,6 +507,22 @@ as shipped anywhere above.
   on the deployment, 7 Dec), monitor-worker deployment (deployed and
   running, 6 Dec), F3 client secret (set and proven, closed 6 Dec),
   live `/investigate` (ran live 6 Dec 22:47 WAT).
+
+## What's next
+
+Tailproof already investigates what a token is, where it trades, and what the evidence does and does not support. The next work follows from a capability audit conducted on 10 December 2026, which examined what the investigation still cannot answer. Some of this work has since been implemented and verified; the remaining capabilities are not yet built.
+
+- Landing the approved risk-conclusion model (R1). The methodology and implementation have passed independent verification, and the change has been merged and deployed. It enables Tailproof to draw an evidence-governed assessment — Inconclusive, Caution advised, Elevated risk, High risk, or No major risks identified within the checks completed — with the direction of the evidence shown separately. There is no safety score. The assessment must not be confused with the investigation's existing evidence-sufficiency verdict.
+
+- Revising conclusions when evidence changes (R6). Today, a stored conclusion does not change even when new evidence contradicts it. The next capability will allow a follow-up investigation that materially changes the evidence to trigger reassessment and revision of the stored conclusion. Previous conclusions and their reasoning remain traceable; the current conclusion reflects the latest accepted evidence.
+
+- Executable Liquidity & Exit Intelligence. Today, the exit evidence covers one measured pool at three fixed sizes ($500 / $2,500 / $10,000). The next capability will investigate what a sale could actually realise at realistic quantities, how much can be sold before the price moves, and whether available liquidity supports the apparent valuation — comparing reported value against executable value.
+
+- Market Manipulation & Resilience Intelligence. Tailproof will investigate what it could cost to move a token's price, how concentrated its liquidity is, and whether multiple pools independently support the valuation. A low estimated manipulation cost indicates economic vulnerability, not proof that manipulation has occurred. Market-wide conclusions will remain subject to evidence coverage.
+
+- Adversarial Evidence Investigation. The agent already detects disagreements and replans its investigation. The next capability will make it challenge its own findings, including price disagreements between pools, and qualify or revise an interpretation when it does not survive scrutiny.
+
+Threading through all of this is evidence-governed autonomous investigation. The agent decides what to investigate next, but deterministic systems retain authority over what the evidence establishes and what Tailproof is permitted to conclude.
 
 ## Quick start
 

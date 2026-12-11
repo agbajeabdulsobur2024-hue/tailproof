@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import {
   cancelSubscription,
   createSubscription,
+  fetchInvestigation,
   fetchSubscriptionObservations,
   isAuthDeniedError,
   isStoreUnavailableError,
@@ -118,6 +119,69 @@ function stateBadge(state: string) {
   if (state === "paused")
     return <Badge className="border-accent/40 text-accent">Paused</Badge>;
   return <Badge className="border-line-strong text-fg-muted">{state}</Badge>;
+}
+
+/**
+ * R5 (M2/M6) — a follow-up investigation's conclusion, inline.
+ *
+ * Fetched through the existing investigation endpoint (the API
+ * derives the conclusion at serve time for older records) and
+ * cached per investigation id for the page's lifetime, so a list
+ * of events sharing one follow-up fetches it once. Assessment +
+ * stance only — the full conclusion stays on the linked report.
+ * A failed fetch renders nothing, never a fallback conclusion.
+ */
+const followUpConclusionCache = new Map<
+  string,
+  { assessment: string; stance: string } | null
+>();
+
+function FollowUpConclusion({ investigationId }: { investigationId: string }) {
+  const [conclusion, setConclusion] = useState<
+    { assessment: string; stance: string } | null | "loading"
+  >("loading");
+  useEffect(() => {
+    let cancelled = false;
+    async function run() {
+      // Yield once so no state update runs synchronously inside
+      // the effect body (react-hooks/set-state-in-effect): the
+      // fetch below is the effect's external-system sync, and its
+      // state updates land in the async callback.
+      await Promise.resolve();
+      const cached = followUpConclusionCache.get(investigationId);
+      if (cached !== undefined) {
+        if (!cancelled) setConclusion(cached);
+        return;
+      }
+      try {
+        const inv = await fetchInvestigation(investigationId);
+        const c = inv.report?.conclusion ?? null;
+        const value =
+          c && typeof c.assessment === "string" && c.assessment
+            ? {
+                assessment: c.assessment,
+                stance: typeof c.stance === "string" ? c.stance : "",
+              }
+            : null;
+        followUpConclusionCache.set(investigationId, value);
+        if (!cancelled) setConclusion(value);
+      } catch {
+        followUpConclusionCache.set(investigationId, null);
+        if (!cancelled) setConclusion(null);
+      }
+    }
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [investigationId]);
+  if (conclusion === "loading" || conclusion === null) return null;
+  return (
+    <p className="mt-1 text-sm text-fg-muted">
+      Follow-up conclusion: {conclusion.assessment}
+      {conclusion.stance ? ` — ${conclusion.stance}` : ""}
+    </p>
+  );
 }
 
 interface ConditionRow {
@@ -700,7 +764,8 @@ export function MonitorView() {
             observations is a revision of that window&apos;s data, not
             new activity. Current reserve is shown for context only:
             it is verified unreliable on long-tail pools and is never
-            a detection input.
+            a detection input. Each observation is one check at one
+            time — a change is an event, listed below.
           </p>
           {observationsLoading ? (
             <p className="mt-3 border-y border-line py-4 text-sm text-fg-muted">
@@ -775,6 +840,11 @@ export function MonitorView() {
                           );
                         })}
                       </ul>
+                      {obs.investigation_id && (
+                        <FollowUpConclusion
+                          investigationId={obs.investigation_id}
+                        />
+                      )}
                     </>
                   )}
                 </li>
@@ -814,7 +884,12 @@ export function MonitorView() {
                     {formatUtcShort(evt.detected_at)} · {evt.status}
                   </span>
                 </div>
-                <p className="mt-1 text-sm text-fg-muted">
+                {evt.description ? (
+                  <p className="mt-1 text-sm font-medium text-fg">
+                    {evt.description}
+                  </p>
+                ) : null}
+                <p className="mt-1 text-sm leading-relaxed text-muted">
                   {evt.baseline_value != null
                     ? `Baseline ${evt.baseline_value}`
                     : ""}
@@ -826,6 +901,11 @@ export function MonitorView() {
                     : ""}
                   {evt.rule ? ` · rule ${evt.rule}` : ""}
                 </p>
+                {evt.investigation_id && (
+                  <FollowUpConclusion
+                    investigationId={evt.investigation_id}
+                  />
+                )}
                 <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs">
                   {evt.follow_up_task_id && (
                     <Link

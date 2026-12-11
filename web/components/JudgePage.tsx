@@ -290,14 +290,17 @@ export function JudgePage() {
             )}
             <p className="mt-3 text-xs leading-relaxed text-faint">
               No account. No wallet connection. No API key. What you
-              should see: the report&apos;s classifications table —
+              should see: the conclusion first — what the evidence
+              establishes, what remains unknown, and why caution is
+              warranted — then the report&apos;s classifications table —
               Boundary liquidity VERIFIED ($131,859.82 EXACT), Trading
               activity OBSERVED (16,910 trades / $903,181.48, window
               complete), Pool set OBSERVED, Token identity VERIFIED
               (MEDIUM), original vs copycat UNKNOWN. A fresh live run
               finds more pools than the demo record&apos;s 27 — pool
-              count grows as new pools appear; the classifications are
-              what to check.
+              count grows as new pools appear; the figures will differ
+              from the frozen replay, and the classifications are what
+              to check.
             </p>
             <p className="mt-3 text-sm">
               <Link
@@ -353,7 +356,10 @@ export function JudgePage() {
                 &ldquo;Checks run as described below; no risk conclusion
                 is drawn.&rdquo;
               </span>{" "}
-              The same record is served live at{" "}
+              The verdict above is the engine&apos;s own text; the live
+              report frames it with the conclusion — what was
+              established, what remains unknown, and the stance. The
+              same record is served live at{" "}
               <Link
                 href={`/investigations/${JOB_INVESTIGATION_ID}`}
                 className="font-mono text-accent underline-offset-4 hover:underline"

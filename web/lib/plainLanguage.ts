@@ -199,8 +199,8 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     term: "LaunchLab lineage",
-    plain: "Whether the token was launched through LaunchLab (Pump.fun's launch platform) or came from somewhere else.",
-    source: "§A row 'LaunchLab lineage — Unknown'",
+    plain: "Whether the token was launched through Raydium LaunchLab or came from somewhere else — a Pump.fun launch is a different launchpad, not a LaunchLab launch.",
+    source: "§A row 'LaunchLab lineage'",
   },
   {
     term: "Decimals",
@@ -329,7 +329,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     term: "Liquidity lock",
-    plain: "Whether a pool's LP tokens are burned or locked, so the liquidity cannot be removed. This check does not establish it.",
+    plain: "Whether a pool's LP tokens are burned or locked, so the liquidity cannot be removed. Locked means every LP token has been burned; unresolved means the check could not determine it from the available evidence.",
     source: "report.py Route 4 (risk_facts); §G",
   },
   {
