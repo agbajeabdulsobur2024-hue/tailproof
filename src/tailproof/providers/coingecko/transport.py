@@ -60,6 +60,10 @@ class UrllibTransport:
 
     def __init__(self, api_key: str | None = None, timeout: float = 30.0):
         key = api_key if api_key is not None else os.environ.get("COINGECKO_API_KEY")
+        # Blank/whitespace counts as absent at this edge too, not
+        # only in build_client/config: a blank key sent as a header
+        # can only fail, and must degrade as not-configured.
+        key = key.strip() if isinstance(key, str) else key
         if not key:
             raise TransportUnavailableError(
                 "no CoinGecko API key: set COINGECKO_API_KEY or use "
@@ -80,6 +84,26 @@ class UrllibTransport:
             return err.code, dict(err.headers), _parse(err.read())
         except (urllib.error.URLError, TimeoutError, OSError) as err:
             raise TransportError(f"network failure calling {path}: {err}") from err
+
+
+class UnavailableTransport:
+    """Transport that always fails as not-configured.
+
+    Used by ``build_client(use_helper=False)`` when no key is
+    configured: construction of the client succeeds and the first
+    request raises :class:`TransportUnavailableError` through the
+    client's normal attempt path, so the attempt is accounted
+    exactly like the missing-helper path (one record, distinct
+    ``transport_unavailable`` kind) instead of vanishing at
+    construction with no record. Direct ``UrllibTransport``
+    construction still rejects a missing/blank key immediately.
+    """
+
+    def __init__(self, reason: str):
+        self._reason = reason
+
+    def request(self, method: str, path: str) -> tuple[int, dict, Any]:
+        raise TransportUnavailableError(self._reason)
 
 
 class HelperTransport:
@@ -117,8 +141,17 @@ class HelperTransport:
             )
         except subprocess.TimeoutExpired as err:
             raise TransportError(f"helper subprocess failed for {path}: {err}") from err
-        except OSError as err:
+        except (FileNotFoundError, PermissionError) as err:
+            # Permanent spawn failure (interpreter/helper missing
+            # or not executable): retrying cannot fix it.
             raise TransportUnavailableError(
+                f"helper subprocess could not start for {path}: {err}"
+            ) from err
+        except OSError as err:
+            # Transient spawn failure (EAGAIN, ENOMEM, ...): the
+            # host is momentarily unable to fork/exec. Retryable
+            # transport failure, not a configuration state.
+            raise TransportError(
                 f"helper subprocess could not start for {path}: {err}"
             ) from err
         try:

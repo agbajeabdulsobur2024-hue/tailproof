@@ -29,3 +29,4 @@ def _clear_coingecko_usage_cache():
     with _key_cache_lock:
         _key_cache["value"] = None
         _key_cache["at"] = 0.0
+        _key_cache["failure_at"] = None

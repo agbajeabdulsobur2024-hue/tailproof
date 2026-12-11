@@ -40,7 +40,7 @@ class TransportError(CoinGeckoError):
     """Network failure, timeout, or unparseable response. Retryable."""
 
 
-class TransportUnavailableError(TransportError):
+class TransportUnavailableError(CoinGeckoError):
     """The transport itself is not configured in this environment.
 
     Permanent until configuration changes — e.g. no
@@ -50,9 +50,15 @@ class TransportUnavailableError(TransportError):
     and the retry backoff chain (6 attempts, ~32 s) is what made
     ``/health`` block past every healthcheck timeout on 11 Dec 2026
     when the key variable was renamed away. Callers degrade
-    honestly instead. Subclasses :class:`TransportError` so
-    existing transport-failure handling still catches it; the
-    client checks for this class first and never retries it.
+    honestly instead.
+
+    Deliberately NOT a :class:`TransportError` subclass: that class
+    is in :data:`RETRYABLE`, so subclassing made
+    ``isinstance(err, RETRYABLE)`` true for a permanent failure and
+    misled retry callers. It remains a :class:`CoinGeckoError`, so
+    generic CoinGecko handling still catches it, and the sites that
+    classify transport failures (client retry loop, accounting,
+    identity ``failure_kind``) handle it explicitly and distinctly.
     """
 
 
@@ -73,6 +79,19 @@ class TruncatedError(CoinGeckoError):
 
 
 RETRYABLE = (RateLimitError, ServerError, TransportError)
+
+
+def is_retryable(err: BaseException) -> bool:
+    """True when retrying ``err`` can plausibly succeed.
+
+    The single retry predicate callers should use.
+    ``TransportUnavailableError`` is never retryable (and, not
+    being a ``TransportError`` subclass, is not in
+    :data:`RETRYABLE` either).
+    """
+    if isinstance(err, TransportUnavailableError):
+        return False
+    return isinstance(err, RETRYABLE)
 
 
 def error_for_status(status: int, body: object) -> CoinGeckoError:

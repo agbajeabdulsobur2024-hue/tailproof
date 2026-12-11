@@ -212,6 +212,9 @@ def test_live_usage_failure_recovers_after_ttl(tmp_path, monkeypatch):
     assert len(attempts) == 1  # failure cached
     with engine_mod._key_cache_lock:
         engine_mod._key_cache["at"] -= engine_mod._KEY_CACHE_TTL_S + 1
+        engine_mod._key_cache["failure_at"] -= (
+            engine_mod._KEY_CACHE_TTL_S + 1
+        )
     value = get_coingecko_usage_live(config)
     assert value["used"] == 6000
     assert len(attempts) == 2
@@ -441,3 +444,218 @@ def test_monitor_worker_main_recovers_and_ticks(monkeypatch):
     assert backend.health_calls == 3
     assert sleeps == [2.0, 4.0]
     assert ticks == ["run_due", "heartbeat"]
+
+
+# -- verifier defects D1-D4 (11 Dec 2026) -------------------------------------
+
+
+def test_d1_backend_client_wraps_non_json_and_truncated_health(monkeypatch):
+    """D1: a 200 with an HTML proxy body, non-UTF-8 bytes, or a
+    truncated read must surface as BackendError, never a bare
+    JSONDecodeError/UnicodeDecodeError/IncompleteRead."""
+    import http.client
+
+    class _Response:
+        status = 200
+
+        def __init__(self, body=None, error=None):
+            self._body, self._error = body, error
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            if self._error is not None:
+                raise self._error
+            return self._body
+
+    cases = [
+        _Response(body=b"<html>proxy error</html>"),
+        _Response(body=b"\xff\xfe not utf-8"),
+        _Response(error=http.client.IncompleteRead(b'{"status":')),
+    ]
+    for response in cases:
+        monkeypatch.setattr(
+            "backend.telegram.worker.urllib.request.urlopen",
+            lambda request, timeout=None, r=response: r,
+        )
+        with pytest.raises(BackendError):
+            BackendClient("http://127.0.0.1:9").health()
+
+
+def test_d1_wait_for_backend_survives_decode_failures():
+    """D1: wait_for_backend retries decode/truncation failures
+    with capped backoff; KeyboardInterrupt/SystemExit propagate."""
+    import http.client
+
+    backend = _ScriptedBackend([
+        json.JSONDecodeError("bad", "<html>", 0),
+        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid"),
+        http.client.IncompleteRead(b"partial"),
+    ])
+    sleeps = []
+    assert wait_for_backend(
+        backend, sleep_fn=sleeps.append,
+        initial_delay_s=2.0, max_delay_s=60.0,
+    ) is True
+    assert sleeps == [2.0, 4.0, 8.0]
+    for fatal in (KeyboardInterrupt(), SystemExit(1)):
+        with pytest.raises(type(fatal)):
+            wait_for_backend(
+                _ScriptedBackend([fatal]), sleep_fn=lambda s: None,
+            )
+
+
+def test_d2_breaker_reseed_does_not_rearm_live_attempt(tmp_path, monkeypatch):
+    """D2: fresh snapshot + failed live read. The breaker re-seed
+    must not clobber the failure sentinel: no second provider
+    attempt inside the TTL, while breaker allow + snapshot
+    labelling stay unchanged."""
+    _write_snapshot(tmp_path, age_s=60)
+    attempts = []
+
+    class _Down:
+        def key_info(self):
+            attempts.append(1)
+            raise TransportUnavailableError("helper absent")
+
+    monkeypatch.setattr(engine_mod, "build_client", lambda **kw: _Down())
+    config = _test_config(tmp_path, health_live_usage=True)
+    assert get_coingecko_usage_live(config) is None
+    assert len(attempts) == 1
+    # Breaker re-seeds from the fresh snapshot and still allows.
+    assert check_coingecko_budget(config)["allowed"] is True
+    assert engine_mod.coingecko_usage_status(config)["status"] == "snapshot"
+    # Next live probe inside the TTL: no second attempt.
+    assert get_coingecko_usage_live(config) is None
+    assert len(attempts) == 1
+    # After the failure TTL expires, a live attempt is allowed again.
+    with engine_mod._key_cache_lock:
+        engine_mod._key_cache["failure_at"] -= (
+            engine_mod._KEY_CACHE_TTL_S + 1
+        )
+    assert get_coingecko_usage_live(config) is None
+    assert len(attempts) == 2
+
+
+def test_d3_spawn_failure_classification(tmp_path, monkeypatch):
+    """D3: transient spawn OSError stays retryable TransportError;
+    only permanent spawn failures are TransportUnavailableError."""
+    import errno
+
+    import tailproof.providers.coingecko.transport as transport_mod
+    from tailproof.providers.coingecko.errors import (
+        RETRYABLE,
+        TransportError,
+        is_retryable,
+    )
+    from tailproof.identity.resolve import failure_kind
+
+    helper = tmp_path / "coingecko.py"
+    helper.write_text("# helper\n")
+    transport = HelperTransport(helper_path=str(helper))
+
+    def _raise(error):
+        def _run(*args, **kwargs):
+            raise error
+        return _run
+
+    for transient in (
+        OSError(errno.EAGAIN, "resource temporarily unavailable"),
+        OSError(errno.ENOMEM, "cannot allocate memory"),
+        BlockingIOError(errno.EAGAIN, "resource temporarily unavailable"),
+    ):
+        monkeypatch.setattr(transport_mod.subprocess, "run", _raise(transient))
+        with pytest.raises(TransportError) as caught:
+            transport.request("GET", "/key")
+        assert not isinstance(caught.value, TransportUnavailableError)
+        assert is_retryable(caught.value) is True
+
+    for permanent in (
+        FileNotFoundError(errno.ENOENT, "no such file"),
+        PermissionError(errno.EACCES, "permission denied"),
+    ):
+        monkeypatch.setattr(transport_mod.subprocess, "run", _raise(permanent))
+        with pytest.raises(TransportUnavailableError):
+            transport.request("GET", "/key")
+
+    unavailable = TransportUnavailableError("no key")
+    assert not isinstance(unavailable, RETRYABLE)
+    assert is_retryable(unavailable) is False
+    assert isinstance(TransportError("down"), RETRYABLE)
+    assert is_retryable(TransportError("down")) is True
+    assert failure_kind(unavailable) == "transport_unavailable"
+    assert failure_kind(TransportError("down")) == "transport_error"
+
+
+def test_d3_transient_spawn_failure_is_retried_by_client(tmp_path, monkeypatch):
+    """D3: a transient spawn failure goes through the client's
+    retry chain; a permanent one still fails fast."""
+    import errno
+
+    import tailproof.providers.coingecko.transport as transport_mod
+    from tailproof.providers.coingecko.errors import TransportError
+
+    helper = tmp_path / "coingecko.py"
+    helper.write_text("# helper\n")
+
+    def _eagain(*args, **kwargs):
+        raise OSError(errno.EAGAIN, "resource temporarily unavailable")
+
+    monkeypatch.setattr(transport_mod.subprocess, "run", _eagain)
+    client = CoinGeckoClient(
+        HelperTransport(helper_path=str(helper)),
+        max_retries=2, sleep=False,
+    )
+    with pytest.raises(TransportError):
+        client.key_info()
+    assert client.calls_made == 3
+
+
+def test_d4_blank_key_rejected_at_transport_edge(monkeypatch):
+    """D4: UrllibTransport treats blank/whitespace keys as absent,
+    whether passed explicitly or via the environment."""
+    from tailproof.providers.coingecko.transport import UrllibTransport
+
+    with pytest.raises(TransportUnavailableError):
+        UrllibTransport(api_key="   ")
+    monkeypatch.setenv("COINGECKO_API_KEY", "  ")
+    with pytest.raises(TransportUnavailableError):
+        UrllibTransport()
+    monkeypatch.delenv("COINGECKO_API_KEY", raising=False)
+    with pytest.raises(TransportUnavailableError):
+        UrllibTransport()
+
+
+def test_d4_missing_key_attempt_accounted_like_helper_path(
+    tmp_path, monkeypatch,
+):
+    """D4 + accounting label: build_client(use_helper=False) with
+    no key fails on first request through the normal attempt
+    path — one accounting record, distinct transport_unavailable
+    kind, exactly like the missing-helper attempt."""
+    monkeypatch.delenv("COINGECKO_API_KEY", raising=False)
+    accounting_path = tmp_path / "accounting.json"
+    client = build_client(
+        use_helper=False, accounting_path=accounting_path, max_retries=5,
+    )
+    with pytest.raises(TransportUnavailableError):
+        client.key_info()
+    assert client.calls_made == 1  # fail-fast, no retry chain
+    records = client.accounting.all_records()
+    assert len(records) == 1
+    assert records[0]["endpoint"] == "/key"
+    assert records[0]["error_kind"] == "transport_unavailable"
+    assert records[0]["cost_calls"] == 1
+
+    helper_client = _missing_helper_client(
+        accounting_path=tmp_path / "helper_accounting.json",
+    )
+    with pytest.raises(TransportUnavailableError):
+        helper_client.key_info()
+    helper_records = helper_client.accounting.all_records()
+    assert len(helper_records) == 1
+    assert helper_records[0]["error_kind"] == "transport_unavailable"

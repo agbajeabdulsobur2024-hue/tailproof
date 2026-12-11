@@ -57,14 +57,19 @@ from .accounting import (
 )
 from .checkpoint import FetchCheckpoint, load_checkpoint, save_checkpoint
 from .errors import (
-    RETRYABLE,
     CoinGeckoError,
     MissingDataError,
     TransportUnavailableError,
     TruncatedError,
     error_for_status,
+    is_retryable,
 )
-from .transport import HelperTransport, Transport, UrllibTransport
+from .transport import (
+    HelperTransport,
+    Transport,
+    UnavailableTransport,
+    UrllibTransport,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -579,7 +584,7 @@ class CoinGeckoClient:
             if status == 200:
                 return body
             err = error_for_status(status, body)
-            if not isinstance(err, RETRYABLE) or attempt == self.max_retries:
+            if not is_retryable(err) or attempt == self.max_retries:
                 raise err
             retry_after = _retry_after(headers)
             logger.warning(
@@ -1280,11 +1285,21 @@ def build_client(
     if use_helper is None:
         use_helper = not (os.environ.get("COINGECKO_API_KEY") or "").strip()
     transport_kwargs = {} if timeout is None else {"timeout": timeout}
-    transport: Transport = (
-        HelperTransport(**transport_kwargs)
-        if use_helper
-        else UrllibTransport(**transport_kwargs)
-    )
+    if use_helper:
+        transport: Transport = HelperTransport(**transport_kwargs)
+    else:
+        try:
+            transport = UrllibTransport(**transport_kwargs)
+        except TransportUnavailableError as err:
+            # No/blank key on the standalone path: do not vanish
+            # at construction with no accounting record (the
+            # helper path records its failed attempt). The
+            # client builds over an unavailable transport and the
+            # first request fails fast through the normal attempt
+            # path — one accounted record, distinct
+            # ``transport_unavailable`` kind, exactly like the
+            # missing-helper attempt.
+            transport = UnavailableTransport(str(err))
     return CoinGeckoClient(
         transport, accounting_path=accounting_path, **client_kwargs
     )

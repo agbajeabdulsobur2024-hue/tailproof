@@ -43,6 +43,7 @@ without it. The token value is never logged or printed.
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
@@ -204,12 +205,24 @@ class BackendClient:
                 f"backend unreachable on {method} {path}: "
                 f"{exc.__class__.__name__}"
             ) from exc
-        except (TimeoutError, OSError) as exc:
+        except (
+            TimeoutError,
+            OSError,
+            http.client.HTTPException,
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+        ) as exc:
             # A read timeout surfaces as a bare TimeoutError, not
             # URLError (11 Dec 2026: the monitor worker died on
-            # exactly this, uncaught, every ~35 s). Every backend
-            # transport failure is a BackendError — callers must
-            # never need to know urllib's exception taxonomy.
+            # exactly this, uncaught, every ~35 s). A truncated
+            # body raises http.client.IncompleteRead, and a 200
+            # with a non-JSON (e.g. HTML proxy) or non-UTF-8 body
+            # raises JSONDecodeError/UnicodeDecodeError — none of
+            # them OSError subclasses, so they escaped too. Every
+            # backend transport/decode failure is a BackendError —
+            # callers must never need to know urllib's exception
+            # taxonomy. KeyboardInterrupt/SystemExit are
+            # BaseExceptions and still propagate.
             raise BackendError(
                 f"backend unreachable on {method} {path}: "
                 f"{exc.__class__.__name__}"
@@ -363,8 +376,9 @@ def wait_for_backend(
     (production) retries indefinitely — the backoff is bounded,
     the wait is not; a finite bound exists for tests, returning
     False when exhausted. Health failures of every transport
-    kind (BackendError, TimeoutError, OSError) are retried, never
-    fatal.
+    kind (BackendError, TimeoutError, OSError, truncated reads,
+    non-JSON/non-UTF-8 bodies) are retried, never fatal.
+    KeyboardInterrupt/SystemExit still propagate.
     """
     sleep = sleep_fn or time.sleep
     delay = initial_delay_s
@@ -379,7 +393,14 @@ def wait_for_backend(
                     "attempts": attempt,
                 }))
             return True
-        except (BackendError, TimeoutError, OSError) as exc:
+        except (
+            BackendError,
+            TimeoutError,
+            OSError,
+            http.client.HTTPException,
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+        ) as exc:
             logger.warning(json.dumps({
                 "event": "backend_health_wait",
                 "attempt": attempt,

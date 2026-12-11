@@ -22,7 +22,11 @@ ledger adds what the aggregates could not say:
   failure (timeout, network error, unparseable response).
 - ``error_kind`` — ``rate_limit`` (429), ``server_error`` (5xx),
   ``client_error`` (other 4xx), ``transport_error``, ``timeout``,
-  ``breaker_refused``; ``None`` on success / cached.
+  ``transport_unavailable`` (transport not configured on this
+  host — no key/helper; the attempt never reached the provider,
+  distinguished from a real transport failure by this label;
+  ``cost_calls`` is unchanged), ``breaker_refused``; ``None`` on
+  success / cached.
 - ``attempt`` — the attempt number within the logical request
   (1 = first try). A retried request is recorded PER ATTEMPT:
   attempts are never merged into one record and never
@@ -114,6 +118,7 @@ ERROR_RATE_LIMIT = "rate_limit"
 ERROR_SERVER = "server_error"
 ERROR_CLIENT = "client_error"
 ERROR_TRANSPORT = "transport_error"
+ERROR_TRANSPORT_UNAVAILABLE = "transport_unavailable"
 ERROR_TIMEOUT = "timeout"
 ERROR_BREAKER_REFUSED = "breaker_refused"
 
@@ -158,7 +163,17 @@ def classify_transport_error(err: BaseException) -> str:
     Timeouts are their own kind (a timeout is not a generic
     network failure: it says the provider did not answer in time,
     which matters for backoff and for the run's failure record).
+    A not-configured transport is its own kind too: the attempt
+    never reached the provider, so it must not be
+    indistinguishable from a real transport failure in the ledger.
     """
+    # Local import: errors imports nothing from accounting, but
+    # keeping the taxonomy import at call time avoids any cycle
+    # if that ever changes.
+    from .errors import TransportUnavailableError
+
+    if isinstance(err, TransportUnavailableError):
+        return ERROR_TRANSPORT_UNAVAILABLE
     if isinstance(err, TimeoutError):
         return ERROR_TIMEOUT
     message = str(err).lower()

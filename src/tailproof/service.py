@@ -1354,6 +1354,12 @@ def _coingecko_coverage(resolution: TokenResolution) -> dict:
         )
     elif kind == "server_error":
         reason = "CoinGecko returned a server error (HTTP 5xx)."
+    elif kind == "transport_unavailable":
+        reason = (
+            "CoinGecko is not configured on this deployment "
+            "(no API key or helper available); no CoinGecko call "
+            "reached the provider."
+        )
     elif kind == "transport_error":
         reason = (
             "CoinGecko could not be reached (network failure or "

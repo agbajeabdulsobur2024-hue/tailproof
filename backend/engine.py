@@ -104,7 +104,15 @@ _KEY_CACHE_TTL_S = 60.0
 # restored key arrives) starts with an empty cache anyway.
 HEALTH_USAGE_TIMEOUT_S = 5.0
 _key_cache_lock = threading.Lock()
-_key_cache: dict = {"at": 0.0, "value": None}
+_key_cache: dict = {"at": 0.0, "value": None, "failure_at": None}
+# ``failure_at`` (monotonic) is deliberately separate from the
+# cached ``value``: the breaker re-seeds ``value`` from a fresh
+# snapshot when it holds no usable usage, and that re-seed used
+# to overwrite the cached-failure sentinel — re-arming a second
+# live /key attempt (and a second cost-1 accounting record for a
+# call that never reached the provider) inside the 60 s TTL.
+# The snapshot still seeds for breaker/labelling purposes; the
+# failure TTL survives it.
 # Single-flight for the live /key fetch: concurrent /health
 # probes share one bounded attempt instead of each spawning its
 # own provider call.
@@ -249,9 +257,13 @@ def _persist_usage_snapshot(config: BackendConfig, value: dict) -> None:
 def seed_coingecko_usage_cache(config: BackendConfig) -> dict:
     """Seed the in-memory usage cache from the persisted snapshot.
 
-    Called once at startup. Seeds only when the snapshot is within
+    Called once at startup, and by the breaker when the cache
+    holds no usable usage. Seeds only when the snapshot is within
     the freshness window; a stale snapshot is never seeded as live
-    usage. Returns a small outcome dict for startup logging.
+    usage. Seeding replaces the cached value only — a cached
+    live-read failure (``failure_at``) inside its TTL survives
+    the re-seed, so the live attempt is not re-armed early.
+    Returns a small outcome dict for startup logging.
     Never raises.
     """
     try:
@@ -405,9 +417,18 @@ def _cached_live_usage() -> dict | None:
 
 
 def _live_failure_cached() -> bool:
-    """True while a failed live read is inside its cache TTL."""
+    """True while a failed live read is inside its cache TTL.
+
+    Reads ``failure_at``, not the cached value: a breaker re-seed
+    may have replaced the sentinel value with a fresh snapshot
+    (breaker/labelling behaviour unchanged) without re-arming
+    the live attempt inside the TTL.
+    """
     now = time.monotonic()
     with _key_cache_lock:
+        failure_at = _key_cache.get("failure_at")
+        if failure_at is not None:
+            return now - failure_at < _KEY_CACHE_TTL_S
         value = _key_cache["value"]
         return bool(
             value is not None
@@ -419,6 +440,7 @@ def _live_failure_cached() -> bool:
 def _cache_live_failure() -> None:
     with _key_cache_lock:
         _key_cache["at"] = time.monotonic()
+        _key_cache["failure_at"] = _key_cache["at"]
         _key_cache["value"] = {
             "source": "unavailable",
             "observed_at": _now_iso(),
@@ -492,6 +514,7 @@ def get_coingecko_usage_live(config: BackendConfig) -> dict | None:
         with _key_cache_lock:
             _key_cache["at"] = time.monotonic()
             _key_cache["value"] = dict(value)
+            _key_cache["failure_at"] = None
         _persist_usage_snapshot(config, value)
         return value
 
