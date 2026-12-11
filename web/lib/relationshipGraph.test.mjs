@@ -44,6 +44,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import ts from "typescript";
 import {
+  deriveBubbleClusters,
   deriveHubGroups,
   deriveRelationshipGraph,
   deriveReportTimeline,
@@ -1626,6 +1627,222 @@ describe("deriveCrossInvestigationTimeline — seeded + fresh-like", () => {
     ]);
     assert.equal(cross.runs.length, 1);
     assert.ok(cross.events.every((event) => event.runLabel === "This run"));
+  });
+});
+
+describe("deriveBubbleClusters — bubble-cluster visual (11 Dec 2026)", () => {
+  function clustersOf(report) {
+    return deriveBubbleClusters(deriveRelationshipGraph(report));
+  }
+
+  it("pools: one bubble per discovered pool, only the measured pool sized", () => {
+    const pools = clustersOf(freshLikeReport()).pools;
+    assert.equal(pools.bubbles.length, 17);
+    const sized = pools.bubbles.filter((bubble) => bubble.sizeValue !== null);
+    assert.equal(sized.length, 1);
+    assert.equal(sized[0].label, "pumpswap");
+    assert.equal(sized[0].subCluster, "pumpswap");
+    assert.ok(Math.abs(sized[0].sizeValue - 131859.82) < 0.01);
+    assert.equal(sized[0].sizeUnit, "usd");
+    assert.equal(sized[0].status, "verified"); // EXACT measurement
+    const unmeasured = pools.bubbles.filter(
+      (bubble) => bubble.sizeValue === null,
+    );
+    assert.equal(unmeasured.length, 16);
+    for (const bubble of unmeasured) {
+      assert.equal(bubble.status, "unknown");
+      assert.equal(bubble.valueLabel, "unmeasured");
+      assert.ok(bubble.subCluster, "every pool bubble names its venue");
+      assert.match(bubble.detail, /never measured/);
+      assert.match(bubble.detail, /not a wallet/);
+    }
+    assert.deepEqual(pools.links, []);
+    assert.match(pools.caption, /One bubble per discovered pool/);
+    assert.match(pools.caption, /uniform grey/);
+  });
+
+  it("liquidity: established facts only, lock unresolved dashed, no provider bubble", () => {
+    const liquidity = clustersOf(freshLikeReport()).liquidity;
+    const labels = liquidity.bubbles.map((bubble) => bubble.label);
+    assert.ok(labels.includes("Boundary liquidity"));
+    assert.ok(labels.includes("Pool vault"));
+    assert.ok(labels.includes("Liquidity lock"));
+    // No LP identity bubble is ever drawn.
+    assert.ok(
+      !labels.some((label) => /provider/i.test(label)),
+      "no liquidity-provider bubble",
+    );
+    const boundary = liquidity.bubbles.find(
+      (bubble) => bubble.label === "Boundary liquidity",
+    );
+    assert.ok(Math.abs(boundary.sizeValue - 131859.82) < 0.01);
+    assert.equal(boundary.status, "verified");
+    const vault = liquidity.bubbles.find(
+      (bubble) => bubble.label === "Pool vault",
+    );
+    // Largest-accounts share, verbatim from the fixture.
+    assert.equal(vault.sizeValue, 3.2212);
+    assert.equal(vault.sizeUnit, "share-pct");
+    assert.match(vault.detail, /not a liquidity provider/);
+    const lock = liquidity.bubbles.find(
+      (bubble) => bubble.label === "Liquidity lock",
+    );
+    assert.equal(lock.valueLabel, "unknown");
+    assert.equal(lock.status, "unknown");
+    assert.equal(lock.dashed, true);
+    assert.equal(lock.sizeValue, null);
+    assert.match(liquidity.caption, /no provider is named or implied/);
+    assert.match(liquidity.caption, /not compared across unlike measures/);
+  });
+
+  it("market: aggregate bubbles only, no invented breakdown", () => {
+    const market = clustersOf(freshLikeReport()).market;
+    const volume = market.bubbles.find(
+      (bubble) => bubble.label === "First-24h volume",
+    );
+    assert.ok(volume);
+    assert.ok(Math.abs(volume.sizeValue - 903181.48) < 0.01);
+    assert.equal(volume.status, "verified"); // complete window
+    assert.match(volume.detail, /16,910 trades/);
+    // One aggregate bubble for trading — never per-pool or
+    // per-wallet bubbles the report does not hold.
+    assert.equal(
+      market.bubbles.filter((bubble) =>
+        bubble.label.includes("First-24h"),
+      ).length,
+      1,
+    );
+    assert.match(market.caption, /one aggregate for the measured pool/);
+    assert.match(market.caption, /no per-pool or per-wallet breakdown/);
+    assert.deepEqual(market.links, []);
+  });
+
+  it("wallets: only verified links, holders grey and unlinked, sized by share", () => {
+    const wallets = clustersOf(freshLikeReport()).wallets;
+    assert.equal(wallets.links.length, 2);
+    assert.deepEqual(
+      wallets.links.map((link) => link.label).sort(),
+      ["created", "signed creation"],
+    );
+    for (const link of wallets.links) {
+      assert.equal(link.to, "bubble:token");
+    }
+    const creator = wallets.bubbles.find(
+      (bubble) => bubble.label === "Creator",
+    );
+    assert.equal(creator.status, "verified");
+    assert.equal(creator.sizeValue, 1.043);
+    const signer = wallets.bubbles.find(
+      (bubble) => bubble.label === "Creation signer",
+    );
+    assert.equal(signer.status, "verified");
+    // No share recorded — uniform, never sized as if known.
+    assert.equal(signer.sizeValue, null);
+    const holders = wallets.bubbles.filter(
+      (bubble) => bubble.label === "Holder",
+    );
+    assert.equal(holders.length, 4);
+    for (const holder of holders) {
+      // Share measured, identity not established: grey, sized
+      // by share, linked to nothing.
+      assert.equal(holder.status, "unknown");
+      assert.ok(holder.sizeValue > 0);
+      assert.equal(holder.sizeUnit, "share-pct");
+      assert.ok(
+        !wallets.links.some(
+          (link) => link.from === holder.id || link.to === holder.id,
+        ),
+        "no holder-to-holder (or holder-to-anyone) link",
+      );
+      assert.match(holder.detail, /identity behind the wallet is not established/);
+    }
+    assert.match(
+      wallets.caption,
+      /Holder-to-holder transfers were not investigated/,
+    );
+    assert.match(wallets.caption, /does not establish common control/);
+  });
+
+  it("seeded record: lock not recorded, creator not established, partial market", () => {
+    const clusters = clustersOf(jobReport());
+    assert.equal(clusters.pools.bubbles.length, 17);
+    const lock = clusters.liquidity.bubbles.find(
+      (bubble) => bubble.label === "Liquidity lock",
+    );
+    assert.equal(lock.valueLabel, "not recorded");
+    assert.equal(lock.dashed, true);
+    // Seeded record has no LP-events fact — no bubble invented.
+    assert.ok(
+      !clusters.liquidity.bubbles.some(
+        (bubble) => bubble.label === "LP-events walk",
+      ),
+    );
+    const creator = clusters.wallets.bubbles.find(
+      (bubble) => bubble.label === "Creator",
+    );
+    assert.equal(creator.valueLabel, "unknown");
+    assert.equal(creator.status, "unknown");
+    assert.equal(creator.dashed, true);
+    assert.deepEqual(clusters.wallets.links, []);
+    const volume = clusters.market.bubbles.find(
+      (bubble) => bubble.label === "First-24h volume",
+    );
+    assert.equal(volume.status, "partial"); // partial lower bound
+    assert.match(volume.detail, /999 trades/);
+  });
+
+  it("recorded lock: state in the bubble, no dashed-bubble caption claim", () => {
+    // c703e259 shape: the lock check ran and recorded OBSERVED
+    // "Locked — all LP tokens burned".
+    const report = freshLikeReport();
+    const lockFact = report.risk_facts.find(
+      (fact) => fact.subject === "Liquidity lock status",
+    );
+    lockFact.classification = "OBSERVED";
+    lockFact.value = "Locked — all LP tokens burned (LP supply 0)";
+    const liquidity = clustersOf(report).liquidity;
+    const lock = liquidity.bubbles.find(
+      (bubble) => bubble.label === "Liquidity lock",
+    );
+    // The state reads at a glance, not only on tap; OBSERVED is
+    // partial, never verified.
+    assert.equal(lock.valueLabel, "Locked");
+    assert.equal(lock.status, "partial");
+    assert.equal(lock.dashed, false);
+    assert.match(lock.detail, /all LP tokens burned/);
+    // No dashed bubble exists, so the caption must not claim one.
+    assert.ok(!liquidity.bubbles.some((bubble) => bubble.dashed));
+    assert.ok(!liquidity.caption.includes("dashed grey bubble"));
+    // Caption accuracy on the other two flagged overstatements:
+    // market completeness is not in the bubble, and the seeded
+    // wallets caption must not describe holders that are not drawn.
+    const market = clustersOf(freshLikeReport()).market;
+    assert.match(market.caption, /completeness and trade count are in the tap detail/);
+    assert.ok(!market.caption.includes("labelled with its figure and completeness"));
+    const seededWallets = clustersOf(jobReport()).wallets;
+    assert.ok(!seededWallets.caption.includes("grey holders"));
+    assert.match(seededWallets.caption, /no holder bubbles are drawn/);
+  });
+
+  it("never sizes an unknown bubble and never links holders, on either record", () => {
+    for (const report of [jobReport(), freshLikeReport()]) {
+      const clusters = clustersOf(report);
+      for (const cluster of Object.values(clusters)) {
+        for (const bubble of cluster.bubbles) {
+          if (bubble.status === "unknown" && cluster.groupId !== "wallets") {
+            assert.equal(
+              bubble.sizeValue,
+              null,
+              `${cluster.groupId}/${bubble.label} unknown but sized`,
+            );
+          }
+          assert.ok(
+            !/Liquidity Providers/.test(bubble.label),
+            "no LP identity label",
+          );
+        }
+      }
+    }
   });
 });
 
