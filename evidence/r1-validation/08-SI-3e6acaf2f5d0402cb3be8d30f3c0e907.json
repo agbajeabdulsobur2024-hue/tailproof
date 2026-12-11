@@ -1,0 +1,17 @@
+{
+ "mint": "DEW9dSN6QpWyNthphCpMmAbZP1Q4cEKR9xQXAri98WDP",
+ "pool": null,
+ "error": "Interrupted by a service restart before completion; no report was produced \u2014 please retry.",
+ "report": null,
+ "status": "failed",
+ "verdict": null,
+ "created_at": "2026-12-10T19:52:47Z",
+ "duration_s": null,
+ "updated_at": "2026-12-10T19:54:30Z",
+ "verdict_reason": null,
+ "report_markdown": null,
+ "evidence_entries": [],
+ "investigation_id": "3e6acaf2f5d0402cb3be8d30f3c0e907",
+ "coingecko_calls_this_run": null,
+ "coingecko_request_records": []
+}
