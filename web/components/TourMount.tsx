@@ -17,6 +17,7 @@ import {
   toursOptedOut,
 } from "@/lib/persistence";
 import { cn } from "@/lib/utils";
+import { shouldShowOnboarding } from "@/lib/onboarding";
 
 /**
  * Mount point for the guided tours: the home spotlight tour and
@@ -361,6 +362,10 @@ export function TourMount() {
     }
     if (!tour) return;
     if (tourSeen(tour) || toursOptedOut()) return;
+    // First-open onboarding owns the first visit on home (it ends
+    // with its own guided tour and marks this tour seen); never
+    // stack the spotlight tour underneath it.
+    if (tour === "home" && shouldShowOnboarding()) return;
     // Let the page settle (and, on /compare, the comparison
     // load) before resolving anchors.
     const timer = window.setTimeout(() => startTour(tour), 700);

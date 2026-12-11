@@ -1,12 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { FEATURE_WALKTHROUGH_KEY_PREFIX, WALKTHROUGH_SEEN_KEY } from "@/components/Walkthrough";
 import { fetchAuthMe } from "@/lib/auth";
 import { AUTH_SESSION_KEY, getAuthSessionId } from "@/lib/persistence";
 import { AudienceLead, AudienceModeToggle } from "@/components/AudienceMode";
+import { ReplayOnboardingButton } from "@/components/Onboarding";
+import {
+  DISPLAY_NAME_KEY,
+  ONBOARDING_DONE_KEY,
+  readDisplayName,
+  saveDisplayName,
+} from "@/lib/onboarding";
 
 /**
  * Settings (spec §3.1): access, monitoring & notifications,
@@ -50,7 +57,9 @@ function countLocalKeys(): { sessions: number; total: number } {
       if (key.startsWith("tailproof:assistant-session:")) sessions += 1;
       if (
         LOCAL_PREFIXES.some((p) => key.startsWith(p)) ||
-        key === WALKTHROUGH_SEEN_KEY
+        key === WALKTHROUGH_SEEN_KEY ||
+        key === ONBOARDING_DONE_KEY ||
+        key === DISPLAY_NAME_KEY
       )
         total += 1;
     }
@@ -204,6 +213,8 @@ function useSignedIn(recheckKey?: string | null): boolean {
 export function SettingsView() {
   const [counts, setCounts] = useState({ sessions: 0, total: 0 });
   const [cleared, setCleared] = useState(false);
+  const [displayName, setDisplayName] = useState("");
+  const [nameSaved, setNameSaved] = useState(false);
   // Kept current across same-tab and other-tab sign-out by
   // useSignedIn (see above) — not a mount-only check.
   const signedIn = useSignedIn();
@@ -212,6 +223,7 @@ export function SettingsView() {
     async function run() {
       await Promise.resolve();
       setCounts(countLocalKeys());
+      setDisplayName(readDisplayName());
     }
     void run();
   }, []);
@@ -224,7 +236,9 @@ export function SettingsView() {
         if (
           key &&
           (LOCAL_PREFIXES.some((p) => key.startsWith(p)) ||
-            key === WALKTHROUGH_SEEN_KEY)
+            key === WALKTHROUGH_SEEN_KEY ||
+            key === ONBOARDING_DONE_KEY ||
+            key === DISPLAY_NAME_KEY)
         )
           doomed.push(key);
       }
@@ -252,6 +266,61 @@ export function SettingsView() {
           there. Clearing local data below does not remove this
           choice.
         </p>
+      </section>
+      <section aria-label="Welcome and name">
+        <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
+          Welcome &amp; name
+        </h2>
+        <p className="mt-3 text-sm leading-relaxed text-fg-muted">
+          The welcome tour runs on your first visit only. Replay it
+          any time — it goes back to the home page, where the tour
+          points at the real controls. Your name is optional, kept
+          only in this browser, and used only to greet you.
+        </p>
+        <form
+          className="mt-3 flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setDisplayName(saveDisplayName(displayName));
+            window.dispatchEvent(new Event("tailproof:display-name"));
+            setNameSaved(true);
+          }}
+        >
+          <div>
+            <label
+              htmlFor="settings-display-name"
+              className="block text-sm font-semibold text-fg"
+            >
+              What Tailproof calls you (optional)
+            </label>
+            <input
+              id="settings-display-name"
+              type="text"
+              value={displayName}
+              maxLength={40}
+              autoComplete="given-name"
+              placeholder="e.g. Ada"
+              onChange={(event) => {
+                setDisplayName(event.target.value);
+                setNameSaved(false);
+              }}
+              className="mt-1.5 min-h-12 w-64 max-w-full rounded-[var(--radius-control)] border border-line-strong bg-ground px-3 py-2 text-base text-fg outline-none focus:border-accent"
+            />
+          </div>
+          <Button type="submit" variant="outline">
+            Save name
+          </Button>
+          <Suspense fallback={null}>
+            <ReplayOnboardingButton className="inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] border border-line-strong px-4 py-2 text-sm font-medium text-fg transition-[border-color,color,transform] duration-[160ms] ease-out-strong hover:border-accent hover:text-accent active:scale-[0.97] motion-reduce:active:scale-100" />
+          </Suspense>
+        </form>
+        {nameSaved && (
+          <p className="mt-2 text-sm text-fg-muted">
+            {displayName
+              ? `Saved. Tailproof will greet you as ${displayName}.`
+              : "Name removed."}
+          </p>
+        )}
       </section>
       <section aria-label="Access">
         <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
@@ -368,7 +437,7 @@ export function SettingsView() {
         <p className="mt-3 text-sm leading-relaxed text-fg-muted">
           {counts.total === 0
             ? "Nothing stored in this browser by Tailproof yet."
-            : `${counts.total} item${counts.total === 1 ? "" : "s"} stored in this browser (assistant sessions and transcripts, walkthrough seen-state).`}
+            : `${counts.total} item${counts.total === 1 ? "" : "s"} stored in this browser (assistant sessions and transcripts, walkthrough and welcome seen-state, your optional name).`}
           {" "}Stored investigations live on the backend and are not
           touched by this. Clearing removes the local copies only —
           assistant conversations fall back to the server-stored

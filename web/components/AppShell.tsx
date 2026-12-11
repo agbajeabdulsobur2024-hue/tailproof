@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AppNav } from "@/components/AppNav";
 import { TourMount } from "@/components/TourMount";
+import { OnboardingMount } from "@/components/Onboarding";
 import { FeatureWalkthroughProvider } from "@/components/Walkthrough";
 import { fetchAuthMe } from "@/lib/auth";
 import {
@@ -397,6 +398,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             Suspense boundary like the other pathname readers. */}
         <Suspense fallback={null}>
           <TourMount />
+        </Suspense>
+        {/* First-open onboarding: typing intro, optional name,
+            Beginner/Professional choice, guided tour. Inside the
+            audience provider so the choice sets the product-wide
+            mode; first visit only, replay from Settings/help. */}
+        <Suspense fallback={null}>
+          <OnboardingMount />
         </Suspense>
       </div>
     </FeatureWalkthroughProvider>
