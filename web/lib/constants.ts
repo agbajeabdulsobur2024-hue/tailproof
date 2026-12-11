@@ -9,8 +9,12 @@
  * (the stringified stub) instead of the JOB report URL.
  */
 
-/** Seeded JOB investigation id (API_CONTRACT §1). */
-export const JOB_INVESTIGATION_ID = "aa440eb7c9ec487884b20011717af3f9";
+/** Demo JOB investigation id (API_CONTRACT §1) — the regenerated
+ *  record, 10 Dec 2026 (R3 pointer swap; D2). The retired 3 Dec
+ *  record aa440eb7c9ec487884b20011717af3f9 stays in Postgres and in
+ *  evidence/judge/ under its dated name, retrievable, no longer the
+ *  demo. */
+export const JOB_INVESTIGATION_ID = "7d9b7560e66d43beaeb0bc0062ca3cdb";
 
 /** Seeded JOB mint — the token the judge path investigates live. */
 export const JOB_MINT = "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump";
