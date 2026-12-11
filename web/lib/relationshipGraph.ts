@@ -2004,6 +2004,20 @@ export interface ClusterBubble {
   subCluster: string | null;
   /** Dashed outline: explicitly unresolved (lock, creator). */
   dashed: boolean;
+  /** Rank among same-unit sized bubbles in this cluster (1 =
+   *  largest measured figure), assigned by
+   *  `deriveBubbleClusters`. Null when the bubble is unsized or
+   *  has no same-unit peer — a rank of "1 of 1" is not shown. */
+  rank?: number | null;
+  /** Same-unit sized peer count behind `rank`. */
+  rankPeers?: number;
+  /** Claim-level confidence for the bubble's own figure/role
+   *  (verified / inferred / unverified / unresolved), assigned
+   *  by `deriveBubbleClusters` from the node, measurement edge
+   *  or risk fact the bubble presents. Distinct from `status`:
+   *  a holder's share is verified while its identity — and so
+   *  its hub status — is unknown. */
+  confidence?: RelationshipConfidence | null;
 }
 
 export interface ClusterLink {
@@ -2544,11 +2558,366 @@ export function deriveBubbleClusters(
       `A cluster raises a question; it does not establish common control.`,
   };
 
+  // Interactive metadata (rank + claim-level confidence),
+  // derived here so the component never recomputes a figure:
+  // rank only among same-unit sized peers; confidence from the
+  // node / measurement edge / risk fact each bubble presents.
+  function withBubbleMeta(cluster: BubbleCluster): BubbleCluster {
+    const sizedByUnit = new Map<string, ClusterBubble[]>();
+    for (const bubble of cluster.bubbles) {
+      if (bubble.sizeValue === null || bubble.sizeUnit === null) continue;
+      const peers = sizedByUnit.get(bubble.sizeUnit) ?? [];
+      peers.push(bubble);
+      sizedByUnit.set(bubble.sizeUnit, peers);
+    }
+    const rankById = new Map<string, { rank: number; peers: number }>();
+    for (const peers of sizedByUnit.values()) {
+      if (peers.length < 2) continue;
+      [...peers]
+        .sort((a, b) => (b.sizeValue ?? 0) - (a.sizeValue ?? 0))
+        .forEach((bubble, index) => {
+          rankById.set(bubble.id, { rank: index + 1, peers: peers.length });
+        });
+    }
+    function confidenceFor(
+      bubble: ClusterBubble,
+    ): RelationshipConfidence | null {
+      if (bubble.id === "bubble:lock") {
+        return lockFact !== null
+          ? riskClassificationConfidence(lockFact.classification)
+          : "unresolved";
+      }
+      if (bubble.id === "bubble:lp-events") {
+        return lpEventsFact !== null
+          ? riskClassificationConfidence(lpEventsFact.classification)
+          : null;
+      }
+      if (bubble.id === "bubble:creator-unresolved") return "unresolved";
+      // A measured pool / boundary bubble presents the
+      // measurement, so it carries the measurement edge's
+      // confidence, not the pool node's attestation confidence.
+      if (bubble.nodeId !== null && bubble.nodeId.startsWith("pool:")) {
+        const address = bubble.nodeId.slice("pool:".length);
+        const edge = data.edges.find(
+          (candidate) => candidate.id === `edge:measured:${address}`,
+        );
+        if (edge) return edge.confidence;
+      }
+      if (bubble.id.startsWith("bubble:pool:")) return "unverified";
+      if (bubble.nodeId !== null) {
+        return nodeById.get(bubble.nodeId)?.confidence ?? null;
+      }
+      return null;
+    }
+    return {
+      ...cluster,
+      bubbles: cluster.bubbles.map((bubble) => ({
+        ...bubble,
+        rank: rankById.get(bubble.id)?.rank ?? null,
+        rankPeers: rankById.get(bubble.id)?.peers ?? 0,
+        confidence: confidenceFor(bubble),
+      })),
+    };
+  }
+
   return {
-    pools: poolsCluster,
-    liquidity: liquidityCluster,
-    market: marketCluster,
-    wallets: walletsCluster,
+    pools: withBubbleMeta(poolsCluster),
+    liquidity: withBubbleMeta(liquidityCluster),
+    market: withBubbleMeta(marketCluster),
+    wallets: withBubbleMeta(walletsCluster),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Interactive bubble map (founder, 11 Dec 2026 — upgrade).          */
+/*                                                                     */
+/* Pure presentation logic for the clickable cluster stage:        */
+/* diameter scaling, organic packing, selection emphasis and the   */
+/* detail-panel derivation. No new data: every figure, rank,       */
+/* status and connection below comes from the cluster derivation   */
+/* above, which comes from the served report. Selection never      */
+/* creates a relationship — `connected` means a link already in    */
+/* `cluster.links` (verified creator/signer → token only); venue   */
+/* peers are `highlighted`, never `connected`, because sharing a   */
+/* venue is a listing attribute, not a relationship.               */
+/* ------------------------------------------------------------------ */
+
+/** Diameter in px for one bubble. Sized bubbles scale by area
+ *  (sqrt of the quantity) against same-unit peers only, over a
+ *  wide range so real differences read at a glance; a lone sized
+ *  bubble renders large (its measurement is real, it simply has
+ *  no peer to compare against — the caption says sizes are not
+ *  compared across unlike measures). Unsized bubbles are uniform
+ *  and small: 30px for unmeasured pools, 62px for fact/identity
+ *  bubbles whose label must stay readable. An unmeasured bubble
+ *  is never sized as if known. */
+export function bubbleDiameterPx(
+  bubble: ClusterBubble,
+  cluster: BubbleCluster,
+): number {
+  if (bubble.sizeValue === null || bubble.sizeUnit === null) {
+    return cluster.groupId === "pools" ? 34 : 66;
+  }
+  const peers = cluster.bubbles.filter(
+    (peer) => peer.sizeUnit === bubble.sizeUnit && peer.sizeValue !== null,
+  );
+  if (peers.length < 2) return 118;
+  const max = Math.max(...peers.map((peer) => peer.sizeValue ?? 0));
+  if (max <= 0) return 62;
+  const ratio = Math.sqrt(bubble.sizeValue / max);
+  return Math.round(56 + 58 * ratio);
+}
+
+export interface BubblePlacement {
+  id: string;
+  /** Centre, px from the stage's top-left. */
+  x: number;
+  y: number;
+  diameter: number;
+  /** Tap-target diameter: at least 44px even when the visual
+   *  bubble is smaller (unmeasured pools). Hit circles never
+   *  overlap in the packing, so every target is reachable. */
+  hitDiameter: number;
+}
+
+/** Deterministic organic packing: largest bubble (the token, in
+ *  the wallets cluster) at the centre, each next bubble placed
+ *  on the tightest spiral position that overlaps no hit circle
+ *  and stays inside the stage width. No randomness, no force
+ *  simulation — the same record always packs the same way, and
+ *  the layout is unit-testable. Placement order keeps venue
+ *  peers adjacent in the pools cluster (derivation order) so a
+ *  venue highlight reads as a neighbourhood, not a scatter. */
+export function layoutBubbleCluster(
+  cluster: BubbleCluster,
+  width: number,
+): { placements: BubblePlacement[]; height: number } {
+  const stageWidth = Math.max(200, Math.floor(width));
+  // The stage is ~246px wide inside the nested cards on a
+  // 390px phone and ~560px on desktop; scale diameters with
+  // the stage so the cluster fills either without clipping.
+  // Hit targets stay >= 44px regardless (see below).
+  const scale = Math.min(1, Math.max(0.7, stageWidth / 340));
+  const sized = cluster.bubbles.map((bubble, index) => ({
+    bubble,
+    index,
+    diameter: Math.round(bubbleDiameterPx(bubble, cluster) * scale),
+  }));
+  const order = [...sized].sort((a, b) => {
+    const aToken = a.bubble.id === "bubble:token" ? 0 : 1;
+    const bToken = b.bubble.id === "bubble:token" ? 0 : 1;
+    if (aToken !== bToken) return aToken - bToken;
+    if (cluster.groupId === "pools") {
+      // Measured pool first (largest), then venue groups in
+      // derivation order.
+      if (b.diameter !== a.diameter) return b.diameter - a.diameter;
+      return a.index - b.index;
+    }
+    if (b.diameter !== a.diameter) return b.diameter - a.diameter;
+    return a.index - b.index;
+  });
+
+  const placed: BubblePlacement[] = [];
+  const gap = 3;
+  for (const { bubble, diameter } of order) {
+    const hitDiameter = Math.max(diameter, 44);
+    const hitRadius = hitDiameter / 2;
+    if (placed.length === 0) {
+      placed.push({
+        id: bubble.id,
+        x: stageWidth / 2,
+        y: 0,
+        diameter,
+        hitDiameter,
+      });
+      continue;
+    }
+    let best: { x: number; y: number } | null = null;
+    // Spiral search outward from the centre. At each radius
+    // the non-overlapping candidate closest to the centre
+    // wins, so bubbles nest into gaps instead of lining up
+    // on spokes; the angular step shrinks with radius so
+    // candidates stay roughly evenly spaced along each ring.
+    for (let radius = 0; radius <= stageWidth && best === null; radius += 4) {
+      const steps =
+        radius === 0 ? 1 : Math.max(16, Math.floor((2 * Math.PI * radius) / 10));
+      let bestScore = Number.POSITIVE_INFINITY;
+      for (let step = 0; step < steps; step += 1) {
+        const angle = (step / steps) * Math.PI * 2 + radius * 0.11;
+        const x = stageWidth / 2 + radius * Math.cos(angle);
+        const y = radius * Math.sin(angle) * 0.82;
+        if (x - hitRadius < 2 || x + hitRadius > stageWidth - 2) continue;
+        const overlaps = placed.some((other) => {
+          const minDistance =
+            (hitDiameter + other.hitDiameter) / 2 + gap;
+          return Math.hypot(x - other.x, y - other.y) < minDistance;
+        });
+        if (overlaps) continue;
+        const score = Math.hypot(x - stageWidth / 2, y);
+        if (score < bestScore) {
+          bestScore = score;
+          best = { x, y };
+        }
+      }
+    }
+    if (best === null) {
+      // Stage too narrow for the spiral (should not happen at
+      // real widths): stack below everything placed so far
+      // rather than overlapping a tap target.
+      const lowest = Math.max(
+        ...placed.map((other) => other.y + other.hitDiameter / 2),
+      );
+      best = { x: stageWidth / 2, y: lowest + hitRadius + gap };
+    }
+    placed.push({ id: bubble.id, x: best.x, y: best.y, diameter, hitDiameter });
+  }
+
+  const top = Math.min(
+    ...placed.map((placement) => placement.y - placement.hitDiameter / 2),
+  );
+  const bottom = Math.max(
+    ...placed.map((placement) => placement.y + placement.hitDiameter / 2),
+  );
+  const pad = 6;
+  return {
+    placements: placed.map((placement) => ({
+      ...placement,
+      y: placement.y - top + pad,
+    })),
+    height: Math.ceil(bottom - top + pad * 2),
+  };
+}
+
+export type BubbleEmphasis =
+  | "selected"
+  | "connected"
+  | "highlighted"
+  | "dimmed"
+  | "normal";
+
+/** How each bubble renders for the current selection / venue
+ *  highlight. With a selection, only the bubble and its real
+ *  link neighbours stay full-strength; everything else dims.
+ *  A venue highlight (pools, no selection) highlights venue
+ *  peers without implying they are connected. */
+export function bubbleEmphasis(
+  cluster: BubbleCluster,
+  selectedId: string | null,
+  highlightedSubCluster: string | null = null,
+): Record<string, BubbleEmphasis> {
+  const emphasis: Record<string, BubbleEmphasis> = {};
+  if (selectedId !== null) {
+    const connected = new Set<string>();
+    for (const link of cluster.links) {
+      if (link.from === selectedId) connected.add(link.to);
+      if (link.to === selectedId) connected.add(link.from);
+    }
+    for (const bubble of cluster.bubbles) {
+      emphasis[bubble.id] =
+        bubble.id === selectedId
+          ? "selected"
+          : connected.has(bubble.id)
+            ? "connected"
+            : "dimmed";
+    }
+    return emphasis;
+  }
+  if (highlightedSubCluster !== null) {
+    for (const bubble of cluster.bubbles) {
+      emphasis[bubble.id] =
+        bubble.subCluster === highlightedSubCluster
+          ? "highlighted"
+          : "dimmed";
+    }
+    return emphasis;
+  }
+  for (const bubble of cluster.bubbles) emphasis[bubble.id] = "normal";
+  return emphasis;
+}
+
+export interface BubbleDetail {
+  bubble: ClusterBubble;
+  /** True when the bubble is sized by a real measurement. */
+  measured: boolean;
+  /** Plain-words sizing note: what the size means, or why the
+   *  bubble is uniform and explicitly unmeasured/unsized. */
+  sizeNote: string;
+  rank: number | null;
+  rankPeers: number;
+  /** Real links only — never a holder-to-holder or venue-peer
+   *  "connection". */
+  connections: { bubbleId: string; label: string; direction: string }[];
+  /** What the absence of connections means, when there are
+   *  none. Null when connections exist. */
+  noConnectionNote: string | null;
+}
+
+/** Detail-panel derivation for the selected bubble. Figures are
+ *  the bubble's own (derived from the same record data as the
+ *  text rows) — nothing is recomputed or duplicated here. */
+export function bubbleDetail(
+  cluster: BubbleCluster,
+  selectedId: string | null,
+): BubbleDetail | null {
+  if (selectedId === null) return null;
+  const bubble = cluster.bubbles.find(
+    (candidate) => candidate.id === selectedId,
+  );
+  if (!bubble) return null;
+  const measured = bubble.sizeValue !== null && bubble.sizeUnit !== null;
+  let sizeNote: string;
+  if (measured) {
+    sizeNote =
+      bubble.sizeUnit === "share-pct"
+        ? "Sized by its measured share of supply."
+        : "Sized by its measured dollar figure.";
+  } else if (bubble.id === "bubble:token") {
+    sizeNote =
+      "Not sized: the token is the centre of this cluster, not a holding.";
+  } else if (cluster.groupId === "pools") {
+    sizeNote =
+      "Unmeasured: no liquidity figure exists for this pool, so the bubble is uniform grey and not sized as if known.";
+  } else if (bubble.status === "unknown") {
+    sizeNote =
+      "Unresolved: no measured figure is recorded for this bubble, so it is drawn at the uniform size, not sized as if known.";
+  } else {
+    sizeNote =
+      "Not sized: no holding share or measured figure is recorded for this bubble, so it is drawn at the uniform size.";
+  }
+  const byId = new Map(cluster.bubbles.map((entry) => [entry.id, entry]));
+  const connections: BubbleDetail["connections"] = [];
+  for (const link of cluster.links) {
+    if (link.from === bubble.id) {
+      connections.push({
+        bubbleId: link.to,
+        label: byId.get(link.to)?.label ?? link.to,
+        direction: link.label,
+      });
+    } else if (link.to === bubble.id) {
+      connections.push({
+        bubbleId: link.from,
+        label: byId.get(link.from)?.label ?? link.from,
+        direction: link.label,
+      });
+    }
+  }
+  let noConnectionNote: string | null = null;
+  if (connections.length === 0) {
+    noConnectionNote =
+      bubble.label === "Holder"
+        ? "No link is drawn to any other holder: holder-to-holder transfers were not investigated, so no relationship with the creator or other holders is established."
+        : cluster.groupId === "pools"
+          ? "No connection to another pool is established in this report. Pools sharing a venue share a listing attribute, not a relationship; pools are infrastructure, not wallets."
+          : "No connection to another bubble is established in this report.";
+  }
+  return {
+    bubble,
+    measured,
+    sizeNote,
+    rank: bubble.rank ?? null,
+    rankPeers: bubble.rankPeers ?? 0,
+    connections,
+    noConnectionNote,
   };
 }
 

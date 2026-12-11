@@ -44,11 +44,15 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import ts from "typescript";
 import {
+  bubbleDetail,
+  bubbleDiameterPx,
+  bubbleEmphasis,
   deriveBubbleClusters,
   deriveHubGroups,
   deriveRelationshipGraph,
   deriveReportTimeline,
   deriveCrossInvestigationTimeline,
+  layoutBubbleCluster,
   layoutRelationshipGraph,
   wrapNodeLabel,
   relationshipColumn,
@@ -1978,6 +1982,138 @@ describe("deriveBubbleClusters — bubble-cluster visual (11 Dec 2026)", () => {
         }
       }
     }
+  });
+});
+
+
+describe("interactive bubble map — selection, detail, layout (11 Dec 2026)", () => {
+  function clustersOf(report) {
+    return deriveBubbleClusters(deriveRelationshipGraph(report));
+  }
+
+  it("detail: holder carries rank, verified share, no connections", () => {
+    const wallets = clustersOf(freshLikeReport()).wallets;
+    const holders = wallets.bubbles.filter((b) => b.label === "Holder");
+    const top = [...holders].sort((a, b) => b.sizeValue - a.sizeValue)[0];
+    const detail = bubbleDetail(wallets, top.id);
+    assert.equal(detail.measured, true);
+    // Ranked among same-unit sized peers (creator + holders).
+    assert.ok(detail.rank >= 1 && detail.rank <= detail.rankPeers);
+    assert.equal(detail.rankPeers, 5);
+    assert.equal(detail.bubble.confidence, "verified"); // share read
+    assert.equal(detail.bubble.status, "unknown"); // identity not established
+    assert.deepEqual(detail.connections, []);
+    assert.match(detail.noConnectionNote, /holder-to-holder/);
+    assert.match(detail.sizeNote, /measured share/);
+  });
+
+  it("detail: creator connects to token; token lists both real links", () => {
+    const wallets = clustersOf(freshLikeReport()).wallets;
+    const creator = wallets.bubbles.find((b) => b.label === "Creator");
+    const creatorDetail = bubbleDetail(wallets, creator.id);
+    assert.equal(creatorDetail.connections.length, 1);
+    assert.equal(creatorDetail.connections[0].label, "Token");
+    assert.equal(creatorDetail.connections[0].direction, "created");
+    const tokenDetail = bubbleDetail(wallets, "bubble:token");
+    assert.equal(tokenDetail.connections.length, 2);
+    assert.equal(tokenDetail.measured, false);
+    assert.match(tokenDetail.sizeNote, /centre/);
+    assert.equal(bubbleDetail(wallets, null), null);
+    assert.equal(bubbleDetail(wallets, "bubble:nope"), null);
+  });
+
+  it("detail: unmeasured pool is explicitly unmeasured, unranked, unverified", () => {
+    const pools = clustersOf(freshLikeReport()).pools;
+    const unmeasured = pools.bubbles.find((b) => b.sizeValue === null);
+    const detail = bubbleDetail(pools, unmeasured.id);
+    assert.equal(detail.measured, false);
+    assert.equal(detail.rank, null);
+    assert.equal(detail.bubble.confidence, "unverified");
+    assert.match(detail.sizeNote, /Unmeasured/);
+    assert.match(detail.noConnectionNote, /not a relationship/);
+    const measured = pools.bubbles.find((b) => b.sizeValue !== null);
+    const measuredDetail = bubbleDetail(pools, measured.id);
+    assert.equal(measuredDetail.measured, true);
+    assert.equal(measuredDetail.bubble.confidence, "verified");
+    // Lone sized bubble: no "rank 1 of 1".
+    assert.equal(measuredDetail.rank, null);
+  });
+
+  it("emphasis: selection dims all but real connections; venue highlight is not a connection", () => {
+    const wallets = clustersOf(freshLikeReport()).wallets;
+    const creator = wallets.bubbles.find((b) => b.label === "Creator");
+    const emphasis = bubbleEmphasis(wallets, creator.id);
+    assert.equal(emphasis[creator.id], "selected");
+    assert.equal(emphasis["bubble:token"], "connected");
+    for (const holder of wallets.bubbles.filter((b) => b.label === "Holder")) {
+      assert.equal(emphasis[holder.id], "dimmed");
+    }
+    const pools = clustersOf(freshLikeReport()).pools;
+    const venue = pools.bubbles.find((b) => b.sizeValue === null).subCluster;
+    const highlighted = bubbleEmphasis(pools, null, venue);
+    for (const bubble of pools.bubbles) {
+      assert.equal(
+        highlighted[bubble.id],
+        bubble.subCluster === venue ? "highlighted" : "dimmed",
+      );
+    }
+    const none = bubbleEmphasis(pools, null);
+    assert.ok(Object.values(none).every((value) => value === "normal"));
+  });
+
+  it("diameter: sized scale by area, unsized uniform small", () => {
+    const wallets = clustersOf(freshLikeReport()).wallets;
+    const sized = wallets.bubbles.filter((b) => b.sizeValue !== null);
+    const biggest = [...sized].sort((a, b) => b.sizeValue - a.sizeValue)[0];
+    const smallest = [...sized].sort((a, b) => a.sizeValue - b.sizeValue)[0];
+    assert.ok(
+      bubbleDiameterPx(biggest, wallets) > bubbleDiameterPx(smallest, wallets),
+    );
+    const pools = clustersOf(freshLikeReport()).pools;
+    const unmeasured = pools.bubbles.filter((b) => b.sizeValue === null);
+    assert.ok(
+      unmeasured.every((b) => bubbleDiameterPx(b, pools) === 34),
+      "unmeasured pools uniform",
+    );
+    const measured = pools.bubbles.find((b) => b.sizeValue !== null);
+    assert.ok(bubbleDiameterPx(measured, pools) >= 100);
+  });
+
+  it("layout: deterministic, inside stage, hit targets never overlap", () => {
+    const clusters = clustersOf(freshLikeReport());
+    for (const width of [330, 640]) {
+      for (const cluster of Object.values(clusters)) {
+        const first = layoutBubbleCluster(cluster, width);
+        const second = layoutBubbleCluster(cluster, width);
+        assert.deepEqual(first, second, `${cluster.groupId} deterministic`);
+        assert.equal(first.placements.length, cluster.bubbles.length);
+        assert.ok(first.height > 0);
+        for (const placement of first.placements) {
+          assert.ok(placement.hitDiameter >= 44, "min tap target");
+          assert.ok(placement.x - placement.hitDiameter / 2 >= 0);
+          assert.ok(placement.x + placement.hitDiameter / 2 <= width);
+          assert.ok(placement.y - placement.hitDiameter / 2 >= 0);
+          assert.ok(placement.y + placement.hitDiameter / 2 <= first.height);
+        }
+        for (let i = 0; i < first.placements.length; i += 1) {
+          for (let j = i + 1; j < first.placements.length; j += 1) {
+            const a = first.placements[i];
+            const b = first.placements[j];
+            const distance = Math.hypot(a.x - b.x, a.y - b.y);
+            assert.ok(
+              distance >= (a.hitDiameter + b.hitDiameter) / 2,
+              `${cluster.groupId} @${width}: ${a.id} overlaps ${b.id}`,
+            );
+          }
+        }
+      }
+    }
+    // Token anchors the wallets cluster centre.
+    const walletsLayout = layoutBubbleCluster(clusters.wallets, 640);
+    const token = walletsLayout.placements.find(
+      (placement) => placement.id === "bubble:token",
+    );
+    assert.equal(token.x, 320);
   });
 });
 
