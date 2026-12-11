@@ -1119,6 +1119,7 @@ export function ReportHeader({
     setAudienceOverride(next);
     try {
       window.localStorage.setItem(AUDIENCE_MODE_STORAGE_KEY, next);
+      document.documentElement.setAttribute("data-audience", next);
     } catch {
       // Storage unavailable: the toggle still works for this visit.
     }
@@ -1270,9 +1271,11 @@ export function ReportHeader({
        ~688px at any desktop width. container-type: inline-size
        only; it creates no positioning context for fixed
        descendants, and the header holds none. */
-    <div className="@container space-y-4 sm:space-y-6">
-      {/* Row 1 — breadcrumb + action cluster. */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="@container flex flex-col gap-4 sm:gap-6">
+      {/* Row 1 — breadcrumb + action cluster. On phones it moves
+          below the gist (visual order only; DOM order unchanged)
+          so the Beginner gist is in the first screen. */}
+      <div className="flex flex-wrap items-center justify-between gap-2 max-sm:order-6">
         <Link
           href="/"
           className="text-xs font-medium text-faint hover:text-ink"
@@ -1315,15 +1318,16 @@ export function ReportHeader({
       </div>
 
       {/* Row 2 — token title + symbol pill. */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 max-sm:order-1">
         <h1 className="text-2xl sm:text-[28px] font-bold tracking-[-0.025em] text-ink">
           {tokenName}
         </h1>
         <ClassificationPill tone="neutral" label={tokenSymbol ?? "Unknown"} />
       </div>
 
-      {/* Row 3 — mint, investigation ID, timestamp. */}
-      <div className="flex flex-wrap items-center gap-2 mt-2.5">
+      {/* Row 3 — mint, investigation ID, timestamp. Below the gist
+          on phones (visual order only), still on the page. */}
+      <div className="flex flex-wrap items-center gap-2 sm:mt-2.5 max-sm:order-4">
         <CopyHashPill
           value={report.mint}
           shortValue={shortAddress(report.mint, 8, 8)}
@@ -1342,15 +1346,18 @@ export function ReportHeader({
         <ClaimFreshness observedAt={generatedAt} />
       </div>
 
-      {/* Freshness M1: the threshold, stated once per report. */}
-      <FreshnessLegend />
+      {/* Freshness M1: the threshold, stated once per report.
+          Below the gist on phones, still stated once. */}
+      <div className="max-sm:order-5">
+        <FreshnessLegend />
+      </div>
 
       {/* Row 4 — demo / seeded-record notice (conditional). The
           seeded label applies only to the retired 3 Dec record;
           the demo record is a genuine investigation, shown from
           storage. The date is the record's own generated_at. */}
       {isSeededJob || isDemoJob ? (
-        <p className="mt-4 flex items-center gap-2.5 rounded-[var(--radius-control)] border border-chip-partial-border bg-chip-partial-bg px-3.5 py-2 text-xs text-chip-partial-text">
+        <p className="flex items-center gap-2.5 rounded-[var(--radius-control)] border border-chip-partial-border bg-chip-partial-bg px-3.5 py-2 text-xs text-chip-partial-text max-sm:order-2">
           <Info className="h-4 w-4 shrink-0" aria-hidden />
           <span>
             {isSeededJob ? (
@@ -1379,7 +1386,7 @@ export function ReportHeader({
           gap replaces the parent space-y-6 spacing between these
           three (the KPI grid's mt-6 is removed for the same
           reason), so desktop geometry is identical. */}
-      <div className="flex flex-col gap-4 sm:gap-6">
+      <div className="flex flex-col gap-4 sm:gap-6 max-sm:order-3">
         {/* L1 conclusion block (readability programme, founder D0) —
             first and most prominent: the assessment, its meaning in
             plain English, the stance, confidence, and the main
@@ -1447,19 +1454,19 @@ export function ReportHeader({
               })}
             </div>
             {audience === "beginner" && gist && (
-              <div id="gist" className="space-y-3">
+              <div id="gist" className="space-y-2.5 sm:space-y-3">
                 <p className="text-xl sm:text-2xl font-bold text-ink leading-snug">
                   {gist.headline}
                 </p>
-                <ul className="list-disc space-y-1.5 pl-5 text-base leading-relaxed text-fg">
+                <ul className="list-disc space-y-1 pl-5 text-[15px] sm:text-base leading-snug sm:leading-relaxed text-fg">
                   {gist.why.map((line) => (
                     <li key={line}>{line}</li>
                   ))}
                 </ul>
-                <p className="text-base leading-relaxed text-fg">
+                <p className="text-[15px] sm:text-base leading-snug sm:leading-relaxed text-fg">
                   {gist.blindSpots}
                 </p>
-                <p className="text-base font-semibold leading-relaxed text-ink">
+                <p className="text-[15px] sm:text-base font-semibold leading-snug sm:leading-relaxed text-ink">
                   {gist.nextStep}
                 </p>
                 <p className="text-sm leading-relaxed text-muted">
@@ -1939,7 +1946,7 @@ export function ReportHeader({
 
       {/* Provenance, kept apart: market observations are CoinGecko
           (cached), the liquidity measurement is verified on-chain. */}
-      <p className="text-xs leading-relaxed text-faint">
+      <p className="text-xs leading-relaxed text-faint max-sm:order-7">
         Market observations (identity, pools, trading): CoinGecko,
         cached from the stored report. Boundary liquidity: verified
         on-chain (E4). The two sources are kept apart — a CoinGecko
@@ -1948,7 +1955,7 @@ export function ReportHeader({
       </p>
       {/* Audit 1.4: the provenance terms themselves need a plain
           line — CoinGecko, cached, verified on-chain, (E4). */}
-      <p className="text-xs leading-relaxed text-fg-muted">
+      <p className="text-xs leading-relaxed text-fg-muted max-sm:order-8">
         In plain language: {plainLine("CoinGecko / market observation")}
       </p>
     </div>

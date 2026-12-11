@@ -1231,6 +1231,14 @@ function plainFinding(finding: string): string | null {
   return null;
 }
 
+/** Generic plain line for a Material/Significant finding with no
+ *  mapped wording: the finding itself, framed plainly — never
+ *  silently dropped, never embellished. */
+function plainFindingFallback(finding: string): string {
+  const f = finding.trim().replace(/\.$/, "");
+  return `One serious check found: ${f.charAt(0).toLowerCase()}${f.slice(1)}.`;
+}
+
 function plainBlindSpot(item: string, symbol: string | null): string {
   const s = item.trim().replace(/\.$/, "");
   const other = s.match(/^liquidity in the other (\d+) discovered pools$/i);
@@ -1282,9 +1290,16 @@ export function deriveGist(report: CheckReport | null): ConclusionGist | null {
     headline = `We cannot call ${name} safe or risky yet.`;
   else headline = `${name}: ${assessment}.`;
 
-  const verdictPlain = /insufficient/i.test(report.verdict)
-    ? "not enough evidence on the pool money"
-    : "the checks prove neither safety nor risk";
+  const verdictReason = report.verdict_reason ?? "";
+  const verdictPlain = !/insufficient/i.test(report.verdict)
+    ? "the checks prove neither safety nor risk"
+    : /retrieval failed|budget|partial/i.test(verdictReason)
+      ? "not enough evidence yet — some data could not be retrieved and coverage is partial"
+      : measured === 0
+        ? "not enough evidence on the pool money"
+        : measured < discovered || coverage?.volume_complete === false
+          ? "not enough evidence yet — coverage is partial"
+          : "not enough evidence yet";
   const assessmentLine = `Risk check: ${assessment}. Evidence check: ${verdictPlain}.`;
 
   const why: string[] = [];
@@ -1294,7 +1309,11 @@ export function deriveGist(report: CheckReport | null): ConclusionGist | null {
         ? `We could not measure any of the ${discovered} trading pools we found, so there is no pool-money figure to trust.`
         : measured >= discovered
           ? `We measured all ${discovered} trading pools we found.`
-          : `We measured ${measured} of ${discovered} trading pools, so most of ${name} is still unseen.`,
+          : measured * 2 < discovered
+            ? `We measured ${measured} of ${discovered} trading pools, so most of ${name} is still unseen.`
+            : measured * 2 === discovered
+              ? `We measured ${measured} of ${discovered} trading pools, so the other half is still unseen.`
+              : `We measured ${measured} of ${discovered} trading pools, so part of ${name} is still unseen.`,
     );
   }
   const severity = [...(conclusion.severity ?? [])].sort((a, b) => {
@@ -1305,7 +1324,12 @@ export function deriveGist(report: CheckReport | null): ConclusionGist | null {
   for (const item of severity) {
     if (why.length >= 3) break;
     if (item.severity_class === "Noting" && why.length >= 2) break;
-    const plain = plainFinding(item.finding);
+    const plain =
+      plainFinding(item.finding) ??
+      (item.severity_class === "Material" ||
+      item.severity_class === "Significant"
+        ? plainFindingFallback(item.finding)
+        : null);
     if (plain && !why.includes(plain)) why.push(plain);
   }
   if (why.length < 3) {
@@ -1351,7 +1375,9 @@ export function deriveGist(report: CheckReport | null): ConclusionGist | null {
       "Next step: avoid it unless new evidence removes those risks.";
   else if (assessment === "Elevated risk" || assessment === "Caution advised")
     nextStep =
-      "Next step: treat it as risky until the blind spots are closed.";
+      blindItems.length > 0
+        ? "Next step: treat it as risky until the blind spots are closed."
+        : "Next step: treat it as risky — read the full detail before deciding.";
   else if (discovered > measured)
     nextStep = "Next step: measure more of its trading pools, then check again.";
   else

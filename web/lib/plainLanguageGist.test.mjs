@@ -24,6 +24,7 @@ import {
 function report({ symbol, assessment, verdict, measured, discovered, severity, reassuring, notEstablished, unresolved }) {
   return {
     verdict,
+    verdict_reason: "",
     identity: { name: symbol, symbol, pools: [] },
     liquidity_observations: [],
     conclusion: {
@@ -221,5 +222,60 @@ describe("Beginner/Professional toggle — default and persistence", () => {
     // Assessment pill and verdict card exist in both modes.
     assert.ok(source.includes("label={report.conclusion.assessment}"));
     assert.ok(source.includes("{report.verdict}"));
+  });
+});
+
+describe("Beginner gist — guards (verification fixes)", () => {
+  it("measured more than half does not say most is unseen", () => {
+    const r = JOB();
+    r.conclusion.coverage.pools_measured = 20;
+    const gist = deriveGist(r);
+    assert.match(gist.why[0], /measured 20 of 27 trading pools, so part of JOB is still unseen/);
+    assert.doesNotMatch(gist.why[0], /most of JOB/);
+    r.conclusion.coverage.pools_measured = 27;
+    assert.match(deriveGist(r).why[0], /measured all 27 trading pools/);
+  });
+
+  it("unmapped Material finding is not silently dropped", () => {
+    const r = CASH();
+    r.conclusion.severity = [
+      { finding: "Permanent delegate present", severity_class: "Material", evidence_refs: [] },
+    ];
+    const gist = deriveGist(r);
+    assert.ok(
+      gist.why.some((line) => /One serious check found: permanent delegate present\./.test(line)),
+      gist.why.join(" | "),
+    );
+  });
+
+  it("Caution with full coverage and no blind spots does not cite blind spots", () => {
+    const r = report({
+      symbol: "XYZ",
+      assessment: "Caution advised",
+      verdict: "Checks run as described below; no risk conclusion is drawn.",
+      measured: 5,
+      discovered: 5,
+      severity: [
+        { finding: "Mint authority present", severity_class: "Material", evidence_refs: [] },
+      ],
+      reassuring: [],
+      notEstablished: [],
+      unresolved: [],
+    });
+    const gist = deriveGist(r);
+    assert.match(gist.blindSpots, /none were recorded/);
+    assert.doesNotMatch(gist.nextStep, /blind spots are closed/);
+    assert.match(gist.nextStep, /treat it as risky — read the full detail/);
+  });
+
+  it("insufficient evidence with partial retrieval says so, not pool money only", () => {
+    const r = MSOL();
+    r.verdict_reason =
+      "Required data retrieval failed during this check: pool creations budget reduced from 400 to 275 by the investigation time budget; coverage for this stage is partial and resumes in a later investigation";
+    const gist = deriveGist(r);
+    assert.match(
+      gist.assessmentLine,
+      /Evidence check: not enough evidence yet — some data could not be retrieved and coverage is partial\./,
+    );
   });
 });

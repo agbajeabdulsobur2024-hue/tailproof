@@ -225,10 +225,20 @@ def _gist_lines(report: dict, conclusion: dict) -> list[str]:
             )
         elif measured >= discovered:
             why.append(f"We measured all {discovered} trading pools we found.")
-        else:
+        elif measured * 2 < discovered:
             why.append(
                 f"We measured {measured} of {discovered} trading pools, "
                 f"so most of {symbol} is still unseen."
+            )
+        elif measured * 2 == discovered:
+            why.append(
+                f"We measured {measured} of {discovered} trading pools, "
+                "so the other half is still unseen."
+            )
+        else:
+            why.append(
+                f"We measured {measured} of {discovered} trading pools, "
+                f"so part of {symbol} is still unseen."
             )
     rank = {"Material": 0, "Significant": 1}
     severity = [
@@ -241,6 +251,18 @@ def _gist_lines(report: dict, conclusion: dict) -> list[str]:
         if item.get("severity_class") == "Noting" and len(why) >= 2:
             break
         plain = _plain_finding(str(item.get("finding") or ""))
+        if plain is None and item.get("severity_class") in (
+            "Material",
+            "Significant",
+        ):
+            # Unmapped serious finding: frame it plainly, never drop
+            # it silently, never embellish it.
+            finding = str(item.get("finding") or "").strip().rstrip(".")
+            if finding:
+                plain = (
+                    "One serious check found: "
+                    f"{finding[:1].lower()}{finding[1:]}."
+                )
         if plain and plain not in why:
             why.append(plain)
     if len(why) < 3:
@@ -287,17 +309,36 @@ def _gist_lines(report: dict, conclusion: dict) -> list[str]:
     if assessment == "High risk":
         lines.append("Next step: avoid it unless new evidence removes those risks.")
     elif assessment in ("Elevated risk", "Caution advised"):
-        lines.append("Next step: treat it as risky until the blind spots are closed.")
+        if blind:
+            lines.append("Next step: treat it as risky until the blind spots are closed.")
+        else:
+            lines.append(
+                "Next step: treat it as risky — read the full detail "
+                "before deciding."
+            )
     elif isinstance(measured, int) and isinstance(discovered, int) and discovered > measured:
         lines.append("Next step: measure more of its trading pools, then check again.")
     else:
         lines.append("Next step: read what was not checked below before deciding.")
     verdict = str(report.get("verdict") or "")
-    verdict_plain = (
-        "not enough evidence on the pool money"
-        if "insufficient" in verdict.lower()
-        else "the checks prove neither safety nor risk"
-    )
+    verdict_reason = str(report.get("verdict_reason") or "")
+    if "insufficient" not in verdict.lower():
+        verdict_plain = "the checks prove neither safety nor risk"
+    elif re.search(r"retrieval failed|budget|partial", verdict_reason, re.I):
+        verdict_plain = (
+            "not enough evidence yet — some data could not be "
+            "retrieved and coverage is partial"
+        )
+    elif measured == 0:
+        verdict_plain = "not enough evidence on the pool money"
+    elif (
+        isinstance(measured, int)
+        and isinstance(discovered, int)
+        and measured < discovered
+    ) or coverage.get("volume_complete") is False:
+        verdict_plain = "not enough evidence yet — coverage is partial"
+    else:
+        verdict_plain = "not enough evidence yet"
     lines.append(f"Risk check: {assessment}. Evidence check: {verdict_plain}.")
     lines.append(
         "Full detail below. On the web report, Beginner shows this gist "

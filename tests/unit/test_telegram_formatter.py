@@ -347,3 +347,61 @@ def test_describe_condition_uses_plain_labels():
     ) == "A pool vanishes or changes classification"
     # Unknown types fall back to the raw string, never a guess.
     assert describe_condition({"type": "mystery_type"}) == "mystery_type"
+
+
+def test_gist_guards_mirror_web():
+    # Measured more than half: never "most ... unseen".
+    conclusion = {
+        **_CONCLUSION,
+        "coverage": {
+            "pools_measured": 20,
+            "pools_discovered": 27,
+            "volume_complete": True,
+            "material_unknown_count": 1,
+        },
+        "severity": [
+            {"finding": "Permanent delegate present", "severity_class": "Material"}
+        ],
+        "reassuring": [],
+        "unresolved": [],
+    }
+    record = _record_with_report({
+        "identity": {"name": "DogWifJob", "symbol": "JOB"},
+        "verdict": "INSUFFICIENT EVIDENCE",
+        "verdict_reason": "Required data retrieval failed; coverage is partial",
+        "conclusion": conclusion,
+    })
+    first = format_investigation_summary(record, ORIGIN)[0]
+    assert "so part of JOB is still unseen" in first
+    assert "most of JOB is still unseen" not in first
+    # Unmapped Material finding is framed, not dropped.
+    assert "One serious check found: permanent delegate present." in first
+    # Partial retrieval wording, not pool money only.
+    assert "some data could not be retrieved and coverage is partial" in first
+
+
+def test_gist_caution_full_coverage_no_blind_spots():
+    conclusion = {
+        **_CONCLUSION,
+        "assessment": "Caution advised",
+        "meaning": {"established": [], "not_established": [], "why_caution": ""},
+        "coverage": {
+            "pools_measured": 5,
+            "pools_discovered": 5,
+            "volume_complete": True,
+            "material_unknown_count": 0,
+        },
+        "severity": [
+            {"finding": "Mint authority present", "severity_class": "Material"}
+        ],
+        "reassuring": [],
+        "unresolved": [],
+    }
+    record = _record_with_report({
+        "identity": {"name": "XYZ", "symbol": "XYZ"},
+        "verdict": "Checks run as described below; no risk conclusion is drawn.",
+        "conclusion": conclusion,
+    })
+    first = format_investigation_summary(record, ORIGIN)[0]
+    assert "until the blind spots are closed" not in first
+    assert "treat it as risky — read the full detail before deciding" in first

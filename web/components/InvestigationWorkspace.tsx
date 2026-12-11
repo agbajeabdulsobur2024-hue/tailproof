@@ -151,25 +151,30 @@ export function InvestigationWorkspace({
   }, [report]);
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       {/* Walkthrough slot: the sibling walkthrough node renders in
           the header area, above the report header. It never covers
           a finding, a classification tag, the verdict, or an
           explorer link. The Verdict/Evidence Tabs are NOT here:
           ReportHeader renders them between the KPI grid and the
           Verdict card (spec §6.1 item 3). */}
-      <div className="space-y-3">
+      {/* On phones the walkthrough links move below the report
+          header so the Beginner gist is in the first screen
+          (visual order only; DOM order unchanged). */}
+      <div className="space-y-3 max-sm:order-2">
         {walkthrough}
       </div>
 
       {/* Verdict + overview line (ReportHeader), full content width.
           The Tabs control lives inside ReportHeader, after the KPI
           grid and before the Verdict card. */}
-      <ReportHeader
-        investigation={investigation}
-        mode={mode}
-        onModeChange={onModeChange}
-      />
+      <div className="max-sm:order-1">
+        <ReportHeader
+          investigation={investigation}
+          mode={mode}
+          onModeChange={onModeChange}
+        />
+      </div>
 
       {/* L5 (readability programme, Phase 1) — moved up in F1:
           "How this was investigated" sits directly after the
@@ -179,10 +184,12 @@ export function InvestigationWorkspace({
           objective when present, F4 Phase 2) and states the
           recorded gaps instead of filling them in. */}
       {showAgentStrip && ready ? (
+        <div className="max-sm:order-3">
         <AgentStrip
           investigation={investigation}
           objective={agentObjective ?? null}
         />
+        </div>
       ) : null}
 
       {/* Main zone — rail + spine. The grid is `xl:` because the
@@ -190,7 +197,7 @@ export function InvestigationWorkspace({
           1024–1279px the rail is a horizontal jump bar, so the
           176px rail column must not exist there either — a `lg:`
           grid left an empty gap at that width. */}
-      <div className="xl:grid xl:grid-cols-[176px_minmax(0,1fr)] xl:gap-8">
+      <div className="xl:grid xl:grid-cols-[176px_minmax(0,1fr)] xl:gap-8 max-sm:order-4">
         <SpineRail
           sections={sections}
           activeId={activeId}
