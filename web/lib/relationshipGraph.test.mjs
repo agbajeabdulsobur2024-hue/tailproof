@@ -45,6 +45,9 @@ import {
   deriveRelationshipGraph,
   deriveReportTimeline,
   deriveCrossInvestigationTimeline,
+  layoutRelationshipGraph,
+  wrapNodeLabel,
+  relationshipColumn,
 } from "./relationshipGraph.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -945,6 +948,337 @@ describe("deriveRelationshipGraph — fresh-like variant (real fresh-record fiel
   });
 });
 
+/* ------------------------------------------------------------------ */
+/* Map layout — dense-record readability fix (Dec 2026).              */
+/*                                                                     */
+/* The pre-fix layout stacked each column in derivation order at a   */
+/* fixed 868px width inside a horizontal-scroll container and        */
+/* truncated labels to 24 characters. On the dense fresh-like        */
+/* record (24 nodes, 31 edges) that cut the map off at every width   */
+/* and hid the venue name that distinguishes pool-group nodes.       */
+/* These tests pin the fix: full labels, aligned neighbours,         */
+/* return lanes below the grid, and measurably fewer edge            */
+/* crossings. The crossing oracle below re-implements the pre-fix    */
+/* fixed stacking (derivation order, 48px rows) so the improvement   */
+/* is measured against the old geometry, not asserted from a         */
+/* hardcoded count.                                                  */
+/* ------------------------------------------------------------------ */
+
+const MAP_COL_W = 172;
+const MAP_NODE_W = 156;
+const MAP_NODE_H = 48;
+const MAP_NODE_GAP = 10;
+const MAP_PAD = 12;
+
+function preFixPositions(nodes) {
+  const columns = [[], [], [], [], []];
+  for (const node of nodes) columns[relationshipColumn(node.kind)].push(node);
+  const positions = new Map();
+  columns.forEach((column, colIndex) => {
+    column.forEach((node, rowIndex) => {
+      positions.set(node.id, {
+        x: MAP_PAD + colIndex * MAP_COL_W,
+        y: MAP_PAD + rowIndex * (MAP_NODE_H + MAP_NODE_GAP),
+        width: MAP_NODE_W,
+        height: MAP_NODE_H,
+      });
+    });
+  });
+  return positions;
+}
+
+function cubicPoint(p0, p1, p2, p3, t) {
+  const u = 1 - t;
+  return [
+    u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0],
+    u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1],
+  ];
+}
+
+function forwardEdgePoints(from, to) {
+  const x1 = from.x + from.width;
+  const y1 = from.y + from.height / 2;
+  const x2 = to.x;
+  const y2 = to.y + to.height / 2;
+  const midX = (x1 + x2) / 2;
+  const points = [];
+  for (let i = 0; i <= 16; i++) {
+    points.push(
+      cubicPoint([x1, y1], [midX, y1], [midX, y2], [x2, y2], i / 16),
+    );
+  }
+  return points;
+}
+
+function segmentIntersection(p1, p2, p3, p4) {
+  const d =
+    (p2[0] - p1[0]) * (p4[1] - p3[1]) - (p2[1] - p1[1]) * (p4[0] - p3[0]);
+  if (Math.abs(d) < 1e-9) return false;
+  const t =
+    ((p3[0] - p1[0]) * (p4[1] - p3[1]) - (p3[1] - p1[1]) * (p4[0] - p3[0])) / d;
+  const u =
+    ((p3[0] - p1[0]) * (p2[1] - p1[1]) - (p3[1] - p1[1]) * (p2[0] - p1[0])) / d;
+  return t > 0.001 && t < 0.999 && u > 0.001 && u < 0.999;
+}
+
+/** Edge crossings between edges that share no endpoint node —
+ *  the "tangled hairball" count. Return-lane edges are polylines
+ *  below the grid (their real lane Y, from the layout); forward
+ *  edges are the cubic paths. */
+function countEdgeCrossings(nodes, edges, positions, layout) {
+  const routes = layout?.edges ?? null;
+  const pointsById = new Map();
+  for (const edge of edges) {
+    const from = positions.get(edge.from);
+    const to = positions.get(edge.to);
+    if (!from || !to) continue;
+    const route = routes?.get(edge.id);
+    if (route?.kind === "return") {
+      // Real lane geometry: drop from the source bottom, run
+      // below the grid, rise into the target bottom. Lanes are
+      // parallel horizontals below every node, so they cross
+      // nothing in the grid.
+      const laneY =
+        layout.contentHeight + MAP_PAD / 2 + route.lane * 16 + 16 / 2;
+      const x1 = from.x + from.width / 2;
+      const y1 = from.y + from.height;
+      const x2 = to.x + to.width / 2;
+      const y2 = to.y + to.height;
+      pointsById.set(edge.id, [
+        [x1, y1],
+        [x1, laneY],
+        [x2, laneY],
+        [x2, y2],
+      ]);
+    } else {
+      pointsById.set(edge.id, forwardEdgePoints(from, to));
+    }
+  }
+  let crossings = 0;
+  for (let i = 0; i < edges.length; i++) {
+    for (let j = i + 1; j < edges.length; j++) {
+      const a = edges[i];
+      const b = edges[j];
+      if (
+        a.from === b.from ||
+        a.from === b.to ||
+        a.to === b.from ||
+        a.to === b.to
+      ) {
+        continue;
+      }
+      const pa = pointsById.get(a.id);
+      const pb = pointsById.get(b.id);
+      if (!pa || !pb) continue;
+      let hit = false;
+      for (let x = 0; x < pa.length - 1 && !hit; x++) {
+        for (let y = 0; y < pb.length - 1 && !hit; y++) {
+          if (segmentIntersection(pa[x], pa[x + 1], pb[y], pb[y + 1])) {
+            hit = true;
+          }
+        }
+      }
+      if (hit) crossings++;
+    }
+  }
+  return crossings;
+}
+
+describe("layoutRelationshipGraph — dense-record readability fix", () => {
+  it("wraps every label without dropping text — venue names survive", () => {
+    for (const report of [jobReport(), freshLikeReport()]) {
+      const data = deriveRelationshipGraph(report);
+      const layout = layoutRelationshipGraph(data.nodes, data.edges);
+      for (const node of data.nodes) {
+        const position = layout.positions.get(node.id);
+        assert.ok(position, `node ${node.id} has a position`);
+        // Every non-space character of the label survives, in
+        // order — wrapping never truncates.
+        assert.equal(
+          position.lines.join(" ").replaceAll(" ", ""),
+          node.label.replaceAll(" ", ""),
+          `label kept whole: ${node.label}`,
+        );
+        assert.ok(
+          position.lines.every((line) => line.length <= 22),
+          `line within width: ${node.label}`,
+        );
+      }
+      // The distinguishing word — the venue — is on the map, not
+      // cut off by truncation ("3 identified-only pools…" hid it).
+      const groups = data.nodes.filter((node) => node.kind === "pool-group");
+      for (const group of groups) {
+        const venue = group.id.replace("pool-group:", "");
+        const text = layout.positions
+          .get(group.id)
+          .lines.join(" ");
+        assert.ok(
+          text.includes(venue),
+          `group label names its venue: ${group.label}`,
+        );
+      }
+    }
+    // The longest label in the product — the vault label with its
+    // full 44-character address — wraps whole, address intact.
+    const freshData = deriveRelationshipGraph(freshLikeReport());
+    const vault = freshData.nodes.find((node) => node.kind === "vault");
+    assert.ok(vault);
+    assert.ok(vault.label.includes(MEASURED_POOL));
+    const vaultLines = layoutRelationshipGraph(
+      freshData.nodes,
+      freshData.edges,
+    )
+      .positions.get(vault.id)
+      .lines.join("");
+    assert.ok(vaultLines.includes(MEASURED_POOL));
+    assert.equal(wrapNodeLabel("pumpswap — JOB / SOL").length, 1);
+    assert.deepEqual(wrapNodeLabel("17 identified-only pools — pump-fun"), [
+      "17 identified-only",
+      "pools — pump-fun",
+    ]);
+  });
+
+  it("places every node inside the viewBox with no overlap in a column", () => {
+    for (const report of [jobReport(), freshLikeReport()]) {
+      const data = deriveRelationshipGraph(report);
+      const layout = layoutRelationshipGraph(data.nodes, data.edges);
+      assert.ok(layout.width > 0 && layout.height > 0);
+      const byColumn = new Map();
+      for (const node of data.nodes) {
+        const position = layout.positions.get(node.id);
+        assert.ok(
+          position.x >= 0 && position.y >= 0,
+          `node ${node.id} inside bounds`,
+        );
+        assert.ok(
+          position.x + position.width <= layout.width,
+          `node ${node.id} inside width`,
+        );
+        assert.ok(
+          position.y + position.height <= layout.height,
+          `node ${node.id} inside height`,
+        );
+        const column = relationshipColumn(node.kind);
+        const seen = byColumn.get(column) ?? [];
+        for (const other of seen) {
+          assert.ok(
+            position.y >= other.y + other.height + MAP_NODE_GAP ||
+              other.y >= position.y + position.height + MAP_NODE_GAP,
+            `nodes ${node.id} and ${other.id} do not overlap`,
+          );
+        }
+        seen.push({ ...position, id: node.id });
+        byColumn.set(column, seen);
+      }
+    }
+  });
+
+  it("aligns each pool-group beside its venue", () => {
+    const seeded = deriveRelationshipGraph(jobReport());
+    const seededLayout = layoutRelationshipGraph(seeded.nodes, seeded.edges);
+    for (const edge of seeded.edges.filter(
+      (item) => item.label === "listed on",
+    )) {
+      assert.equal(
+        seededLayout.positions.get(edge.from).row,
+        seededLayout.positions.get(edge.to).row,
+        `seeded venue edge ${edge.id} is level`,
+      );
+    }
+    // On the dense record the vault's height shifts venues by at
+    // most one row — the pre-fix gap was five rows (measured pool
+    // row 0 to its pumpswap venue row 5).
+    const freshData = deriveRelationshipGraph(freshLikeReport());
+    const freshLayout = layoutRelationshipGraph(
+      freshData.nodes,
+      freshData.edges,
+    );
+    for (const edge of freshData.edges.filter(
+      (item) => item.label === "listed on",
+    )) {
+      assert.ok(
+        Math.abs(
+          freshLayout.positions.get(edge.from).row -
+            freshLayout.positions.get(edge.to).row,
+        ) <= 1,
+        `dense venue edge ${edge.id} within one row`,
+      );
+    }
+  });
+
+  it("routes right-to-left edges below the grid on their own lane", () => {
+    for (const report of [jobReport(), freshLikeReport()]) {
+      const data = deriveRelationshipGraph(report);
+      const layout = layoutRelationshipGraph(data.nodes, data.edges);
+      const lanes = new Set();
+      for (const edge of data.edges) {
+        const route = layout.edges.get(edge.id);
+        assert.ok(route, `edge ${edge.id} has a route`);
+        const fromCol = relationshipColumn(
+          data.nodes.find((node) => node.id === edge.from).kind,
+        );
+        const toCol = relationshipColumn(
+          data.nodes.find((node) => node.id === edge.to).kind,
+        );
+        if (toCol < fromCol) {
+          assert.equal(route.kind, "return", `edge ${edge.id} is a return`);
+          assert.ok(route.lane >= 0, `edge ${edge.id} has a lane`);
+          assert.ok(!lanes.has(route.lane), `lane ${route.lane} is unique`);
+          lanes.add(route.lane);
+        } else {
+          assert.equal(route.kind, "forward", `edge ${edge.id} is forward`);
+        }
+      }
+    }
+    // The dense record's "holds" back-edges all leave the field.
+    const freshData = deriveRelationshipGraph(freshLikeReport());
+    const freshLayout = layoutRelationshipGraph(
+      freshData.nodes,
+      freshData.edges,
+    );
+    const holds = freshData.edges.filter((edge) => edge.label === "holds");
+    assert.ok(holds.length >= 4, "dense record has holder back-edges");
+    for (const edge of holds) {
+      assert.equal(freshLayout.edges.get(edge.id).kind, "return");
+    }
+  });
+
+  it("cuts edge crossings on the dense record and removes them on the seeded record", () => {
+    for (const report of [jobReport(), freshLikeReport()]) {
+      const data = deriveRelationshipGraph(report);
+      const before = countEdgeCrossings(
+        data.nodes,
+        data.edges,
+        preFixPositions(data.nodes),
+        null,
+      );
+      const layout = layoutRelationshipGraph(data.nodes, data.edges);
+      const after = countEdgeCrossings(
+        data.nodes,
+        data.edges,
+        layout.positions,
+        layout,
+      );
+      assert.ok(
+        after < before,
+        `crossings fall: ${before} -> ${after}`,
+      );
+    }
+    const seeded = deriveRelationshipGraph(jobReport());
+    const seededLayout = layoutRelationshipGraph(seeded.nodes, seeded.edges);
+    assert.equal(
+      countEdgeCrossings(
+        seeded.nodes,
+        seeded.edges,
+        seededLayout.positions,
+        seededLayout,
+      ),
+      0,
+      "seeded record: no edge crossings",
+    );
+  });
+});
+
 describe("deriveCrossInvestigationTimeline — seeded + fresh-like", () => {
   it("orders runs oldest first with per-run summaries that never carry figures forward", () => {
     const cross = deriveCrossInvestigationTimeline([
@@ -1080,6 +1414,36 @@ describe("rendering — RelationshipGraph and CrossInvestigationTimeline", () =>
     // No risk tier, no safety score, no recommendation copy.
     assert.ok(!html.includes("HIGH RISK"));
     assert.ok(!html.includes("safety score"));
+  });
+
+  it("renders the dense map with zoom controls and untruncated labels", async () => {
+    const { RelationshipGraph } = await loadComponents();
+    const React = (await import("react")).default;
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const html = renderToStaticMarkup(
+      React.createElement(RelationshipGraph, { report: freshLikeReport() }),
+    );
+    // Zoom / pan / focus controls: the dense map is navigable, not
+    // a fixed-width strip the user must scroll sideways.
+    assert.ok(html.includes("Zoom in"));
+    assert.ok(html.includes("Zoom out"));
+    assert.ok(html.includes("Reset map view"));
+    // No fixed-width overflow container: the map scales to its
+    // container at every width.
+    assert.ok(!html.includes("min-w-[860px]"));
+    assert.ok(!html.includes("overflow-x-auto"));
+    // Full labels, venue names intact — the pre-fix render cut
+    // every pool-group label to "… pools…" and the vault label
+    // to "pool vault of the measu…".
+    assert.ok(html.includes("9 identified-only pools — pump-fun"));
+    assert.ok(html.includes("3 identified-only pools — manifest"));
+    assert.ok(html.includes("2 identified-only pools — meteora-damm-v2"));
+    assert.ok(html.includes(MEASURED_POOL));
+    assert.ok(html.includes("Creation-transaction signer"));
+    const freshData = deriveRelationshipGraph(freshLikeReport());
+    assert.ok(
+      html.includes(`All relationships — ${freshData.edges.length}`),
+    );
   });
 
   it("renders the cross-investigation timeline with run comparison and no carried-forward figures", async () => {
