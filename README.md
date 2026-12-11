@@ -8,7 +8,7 @@ know — in plain language, with the evidence next to every claim.
 
 **Repo:** public, `agbajeabdulsobur2024-hue/tailproof`, branch `main`.
 
-**Current build on `main`:** `2d8628d` (11 Dec 2026). Landed since
+**Current build on `main`:** `0251ec8` (11 Dec 2026). Landed since
 `8ade577b` (10 Dec 2026; Phase 2 readability lanes R7, R4, F3, F4, R2,
 R5 merged and live on that build — R5 deployment `2922464c`
 live-verified): PR #19 (README header to `8ade577b`), PR #20 (R1
@@ -20,10 +20,24 @@ pre-R1 stored conclusions), PR #25 (R2 relationship-map hub-and-spoke
 redesign), PR #26 (stale lib-test expectations updated to the
 landed R1/R4 wording), PR #27 (stale demo/seeded copies fixed),
 PR #28 (R1 validation limits kept visible; README header refreshed
-to `5c423a1`) and PR #30 (R6 conclusion revision on new evidence,
-history preserved).
+to `5c423a1`), PR #29 (README header refreshed to `2d8628d`;
+fallback example question fixed), PR #30 (R6 conclusion revision
+on new evidence, history preserved), PR #31 (R5 presentation gaps
+— compare hydration, AgentStrip task wording, monitoring price
+precision), PR #32 (persistence/accounting — per-run CoinGecko
+counter, labelled `/health` usage, failure-survival evidence),
+PR #33 (relationship-map bubble clusters; recorded lock state in
+the bubble, accurate cluster captions), PR #34 (Ko-Rema price
+verification — spot vs execution price pairs in the §11
+disagreement module; it first renders on the next fresh
+investigation and has not yet rendered on a live record),
+PR #35 (Ko-Rema executable liquidity — landed and live-verified
+on stored records; coverage 1 of 27 pools, token-wide liquidity
+UNKNOWN, aggregation gate not passed, real-record
+(fresh-investigation) validation not yet achieved) and PR #36
+(relationship-map hub intro copy fix).
 This header names the build current when it
-was written; it does not claim live verification of `2d8628d` —
+was written; it does not claim live verification of `0251ec8` —
 the verification figures below keep their own builds and dates (plan-copy fix 4/4 PASS
 on `c608984`, panel-freeze fix 7 PASS / 0 FAIL / 0 INCONCLUSIVE on
 `b6bfdbc`, objective/stale 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be` —
@@ -180,7 +194,7 @@ never retrieved is ever drawn.
 ## Limitations — read before judging
 
 - **Pool coverage is partial.** Only D-19-eligible pools are measured
-  on-chain (Route C scope: Raydium AMM V4 / PumpSwap SOL-quote). JOB, live run 7 Dec 2026: 26 pools discovered, 1 measured (the boundary pool); the other 25 were rejected by the D-19 eligibility gate before measurement and are identified only. The 3 Dec 2026 JOB check measured 1 of 17 pools discovered then.
+  on-chain (Route C scope: Raydium AMM V4 / PumpSwap SOL-quote). JOB, live run 7 Dec 2026: 26 pools discovered, 1 measured (the boundary pool); the other 25 were rejected by the D-19 eligibility gate before measurement and are identified only. The 3 Dec 2026 JOB check measured 1 of 17 pools discovered then. Executable liquidity (PR #35) is landed and live-verified on stored records only: coverage 1 of 27 pools, token-wide liquidity UNKNOWN, aggregation gate not passed, and real-record (fresh-investigation) validation not yet achieved.
 - **Identity is MEDIUM on originality.** The mint is the token
   (VERIFIED); whether it is the original rather than a copycat is
   UNKNOWN beyond name/symbol and metadata-authority checks. LaunchLab: Not applicable — launched on Pump.fun.
@@ -189,7 +203,7 @@ never retrieved is ever drawn.
   Signal A is UNVALIDATED and its experiment verdict is INCONCLUSIVE.
 - **Live verification of the newest merges.** The merges listed
   under "Since 6 Dec 2026" above are on `main` at `8ade577b`, and
-  PRs #19–#28, #30 and #18 have since landed on top of it (current build
+  PRs #19–#36 and #18 have since landed on top of it (current build
   in the header above); live verification of that newest build is
   not claimed here —
   end-to-end live re-verification for this README passed 5 PASS /
@@ -222,11 +236,12 @@ token identity, pool discovery and market intelligence.
   endpoints (`top_holders`, `top_traders`, `liquidity_events`) is
   **UNKNOWN** and must be confirmed in writing before paying. See
   `docs/DATA_SOURCES.md` (6 Dec 2026 refresh).
-- **Measured cost:** 16 calls per fresh investigation with checkpoints present (ABR and GROKTIMUS, 4 Dec 2026 — the earlier 15-call assumption was falsified by measurement). A cold first run after a deploy cost 178–236 calls — checkpoint reuse across a redeploy is not yet proven. The key reported 15,429 used / 500,000 at the last observed read (live `/health`, 11 Dec 2026 ~09:23 WAT, deployed SHA `a4230a9`). Note: successive `/health` reads drift by +1 per read
+- **Measured cost:** 16 calls per fresh investigation with checkpoints present (ABR and GROKTIMUS, 4 Dec 2026 — the earlier 15-call assumption was falsified by measurement). A cold first run after a deploy previously cost 178–236 calls, but checkpoint reuse across a redeploy is now proven in use: Investigation A (record `419643d23a6e4b0da72b9cbd3b9839e6`) ran on build `8ecf916`; the bubble-map landing redeployed production to `99ac75e`; and Investigation B (record `4e2ff424980e4913bd269e5252cdcae8`), the first JOB investigation on the new build, reproduced identical figures (16,910 trades, $903,181.48 complete, 172 pages) with 2 trades/range calls versus roughly 171 for a full refetch, so the checkpoint/aggregate survived the redeploy on the evidence volume and was reused — although why 2 trades/range calls recur every run is unexplained and disclosed. Criterion 10 remains PARTIAL overall, as CoinGecko-key-disabled production behaviour is still unobserved. The key reported 15,532 used / 500,000 at the last observed read (live `/health`, 11 Dec 2026 ~10:24 WAT, deployed SHA `0251ec8`, usage status `live`, observed_at 2026-12-11T09:24:54Z). Note: successive `/health` reads drift by +1 per read
   even with no investigation between them — the read itself is
-  counted — so small deltas between reads are not investigations.
+  counted, and `/health` itself can refresh usage on its cache
+  cadence — so small deltas between reads are not investigations.
   The 4 Dec figures (6,579 used at ~21:55 WAT; derived 6,595 never
-  observed) are superseded by the 15,429 reading above.
+  observed) are superseded by the 15,532 reading above.
   Unattributed usage since the 5,172 reading totals 1,383 calls (542 at
   the R4 decision + 841 more to the 6,555 reading on 4 Dec 2026); per
   founder decision R4 (FD-2026-12-04-04) they are treated as consumed
@@ -379,7 +394,7 @@ is set on both the Worker and API services (6 Dec ~02:11 WAT). Full detail:
   $3,802,282.516205977). Earlier live runs (4 Dec 2026): ABR and
   GROKTIMUS investigations completed end to end on the deployed app;
   breaker verified live; Groq-through-app verified live; restart
-  persistence verified (all records survive an API restart). Evidence payloads persist across redeploys via the Railway volume (proven 9/9 after two redeploys, 9 Dec 2026); checkpoint reuse across a redeploy is not yet proven.
+  persistence verified (all records survive an API restart). Evidence payloads persist across redeploys via the Railway volume (proven 9/9 after two redeploys, 9 Dec 2026), and checkpoint reuse across a redeploy is now proven in use: Investigation A (record `419643d23a6e4b0da72b9cbd3b9839e6`) ran on build `8ecf916`; the bubble-map landing redeployed production to `99ac75e`; and Investigation B (record `4e2ff424980e4913bd269e5252cdcae8`), the first JOB investigation on the new build, reproduced identical figures (16,910 trades, $903,181.48 complete, 172 pages) with 2 trades/range calls versus roughly 171 for a full refetch, so the checkpoint/aggregate survived the redeploy on the evidence volume and was reused — although why 2 trades/range calls recur every run is unexplained and disclosed. Criterion 10 remains PARTIAL overall, as CoinGecko-key-disabled production behaviour is still unobserved.
 - **Not yet verified:** live persistence failure-injection (code-verified
   only); the D-A6 live re-proof ("What about BONK" guard — zero CoinGecko
   calls, dispatch only); a replan/continuation for a closable gap (never
@@ -538,13 +553,13 @@ Tailproof already investigates what a token is, where it trades, and what the ev
 - The approved risk-conclusion model (R1) has landed. The methodology and implementation passed independent verification, and the change has been merged, deployed and live-verified (PR #20, with serve-time re-derivation of pre-R1 stored conclusions in PR #24; V4 fully re-passed on 11 Dec 2026). It enables Tailproof to draw an evidence-governed assessment — Inconclusive, Caution advised, Elevated risk, High risk, or No major risks identified within the checks completed — with the direction of the evidence shown separately. There is no safety score. The assessment must not be confused with the investigation's existing evidence-sufficiency verdict.
   - Validation limits, kept visible: rows 2, 3, 4, 6 and 7 of the assessment model remain unvalidated on genuine records. Row 6 cannot currently pass: liquidity-lock evidence was UNKNOWN in every V2 record and has since been determined on a fresh record (Locked — all LP tokens burned, LP mint supply 0), while deployer-share evidence remains UNKNOWN, so the assessment it would produce has never been exercised live. What has been validated live: CASH serves a High risk assessment (direction `not_established`, confidence `limited`) beside an INSUFFICIENT EVIDENCE verdict — the assessment and the verdict are different things, neither is altered to reconcile them, and there is no verdict gate; FIGHT and QEPE serve Inconclusive (`not_established`, `limited`).
 
-- Revising conclusions when evidence changes (R6). Today, a stored conclusion does not change even when new evidence contradicts it. The next capability will allow a follow-up investigation that materially changes the evidence to trigger reassessment and revision of the stored conclusion. Previous conclusions and their reasoning remain traceable; the current conclusion reflects the latest accepted evidence.
+- Revising conclusions when evidence changes (R6) has landed (PR #30). A follow-up investigation that materially changes the evidence triggers reassessment and revision of the stored conclusion. Previous conclusions and their reasoning remain traceable; the current conclusion reflects the latest accepted evidence. It has fired live (11 Dec 2026: record `4e2ff424980e4913bd269e5252cdcae8` carries a `conclusion_revision` against `419643d23a6e4b0da72b9cbd3b9839e6`, the prior record is annotated superseded, and its stored conclusion is preserved).
 
-- Executable Liquidity & Exit Intelligence. Today, the exit evidence covers one measured pool at three fixed sizes ($500 / $2,500 / $10,000). The next capability will investigate what a sale could actually realise at realistic quantities, how much can be sold before the price moves, and whether available liquidity supports the apparent valuation — comparing reported value against executable value.
+- Executable Liquidity & Exit Intelligence has landed in part (PR #35): landed and live-verified on stored records, with coverage 1 of 27 pools, token-wide liquidity UNKNOWN, aggregation gate not passed, and real-record (fresh-investigation) validation not yet achieved. The exit evidence still covers one measured pool. The next capability will investigate what a sale could actually realise at realistic quantities across pools, how much can be sold before the price moves, and whether available liquidity supports the apparent valuation — comparing reported value against executable value.
 
 - Market Manipulation & Resilience Intelligence. Tailproof will investigate what it could cost to move a token's price, how concentrated its liquidity is, and whether multiple pools independently support the valuation. A low estimated manipulation cost indicates economic vulnerability, not proof that manipulation has occurred. Market-wide conclusions will remain subject to evidence coverage.
 
-- Adversarial Evidence Investigation. The agent already detects disagreements and replans its investigation. The next capability will make it challenge its own findings, including price disagreements between pools, and qualify or revise an interpretation when it does not survive scrutiny.
+- Adversarial Evidence Investigation. The agent already detects disagreements and replans its investigation. Price verification (Ko-Rema Lane A, PR #34) has landed — spot vs execution price pairs in the §11 disagreement module — and first renders on the next fresh investigation; it has not yet rendered on a live record. The next capability will make it challenge its own findings more broadly and qualify or revise an interpretation when it does not survive scrutiny.
 
 Threading through all of this is evidence-governed autonomous investigation. The agent decides what to investigate next, but deterministic systems retain authority over what the evidence establishes and what Tailproof is permitted to conclude.
 

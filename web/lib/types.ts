@@ -824,6 +824,50 @@ export interface ManipulationCost {
   evidence_refs: string[];
 }
 
+/** Adversarial review (Ko-Rema bounded first slice, report
+ *  §12; `src/tailproof/adversarial.py`). Deterministic
+ *  challenges derived from evidence in the record. Surviving a
+ *  challenge never means safe; `not_run` establishes nothing;
+ *  a failed challenge records the conclusion as not retained
+ *  as stated and revision goes through R6 — the review never
+ *  edits the conclusion. Absent on records served before the
+ *  review existed; the API derives it at serve time. */
+export interface AdversarialChallenge {
+  id: string;
+  subject: string;
+  finding: string;
+  challenge: string;
+  evidence_in_record: string;
+  outcome: "survived" | "did_not_survive" | "not_run";
+  outcome_reason: string;
+  effect_on_conclusion: string;
+  evidence_refs: string[];
+  /** Unknowns this challenge could not close; any open item
+   * keeps the disposition at retained_with_open_challenges. */
+  open_items?: string[];
+}
+
+export interface AdversarialReview {
+  status: string;
+  method: string;
+  challenges: AdversarialChallenge[];
+  excluded: string[];
+  summary: {
+    challenges_run: number;
+    survived: number;
+    did_not_survive: number;
+    not_run: number;
+  };
+  conclusion_disposition:
+    | "retained"
+    | "retained_with_open_challenges"
+    | "not_retained_as_stated"
+    | string;
+  conclusion_disposition_reason: string;
+  revision_route: string;
+  does_not_establish: string;
+}
+
 /** R1 conclusion block (readability programme; founder D1, 10 Dec
  *  2026). The JSON contract — field names are stable. The
  *  assessment is one of the five R1 values, derived by the §7
@@ -1068,6 +1112,9 @@ export interface CheckReport {
   /** Source disagreements (report.py: `disagreements`, §11).
    *  Absent on records completed before Insight 03. */
   disagreements?: DisagreementRecord[] | null;
+  /** Adversarial review (report §12). Absent on records
+   *  served before the review existed. */
+  adversarial_review?: AdversarialReview | null;
   /** Deployer/creator record (report.py: `creator`, §10).
    *  Absent on records completed before the creator fact. */
   creator?: CreatorRecord | null;
