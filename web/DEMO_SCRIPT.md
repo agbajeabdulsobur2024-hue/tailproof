@@ -17,9 +17,9 @@ history, comparison and share-link — on desktop and mobile.
 ## Setup
 
 - App: the approved frontend running against the real backend
-  (local dev or the built app). Seeded JOB record is the test data:
+  (local dev or the built app). Demo JOB record is the test data:
   mint `9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump`,
-  investigation `aa440eb7c9ec487884b20011717af3f9`.
+  investigation `7d9b7560e66d43beaeb0bc0062ca3cdb`.
 - Viewports: desktop 1440×900; mobile 390×844.
 - Before Step 4: clear `localStorage` key
   `tailproof_walkthrough_seen` (fresh first-visit state).
@@ -27,9 +27,14 @@ history, comparison and share-link — on desktop and mobile.
   configured (live Groq); Step 7 with no LLM key configured
   (deterministic fallback). If only one state is available, run the
   matching step and record the other as not run, not as passed.
-- Known record, not live data: the seeded JOB replay is a cached
-  2026-12-03 record. Fresh investigations may run live during the
-  pass; the replay itself never presents cached figures as live.
+- Known record, not live data: the demo JOB record is a genuine
+  investigation stored on 2026-12-10 (generated
+  2026-12-10T18:28:00Z), shown from storage. Fresh investigations
+  may run live during the pass; the stored record itself never
+  presents cached figures as live. (The retired seeded record
+  `aa440eb7c9ec487884b20011717af3f9`, 2026-12-03, remains
+  retrievable and alone carries the seeded / prototype-replay
+  label.)
 
 ## What changed since the previous script (D-2 + re-entry + labels)
 
@@ -39,6 +44,10 @@ history, comparison and share-link — on desktop and mobile.
   overview header. The old step "click the 8 retargeted Evidence ↓
   links" is gone with that list; Step 2 checks Section A's own
   evidence links instead (#liquidity, #trading, #evidence).
+- The demo record is the 10 Dec 2026 investigation `7d9b7560…`
+  (R3 pointer swap), not the retired 3 Dec seeded record: its
+  first-24h trading window is complete (16,910 trades /
+  $903,181.48) and it identifies 27 pools, 1 measured.
 - The workspace header now carries a discreet "How to investigate"
   link (Step 5). It appears only after the first walkthrough run.
 - Assistant turns now carry an explicit source label (Steps 6–7):
@@ -62,8 +71,8 @@ evidence links in the findings (Pool list, Trading details,
 Evidence E1 / E5).
 **Expect:** ONE findings list: Token identity (VERIFIED), original
 vs copycat (UNKNOWN), Pool set (OBSERVED), Boundary liquidity
-(VERIFIED, EXACT), Trading activity (OBSERVED, PARTIAL, 999 trades
-/ $53,796.66, coverage caption verbatim), What remains unknown
+(VERIFIED, EXACT), Trading activity (OBSERVED, window complete,
+16,910 trades / $903,181.48), What remains unknown
 (UNKNOWN). The verdict appears ONCE, in the overview header.
 **Pass:** No second findings list or second verdict anywhere above
 the spine. Every finding carries its classification and a working
@@ -109,7 +118,7 @@ no auto-show after replay or reload.
 
 ### 6 — Groq assistant, live turn (GROQ_API_KEY configured)
 **Do:** In the assistant panel, ask: "Why is the boundary
-liquidity EXACT but the volume only PARTIAL?"
+liquidity EXACT, and is the trading volume complete?"
 **Expect:** An answer grounded in the stored report. The turn is
 labelled "Live · Groq". Tools used are listed. Evidence refs are
 present and openable (E4 boundary liquidity, E5 trading).

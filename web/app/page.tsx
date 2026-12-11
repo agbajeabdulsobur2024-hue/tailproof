@@ -1,6 +1,9 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { JOB_INVESTIGATION_ID } from "@/lib/constants";
+import {
+  JOB_DEMO_GENERATED_AT,
+  JOB_INVESTIGATION_ID,
+} from "@/lib/constants";
 import { AuthReturnNotice } from "@/components/AuthReturnNotice";
 import { MintForm } from "@/components/MintForm";
 import { RecentInvestigations } from "@/components/RecentInvestigations";
@@ -177,13 +180,14 @@ export default function Home() {
         <div className="mt-4 flex items-center gap-2.5 rounded-[var(--radius-control)] border border-chip-partial-border bg-chip-partial-bg px-3.5 py-2 text-xs text-chip-partial-text">
           <p className="leading-relaxed">
             <b>
-              Prototype replay, not a live investigation.
+              Demo record, not a live investigation.
             </b>{" "}
-            This screen replays the seeded JOB record from 2026-12-10
+            The report below is from the genuine JOB investigation
+            stored on {JOB_DEMO_GENERATED_AT.slice(0, 10)}{" "}
             (investigation{" "}
             <span className="font-mono text-xs">7d9b7560…ca3cdb</span>,
-            generated 2026-12-10T18:28:00Z). Nothing here is current
-            market activity.
+            generated {JOB_DEMO_GENERATED_AT}). Nothing here is
+            current market activity.
           </p>
         </div>
 
@@ -225,7 +229,10 @@ export default function Home() {
             the hero's action. tour-verdict lives on the verdict
             line (it was on the removed worked-example card). */}
         <SurfaceCard className="mt-6 border-l-4 border-l-accent">
-          <EyebrowLabel>The report — JOB, investigated 2026-12-10</EyebrowLabel>
+          <EyebrowLabel>
+            The report — JOB, investigated{" "}
+            {JOB_DEMO_GENERATED_AT.slice(0, 10)}
+          </EyebrowLabel>
           <p className="mt-2 text-lg font-semibold leading-[1.35] tracking-[-0.015em] text-ink">
             DogWifJob (JOB)
           </p>

@@ -343,7 +343,7 @@ export function JudgePage() {
               />
             )}
             <p className="text-xs leading-relaxed text-faint">
-              Seeded record: investigation{" "}
+              Demo record: investigation{" "}
               <span className="font-mono">
                 {JOB_INVESTIGATION_ID}
               </span>

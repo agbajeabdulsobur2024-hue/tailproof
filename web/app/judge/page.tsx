@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export const metadata: Metadata = {
   title: "Tailproof — Judge verification",
   description:
-    "Run a live JOB investigation in 60–90 seconds on a warm run with no keys and no sign-in, or replay the frozen seeded JOB record with no network calls.",
+    "Run a live JOB investigation in 60–90 seconds on a warm run with no keys and no sign-in, or replay the frozen demo JOB record with no network calls.",
 };
 
 /**
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
  *
  * `/judge` — the live path: one button runs a fresh JOB
  * investigation through the web-to-agent path and hands over to
- * the report. `/judge?demo=1` — fixture mode: the frozen seeded
+ * the report. `/judge?demo=1` — fixture mode: the frozen demo
  * JOB record renders from a bundled import, zero runtime fetches.
  * `useSearchParams` is runtime data, so the page stays behind a
  * Suspense boundary like the [id] route.

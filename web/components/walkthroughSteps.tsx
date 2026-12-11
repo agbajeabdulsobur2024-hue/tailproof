@@ -9,6 +9,7 @@ import {
   shortAddress,
 } from "@/lib/format";
 import { asUtcIso, COVERAGE_CAPTION } from "@/components/UnderstandVerify";
+import { JOB_DEMO_GENERATED_AT } from "@/lib/constants";
 
 /**
  * Walkthrough step content (doc 06 §1.5) — data-driven, never
@@ -47,8 +48,9 @@ import { asUtcIso, COVERAGE_CAPTION } from "@/components/UnderstandVerify";
  * as the default content (§1.4).
  */
 
-/** Seeded JOB report timestamp (API_CONTRACT §1). */
-export const JOB_GENERATED_AT = "2026-12-03T11:06:37Z";
+/** Demo JOB report timestamp (API_CONTRACT §1) — derived from the
+ *  single literal in lib/constants. */
+export const JOB_GENERATED_AT = JOB_DEMO_GENERATED_AT;
 
 export type WalkthroughStageId = "identify" | "explore" | "interpret" | "verify";
 
@@ -195,19 +197,21 @@ export function deriveWalkthroughData(
 
 /**
  * The ONLY worked example permitted (doc 06 §1.6). Fixed JOB facts
- * from the seeded record (API_CONTRACT §1 / DESIGN_INVENTORY §7) —
- * never altered to fit a design. Shown only behind an explicit
- * "See a worked example" link, labelled as a demonstration.
+ * from the demo record (API_CONTRACT §1 / DESIGN_INVENTORY §7;
+ * investigation 7d9b7560…, generated 2026-12-10T18:28:00Z, the
+ * bundled judge fixture) — never altered to fit a design. Shown
+ * only behind an explicit "See a worked example" link, labelled
+ * as a demonstration.
  */
 export const JOB_WORKED_EXAMPLE_DATA: WalkthroughData = {
   tokenName: "JOB",
   tokenSymbol: "JOB",
   mint: "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
   identityConfidence: "MEDIUM",
-  poolsDiscovered: 17,
+  poolsDiscovered: 27,
   poolsSelectedForMeasurement: 1,
   poolsMeasured: 1,
-  poolsIdentifiedOnly: 16,
+  poolsIdentifiedOnly: 26,
   poolsComplete: true,
   measuredPool: {
     address: "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8",
@@ -222,22 +226,22 @@ export const JOB_WORKED_EXAMPLE_DATA: WalkthroughData = {
     lpEventCount: 0,
     unknownEventCount: 0,
   },
-  tradeCount: 999,
-  volumeUsd: "53796.66289089655007565247499",
-  volumeComplete: false,
-  pagesFetched: 10,
+  tradeCount: 16910,
+  volumeUsd: "903181.4792070998999720388575",
+  volumeComplete: true,
+  pagesFetched: 172,
   windowFrom: "2026-10-27T19:13",
   windowTo: "2026-10-28T19:13:28Z",
   verdict: "Checks run as described below; no risk conclusion is drawn.",
   generatedAt: JOB_GENERATED_AT,
 };
 
-/** Label carried by the worked-example / demonstration rendering. */
-export const WORKED_EXAMPLE_LABEL =
-  "Worked example — JOB, investigated 2026-12-03.";
+/** Label carried by the worked-example / demonstration rendering.
+ *  The date is derived from the demo record's generated-at, so it
+ *  cannot go stale independently of the record it names. */
+export const WORKED_EXAMPLE_LABEL = `Worked example — JOB, investigated ${JOB_GENERATED_AT.slice(0, 10)}.`;
 
-export const DEMONSTRATION_LABEL =
-  "Demonstration — worked example · JOB, investigated 2026-12-03 · seeded record, not a live investigation.";
+export const DEMONSTRATION_LABEL = `Demonstration — worked example · JOB, investigated ${JOB_GENERATED_AT.slice(0, 10)} · demo record, a genuine stored investigation, not a live investigation.`;
 
 export interface WalkthroughStep {
   meta: WalkthroughStageMeta;
@@ -266,7 +270,7 @@ function Tag({
   tone,
   children,
 }: {
-  tone: "exact" | "partial" | "approximate" | "unknown";
+  tone: "exact" | "partial" | "approximate" | "unknown" | "neutral";
   children: ReactNode;
 }) {
   return (
@@ -276,7 +280,7 @@ function Tag({
           ? "font-mono text-xs font-semibold text-accent"
           : tone === "partial"
             ? "font-mono text-xs font-semibold text-warn"
-            : tone === "approximate"
+            : tone === "approximate" || tone === "neutral"
               ? "font-mono text-xs font-semibold text-fg-muted"
               : "font-mono text-xs font-semibold text-fg-faint"
       }
@@ -490,9 +494,21 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
               On the {measured ? "measured pool" : "selected pool candidate"},
               {formatInt(data.tradeCount)} trades worth{" "}
               <Mono>{formatUsd(data.volumeUsd)}</Mono> were recorded in its
-              first 24 hours, marked <Tag tone="partial">PARTIAL</Tag>: the
-              record stopped at a page limit, so it is a lower bound, not a
-              complete total. Those trading figures are a CoinGecko market
+              first 24 hours, marked{" "}
+              {data.volumeComplete ? (
+                <>
+                  <Tag tone="neutral">COMPLETE</Tag>: the whole window
+                  was retrieved, so it is a complete total, not a lower
+                  bound.
+                </>
+              ) : (
+                <>
+                  <Tag tone="partial">PARTIAL</Tag>: the record stopped
+                  at a page limit, so it is a lower bound, not a
+                  complete total.
+                </>
+              )}{" "}
+              Those trading figures are a CoinGecko market
               observation, checked {formatUtcShort(asUtcIso(data.generatedAt))}
               — a cached record, not live market data.
             </>
@@ -514,7 +530,12 @@ export function buildWalkthroughSteps(data: WalkthroughData): WalkthroughStep[] 
             <>
               {formatInt(data.tradeCount)} trades /{" "}
               <Mono>{formatUsd(data.volumeUsd)}</Mono>{" "}
-              <Tag tone="partial">PARTIAL</Tag> (CoinGecko)
+              {data.volumeComplete ? (
+                <Tag tone="neutral">COMPLETE</Tag>
+              ) : (
+                <Tag tone="partial">PARTIAL</Tag>
+              )}{" "}
+              (CoinGecko)
             </>
           ) : (
             "no trading measured"
