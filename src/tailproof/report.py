@@ -48,6 +48,10 @@ from .executable_liquidity import (
     build_executable_liquidity,
     render_executable_liquidity_lines,
 )
+from .manipulation_cost import (
+    build_manipulation_cost,
+    render_manipulation_cost_lines,
+)
 from .identity.lineage import Confidence
 from .identity.owner_scan import OWNER_SCAN_COVERAGE
 from .identity.resolve import (
@@ -7228,6 +7232,38 @@ def build_report(
         ),
     )
     lines.extend(render_executable_liquidity_lines(executable_liquidity))
+    # Ko-Rema manipulation cost: what moving the measured
+    # pool's price by the material 10% (D-1) would have cost,
+    # from the same stored tiers (Lane B interpolation/bounds,
+    # D-2) and the Lane A spot-vs-execution residuals (D-7).
+    # Scope and coverage render before any figure; below the
+    # 80% gate (D-3) the token-wide cost is UNKNOWN. Report
+    # section only — the conclusion is untouched (D-6).
+    manipulation_cost = build_manipulation_cost(
+        executability,
+        pools_discovered=len(resolution.pools),
+        discovered_pool_addresses=[
+            pool.address for pool in resolution.pools],
+        pool_record=next(
+            (pool.to_dict() for pool in resolution.pools
+             if pool.address == _el_pool),
+            None,
+        ),
+        observation=next(
+            (obs.to_dict() for obs in observations
+             if obs.pool == _el_pool),
+            None,
+        ),
+        spot_observed_at_utc=spot_observed_at_utc,
+        decimals_disagree=(
+            isinstance(getattr(resolution, "decimals", None), int)
+            and isinstance(solana_mint, dict)
+            and not solana_mint.get("error")
+            and isinstance(solana_mint.get("decimals"), int)
+            and resolution.decimals != solana_mint["decimals"]
+        ),
+    )
+    lines.extend(render_manipulation_cost_lines(manipulation_cost))
     lines.append("")
 
     # 5. Relevant on-chain evidence
@@ -8737,15 +8773,12 @@ def build_report(
         "disagreements": disagreement_records,
         "executability": executability,
         "executable_liquidity": executable_liquidity,
-        # Manipulation-cost section: not in main at this
-        # integration point, so no figure exists at generation
-        # time and the challenge is excluded with the exclusion
-        # stated. When that section lands, its built dict goes
-        # here (same value serialised into the data dict) so
-        # generation-time and serve-time reviews challenge the
-        # same figures; serve time already passes the full
-        # stored report, manipulation_cost included.
-        "manipulation_cost": None,
+        # Manipulation-cost section: the built dict, same value
+        # serialised into the data dict below, so generation-time
+        # and serve-time reviews challenge the same figures;
+        # serve time passes the full stored report,
+        # manipulation_cost included (derived first when absent).
+        "manipulation_cost": manipulation_cost,
     })
     lines.extend(render_adversarial_lines(adversarial_review))
 
@@ -8874,6 +8907,7 @@ def build_report(
         "liquidity_observations": [o.to_dict() for o in observations],
         "executability": executability,
         "executable_liquidity": executable_liquidity,
+        "manipulation_cost": manipulation_cost,
         "findings": structured_findings,
         # L3 next steps (readability programme, Phase 1): the §9
         # list built above, serialised verbatim — the same list

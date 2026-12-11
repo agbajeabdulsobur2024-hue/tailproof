@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import type {
   ExecutabilityResult,
   ExecutableLiquidity,
+  ManipulationCost,
 } from "@/lib/types";
 import type { WorkspaceMode } from "@/components/ReportView";
 import {
@@ -185,13 +186,145 @@ function ExecutableLiquidityBlock({
   );
 }
 
+/**
+ * Manipulation cost (Ko-Rema lane): what moving the measured
+ * pool's price by the material 10% would have cost at the
+ * quote time. Scope and coverage render before any figure;
+ * below the 80% gate the token-wide cost is UNKNOWN and
+ * `token_wide.statement` is null, so no token-wide claim can
+ * render. Vulnerability or insufficient evidence only — cost
+ * alone never demonstrates manipulation. Same §B vocabulary;
+ * static, no animation.
+ */
+function ManipulationCostBlock({
+  cost,
+}: {
+  cost: ManipulationCost | null | undefined;
+}) {
+  if (!cost) return null;
+  const coverage = cost.coverage;
+  return (
+    <div className="mt-4 border-t border-line pt-3">
+      <h4 className="mb-1 text-sm font-semibold tracking-tight text-fg">
+        Manipulation cost (measured pool)
+      </h4>
+      <p className="text-sm leading-relaxed text-fg-muted">
+        {cost.scope_statement}
+      </p>
+      <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+        {coverage.identity_verified === false
+          ? "Coverage: unresolved — the measured pool is not established in the discovered-pool list, so no coverage fraction is stated"
+          : `Coverage: cost measured for ${coverage.pools_measured} of ${coverage.pools_discovered ?? "Unknown"} discovered pools`}
+        {coverage.fraction_pct !== null
+          ? ` (${Number(coverage.fraction_pct).toFixed(2)}%)`
+          : ""}
+        ; token-wide aggregation gate {coverage.gate_pct}% —{" "}
+        {coverage.gate_passed ? "passed" : "not passed"}. Finding
+        kind:{" "}
+        {cost.finding_kind === "vulnerability"
+          ? "economic vulnerability (what moving this pool's price would cost) — not demonstrated manipulation."
+          : "insufficient evidence — no cost figure is stated, and nothing here demonstrates manipulation."}
+      </p>
+      {cost.sensitivity ? (
+        <p className="mt-2 text-sm leading-relaxed text-fg">
+          Sensitivity: {cost.sensitivity.wording}
+        </p>
+      ) : null}
+      <ul className="mt-2 space-y-2">
+        {cost.cost_estimates.map((estimate) => (
+          <li
+            key={estimate.target_impact_pct}
+            className="text-sm leading-relaxed text-fg-muted"
+          >
+            Cost at {estimate.target_impact_pct}% price move (
+            {estimate.method.replaceAll("_", " ")}):{" "}
+            {estimate.wording}
+            {estimate.workings ? (
+              <span className="mt-1 block text-xs leading-relaxed text-fg-faint">
+                {estimate.workings}
+              </span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <ul className="mt-2 space-y-1">
+        {cost.residuals.map((row, index) => (
+          <li
+            key={`${row.tier_usd ?? "tier"}-${index}`}
+            className="text-xs leading-relaxed text-fg-faint"
+          >
+            {row.comparable ? (
+              <>
+                Residual (${row.tier_usd} tier): observed gap{" "}
+                {row.observed_gap_bps} bps; price impact{" "}
+                {row.impact_bps} bps; impact-adjusted residual{" "}
+                {row.residual_bps} bps ({row.band.replaceAll("_", " ")};
+                spot observed {row.spot_observed_at_utc ?? "Unknown"},
+                quoted {row.quoted_at_utc ?? "Unknown"},{" "}
+                {row.gap_seconds ?? "Unknown"} seconds apart).
+              </>
+            ) : (
+              <>
+                Residual (${row.tier_usd} tier): not assessed
+                (non-comparable) — {row.equivalence_reasons.join("; ")}.
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs leading-relaxed text-fg-faint">
+        What the residuals show: {cost.residual_interpretation}
+      </p>
+      {cost.assumptions.map((assumption) => (
+        <p
+          key={assumption}
+          className="mt-1 text-xs leading-relaxed text-fg-faint"
+        >
+          Assumption: {assumption}
+        </p>
+      ))}
+      <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+        {cost.token_wide.statement ? (
+          cost.token_wide.statement
+        ) : (
+          <>
+            Token-wide cost: <Badge variant="muted">UNKNOWN</Badge> —{" "}
+            {cost.token_wide.reason}
+          </>
+        )}
+      </p>
+      <p className="mt-2 text-xs leading-relaxed text-fg-faint">
+        Per-pool confidence: {cost.confidence.per_pool.level} —{" "}
+        {cost.confidence.per_pool.basis}
+      </p>
+      <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+        Market-scope confidence: {cost.confidence.market_scope.level}{" "}
+        — {cost.confidence.market_scope.basis}
+      </p>
+      {cost.unresolved.map((item) => (
+        <p
+          key={item}
+          className="mt-1 text-xs leading-relaxed text-fg-faint"
+        >
+          Unresolved: {item}
+        </p>
+      ))}
+      <p className="mt-2 text-xs leading-relaxed text-fg-faint">
+        What this does not establish: {cost.does_not_establish}
+      </p>
+    </div>
+  );
+}
+
 export function ExecutabilitySection({
   executability,
   executableLiquidity,
+  manipulationCost,
   mode,
 }: {
   executability: ExecutabilityResult | null | undefined;
   executableLiquidity?: ExecutableLiquidity | null;
+  manipulationCost?: ManipulationCost | null;
   mode: WorkspaceMode;
 }) {
   return (
@@ -297,6 +430,7 @@ export function ExecutabilitySection({
         </>
       )}
       <ExecutableLiquidityBlock depth={executableLiquidity} />
+      <ManipulationCostBlock cost={manipulationCost} />
     </div>
   );
 }

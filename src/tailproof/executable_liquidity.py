@@ -67,7 +67,14 @@ def _dec(value: object) -> Decimal | None:
         result = Decimal(str(value))
     except InvalidOperation:
         return None
-    return result if result.is_finite() else None
+    if not result.is_finite():
+        return None
+    # Absurd-magnitude guard (Lane A lesson): a stored figure
+    # beyond 10**18 is a data-quality event, not a measurement;
+    # it must never reach quantize/interpolation and crash.
+    if result != 0 and result.adjusted() > 18:
+        return None
+    return result
 
 
 def _fmt_usd(value: Decimal | None) -> str:
@@ -112,7 +119,8 @@ def _usable_tiers(
     """
     usable: list[dict] = []
     excluded: list[dict] = []
-    for tier in executability.get("tiers") or []:
+    raw_tiers = executability.get("tiers")
+    for tier in raw_tiers if isinstance(raw_tiers, list) else []:
         if not isinstance(tier, dict):
             continue
         sell = _dec(tier.get("sell_usd"))
@@ -428,8 +436,10 @@ def build_executable_liquidity(
     ex = executability if isinstance(executability, dict) else {}
     pool = ex.get("pool")
     usable, excluded, duplicates, ambiguous = _usable_tiers(ex)
+    raw_failed = ex.get("failed_tiers")
     failed = [
-        f for f in (ex.get("failed_tiers") or []) if isinstance(f, dict)
+        f for f in (raw_failed if isinstance(raw_failed, list) else [])
+        if isinstance(f, dict)
     ]
     pools_measured = 1 if usable else 0
     discovered = (
@@ -443,6 +453,8 @@ def build_executable_liquidity(
     duplicate_identities = 0
     malformed_identities = 0
     if discovered_pool_addresses is not None:
+        if not isinstance(discovered_pool_addresses, list):
+            discovered_pool_addresses = [None]
         identities = [
             a for a in discovered_pool_addresses
             if isinstance(a, str) and a.strip()
@@ -855,7 +867,9 @@ def build_executable_liquidity(
             coverage_identity_verified=identity_verified,
         ),
         "unresolved": unresolved,
-        "evidence_refs": list(ex.get("evidence_refs") or []),
+        "evidence_refs": (
+            [r for r in ex["evidence_refs"] if isinstance(r, str)]
+            if isinstance(ex.get("evidence_refs"), list) else []),
     }
 
 
@@ -868,6 +882,7 @@ def build_executable_liquidity_from_report(report: dict) -> dict:
     """
     identity = report.get("identity") if isinstance(report, dict) else None
     pools = identity.get("pools") if isinstance(identity, dict) else None
+    pools = pools if isinstance(pools, list) else None
     discovered = len(pools) if isinstance(pools, list) else None
     ex = report.get("executability") if isinstance(report, dict) else None
     pool_address = ex.get("pool") if isinstance(ex, dict) else None
@@ -880,8 +895,10 @@ def build_executable_liquidity_from_report(report: dict) -> dict:
         report.get("liquidity_observations")
         if isinstance(report, dict) else None
     )
+    observations = (
+        observations if isinstance(observations, list) else [])
     observation = next(
-        (o for o in observations or []
+        (o for o in observations
          if isinstance(o, dict) and o.get("pool") == pool_address),
         None,
     )

@@ -229,6 +229,9 @@ from tailproof.adversarial import build_adversarial_review
 from tailproof.executable_liquidity import (
     build_executable_liquidity_from_report,
 )
+from tailproof.manipulation_cost import (
+    build_manipulation_cost_from_report,
+)
 from tailproof.report import (
     is_pre_r1_conclusion,
     rederive_conclusion_for_serve,
@@ -1407,16 +1410,51 @@ def create_app(
                     "investigation_id": investigation_id,
                     "error": str(exc) or exc.__class__.__name__,
                 }))
+        # Ko-Rema manipulation cost: same serve-time derivation
+        # from the stored tiers, pool list, price-verification
+        # pairs (or the stored CoinGecko request log for the
+        # spot observation time, D-11). Stored record never
+        # rewritten; best-effort like the derivations above.
+        # Runs before the adversarial review below so the review
+        # challenges the manipulation-cost figures actually
+        # served, matching generation time in build_report.
+        if isinstance(report, dict) and "manipulation_cost" not in report:
+            try:
+                record = {
+                    **record,
+                    "report": {
+                        **report,
+                        "manipulation_cost": (
+                            build_manipulation_cost_from_report(
+                                report,
+                                coingecko_request_records=(
+                                    record.get(
+                                        "coingecko_request_records")
+                                    if isinstance(record, dict)
+                                    else None
+                                ),
+                            )
+                        ),
+                    },
+                }
+                report = record["report"]
+            except Exception as exc:  # noqa: BLE001 - serve as stored
+                logger.warning(json.dumps({
+                    "event": "manipulation_cost_derive_failed",
+                    "investigation_id": investigation_id,
+                    "error": str(exc) or exc.__class__.__name__,
+                }))
         # Ko-Rema adversarial investigation, bounded first slice:
         # records stored before the review existed gain it at
         # serve time, derived deterministically from their own
-        # stored report dict (after the conclusion and
-        # executable-liquidity derivations above, so the review
-        # challenges exactly what is served) by the same builder
-        # build_report uses. Report-only: it never edits the
-        # conclusion, the stored record is never rewritten, and
-        # no investigation or provider call runs. Best-effort
-        # like the derivations above.
+        # stored report dict (after the conclusion,
+        # executable-liquidity and manipulation-cost derivations
+        # above, so the review challenges exactly what is
+        # served) by the same builder build_report uses.
+        # Report-only: it never edits the conclusion, the stored
+        # record is never rewritten, and no investigation or
+        # provider call runs. Best-effort like the derivations
+        # above.
         if isinstance(report, dict) and "adversarial_review" not in report:
             try:
                 record = {
