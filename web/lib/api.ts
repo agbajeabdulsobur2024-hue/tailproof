@@ -476,21 +476,146 @@ export async function cancelTask(
   );
 }
 
+export interface CreateSubscriptionBody {
+  mint: string;
+  pool?: string | null;
+  objective?: string;
+  conditions: { type: string; threshold_pct?: number }[];
+  cadence_seconds?: number;
+  cooldown_seconds?: number;
+}
+
 export async function createSubscription(
-  body: {
-    mint: string;
-    pool?: string | null;
-    objective?: string;
-    conditions: { type: string; threshold_pct?: number }[];
-    cadence_seconds?: number;
-    cooldown_seconds?: number;
-  },
+  body: CreateSubscriptionBody,
   apiKey?: string | null,
 ): Promise<MonitorSubscription> {
   return publicJson<MonitorSubscription>("/api/subscriptions", apiKey, {
     method: "POST",
     body: JSON.stringify(body),
   });
+}
+
+/**
+ * Create with reconcile-on-ambiguous-outcome (11 Dec 2026 live
+ * defect): the backend collects the baseline inline before it
+ * persists or responds (backend/monitor_service.py
+ * `create_subscription` → `collector.collect`, bounded at 300 s),
+ * while the Next.js /api/* rewrite proxy destroys the upstream
+ * socket at 120 s (web/next.config.ts `proxyTimeout`). A baseline
+ * slower than the proxy therefore fails in the browser — 500 /
+ * network error — while the backend keeps going and persists the
+ * subscription. Reporting that as "couldn't be created, try
+ * again" is false and invites a duplicate.
+ *
+ * So: a definite rejection (4xx — validation, auth, rate limit:
+ * nothing was created) throws immediately, exactly as before. An
+ * ambiguous outcome (network failure, or any 5xx from the proxy /
+ * gateway / backend) is NOT reported as failure until the list
+ * has been polled for a NEW subscription matching the exact
+ * request — the subscription is only persisted once the baseline
+ * finishes, so the poll window must cover the collector's
+ * remaining bound after the proxy kill (300 s − 120 s, plus
+ * persist margin). Found → success (`reconciled: true`), with
+ * exactly one POST ever sent, so no duplicate. Not found after
+ * the full window → the original error, flagged
+ * `ambiguousUnresolved`, so the call site can say it couldn't
+ * confirm and to check the list before retrying — never a plain
+ * "try again" for a creation that may have succeeded.
+ */
+export interface CreateSubscriptionResult {
+  subscription: MonitorSubscription;
+  /** True when the create response was lost but the persisted
+   *  subscription was found by polling the list. */
+  reconciled: boolean;
+}
+
+/** True when a create's outcome could not be confirmed either
+ *  way (see createSubscriptionReconciled). */
+export function isUnresolvedCreateError(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    (err as Error & { ambiguousUnresolved?: boolean })
+      .ambiguousUnresolved === true
+  );
+}
+
+function matchesCreateRequest(
+  sub: MonitorSubscription,
+  body: CreateSubscriptionBody,
+): boolean {
+  if (sub.mint !== body.mint) return false;
+  if ((sub.pool ?? null) !== (body.pool ?? null)) return false;
+  if ((sub.objective ?? "") !== (body.objective ?? "")) return false;
+  // Backend defaults (backend/monitoring.py): hourly cadence and
+  // cooldown when the request omits them.
+  if (sub.cadence_seconds !== (body.cadence_seconds ?? 3600))
+    return false;
+  if (sub.cooldown_seconds !== (body.cooldown_seconds ?? 3600))
+    return false;
+  if (sub.conditions.length !== body.conditions.length) return false;
+  return body.conditions.every((want, i) => {
+    const got = sub.conditions[i];
+    return (
+      got.type === want.type &&
+      (got.threshold_pct ?? null) === (want.threshold_pct ?? null)
+    );
+  });
+}
+
+export async function createSubscriptionReconciled(
+  body: CreateSubscriptionBody,
+  apiKey?: string | null,
+  opts: {
+    /** Ids already in the list before submit: a match must be a
+     *  NEW subscription, never a pre-existing identical one. */
+    existingIds?: Iterable<string>;
+    pollIntervalMs?: number;
+    maxPollMs?: number;
+  } = {},
+): Promise<CreateSubscriptionResult> {
+  try {
+    const subscription = await createSubscription(body, apiKey);
+    return { subscription, reconciled: false };
+  } catch (err) {
+    const status = (err as Error & { status?: number })?.status;
+    if (typeof status === "number" && status >= 400 && status < 500) {
+      // Definite rejection: the backend refused before creating.
+      throw err;
+    }
+    // Ambiguous: the creation may still be running server-side.
+    const existing = new Set(opts.existingIds ?? []);
+    const pollIntervalMs = opts.pollIntervalMs ?? 5_000;
+    const maxPollMs = opts.maxPollMs ?? 210_000;
+    const deadline = Date.now() + maxPollMs;
+    for (;;) {
+      try {
+        const subs = await listSubscriptions(apiKey, { limit: 100 });
+        const found = subs.find(
+          (s) =>
+            !existing.has(s.subscription_id) &&
+            matchesCreateRequest(s, body),
+        );
+        if (found) return { subscription: found, reconciled: true };
+      } catch {
+        // A failed poll proves nothing either way — keep polling
+        // until the window closes.
+      }
+      if (Date.now() >= deadline) break;
+      await new Promise((resolve) =>
+        setTimeout(
+          resolve,
+          Math.min(pollIntervalMs, Math.max(0, deadline - Date.now())),
+        ),
+      );
+    }
+    const unresolved = (
+      err instanceof Error
+        ? err
+        : new Error("That request couldn't be completed. Try again.")
+    ) as Error & { ambiguousUnresolved?: boolean };
+    unresolved.ambiguousUnresolved = true;
+    throw unresolved;
+  }
 }
 
 export async function listSubscriptions(
