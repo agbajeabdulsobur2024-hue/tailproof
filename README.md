@@ -8,7 +8,7 @@ know — in plain language, with the evidence next to every claim.
 
 **Repo:** public, `agbajeabdulsobur2024-hue/tailproof`, branch `main`.
 
-**Current build on `main`:** `9b0419b` (11 Dec 2026). Landed since
+**Current build on `main`:** `f5e771d` (11 Dec 2026). Landed since
 `8ade577b` (10 Dec 2026; Phase 2 readability lanes R7, R4, F3, F4, R2,
 R5 merged and live on that build — R5 deployment `2922464c`
 live-verified): PR #19 (README header to `8ade577b`), PR #20 (R1
@@ -16,10 +16,11 @@ evidence-governed risk-conclusion model), PR #21 (README "What's
 next"), PR #22 (R2 relationship-map mobile readability), PR #23 (R4
 conclusion / liquidity-lock contradiction fix), PR #18 (R3 demo-record
 pointer swap to `7d9b7560…`), PR #24 (R1 serve-time re-derivation of
-pre-R1 stored conclusions) and PR #25 (R2 relationship-map hub-and-spoke
-redesign). This header names the build current when it was written; it
-does not claim live verification of `9b0419b` — the verification
-figures below keep their own builds and dates (plan-copy fix 4/4 PASS
+pre-R1 stored conclusions), PR #25 (R2 relationship-map hub-and-spoke
+redesign) and PR #26 (stale lib-test expectations updated to the
+landed R1/R4 wording). This header names the build current when it
+was written; it does not claim live verification of `f5e771d` —
+the verification figures below keep their own builds and dates (plan-copy fix 4/4 PASS
 on `c608984`, panel-freeze fix 7 PASS / 0 FAIL / 0 INCONCLUSIVE on
 `b6bfdbc`, objective/stale 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be` —
 static checks only; the typed-objective live run is still owed).
@@ -184,7 +185,7 @@ never retrieved is ever drawn.
   Signal A is UNVALIDATED and its experiment verdict is INCONCLUSIVE.
 - **Live verification of the newest merges.** The merges listed
   under "Since 6 Dec 2026" above are on `main` at `8ade577b`, and
-  PRs #19–#25 and #18 have since landed on top of it (current build
+  PRs #19–#26 and #18 have since landed on top of it (current build
   in the header above); live verification of that newest build is
   not claimed here —
   end-to-end live re-verification for this README passed 5 PASS /
