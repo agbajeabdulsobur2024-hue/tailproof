@@ -656,12 +656,36 @@ def _concentration_challenge(report: dict) -> dict:
                 "census distribution."
             )
         )
+    elif _dec(census.get("top_10_non_vault_share_pct")) is not None:
+        top10 = _dec(census.get("top_10_non_vault_share_pct"))
+        vault_pct = _dec(census.get("pool_vault_share_pct"))
+        finding = (
+            f"Top-10 non-vault holders hold {top10:.2f}% of "
+            f"supply across {holder_count} holders (completed "
+            "census, observed "
+            f"{census.get('observed_at_utc') or 'time not recorded'}). "
+            "Labelled pool vaults are excluded from this figure"
+            + (
+                f"; labelled pool vaults in the census "
+                f"distribution hold {vault_pct:.2f}% of supply "
+                "and remain labelled in the census."
+                if vault_pct is not None
+                else "."
+            )
+        )
     else:
+        # Unprovable fallback (D1, 11 Dec 2026): stated as
+        # recorded, vaults not excluded — never titled
+        # non-vault.
         top10 = shares[0]
         finding = (
-            f"Top-10 holders hold {top10:.2f}% of supply across "
-            f"{holder_count} holders (completed census, "
-            f"observed {census.get('observed_at_utc') or 'time not recorded'})."
+            f"Top-10 holders hold {top10:.2f}% of supply as "
+            f"recorded (labelled pool vaults not excluded) "
+            f"across {holder_count} holders (completed census, "
+            f"observed {census.get('observed_at_utc') or 'time not recorded'}). "
+            "This record's census distribution cannot prove "
+            "the vault-excluded figure, so this figure does "
+            "not establish holder concentration."
             if top10 is not None
             else "A concentration finding is stated from the census."
         )

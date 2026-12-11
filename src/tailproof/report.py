@@ -39,6 +39,7 @@ on insufficient/unresolved identity.
 from __future__ import annotations
 
 import copy
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -79,6 +80,7 @@ __all__ = [
     "conclusion_from_report_data",
     "revise_conclusion",
     "serve_time_concentration_view",
+    "serve_time_markdown_view",
     "stored_conclusion_lock_contradicted",
     "stored_conclusion_superseded",
 ]
@@ -4569,9 +4571,13 @@ def _r1_concentration_findings(
     # holders — they stay labelled in the census but come out of
     # this figure, and the exclusion and vault share are stated
     # with it). Requires a completed census. The figure is
-    # derived from the census distribution; a record with no
-    # distribution to derive from (older/synthetic shape) falls
-    # back to its stored top-10 figure, stated as stored.
+    # derived from the census distribution; a record whose
+    # distribution cannot prove the vault-excluded figure (no
+    # distribution, or a truncated distribution with fewer than
+    # 10 non-vault holders listed) falls back to its stored
+    # top-10 figure, stated as recorded — never titled
+    # non-vault, and never Significant: an unprovable figure
+    # must not manufacture severity (D1, 11 Dec 2026).
     census = data.get("holder_census")
     figures = _concentration_figures(data)
     census_complete = (
@@ -4629,32 +4635,55 @@ def _r1_concentration_findings(
             )
             evidence_ref = "holder_census: top_10_non_vault_share_pct"
         else:
+            # Unprovable fallback (D1): the stored figure is
+            # vault-inclusive as recorded. It stays visible,
+            # honestly titled, and is Noting however large it
+            # is — severity needs the provable non-vault figure.
             pct = census["top_10_share_pct"]
-            exclusion = (
-                " This record carries no census distribution to "
-                "exclude labelled pool vaults from, so the stored "
-                "top-10 figure is stated as recorded."
-            )
-            evidence_ref = "holder_census: top_10_share_pct"
-        significant = pct >= _R1_TOP10_SIGNIFICANT_PCT
-        findings.append({
-            "finding": (
-                f"Top-10 non-vault holders hold {pct:.2f}% of supply"
-            ),
-            "text": (
-                f"The top 10 non-vault holders hold {pct:.2f}% of "
-                "the supply between them." + exclusion
-            ),
-            "severity_class": (
-                "Significant" if significant else "Noting"
-            ),
-            "evidence_refs": [
-                "risk_facts: largest_accounts",
-                evidence_ref,
-            ],
-            "kind": "B",
-            "complete": True,
-        })
+            findings.append({
+                "finding": (
+                    f"Top-10 holders hold {pct:.2f}% of supply "
+                    "as recorded (labelled pool vaults not "
+                    "excluded)"
+                ),
+                "text": (
+                    f"The top 10 holders hold {pct:.2f}% of the "
+                    "supply between them as recorded. This "
+                    "record's census distribution cannot prove "
+                    "the vault-excluded figure, so labelled pool "
+                    "vaults are not excluded from this figure "
+                    "and it does not establish holder "
+                    "concentration."
+                ),
+                "severity_class": "Noting",
+                "evidence_refs": [
+                    "risk_facts: largest_accounts",
+                    "holder_census: top_10_share_pct",
+                ],
+                "kind": "B",
+                "complete": True,
+            })
+            pct = None
+        if pct is not None:
+            significant = pct >= _R1_TOP10_SIGNIFICANT_PCT
+            findings.append({
+                "finding": (
+                    f"Top-10 non-vault holders hold {pct:.2f}% of supply"
+                ),
+                "text": (
+                    f"The top 10 non-vault holders hold {pct:.2f}% of "
+                    "the supply between them." + exclusion
+                ),
+                "severity_class": (
+                    "Significant" if significant else "Noting"
+                ),
+                "evidence_refs": [
+                    "risk_facts: largest_accounts",
+                    evidence_ref,
+                ],
+                "kind": "B",
+                "complete": True,
+            })
     # B2b — largest single non-vault account (largest-accounts
     # read, §10 largest_accounts). Pool vaults stay labelled in
     # the census; the largest account that is not a pool vault
@@ -6096,8 +6125,12 @@ def serve_time_concentration_view(report: dict) -> dict:
     (founder ruling 11 Dec 2026), and largest accounts that are
     pool vaults gain their label. The census distribution itself
     — vaults labelled and visible, top-10/25/50/100 census
-    shares — is unchanged. A record with no completed census
-    distribution serves as stored.
+    shares — is unchanged. The largest_accounts risk_fact gains
+    the same vault-excluded concentration sentence a fresh
+    build appends to its meaning, so the served fact cannot
+    contradict the served conclusion (D2, 11 Dec 2026). A
+    record with no provable vault-excluded figure serves as
+    stored.
     """
     if not isinstance(report, dict):
         return report
@@ -6165,7 +6198,166 @@ def serve_time_concentration_view(report: dict) -> dict:
             view["largest_accounts"] = {
                 **largest, "accounts": accounts,
             }
+    # D2: mirror the fresh-build risk_fact wording. A stored
+    # fact built before the ruling states the vault-inclusive
+    # distribution with no vault-excluded figure beside it,
+    # contradicting the corrected conclusion in the same
+    # payload; append the fresh-build sentence copy-on-write.
+    sentence = _non_vault_concentration_sentence(census)
+    facts = report.get("risk_facts")
+    if sentence and isinstance(facts, list):
+        corrected = []
+        changed = False
+        for fact in facts:
+            if (
+                isinstance(fact, dict)
+                and fact.get("id") == "largest_accounts"
+                and isinstance(fact.get("means"), str)
+                and "The full distribution: the top 10 holders "
+                "hold" in fact["means"]
+                and sentence.strip() not in fact["means"]
+            ):
+                fact = {**fact, "means": fact["means"] + sentence}
+                changed = True
+            corrected.append(fact)
+        if changed:
+            view["risk_facts"] = corrected
     return view
+
+
+def serve_time_markdown_view(markdown, report: dict):
+    """A serve-time view of stored report Markdown (D2).
+
+    Copy-on-write: the stored Markdown is never rewritten.
+    Mirrors fresh-build wording where the stored text predates
+    the vault ruling: the distribution line and the
+    largest_accounts "What this means" line gain the
+    vault-excluded concentration sentence, the adversarial
+    concentration finding line is restated with the
+    vault-excluded figure (or, when that figure is unprovable,
+    honestly as recorded — D1), and pool-vault owner/account
+    lines gain their label. Text already carrying the current
+    wording serves unchanged.
+    """
+    if not isinstance(markdown, str) or not markdown:
+        return markdown
+    if not isinstance(report, dict):
+        return markdown
+    census = report.get("holder_census")
+    if not isinstance(census, dict) or census.get("status") != "complete":
+        return markdown
+    figures = _concentration_figures(report)
+    sentence = ""
+    if figures is not None:
+        sentence = _non_vault_concentration_sentence({
+            **census,
+            "top_10_non_vault_share_pct": figures[
+                "top_10_non_vault_share_pct"
+            ],
+            "pool_vault_share_pct": figures["pool_vault_share_pct"],
+            "labelled_pool_vault_owner_count": figures[
+                "labelled_pool_vault_owner_count"
+            ],
+        })
+    # Vault labels for owner/account lines, as a fresh build
+    # renders them.
+    pool_addresses = _pool_addresses_from_report(report)
+    vault_labels: dict[str, str] = {}
+    for entry in census.get("distribution") or []:
+        if isinstance(entry, dict) and _distribution_is_vault(
+            entry, pool_addresses
+        ):
+            label = entry.get("vault_label") or (
+                "pool vault of discovered pool "
+                f"`{entry.get('owner')}`"
+            )
+            if isinstance(entry.get("owner"), str):
+                vault_labels[entry["owner"]] = label
+            for address in entry.get("account_addresses") or []:
+                if isinstance(address, str):
+                    vault_labels[address] = label
+    largest = report.get("largest_accounts")
+    if isinstance(largest, dict):
+        for account in largest.get("accounts") or []:
+            if (
+                isinstance(account, dict)
+                and account.get("is_pool_vault")
+                and isinstance(account.get("address"), str)
+            ):
+                vault_labels.setdefault(
+                    account["address"],
+                    account.get("vault_label") or "pool vault",
+                )
+    holder_count = census.get("holder_count")
+    observed = census.get("observed_at_utc") or "time not recorded"
+    finding_line = None
+    if figures is not None:
+        vault_pct = figures["pool_vault_share_pct"]
+        vault_count = figures["labelled_pool_vault_owner_count"]
+        finding_line = (
+            "- Finding: Top-10 non-vault holders hold "
+            f"{figures['top_10_non_vault_share_pct']:.2f}% of "
+            f"supply across {holder_count} holders (completed "
+            f"census, observed {observed}). Labelled pool "
+            "vaults are excluded from this figure"
+            + (
+                f"; labelled pool vaults in the census "
+                f"distribution hold {vault_pct:.2f}% of supply "
+                f"across {vault_count} vault owner(s) and "
+                "remain labelled in the census."
+                if vault_count
+                else "; no labelled pool vault appears in the "
+                "census distribution."
+            )
+        )
+    elif isinstance(census.get("top_10_share_pct"), (int, float)):
+        finding_line = (
+            "- Finding: Top-10 holders hold "
+            f"{census['top_10_share_pct']:.2f}% of supply as "
+            "recorded (labelled pool vaults not excluded) "
+            f"across {holder_count} holders (completed census, "
+            f"observed {observed}). This record's census "
+            "distribution cannot prove the vault-excluded "
+            "figure, so this figure does not establish holder "
+            "concentration."
+        )
+    lines = []
+    for line in markdown.split("\n"):
+        if sentence and sentence.strip() not in line and (
+            line.startswith(
+                "- Distribution of supply (holder census): "
+                "the top 10 holders hold"
+            )
+            or (
+                line.startswith("- What this means:")
+                and "The full distribution: the top 10 holders "
+                "hold" in line
+            )
+        ):
+            line = line + sentence
+        elif finding_line is not None and re.fullmatch(
+            r"- Finding: Top-10 holders hold [0-9.]+% of supply "
+            r"across .* holders \(completed census, observed "
+            r".*\)\.",
+            line,
+        ):
+            line = finding_line
+        else:
+            match = re.fullmatch(
+                r"(\s*- #[0-9]+ `([^`]+)`: .* raw units "
+                r"\([0-9.]+% of supply\))",
+                line,
+            )
+            if (
+                match
+                and match.group(2) in vault_labels
+                and "pool vault" not in line
+            ):
+                line = (
+                    line + f" — {vault_labels[match.group(2)]}"
+                )
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def stored_conclusion_superseded(report: dict) -> bool:

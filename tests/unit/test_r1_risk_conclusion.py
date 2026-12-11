@@ -263,10 +263,15 @@ def _with_creator(record: dict, pct: float) -> dict:
 
 
 def _with_top10(record: dict, pct: float) -> dict:
+    # Provable vault-excluded figure (D1, 11 Dec 2026): a
+    # vault-inclusive top_10_share_pct alone is as-recorded
+    # Noting and cannot test the 25% threshold.
     record["holder_census"] = {
         "status": "complete",
         "holder_count": 100,
         "top_10_share_pct": pct,
+        "top_10_non_vault_share_pct": pct,
+        "pool_vault_share_pct": 0.0,
     }
     _set_fact(record, "largest_accounts", "OBSERVED")
     return record

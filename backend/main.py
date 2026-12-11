@@ -236,6 +236,7 @@ from tailproof.report import (
     is_pre_r1_conclusion,
     rederive_conclusion_for_serve,
     serve_time_concentration_view,
+    serve_time_markdown_view,
     stored_conclusion_lock_contradicted,
     stored_conclusion_superseded,
 )
@@ -1371,13 +1372,20 @@ def create_app(
         # served census/largest-accounts view carries current
         # pool-vault labelling (any quote asset) and the
         # vault-excluded top-10 figure. Copy-on-write; the
-        # stored record is never rewritten.
+        # stored record is never rewritten. The served
+        # report_markdown is corrected the same way (D2), so
+        # it cannot contradict the served conclusion.
         if isinstance(report, dict):
             try:
                 viewed = serve_time_concentration_view(report)
                 if viewed is not report:
                     record = {**record, "report": viewed}
                     report = viewed
+                markdown = serve_time_markdown_view(
+                    record.get("report_markdown"), report
+                )
+                if markdown != record.get("report_markdown"):
+                    record = {**record, "report_markdown": markdown}
             except Exception as exc:  # noqa: BLE001 - serve as stored
                 logger.warning(json.dumps({
                     "event": "concentration_view_failed",

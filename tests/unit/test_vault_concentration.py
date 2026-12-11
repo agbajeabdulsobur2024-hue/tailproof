@@ -22,6 +22,7 @@ from tailproof.report import (
     _normalize_holder_census,
     conclusion_from_report_data,
     serve_time_concentration_view,
+    serve_time_markdown_view,
     stored_conclusion_superseded,
 )
 
@@ -344,3 +345,139 @@ def test_stored_conclusion_superseded_detection():
     old["direction"] = "not_established"
     record["conclusion"] = old
     assert stored_conclusion_superseded(record) is True
+
+
+def test_truncated_distribution_fallback_as_recorded_not_significant():
+    """D1: a truncated distribution (100 listed, fewer than 10
+    non-vault, more holders beyond) cannot prove the
+    vault-excluded figure. The vault-inclusive stored figure
+    stays visible, honestly titled as recorded, and never
+    manufactures Significant however large it is."""
+    distribution = [
+        _entry(f"Vault{i}", 1.0, vault=True) for i in range(95)
+    ] + [_entry(f"Holder{i}", 0.1) for i in range(5)]
+    record = _record(distribution)
+    record["holder_census"]["holder_count"] = 500
+    assert _concentration_figures(record) is None
+    conclusion = conclusion_from_report_data(record)
+    assert not _severity(conclusion, "Top-10 non-vault holders")
+    fallback = _severity(conclusion, "Top-10 holders hold")
+    assert len(fallback) == 1
+    assert fallback[0]["finding"] == (
+        "Top-10 holders hold 10.00% of supply as recorded "
+        "(labelled pool vaults not excluded)"
+    )
+    assert fallback[0]["severity_class"] == "Noting"
+    # Even a stored figure above the 25% threshold is Noting.
+    record["holder_census"]["top_10_share_pct"] = 99.18
+    conclusion = conclusion_from_report_data(record)
+    fallback = _severity(conclusion, "Top-10 holders hold")[0]
+    assert "99.18%" in fallback["finding"]
+    assert fallback["severity_class"] == "Noting"
+    assert not [
+        item for item in conclusion["severity"]
+        if item["severity_class"] == "Significant"
+        and "Top-10" in item["finding"]
+    ]
+    # The adversarial finding is titled the same honest way.
+    review = build_adversarial_review(
+        {**record, "conclusion": conclusion}
+    )
+    concentration = next(
+        c for c in review["challenges"] if c["id"] == "concentration"
+    )
+    assert concentration["finding"].startswith(
+        "Top-10 holders hold 99.18% of supply as recorded "
+        "(labelled pool vaults not excluded)"
+    )
+
+
+def test_no_distribution_fallback_as_recorded_not_significant():
+    """D1, older/synthetic shape: no distribution at all."""
+    record = _record([_entry("Holder0", 1.0)])
+    record["holder_census"]["distribution"] = []
+    record["holder_census"]["holder_count"] = 500
+    record["holder_census"]["top_10_share_pct"] = 100.0
+    conclusion = conclusion_from_report_data(record)
+    fallback = _severity(conclusion, "Top-10 holders hold")[0]
+    assert fallback["finding"] == (
+        "Top-10 holders hold 100.00% of supply as recorded "
+        "(labelled pool vaults not excluded)"
+    )
+    assert fallback["severity_class"] == "Noting"
+
+
+def test_serve_view_corrects_risk_fact_and_markdown_copy_on_write():
+    """D2: a stored record built before the ruling serves a
+    largest_accounts fact and Markdown carrying the
+    vault-excluded sentence/finding beside the census
+    distribution, mirroring fresh-build wording; the stored
+    record is untouched and re-serving is idempotent."""
+    distribution = [_entry("PoolVaultOwner", 99.97, vault=True)] + [
+        _entry(f"Holder{i}", 0.01) for i in range(3)
+    ]
+    record = _record(distribution)
+    record["risk_facts"][0]["means"] = (
+        "The 20 largest token accounts hold 100.00% of the "
+        "supply between them. The full distribution: the top "
+        "10 holders hold 100.00% of supply, top 25 100.00%, "
+        "top 50 100.00%, top 100 100.00%, and the remaining "
+        "0 holders hold 0.00%."
+    )
+    markdown = "\n".join([
+        "- Distribution of supply (holder census): the top 10 "
+        "holders hold 100.00% of supply, top 25 100.00%, top "
+        "50 100.00%, top 100 100.00%, and the remaining 0 "
+        "holders hold 0.00% (the long tail).",
+        "- What this means: The full distribution: the top 10 "
+        "holders hold 100.00% of supply.",
+        "- Finding: Top-10 holders hold 100.00% of supply "
+        "across 4 holders (completed census, observed "
+        "2026-12-11T00:00:00Z).",
+    ])
+    stored = copy.deepcopy(record)
+    view = serve_time_concentration_view(record)
+    served_markdown = serve_time_markdown_view(markdown, view)
+    assert record == stored
+    fact = view["risk_facts"][0]
+    assert "top 10 non-vault holders hold 0.03% of supply" in (
+        fact["means"]
+    )
+    assert "labelled pool vaults in the census distribution "
+    "hold 99.97% of supply" in fact["means"]
+    assert served_markdown.count(
+        "Concentration excluding labelled pool vaults: the "
+        "top 10 non-vault holders hold 0.03% of supply"
+    ) == 2
+    assert (
+        "- Finding: Top-10 non-vault holders hold 0.03% of "
+        "supply across 4 holders" in served_markdown
+    )
+    assert "Top-10 holders hold 100.00%" not in served_markdown
+    # Idempotent: serving the served view changes nothing.
+    assert serve_time_concentration_view(view) == view
+    assert serve_time_markdown_view(served_markdown, view) == (
+        served_markdown
+    )
+
+
+def test_serve_markdown_unprovable_finding_as_recorded():
+    """D1/D2: truncated distribution — the Markdown finding
+    line is restated as recorded, with no vault-excluded
+    sentence manufactured."""
+    distribution = [
+        _entry(f"Vault{i}", 1.0, vault=True) for i in range(95)
+    ] + [_entry(f"Holder{i}", 0.1) for i in range(5)]
+    record = _record(distribution)
+    record["holder_census"]["holder_count"] = 500
+    markdown = (
+        "- Finding: Top-10 holders hold 10.00% of supply "
+        "across 500 holders (completed census, observed "
+        "2026-12-11T00:00:00Z)."
+    )
+    served = serve_time_markdown_view(markdown, record)
+    assert served.startswith(
+        "- Finding: Top-10 holders hold 10.00% of supply as "
+        "recorded (labelled pool vaults not excluded)"
+    )
+    assert "non-vault holders hold" not in served
