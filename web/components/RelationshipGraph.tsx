@@ -1,52 +1,70 @@
 /**
  * Relationship graph (readability programme, Phase 2, R2).
  *
- * The Chainalysis-style investigation map: token → pools →
- * venues → wallets → activity, navigable. The graph is derived
- * by `deriveRelationshipGraph` (web/lib/relationshipGraph.ts)
- * from the report JSON only — every node and edge traces to a
- * real report field, every relationship carries one of the four
- * confidence labels (verified / inferred / unverified /
- * unresolved), and every unresolved relationship is shown as
- * unresolved with its reason instead of being dropped.
+ * The Chainalysis-style investigation map, rebuilt Dec 2026 as
+ * the founder's mockup hub-and-spoke (PR #22's dense five-column
+ * grid was rejected as "aesthetically nonsense and not really
+ * presentable"). The token sits at the centre; four grouped nodes
+ * sit around it — DEX Pools, Liquidity Evidence, Market Activity,
+ * Wallet Relationships — each an icon, a label, a coloured status
+ * dot with its word (green Verified, amber Partial, grey
+ * Unknown), and a scope line saying how much was investigated and
+ * how much of it is settled. One glance. Click (or tap) a node to
+ * expand it into its detail — the individual items, each
+ * selectable for its evidence — without losing the picture
+ * (progressive disclosure; Arkham Visualizer grammar: whole map
+ * first, exact values on click, break a big node apart on
+ * demand).
  *
- * The SVG is the visual; the lists below it are the navigable
- * interface. Every node and every edge is a button (in the
- * lists) and selectable in the SVG; selecting one opens the
- * detail panel with the confidence reason, the facts, and the
- * route to the supporting evidence (Solscan for an on-chain
- * address or transaction, the evidence section for a stored
- * evidence file). No risk tier, no safety score, no
+ * The hub is a grouping of `deriveRelationshipGraph`
+ * (web/lib/relationshipGraph.ts), which derives from the report
+ * JSON only — the same served report object the L1 conclusion
+ * block above renders from, so the map is a view of the
+ * investigation, not a separate artefact. Every node and edge
+ * traces to a real report field, every relationship carries one
+ * of the four confidence labels (verified / inferred /
+ * unverified / unresolved), and every unresolved relationship is
+ * shown as unresolved with its reason instead of being dropped.
+ * The centre carries the served R1 conclusion (assessment and
+ * confidence level) and the identity/provenance line — creator
+ * and creation-transaction signer, visible in the collapsed hub,
+ * never only inside an expansion. The direction statement is NOT
+ * repeated here; it lives in the conclusion block above (one
+ * fact, one place).
+ *
+ * The fourth node is "Liquidity Evidence", never "Liquidity
+ * Providers": no LP identity data exists in any report, so the
+ * node shows the liquidity evidence the report supports — the
+ * measured pool's boundary liquidity, its vault, the LP-events
+ * walk, the §10 lock fact — and states plainly that no provider
+ * identities exist. Its lock status comes from the §10 risk
+ * fact, the same fact the served R1 conclusion consults, so the
+ * map cannot contradict the served conclusion (R4, PR #23).
+ *
+ * The lists below the hub are the navigable interface and the
+ * complete record: every node and every edge is a button (in
+ * the lists) and selectable from an expansion; selecting one
+ * opens the detail panel with the confidence reason, the facts,
+ * and the route to the supporting evidence (Solscan for an
+ * on-chain address or transaction, the evidence section for a
+ * stored evidence file). No risk tier, no safety score, no
  * recommendation (founder D0/D4); the conclusion block above
  * this map is untouched.
  *
- * Layout is deterministic — barycentric column ordering, no
- * force layout, no chart library (the stack has none; L4 proved
- * the same approach). Columns: token | pools | venues & vaults |
- * wallets | activity. Unmeasured pools are grouped by venue (one
- * node per venue) so a 27-pool report stays readable; the group
- * detail lists every member pool address. Labels wrap in full —
- * nothing is truncated. Right-to-left edges (wallet → token
- * "holds") run in lanes below the grid instead of across it.
- * The SVG scales to its container (no fixed pixel width, no
- * horizontal scroll); zoom / pan / focus controls navigate it,
- * and selecting a node zooms to its one-hop neighbourhood
- * (Tracer grammar: one hop at a time, with the lists below as
- * the log). See `layoutRelationshipGraph` in
- * web/lib/relationshipGraph.ts for the geometry.
- *
- * Confidence is colour AND word, never colour alone: the pill
- * always names the label. Unresolved is a dashed edge in
- * neutral grey — UNKNOWN is never red in this product.
+ * Confidence is colour AND word, never colour alone: the dot
+ * always sits next to its word, and the pill in an expansion
+ * always names the label. Unresolved is a dashed edge in the
+ * lists and neutral grey — UNKNOWN is never red in this product.
  */
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
+  deriveHubGroups,
   deriveRelationshipGraph,
-  layoutRelationshipGraph,
-  mapReturnLaneY,
-  type MapNodePosition,
+  type HubGroup,
+  type HubGroupId,
+  type HubStatus,
   type RelationshipConfidence,
   type RelationshipGraphData,
   type RelationshipNodeKind,
@@ -98,43 +116,6 @@ function formatFactValue(label: string, value: string): string {
   return value;
 }
 
-interface MapView {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-/** Forward edge: the cubic path between two nodes, from the
- *  right edge of the source to the left edge of the target. */
-function forwardPath(
-  from: MapNodePosition,
-  to: MapNodePosition,
-): string {
-  const x1 = from.x + from.width;
-  const y1 = from.y + from.height / 2;
-  const x2 = to.x;
-  const y2 = to.y + to.height / 2;
-  const midX = (x1 + x2) / 2;
-  return `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`;
-}
-
-/** Return edge (right-to-left, e.g. wallet → token "holds"):
- *  drops from the source node's bottom into its lane below the
- *  grid, runs across, and rises into the target node's bottom.
- *  It never crosses the map. */
-function returnPath(
-  from: MapNodePosition,
-  to: MapNodePosition,
-  laneY: number,
-): string {
-  const x1 = from.x + from.width / 2;
-  const y1 = from.y + from.height;
-  const x2 = to.x + to.width / 2;
-  const y2 = to.y + to.height;
-  return `M ${x1} ${y1} V ${laneY} H ${x2} V ${y2}`;
-}
-
 function confidenceTone(
   confidence: RelationshipConfidence,
 ): "exact" | "partial" | "neutral" {
@@ -149,17 +130,63 @@ function confidenceTone(
   }
 }
 
-function confidenceStroke(confidence: RelationshipConfidence): string {
-  switch (confidence) {
+function hubStatusWord(status: HubStatus): string {
+  switch (status) {
     case "verified":
-      return "var(--color-seg-measured)";
-    case "inferred":
+      return "Verified";
+    case "partial":
+      return "Partial";
+    case "unknown":
+      return "Unknown";
+  }
+}
+
+/** Status-dot colour, from the product's own chip tokens:
+ *  verified green, partial amber, unknown grey. The word
+ *  always sits next to the dot — never colour alone. */
+function hubStatusDot(status: HubStatus): string {
+  switch (status) {
+    case "verified":
+      return "var(--color-chip-exact-text)";
+    case "partial":
       return "var(--color-chip-partial-text)";
-    case "unverified":
-      return "var(--color-seg-identified)";
-    case "unresolved":
+    case "unknown":
       return "var(--color-seg-identified)";
   }
+}
+
+function hubStatusTone(
+  status: HubStatus,
+): "exact" | "partial" | "neutral" {
+  switch (status) {
+    case "verified":
+      return "exact";
+    case "partial":
+      return "partial";
+    case "unknown":
+      return "neutral";
+  }
+}
+
+/** Collapsed-hub scope line with money figures formatted
+ *  (the lib stores them raw). Dune's rule, applied to one
+ *  line: what was measured, the value and unit, and what it
+ *  does not establish — the "lock unknown" / "partial lower
+ *  bound" qualifier travels with the figure, never apart. */
+function groupSummary(group: HubGroup): string {
+  if (group.id === "liquidity" && group.boundaryUsd !== null) {
+    return `Boundary ${formatUsd(group.boundaryUsd)} measured · lock ${group.lockWord ?? "unknown"}`;
+  }
+  if (group.id === "market" && group.volumeUsd !== null) {
+    const trades =
+      group.tradeCount !== null
+        ? ` · ${group.tradeCount.toLocaleString("en-US")} trades`
+        : "";
+    const completeness =
+      group.volumeComplete === true ? "complete" : "partial lower bound";
+    return `First-24h ${formatUsd(group.volumeUsd)}${trades} · ${completeness}`;
+  }
+  return group.summary;
 }
 
 function EvidenceRefs({ refs }: { refs: string[] }) {
@@ -190,24 +217,92 @@ function EvidenceRefs({ refs }: { refs: string[] }) {
   );
 }
 
-/** Most zoomed-in view: the viewBox never gets narrower than
- *  one fifth of the full map — a neighbourhood stays legible
- *  without losing its surroundings entirely. */
-const MAX_ZOOM = 5;
+/** Inline icons (stroke, currentColor): simple geometry, no
+ *  emoji, no image dependency. */
+function PoolsIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-5 w-5 shrink-0"
+    >
+      <path d="M12 3.5s6 6.3 6 10.2a6 6 0 0 1-12 0C6 9.8 12 3.5 12 3.5Z" />
+    </svg>
+  );
+}
 
-/** Keep a view inside the full map, within the zoom limits:
- *  never zoomed out past the whole map, never zoomed in past
- *  one fifth of it. Pure, so the wheel listener can use it
- *  without a stale closure. */
-function clampViewBox(view: MapView, full: MapView): MapView {
-  const w = Math.min(Math.max(view.w, full.w / MAX_ZOOM), full.w);
-  const h = Math.min(Math.max(view.h, full.h / MAX_ZOOM), full.h);
-  return {
-    x: Math.max(0, Math.min(view.x, full.w - w)),
-    y: Math.max(0, Math.min(view.y, full.h - h)),
-    w,
-    h,
-  };
+function LiquidityIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-5 w-5 shrink-0"
+    >
+      <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
+      <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" />
+    </svg>
+  );
+}
+
+function MarketIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      aria-hidden="true"
+      className="h-5 w-5 shrink-0"
+    >
+      <path d="M5 20v-6" />
+      <path d="M10.5 20V9" />
+      <path d="M16 20v-9" />
+      <path d="M21 20v-13" />
+    </svg>
+  );
+}
+
+function WalletIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-5 w-5 shrink-0"
+    >
+      <rect x="3" y="6" width="18" height="14" rx="2" />
+      <path d="M3 10h18" />
+      <circle cx="17" cy="15" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function groupIcon(id: HubGroupId) {
+  switch (id) {
+    case "pools":
+      return <PoolsIcon />;
+    case "liquidity":
+      return <LiquidityIcon />;
+    case "market":
+      return <MarketIcon />;
+    case "wallets":
+      return <WalletIcon />;
+  }
 }
 
 export function RelationshipGraph({
@@ -221,9 +316,9 @@ export function RelationshipGraph({
     () => deriveRelationshipGraph(report),
     [report],
   );
-  const layout = useMemo(
-    () => layoutRelationshipGraph(data.nodes, data.edges),
-    [data.nodes, data.edges],
+  const hub = useMemo(
+    () => deriveHubGroups(data, report.conclusion ?? null),
+    [data, report.conclusion],
   );
   const nodeById = useMemo(
     () => new Map(data.nodes.map((node) => [node.id, node])),
@@ -231,187 +326,12 @@ export function RelationshipGraph({
   );
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-
-  // The visible window onto the map, as an SVG viewBox. It
-  // starts on the whole map and always fits the container — the
-  // map never overflows it, at any width. Zoom, pan and focus
-  // only move this window; the layout underneath never changes.
-  const fullView: MapView = useMemo(
-    () => ({ x: 0, y: 0, w: layout.width, h: layout.height }),
-    [layout],
+  // The open hub node (or the token centre), or null when the
+  // hub is collapsed. One open at a time — the expansion reveals
+  // detail without losing the picture.
+  const [openGroup, setOpenGroup] = useState<HubGroupId | "token" | null>(
+    null,
   );
-  const [viewBox, setViewBox] = useState<MapView>(fullView);
-  const viewBoxRef = useRef(viewBox);
-  const fullViewRef = useRef(fullView);
-  // The refs mirror the latest render for the native wheel
-  // listener (attached once) — written in an effect, never
-  // during render.
-  useEffect(() => {
-    viewBoxRef.current = viewBox;
-    fullViewRef.current = fullView;
-  });
-
-  // A new report resets the view to the whole map. Adjusted
-  // during render (the documented derived-state pattern), not
-  // in an effect, so there is no cascading render.
-  const [viewForLayout, setViewForLayout] = useState(layout);
-  if (viewForLayout !== layout) {
-    setViewForLayout(layout);
-    setViewBox(fullView);
-  }
-  const svgRef = useRef<SVGSVGElement | null>(null);
-  const panRef = useRef<{
-    startX: number;
-    startY: number;
-    view: MapView;
-  } | null>(null);
-  const [isPanning, setIsPanning] = useState(false);
-
-  /** Zoom around a point in SVG coordinates (the viewBox centre
-   *  when none is given). factor < 1 zooms in. */
-  function zoomBy(factor: number, anchor?: { x: number; y: number }): void {
-    setViewBox((current) => {
-      const anchorX = anchor?.x ?? current.x + current.w / 2;
-      const anchorY = anchor?.y ?? current.y + current.h / 2;
-      const w = current.w * factor;
-      const h = current.h * factor;
-      const ratioX = w / current.w;
-      const ratioY = h / current.h;
-      return clampViewBox(
-        {
-          x: anchorX - (anchorX - current.x) * ratioX,
-          y: anchorY - (anchorY - current.y) * ratioY,
-          w,
-          h,
-        },
-        fullViewRef.current,
-      );
-    });
-  }
-
-  /** Zoom the window onto a set of nodes (a selection and its
-   *  one-hop neighbourhood), padded, never zooming out past the
-   *  whole map or in past the zoom limit. Return-lane edges in
-   *  the neighbourhood count too: their lane below the grid is
-   *  part of the connection, so the window extends to include
-   *  it — otherwise a focused "holds" edge would run out of
-   *  view while its endpoints stay visible. */
-  function focusOn(
-    ids: Set<string>,
-    edges: { id: string }[] = [],
-  ): void {
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const id of ids) {
-      const position = layout.positions.get(id);
-      if (!position) continue;
-      minX = Math.min(minX, position.x);
-      minY = Math.min(minY, position.y);
-      maxX = Math.max(maxX, position.x + position.width);
-      maxY = Math.max(maxY, position.y + position.height);
-    }
-    if (!Number.isFinite(minX)) return;
-    for (const edge of edges) {
-      const route = layout.edges.get(edge.id);
-      if (route?.kind === "return") {
-        maxY = Math.max(maxY, mapReturnLaneY(layout, route.lane));
-      }
-    }
-    const pad = 24;
-    setViewBox(
-      clampViewBox(
-        {
-          x: minX - pad,
-          y: minY - pad,
-          w: maxX - minX + pad * 2,
-          h: maxY - minY + pad * 2,
-        },
-        fullViewRef.current,
-      ),
-    );
-  }
-
-  // Wheel zoom (mouse): zoom around the cursor. Attached natively
-  // so preventDefault can stop the page scrolling under the map.
-  // The handler reads only refs and setViewBox (both stable), so
-  // it is attached once and never goes stale.
-  useEffect(() => {
-    const svg = svgRef.current;
-    if (!svg) return;
-    function onWheel(event: WheelEvent): void {
-      event.preventDefault();
-      const target = svgRef.current;
-      if (!target) return;
-      const rect = target.getBoundingClientRect();
-      const current = viewBoxRef.current;
-      const factor = event.deltaY > 0 ? 1.2 : 1 / 1.2;
-      const anchorX =
-        current.x + ((event.clientX - rect.left) / rect.width) * current.w;
-      const anchorY =
-        current.y + ((event.clientY - rect.top) / rect.height) * current.h;
-      const w = current.w * factor;
-      const h = current.h * factor;
-      setViewBox(
-        clampViewBox(
-          {
-            x: anchorX - (anchorX - current.x) * (w / current.w),
-            y: anchorY - (anchorY - current.y) * (h / current.h),
-            w,
-            h,
-          },
-          fullViewRef.current,
-        ),
-      );
-    }
-    svg.addEventListener("wheel", onWheel, { passive: false });
-    return () => {
-      svg.removeEventListener("wheel", onWheel);
-    };
-  }, []);
-
-  // Drag to pan (mouse only — touch keeps the page scroll; touch
-  // users zoom with the buttons or by selecting a node). A drag
-  // that starts on a node is a node click, not a pan.
-  function onPointerDown(event: React.PointerEvent<SVGSVGElement>): void {
-    if (event.pointerType !== "mouse" || event.button !== 0) return;
-    if ((event.target as Element).closest("[data-node]")) return;
-    const svg = svgRef.current;
-    if (!svg) return;
-    svg.setPointerCapture(event.pointerId);
-    panRef.current = {
-      startX: event.clientX,
-      startY: event.clientY,
-      view: viewBoxRef.current,
-    };
-    setIsPanning(true);
-  }
-
-  function onPointerMove(event: React.PointerEvent<SVGSVGElement>): void {
-    const pan = panRef.current;
-    const svg = svgRef.current;
-    if (!pan || !svg) return;
-    const rect = svg.getBoundingClientRect();
-    const scaleX = pan.view.w / rect.width;
-    const scaleY = pan.view.h / rect.height;
-    setViewBox(
-      clampViewBox(
-        {
-          x: pan.view.x - (event.clientX - pan.startX) * scaleX,
-          y: pan.view.y - (event.clientY - pan.startY) * scaleY,
-          w: pan.view.w,
-          h: pan.view.h,
-        },
-        fullViewRef.current,
-      ),
-    );
-  }
-
-  function endPan(): void {
-    panRef.current = null;
-    setIsPanning(false);
-  }
 
   const selectedNode =
     selectedNodeId !== null ? (nodeById.get(selectedNodeId) ?? null) : null;
@@ -420,56 +340,43 @@ export function RelationshipGraph({
       ? (data.edges.find((edge) => edge.id === selectedEdgeId) ?? null)
       : null;
 
-  // The selected node's one-hop neighbourhood (itself plus every
-  // node it connects to), or the selected edge's two endpoints.
-  // While a selection exists, everything outside it dims so the
-  // selected connections can be traced — one hop at a time.
-  const neighbourhood = useMemo(() => {
-    if (selectedNodeId !== null) {
-      const ids = new Set<string>([selectedNodeId]);
-      for (const edge of data.edges) {
-        if (edge.from === selectedNodeId) ids.add(edge.to);
-        if (edge.to === selectedNodeId) ids.add(edge.from);
-      }
-      return ids;
-    }
-    if (selectedEdge !== null) {
-      return new Set<string>([selectedEdge.from, selectedEdge.to]);
-    }
-    return null;
-  }, [selectedNodeId, selectedEdge, data.edges]);
-
   function selectNode(id: string) {
     setSelectedNodeId(id);
     setSelectedEdgeId(null);
-    const ids = new Set<string>([id]);
-    const incident = [];
-    for (const edge of data.edges) {
-      if (edge.from === id || edge.to === id) {
-        ids.add(edge.from);
-        ids.add(edge.to);
-        incident.push(edge);
-      }
-    }
-    focusOn(ids, incident);
   }
 
   function selectEdge(id: string) {
-    const edge = data.edges.find((item) => item.id === id);
     setSelectedEdgeId(id);
     setSelectedNodeId(null);
-    if (edge) focusOn(new Set([edge.from, edge.to]), [edge]);
   }
 
   function clearSelection() {
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
-    setViewBox(fullView);
+  }
+
+  function toggleGroup(id: HubGroupId | "token") {
+    setOpenGroup((current) => (current === id ? null : id));
+  }
+
+  function openToken() {
+    setOpenGroup((current) => (current === "token" ? null : "token"));
+    selectNode("token");
   }
 
   const tokenNode = nodeById.get("token") ?? null;
-  const zoomedOut = viewBox.w >= fullView.w - 0.5;
-  const zoomedIn = viewBox.w <= fullView.w / MAX_ZOOM + 0.5;
+  const openHubGroup: HubGroup | null =
+    openGroup !== null && openGroup !== "token"
+      ? (hub.groups.find((group) => group.id === openGroup) ?? null)
+      : null;
+
+  const hubButtonClass = (open: boolean) =>
+    cn(
+      "w-full rounded-[var(--radius-card)] border px-3 py-3 text-left transition-[background-color,border-color] hover:bg-surface-hover cursor-pointer",
+      open
+        ? "border-accent bg-accent-tint"
+        : "border-border bg-surface",
+    );
 
   return (
     <section aria-labelledby="relationship-graph-heading" className={className}>
@@ -485,192 +392,384 @@ export function RelationshipGraph({
           <p className="mt-1 text-sm leading-relaxed text-muted">
             {data.token.name ?? data.token.symbol ?? "This token"} —{" "}
             {data.nodes.length} nodes, {data.edges.length} relationships.
-            Every relationship is labelled verified, inferred,
-            unverified or unresolved, with the reason and the
-            evidence behind it. Select any node or relationship to
-            inspect it. An observed transfer is shown as a transfer
-            only — it does not establish a relationship between the
-            wallets involved.
+            Four groups at a glance — pools, liquidity, market
+            activity and wallets — each marked Verified, Partial or
+            Unknown, with how much was investigated and how much is
+            settled. Select a group to see what it contains; select
+            any item to inspect its evidence. An observed transfer
+            is shown as a transfer only — it does not establish a
+            relationship between the wallets involved.
           </p>
         </div>
 
-        {/* SVG graph — the visual. The lists below are the
-            keyboard-navigable interface; the SVG nodes are also
-            selectable. The map always fits its container: the SVG
-            scales to the container width and the viewBox window
-            pans/zooms inside it — there is no fixed pixel width
-            and no horizontal scroll, at any screen width. */}
-        <div className="rounded-[var(--radius-card)] border border-border bg-ground/50 p-1">
-          <div className="flex flex-wrap items-center gap-2 px-2 pt-1 pb-2">
-            <p className="text-xs leading-relaxed text-muted">
-              Whole map shown. Tap a node to zoom to its connections.
-              Drag to pan; + and − zoom; Fit shows the whole map.
-            </p>
-            <div
-              className="ml-auto flex items-center gap-1.5"
-              role="group"
-              aria-label="Map view controls"
+        {/* Hub-and-spoke — the visual. On desktop the token sits
+            in the centre of a 3×2 grid with a spoke line to each
+            group (decorative lines behind the cards, hidden on
+            mobile where the token sits above a 2×2 grid). The
+            lists below are the keyboard-navigable interface; the
+            hub buttons are also selectable. The map always fits
+            its container at every width — there is no fixed pixel
+            width and no horizontal scroll. */}
+        <div
+          id="hub-map"
+          className="rounded-[var(--radius-card)] border border-border bg-ground/50 p-2 sm:p-3"
+        >
+          <div className="relative">
+            <svg
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 hidden h-full w-full lg:block"
             >
+              <line
+                x1="50"
+                y1="50"
+                x2="16.7"
+                y2="25"
+                stroke="var(--color-border)"
+                strokeWidth="0.5"
+              />
+              <line
+                x1="50"
+                y1="50"
+                x2="16.7"
+                y2="75"
+                stroke="var(--color-border)"
+                strokeWidth="0.5"
+              />
+              <line
+                x1="50"
+                y1="50"
+                x2="83.3"
+                y2="25"
+                stroke="var(--color-border)"
+                strokeWidth="0.5"
+              />
+              <line
+                x1="50"
+                y1="50"
+                x2="83.3"
+                y2="75"
+                stroke="var(--color-border)"
+                strokeWidth="0.5"
+              />
+            </svg>
+            <div className="relative grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3 lg:grid-rows-2">
+              {/* Token — the centre. The served conclusion and
+                  the identity/provenance line are visible here
+                  in the collapsed hub, not only in an
+                  expansion. */}
               <button
                 type="button"
-                onClick={() => zoomBy(1.3)}
-                disabled={zoomedOut}
-                aria-label="Zoom out"
-                className="inline-flex min-h-9 min-w-9 touch-manipulation items-center justify-center rounded-[var(--radius-control)] border border-border bg-surface px-2 text-sm font-semibold text-ink transition-[background-color,transform] duration-[160ms] ease-out-strong [@media(hover:hover)]:hover:bg-surface-hover active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-50"
+                onClick={openToken}
+                aria-expanded={openGroup === "token"}
+                aria-controls="hub-panel"
+                aria-label={`${hub.token.name ?? hub.token.symbol ?? "Token"} — centre of the investigation map. Assessment ${hub.token.assessment ?? "not served"}. ${hub.token.provenanceLine}`}
+                className={cn(
+                  hubButtonClass(openGroup === "token"),
+                  "col-span-2 flex items-center gap-3 lg:col-span-1 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:flex-col lg:justify-center lg:text-center",
+                )}
               >
-                −
+                <span
+                  aria-hidden="true"
+                  className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-border bg-ground text-sm font-bold text-ink lg:h-16 lg:w-16"
+                >
+                  {hub.token.symbol ?? "?"}
+                </span>
+                <span className="min-w-0 text-left lg:text-center">
+                  <span className="block truncate text-base font-semibold text-ink">
+                    {hub.token.name ?? hub.token.symbol ?? "Unknown token"}
+                  </span>
+                  <span className="mt-0.5 block font-mono text-xs leading-relaxed text-faint break-all">
+                    Mint {shortAddress(hub.token.mint, 6, 6)}
+                  </span>
+                  <span className="mt-1 block text-xs leading-relaxed text-muted">
+                    Assessment:{" "}
+                    <span className="font-semibold text-ink">
+                      {hub.token.assessment ?? "not served"}
+                    </span>
+                    {hub.token.confidenceLevel !== null && (
+                      <> · Confidence {hub.token.confidenceLevel}</>
+                    )}
+                  </span>
+                  <span className="mt-0.5 block text-xs leading-relaxed text-muted">
+                    Identity {hub.token.identityConfidence} ·{" "}
+                    {hub.token.identityStatus}
+                  </span>
+                  {/* Provenance, structured so each short address
+                      stays on one line: the "…" in a shortened
+                      address is a Unicode line-break opportunity,
+                      so a plain string wraps mid-address on the
+                      narrow centre card. */}
+                  {hub.token.creatorAddress !== null ||
+                  hub.token.signerAddress !== null ? (
+                    <span className="mt-1 block text-xs leading-relaxed text-muted">
+                      {hub.token.creatorAddress !== null && (
+                        <>
+                          Created by{" "}
+                          <span className="whitespace-nowrap">
+                            {shortAddress(hub.token.creatorAddress, 6, 6)}
+                          </span>
+                        </>
+                      )}
+                      {hub.token.creatorAddress !== null &&
+                        hub.token.signerAddress !== null &&
+                        " · "}
+                      {hub.token.signerAddress !== null && (
+                        <>
+                          Creation signer{" "}
+                          <span className="whitespace-nowrap">
+                            {shortAddress(hub.token.signerAddress, 6, 6)}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                  ) : (
+                    <span className="mt-1 block text-xs leading-relaxed text-muted">
+                      {hub.token.provenanceLine}
+                    </span>
+                  )}
+                </span>
               </button>
-              <button
-                type="button"
-                onClick={() => zoomBy(1 / 1.3)}
-                disabled={zoomedIn}
-                aria-label="Zoom in"
-                className="inline-flex min-h-9 min-w-9 touch-manipulation items-center justify-center rounded-[var(--radius-control)] border border-border bg-surface px-2 text-sm font-semibold text-ink transition-[background-color,transform] duration-[160ms] ease-out-strong [@media(hover:hover)]:hover:bg-surface-hover active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-50"
-              >
-                +
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewBox(fullView)}
-                disabled={zoomedOut}
-                aria-label="Reset map view"
-                className="inline-flex min-h-9 touch-manipulation items-center justify-center rounded-[var(--radius-control)] border border-border bg-surface px-2 text-sm font-semibold text-ink transition-[background-color,transform] duration-[160ms] ease-out-strong [@media(hover:hover)]:hover:bg-surface-hover active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:opacity-50"
-              >
-                Fit
-              </button>
+
+              {hub.groups.map((group) => (
+                <button
+                  key={group.id}
+                  type="button"
+                  onClick={() => toggleGroup(group.id)}
+                  aria-expanded={openGroup === group.id}
+                  aria-controls="hub-panel"
+                  aria-label={`${group.label} — ${hubStatusWord(group.status)}. ${groupSummary(group)}. ${group.statusReason}`}
+                  className={cn(
+                    hubButtonClass(openGroup === group.id),
+                    group.id === "pools" && "lg:col-start-1 lg:row-start-1",
+                    group.id === "liquidity" &&
+                      "lg:col-start-1 lg:row-start-2",
+                    group.id === "market" && "lg:col-start-3 lg:row-start-1",
+                    group.id === "wallets" &&
+                      "lg:col-start-3 lg:row-start-2",
+                  )}
+                >
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ink">
+                    {groupIcon(group.id)}
+                    <span className="min-w-0 text-sm font-semibold">
+                      {group.label}
+                    </span>
+                    <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted">
+                      <span
+                        aria-hidden="true"
+                        className="inline-block h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: hubStatusDot(group.status) }}
+                      />
+                      {hubStatusWord(group.status)}
+                    </span>
+                  </span>
+                  <span className="mt-1.5 block text-xs leading-relaxed text-muted break-words">
+                    {groupSummary(group)}
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
-          <svg
-            ref={svgRef}
-            viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.w} ${viewBox.h}`}
-            role="group"
-            aria-label="Investigation relationship map: token, pools, venues, wallets and activity. Use the zoom controls or select a node to zoom to its connections."
-            className="block h-auto w-full touch-manipulation"
-            style={{ cursor: isPanning ? "grabbing" : "grab" }}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={endPan}
-            onPointerCancel={endPan}
-          >
-            {data.edges.map((edge) => {
-              const from = layout.positions.get(edge.from);
-              const to = layout.positions.get(edge.to);
-              if (!from || !to) return null;
-              const route = layout.edges.get(edge.id);
-              const selected = selectedEdgeId === edge.id;
-              const dimmed =
-                neighbourhood !== null &&
-                !(
-                  neighbourhood.has(edge.from) &&
-                  neighbourhood.has(edge.to)
-                );
-              return (
-                <path
-                  key={edge.id}
-                  d={
-                    route?.kind === "return"
-                      ? returnPath(
-                          from,
-                          to,
-                          mapReturnLaneY(layout, route.lane),
-                        )
-                      : forwardPath(from, to)
-                  }
-                  fill="none"
-                  stroke={confidenceStroke(edge.confidence)}
-                  strokeWidth={selected ? 2.5 : 1.5}
-                  strokeDasharray={
-                    edge.confidence === "unresolved" ? "5 4" : undefined
-                  }
-                  opacity={selected ? 1 : dimmed ? 0.1 : 0.75}
-                  className="transition-[opacity] duration-[160ms] ease-out-strong motion-reduce:transition-none"
-                />
-              );
-            })}
-            {data.nodes.map((node) => {
-              const pos = layout.positions.get(node.id);
-              if (!pos) return null;
-              const selected = selectedNodeId === node.id;
-              const dimmed =
-                neighbourhood !== null && !neighbourhood.has(node.id);
-              const subY =
-                pos.y + 19 + (pos.lines.length - 1) * 14 + 16;
-              return (
-                <g
-                  key={node.id}
-                  data-node={node.id}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`${kindLabel(node.kind)}: ${node.label} — ${node.confidence}`}
-                  onClick={() => selectNode(node.id)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      selectNode(node.id);
-                    }
-                  }}
-                  className="cursor-pointer transition-[opacity] duration-[160ms] ease-out-strong motion-reduce:transition-none"
-                  opacity={dimmed ? 0.25 : 1}
-                >
-                  <rect
-                    x={pos.x}
-                    y={pos.y}
-                    width={pos.width}
-                    height={pos.height}
-                    rx={8}
-                    fill="var(--color-surface)"
-                    stroke={
-                      selected
-                        ? "var(--color-accent)"
-                        : "var(--color-border)"
-                    }
-                    strokeWidth={selected ? 2 : 1}
-                  />
-                  <text
-                    x={pos.x + 8}
-                    y={pos.y + 19}
-                    className="fill-ink text-[11px] font-semibold"
-                  >
-                    {pos.lines.map((line, index) => (
-                      <tspan
-                        key={`${node.id}-line-${index}`}
-                        x={pos.x + 8}
-                        dy={index === 0 ? 0 : 14}
-                      >
-                        {line}
-                      </tspan>
-                    ))}
-                  </text>
-                  <text
-                    x={pos.x + 8}
-                    y={subY}
-                    className="fill-faint text-[10px]"
-                  >
-                    {kindLabel(node.kind)} · {node.confidence}
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
+
+          {/* Expansion — the detail behind one hub node. Item
+              rows that map to a graph node select it (detail
+              panel below); fact rows are plain text. */}
+          {openGroup !== null && (
+            <div
+              id="hub-panel"
+              className="mt-2 rounded-[var(--radius-card)] border border-border bg-surface p-3 sm:mt-3"
+            >
+              {openGroup === "token" ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-semibold text-ink">
+                      {hub.token.name ?? hub.token.symbol ?? "This token"}
+                    </p>
+                    {hub.token.assessment !== null && (
+                      <ClassificationPill
+                        label={hub.token.assessment}
+                        tone="partial"
+                      />
+                    )}
+                  </div>
+                  <p className="mt-1 text-sm leading-relaxed text-muted">
+                    Identity {hub.token.identityConfidence} —{" "}
+                    {hub.token.identityReason}
+                  </p>
+                  <p className="mt-1 text-sm leading-relaxed text-muted">
+                    {hub.token.poolsDiscovered} pools discovered ·{" "}
+                    {hub.token.poolsMeasured} measured.
+                    {hub.token.confidenceBasis !== null && (
+                      <> {hub.token.confidenceBasis}</>
+                    )}
+                  </p>
+                  <p className="mt-1 text-sm leading-relaxed text-muted">
+                    {hub.token.provenanceLine}
+                  </p>
+                  {hub.token.originality !== null && (
+                    <button
+                      type="button"
+                      onClick={() => selectNode(hub.token.originality!.nodeId)}
+                      className="mt-2 w-full rounded-[var(--radius-control)] border border-border bg-surface px-3 py-2 text-left transition-[background-color,border-color] hover:bg-surface-hover cursor-pointer"
+                    >
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-relaxed">
+                        <span className="font-semibold text-ink">
+                          {hub.token.originality.label}
+                        </span>
+                        <ClassificationPill
+                          label={
+                            nodeById.get(hub.token.originality.nodeId)
+                              ?.confidence ?? "unresolved"
+                          }
+                          tone={confidenceTone(
+                            nodeById.get(hub.token.originality.nodeId)
+                              ?.confidence ?? "unresolved",
+                          )}
+                        />
+                      </span>
+                      {hub.token.originality.detail && (
+                        <span className="mt-0.5 block text-xs leading-relaxed text-faint">
+                          {hub.token.originality.detail}
+                        </span>
+                      )}
+                    </button>
+                  )}
+                </>
+              ) : (
+                openHubGroup !== null && (
+                  <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-semibold text-ink">
+                        {openHubGroup.label}
+                      </p>
+                      <ClassificationPill
+                        label={hubStatusWord(openHubGroup.status)}
+                        tone={hubStatusTone(openHubGroup.status)}
+                      />
+                    </div>
+                    <p className="mt-1 text-sm leading-relaxed text-muted">
+                      {openHubGroup.statusReason}
+                    </p>
+                    {openHubGroup.items.length === 0 ? (
+                      <p className="mt-2 text-sm leading-relaxed text-muted">
+                        Nothing established here in this report.
+                      </p>
+                    ) : (
+                      <ul className="mt-2 space-y-1.5">
+                        {openHubGroup.items.map((item, index) => {
+                          const key = `${item.nodeId ?? item.label}:${index}`;
+                          const inner = (
+                            <>
+                              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-relaxed">
+                                <span className="min-w-0 break-all font-semibold text-ink">
+                                  {item.label}
+                                </span>
+                                <ClassificationPill
+                                  label={item.confidence}
+                                  tone={confidenceTone(item.confidence)}
+                                />
+                              </span>
+                              {item.venue !== null && (
+                                <span className="mt-0.5 block text-xs leading-relaxed text-faint">
+                                  Venue: {item.venue}
+                                </span>
+                              )}
+                              {item.detail && (
+                                <span className="mt-0.5 block text-xs leading-relaxed text-faint break-words">
+                                  {item.detail}
+                                </span>
+                              )}
+                              {item.facts.length > 0 && (
+                                <span className="mt-0.5 block text-xs leading-relaxed text-faint">
+                                  {item.facts.map((fact) => (
+                                    <span
+                                      key={fact.label}
+                                      className="mr-3 inline-block"
+                                    >
+                                      {fact.label}:{" "}
+                                      {formatFactValue(
+                                        fact.label,
+                                        fact.value,
+                                      )}
+                                    </span>
+                                  ))}
+                                </span>
+                              )}
+                              {item.memberAddresses &&
+                                item.memberAddresses.length > 0 && (
+                                  <span className="mt-0.5 block font-mono text-xs leading-relaxed text-faint break-all">
+                                    {item.memberAddresses
+                                      .map((address) =>
+                                        shortAddress(address, 6, 6),
+                                      )
+                                      .join(" · ")}
+                                  </span>
+                                )}
+                            </>
+                          );
+                          return (
+                            <li key={key}>
+                              {item.nodeId !== null ? (
+                                <button
+                                  type="button"
+                                  onClick={() => selectNode(item.nodeId!)}
+                                  aria-pressed={selectedNodeId === item.nodeId}
+                                  className="w-full rounded-[var(--radius-control)] border border-border bg-surface px-3 py-2 text-left transition-[background-color,border-color] hover:bg-surface-hover cursor-pointer"
+                                >
+                                  {inner}
+                                </button>
+                              ) : (
+                                <div className="rounded-[var(--radius-control)] border border-border bg-surface px-3 py-2">
+                                  {inner}
+                                </div>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                    {openHubGroup.openNote !== null && (
+                      <p className="mt-2 text-sm leading-relaxed text-muted">
+                        <span className="font-semibold text-ink">
+                          Still open:
+                        </span>{" "}
+                        {openHubGroup.openNote}
+                      </p>
+                    )}
+                  </>
+                )
+              )}
+              <button
+                type="button"
+                onClick={() => setOpenGroup(null)}
+                className="mt-2 text-xs font-medium text-accent underline-offset-4 hover:underline cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Legend — word + line style, never colour alone. */}
+        {/* Legend — word + dot, never colour alone. The hub uses
+            the mockup's three statuses; the lists below carry
+            each relationship's own four-label confidence. */}
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs leading-relaxed text-muted">
           <li>
-            <span className="font-semibold text-ink">Verified</span> — solid
-            blue
+            <span className="font-semibold text-ink">Verified</span> — green
+            dot
           </li>
           <li>
-            <span className="font-semibold text-ink">Inferred</span> — solid
-            amber
+            <span className="font-semibold text-ink">Partial</span> — amber
+            dot
           </li>
           <li>
-            <span className="font-semibold text-ink">Unverified</span> — solid
-            grey
+            <span className="font-semibold text-ink">Unknown</span> — grey
+            dot
           </li>
           <li>
-            <span className="font-semibold text-ink">Unresolved</span> —
-            dashed grey
+            In the lists below, each relationship carries its own
+            verified, inferred, unverified or unresolved label.
           </li>
         </ul>
 

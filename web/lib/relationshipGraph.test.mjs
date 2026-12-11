@@ -42,6 +42,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import ts from "typescript";
 import {
+  deriveHubGroups,
   deriveRelationshipGraph,
   deriveReportTimeline,
   deriveCrossInvestigationTimeline,
@@ -949,6 +950,279 @@ describe("deriveRelationshipGraph — fresh-like variant (real fresh-record fiel
 });
 
 /* ------------------------------------------------------------------ */
+/* Hub-and-spoke grouping — map redesign (Dec 2026).                 */
+/*                                                                     */
+/* The four groups are a grouping of the derivation, not a second    */
+/* derivation: every item is an existing graph node (or a §10 risk   */
+/* fact, or the always-present LP-identities statement), every       */
+/* figure is the derivation's own figure, and the statuses follow    */
+/* the documented evidence rules in deriveHubGroups. These tests    */
+/* pin the grouping on both fixtures: four groups in mockup order,  */
+/* venues inside the pools expansion, the liquidity node resolved    */
+/* as evidence (never "Liquidity Providers"), identity and           */
+/* provenance on the token centre, and the served conclusion         */
+/* carried on the centre.                                            */
+/* ------------------------------------------------------------------ */
+
+describe("deriveHubGroups — hub-and-spoke redesign", () => {
+  function hubOf(report) {
+    const data = deriveRelationshipGraph(report);
+    return deriveHubGroups(data, report.conclusion ?? null);
+  }
+
+  it("returns the four groups in mockup order on both records", () => {
+    for (const report of [jobReport(), freshLikeReport()]) {
+      const hub = hubOf(report);
+      assert.deepEqual(
+        hub.groups.map((group) => group.id),
+        ["pools", "liquidity", "market", "wallets"],
+      );
+      assert.deepEqual(
+        hub.groups.map((group) => group.label),
+        [
+          "DEX Pools",
+          "Liquidity Evidence",
+          "Market Activity",
+          "Wallet Relationships",
+        ],
+      );
+    }
+  });
+
+  it("never names liquidity providers — the fourth node is evidence only", () => {
+    for (const report of [jobReport(), freshLikeReport()]) {
+      const hub = hubOf(report);
+      assert.ok(
+        !JSON.stringify(hub).includes("Liquidity Providers"),
+        "no LP identities implied anywhere in the hub",
+      );
+      const liquidity = hub.groups.find((group) => group.id === "liquidity");
+      const identities = liquidity.items.find(
+        (item) => item.label === "Liquidity-provider identities",
+      );
+      assert.ok(identities, "LP-identities row always present");
+      assert.equal(identities.nodeId, null, "not a graph node");
+      assert.equal(identities.confidence, "unresolved");
+      assert.match(
+        identities.detail,
+        /no liquidity-provider identity data/i,
+      );
+    }
+  });
+
+  it("groups the seeded pools with venues inside, status partial", () => {
+    const hub = hubOf(jobReport());
+    const pools = hub.groups.find((group) => group.id === "pools");
+    assert.equal(pools.status, "partial");
+    assert.equal(pools.summary, "17 pools · 1 measured · 16 unmeasured");
+    // 1 measured pool + 5 unmeasured venue groups.
+    assert.equal(pools.items.length, 6);
+    const measured = pools.items.find(
+      (item) => item.nodeId === `pool:${MEASURED_POOL}`,
+    );
+    assert.ok(measured);
+    assert.equal(measured.venue, "pumpswap");
+    assert.equal(measured.confidence, "inferred");
+    const pumpFun = pools.items.find(
+      (item) => item.nodeId === "pool-group:pump-fun",
+    );
+    assert.ok(pumpFun);
+    assert.equal(pumpFun.venue, "pump-fun");
+    assert.equal(pumpFun.memberAddresses.length, 9);
+    assert.equal(
+      pools.openNote,
+      "16 of 17 pools unmeasured — see Unresolved below.",
+    );
+  });
+
+  it("groups the seeded liquidity evidence: boundary measured, lock not recorded", () => {
+    const hub = hubOf(jobReport());
+    const liquidity = hub.groups.find((group) => group.id === "liquidity");
+    assert.equal(liquidity.status, "partial");
+    assert.equal(liquidity.summary, "1 pool measured · lock not recorded");
+    assert.equal(
+      liquidity.boundaryUsd,
+      "131859.8152311924669298374029",
+    );
+    assert.equal(liquidity.lockWord, "not recorded");
+    // Boundary + lock + LP identities; no vault, no LP-events
+    // fact on the seeded record.
+    assert.equal(liquidity.items.length, 3);
+    const boundary = liquidity.items.find((item) =>
+      item.label.startsWith("Boundary liquidity"),
+    );
+    assert.ok(boundary);
+    assert.equal(boundary.nodeId, `pool:${MEASURED_POOL}`);
+    assert.equal(
+      boundary.facts.find((fact) => fact.label === "Classification").value,
+      "EXACT",
+    );
+    const lock = liquidity.items.find(
+      (item) => item.label === "Liquidity lock status",
+    );
+    assert.ok(lock);
+    assert.equal(lock.confidence, "unresolved");
+    assert.match(lock.detail, /Not recorded in this report/);
+  });
+
+  it("groups the seeded market as partial and the wallets as unknown", () => {
+    const hub = hubOf(jobReport());
+    const market = hub.groups.find((group) => group.id === "market");
+    assert.equal(market.status, "partial");
+    assert.equal(market.summary, "First-24h trading · partial lower bound");
+    assert.equal(market.volumeUsd, "53796.66289089655007565247499");
+    assert.equal(market.tradeCount, 999);
+    assert.equal(market.volumeComplete, false);
+    assert.equal(market.items.length, 1);
+    assert.equal(market.items[0].nodeId, "activity:market");
+    assert.equal(
+      market.openNote,
+      "Partial first-24-hours window — lower bound (page cap reached).",
+    );
+    const wallets = hub.groups.find((group) => group.id === "wallets");
+    assert.equal(wallets.status, "unknown");
+    assert.equal(wallets.summary, "No wallets established");
+    assert.deepEqual(wallets.items, []);
+    assert.equal(
+      wallets.openNote,
+      "Token creator — see Unresolved below.",
+    );
+  });
+
+  it("carries the seeded token centre without a served conclusion or provenance", () => {
+    const hub = hubOf(jobReport());
+    assert.equal(hub.token.name, "DogWifJob");
+    assert.equal(hub.token.symbol, "JOB");
+    assert.equal(hub.token.identityConfidence, "MEDIUM");
+    assert.equal(hub.token.identityStatus, "inferred");
+    // The seeded fixture predates the conclusion object.
+    assert.equal(hub.token.assessment, null);
+    assert.equal(hub.token.confidenceLevel, null);
+    assert.equal(hub.token.creatorAddress, null);
+    assert.equal(hub.token.signerAddress, null);
+    assert.equal(
+      hub.token.provenanceLine,
+      "Creator not established in this report",
+    );
+    assert.equal(hub.token.originality, null);
+    assert.equal(hub.token.poolsDiscovered, 17);
+    assert.equal(hub.token.poolsMeasured, 1);
+  });
+
+  it("groups the dense record: verified market, partial pools, liquidity and wallets", () => {
+    const hub = hubOf(freshLikeReport());
+    const pools = hub.groups.find((group) => group.id === "pools");
+    assert.equal(pools.status, "partial");
+    assert.equal(pools.summary, "17 pools · 1 measured · 16 unmeasured");
+    assert.equal(
+      pools.openNote,
+      "16 of 17 pools unmeasured · 1 pool creation unattested — see Unresolved below.",
+    );
+    const liquidity = hub.groups.find((group) => group.id === "liquidity");
+    assert.equal(liquidity.status, "partial");
+    assert.equal(liquidity.summary, "1 pool measured · lock unknown");
+    assert.equal(liquidity.lockWord, "unknown");
+    // Boundary + vault + lock + LP identities (the fixture
+    // carries no LP-events risk fact).
+    assert.equal(liquidity.items.length, 4);
+    const vault = liquidity.items.find((item) =>
+      item.label.startsWith("pool vault of the measured pool"),
+    );
+    assert.ok(vault);
+    assert.ok(vault.label.includes(MEASURED_POOL));
+    const lock = liquidity.items.find(
+      (item) => item.label === "Liquidity lock status",
+    );
+    assert.equal(lock.confidence, "unresolved");
+    assert.match(lock.detail, /Nothing is established about whether/);
+    const market = hub.groups.find((group) => group.id === "market");
+    assert.equal(market.status, "verified");
+    assert.equal(market.summary, "First-24h trading · complete");
+    assert.equal(market.volumeUsd, "903181.4792070998999720388575");
+    assert.equal(market.tradeCount, 16910);
+    assert.equal(market.volumeComplete, true);
+    assert.equal(market.items.length, 3);
+    assert.equal(market.openNote, null);
+    const wallets = hub.groups.find((group) => group.id === "wallets");
+    // Partial, not verified, on the fixture: it deliberately
+    // carries the synthetic unestablished-counterparty transfer
+    // (marked in the file header), so one transfer counterparty
+    // is unresolved. The real fresh record has none, and its
+    // wallets group reads verified (checked against the stored
+    // record before landing — see the lane notes).
+    assert.equal(wallets.status, "partial");
+    assert.equal(wallets.summary, "Creator + signer established · 4 top holders");
+    assert.equal(wallets.items.length, 6);
+    // No cap note on the fixture: its census holds 5
+    // non-vault candidates and the map shows all 5 (creator
+    // plus 4 holders). The real fresh record's 100-owner census
+    // leaves 94 undrawn — covered by the cap test below.
+    assert.equal(wallets.openNote, null);
+  });
+
+  it("notes the holder cap in the wallets group when the census overflows it", () => {
+    const report = freshLikeReport();
+    report.holder_census.distribution.push(
+      {
+        owner: "ExtraHolder11111111111111111111111111111111",
+        amount_raw: 1,
+        share_of_supply_pct: 0.1,
+        is_pool_vault: false,
+        vault_label: null,
+      },
+      {
+        owner: "ExtraHolder22222222222222222222222222222222",
+        amount_raw: 1,
+        share_of_supply_pct: 0.09,
+        is_pool_vault: false,
+        vault_label: null,
+      },
+    );
+    const hub = hubOf(report);
+    const wallets = hub.groups.find((group) => group.id === "wallets");
+    assert.equal(
+      wallets.openNote,
+      "2 more top holders not drawn — see Unresolved below.",
+    );
+  });
+
+  it("carries the dense token centre: served conclusion, provenance, originality", () => {
+    const hub = hubOf(freshLikeReport());
+    assert.equal(hub.token.assessment, "Inconclusive");
+    assert.equal(hub.token.confidenceLevel, "limited");
+    assert.equal(hub.token.creatorAddress, CREATOR);
+    assert.equal(hub.token.signerAddress, SIGNER);
+    assert.match(hub.token.provenanceLine, /Created by BjRpXg…6FeHuo/);
+    assert.match(hub.token.provenanceLine, /Creation signer 2q8oHP…LMXEBz/);
+    assert.ok(hub.token.originality);
+    assert.equal(hub.token.originality.nodeId, "activity:originality");
+  });
+
+  it("shows the LP-events fact as a liquidity row when the report carries one", () => {
+    const report = freshLikeReport();
+    report.risk_facts.push({
+      id: "lp_events",
+      subject: "LP events in (boundary, T]",
+      classification: "VERIFIED",
+      value: "Walk over (boundary, T]: complete; LP events: 0; unknown events: 0",
+      evidence: "Boundary transaction",
+      observed_at_utc: "2026-12-10T14:00:13Z",
+      means: "Nothing was found that would change the boundary balance before T.",
+      does_not_establish: "This covers only the window (boundary, T].",
+    });
+    const hub = hubOf(report);
+    const liquidity = hub.groups.find((group) => group.id === "liquidity");
+    const events = liquidity.items.find(
+      (item) => item.label === "LP events in (boundary, T]",
+    );
+    assert.ok(events, "LP-events row present");
+    assert.equal(events.nodeId, null, "fact row, not a graph node");
+    assert.equal(events.confidence, "verified");
+    assert.equal(liquidity.items.length, 5);
+  });
+});
+
+/* ------------------------------------------------------------------ */
 /* Map layout — dense-record readability fix (Dec 2026).              */
 /*                                                                     */
 /* The pre-fix layout stacked each column in derivation order at a   */
@@ -1416,25 +1690,47 @@ describe("rendering — RelationshipGraph and CrossInvestigationTimeline", () =>
     assert.ok(!html.includes("safety score"));
   });
 
-  it("renders the dense map with zoom controls and untruncated labels", async () => {
+  it("renders the hub-and-spoke: token centre, four groups, untruncated labels", async () => {
     const { RelationshipGraph } = await loadComponents();
     const React = (await import("react")).default;
     const { renderToStaticMarkup } = await import("react-dom/server");
     const html = renderToStaticMarkup(
       React.createElement(RelationshipGraph, { report: freshLikeReport() }),
     );
-    // Zoom / pan / focus controls: the dense map is navigable, not
-    // a fixed-width strip the user must scroll sideways.
-    assert.ok(html.includes("Zoom in"));
-    assert.ok(html.includes("Zoom out"));
-    assert.ok(html.includes("Reset map view"));
-    // No fixed-width overflow container: the map scales to its
-    // container at every width.
+    // Hub-and-spoke, not the dense SVG grid: the token centre
+    // and the four grouped nodes, each with its status word.
+    assert.ok(html.includes("DogWifJob"));
+    assert.ok(html.includes("DEX Pools"));
+    assert.ok(html.includes("Liquidity Evidence"));
+    assert.ok(html.includes("Market Activity"));
+    assert.ok(html.includes("Wallet Relationships"));
+    assert.ok(!html.includes("Liquidity Providers"));
+    // No zoomable SVG map remains: no zoom controls, no
+    // data-node SVG hooks, no fixed-width overflow container.
+    assert.ok(!html.includes("Zoom in"));
+    assert.ok(!html.includes("Zoom out"));
+    assert.ok(!html.includes("Reset map view"));
+    assert.ok(!html.includes("data-node="));
     assert.ok(!html.includes("min-w-[860px]"));
     assert.ok(!html.includes("overflow-x-auto"));
-    // Full labels, venue names intact — the pre-fix render cut
-    // every pool-group label to "… pools…" and the vault label
-    // to "pool vault of the measu…".
+    // Collapsed hub carries the scope: pools, liquidity figure
+    // with its lock qualifier, market figure with its
+    // completeness, wallets with provenance.
+    assert.ok(html.includes("17 pools · 1 measured · 16 unmeasured"));
+    assert.ok(html.includes("Boundary $131,859.82 measured · lock unknown"));
+    assert.ok(
+      html.includes("First-24h $903,181.48 · 16,910 trades · complete"),
+    );
+    assert.ok(html.includes("Creator + signer established · 4 top holders"));
+    // Identity and provenance on the centre, and the served
+    // conclusion — visible without expanding anything.
+    assert.ok(html.includes("Inconclusive"));
+    assert.ok(html.includes("Created by BjRpXg…6FeHuo"));
+    assert.ok(html.includes("Creation signer 2q8oHP…LMXEBz"));
+    // Full labels, venue names intact, in the navigable list
+    // below the hub — the pre-fix render cut every pool-group
+    // label to "… pools…" and the vault label to
+    // "pool vault of the measu…".
     assert.ok(html.includes("9 identified-only pools — pump-fun"));
     assert.ok(html.includes("3 identified-only pools — manifest"));
     assert.ok(html.includes("2 identified-only pools — meteora-damm-v2"));
@@ -1444,6 +1740,29 @@ describe("rendering — RelationshipGraph and CrossInvestigationTimeline", () =>
     assert.ok(
       html.includes(`All relationships — ${freshData.edges.length}`),
     );
+  });
+
+  it("renders the seeded hub collapsed: partial pools, unknown wallets, no provenance", async () => {
+    const { RelationshipGraph } = await loadComponents();
+    const React = (await import("react")).default;
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const html = renderToStaticMarkup(
+      React.createElement(RelationshipGraph, { report: jobReport() }),
+    );
+    assert.ok(html.includes("DEX Pools"));
+    assert.ok(html.includes("Liquidity Evidence"));
+    assert.ok(html.includes("17 pools · 1 measured · 16 unmeasured"));
+    assert.ok(
+      html.includes("Boundary $131,859.82 measured · lock not recorded"),
+    );
+    assert.ok(
+      html.includes(
+        "First-24h $53,796.66 · 999 trades · partial lower bound",
+      ),
+    );
+    assert.ok(html.includes("No wallets established"));
+    assert.ok(html.includes("Creator not established in this report"));
+    assert.ok(html.includes("not served"));
   });
 
   it("renders the cross-investigation timeline with run comparison and no carried-forward figures", async () => {
