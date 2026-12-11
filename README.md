@@ -8,7 +8,7 @@ know — in plain language, with the evidence next to every claim.
 
 **Repo:** public, `agbajeabdulsobur2024-hue/tailproof`, branch `main`.
 
-**Current build on `main`:** `5c423a1` (11 Dec 2026). Landed since
+**Current build on `main`:** `2d8628d` (11 Dec 2026). Landed since
 `8ade577b` (10 Dec 2026; Phase 2 readability lanes R7, R4, F3, F4, R2,
 R5 merged and live on that build — R5 deployment `2922464c`
 live-verified): PR #19 (README header to `8ade577b`), PR #20 (R1
@@ -18,9 +18,12 @@ conclusion / liquidity-lock contradiction fix), PR #18 (R3 demo-record
 pointer swap to `7d9b7560…`), PR #24 (R1 serve-time re-derivation of
 pre-R1 stored conclusions), PR #25 (R2 relationship-map hub-and-spoke
 redesign), PR #26 (stale lib-test expectations updated to the
-landed R1/R4 wording) and PR #27 (stale demo/seeded copies fixed).
+landed R1/R4 wording), PR #27 (stale demo/seeded copies fixed),
+PR #28 (R1 validation limits kept visible; README header refreshed
+to `5c423a1`) and PR #30 (R6 conclusion revision on new evidence,
+history preserved).
 This header names the build current when it
-was written; it does not claim live verification of `5c423a1` —
+was written; it does not claim live verification of `2d8628d` —
 the verification figures below keep their own builds and dates (plan-copy fix 4/4 PASS
 on `c608984`, panel-freeze fix 7 PASS / 0 FAIL / 0 INCONCLUSIVE on
 `b6bfdbc`, objective/stale 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be` —
@@ -186,7 +189,7 @@ never retrieved is ever drawn.
   Signal A is UNVALIDATED and its experiment verdict is INCONCLUSIVE.
 - **Live verification of the newest merges.** The merges listed
   under "Since 6 Dec 2026" above are on `main` at `8ade577b`, and
-  PRs #19–#27 and #18 have since landed on top of it (current build
+  PRs #19–#28, #30 and #18 have since landed on top of it (current build
   in the header above); live verification of that newest build is
   not claimed here —
   end-to-end live re-verification for this README passed 5 PASS /
@@ -219,11 +222,11 @@ token identity, pool discovery and market intelligence.
   endpoints (`top_holders`, `top_traders`, `liquidity_events`) is
   **UNKNOWN** and must be confirmed in writing before paying. See
   `docs/DATA_SOURCES.md` (6 Dec 2026 refresh).
-- **Measured cost:** 16 calls per fresh investigation with checkpoints present (ABR and GROKTIMUS, 4 Dec 2026 — the earlier 15-call assumption was falsified by measurement). A cold first run after a deploy cost 178–236 calls — checkpoint reuse across a redeploy is not yet proven. The key reported 11,182 used / 500,000 at the last observed read (live `/health`, 9 Dec 2026 ~20:27 WAT, deployed SHA `d5d1908`). Note: successive `/health` reads drift by +1 per read
+- **Measured cost:** 16 calls per fresh investigation with checkpoints present (ABR and GROKTIMUS, 4 Dec 2026 — the earlier 15-call assumption was falsified by measurement). A cold first run after a deploy cost 178–236 calls — checkpoint reuse across a redeploy is not yet proven. The key reported 15,429 used / 500,000 at the last observed read (live `/health`, 11 Dec 2026 ~09:23 WAT, deployed SHA `a4230a9`). Note: successive `/health` reads drift by +1 per read
   even with no investigation between them — the read itself is
   counted — so small deltas between reads are not investigations.
   The 4 Dec figures (6,579 used at ~21:55 WAT; derived 6,595 never
-  observed) are superseded by the 11,182 reading above.
+  observed) are superseded by the 15,429 reading above.
   Unattributed usage since the 5,172 reading totals 1,383 calls (542 at
   the R4 decision + 841 more to the 6,555 reading on 4 Dec 2026); per
   founder decision R4 (FD-2026-12-04-04) they are treated as consumed
@@ -532,7 +535,7 @@ as shipped anywhere above.
 
 Tailproof already investigates what a token is, where it trades, and what the evidence does and does not support. The next work follows from a capability audit conducted on 10 December 2026, which examined what the investigation still cannot answer. Some of this work has since been implemented and verified; the remaining capabilities are not yet built.
 
-- Landing the approved risk-conclusion model (R1). The methodology and implementation have passed independent verification, and the change has been merged and deployed. It enables Tailproof to draw an evidence-governed assessment — Inconclusive, Caution advised, Elevated risk, High risk, or No major risks identified within the checks completed — with the direction of the evidence shown separately. There is no safety score. The assessment must not be confused with the investigation's existing evidence-sufficiency verdict.
+- The approved risk-conclusion model (R1) has landed. The methodology and implementation passed independent verification, and the change has been merged, deployed and live-verified (PR #20, with serve-time re-derivation of pre-R1 stored conclusions in PR #24; V4 fully re-passed on 11 Dec 2026). It enables Tailproof to draw an evidence-governed assessment — Inconclusive, Caution advised, Elevated risk, High risk, or No major risks identified within the checks completed — with the direction of the evidence shown separately. There is no safety score. The assessment must not be confused with the investigation's existing evidence-sufficiency verdict.
   - Validation limits, kept visible: rows 2, 3, 4, 6 and 7 of the assessment model remain unvalidated on genuine records. Row 6 cannot currently pass: liquidity-lock evidence was UNKNOWN in every V2 record and has since been determined on a fresh record (Locked — all LP tokens burned, LP mint supply 0), while deployer-share evidence remains UNKNOWN, so the assessment it would produce has never been exercised live. What has been validated live: CASH serves a High risk assessment (direction `not_established`, confidence `limited`) beside an INSUFFICIENT EVIDENCE verdict — the assessment and the verdict are different things, neither is altered to reconcile them, and there is no verdict gate; FIGHT and QEPE serve Inconclusive (`not_established`, `limited`).
 
 - Revising conclusions when evidence changes (R6). Today, a stored conclusion does not change even when new evidence contradicts it. The next capability will allow a follow-up investigation that materially changes the evidence to trigger reassessment and revision of the stored conclusion. Previous conclusions and their reasoning remain traceable; the current conclusion reflects the latest accepted evidence.
