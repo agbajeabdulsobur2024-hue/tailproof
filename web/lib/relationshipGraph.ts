@@ -1299,6 +1299,299 @@ export function deriveRelationshipGraph(
   };
 }
 
+/** Column of a node kind in the map's five-column flow
+ *  (token | pools | venues & vaults | wallets | activity).
+ *  Shared by the layout below and the component. */
+export function relationshipColumn(kind: RelationshipNodeKind): number {
+  switch (kind) {
+    case "token":
+      return 0;
+    case "pool":
+    case "pool-group":
+      return 1;
+    case "venue":
+    case "vault":
+      return 2;
+    case "wallet":
+      return 3;
+    case "activity":
+      return 4;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Map layout (readability fix, Dec 2026) — the dense-record fix.    */
+/*                                                                     */
+/* The original R2 layout stacked each column in derivation order    */
+/* at fixed 868px width inside a horizontal-scroll container, and    */
+/* truncated every label to 24 characters. On the fresh record       */
+/* (26 nodes, 33 edges) that meant: the map overflowed its          */
+/* container at every width (868px SVG in a 644px desktop column,   */
+/* 314px on mobile), pool-group labels lost the one word that        */
+/* distinguishes them (the venue name — "3 identified-only           */
+/* pools…" for manifest and meteora-damm-v2 alike), and edges        */
+/* crossed freely: the measured pool sits in row 0 while its venue  */
+/* sits in row 5, and "holds" back-edges span the whole width from  */
+/* wallets back to the token.                                        */
+/*                                                                     */
+/* This layout fixes the geometry, presentation only — the           */
+/* derivation above is untouched, so no node, edge, label, figure    */
+/* or confidence changes:                                             */
+/*                                                                     */
+/* - Barycentric ordering: nodes in each column are ordered by the   */
+/*   mean row of their neighbours, so linked nodes sit near each     */
+/*   other (a pool-group sits beside its venue; a wallet beside      */
+/*   the pool it transacted with). Two deterministic sweeps,         */
+/*   left-to-right then right-to-left, ties broken by derivation    */
+/*   order. No force layout, no randomness, no new dependency.       */
+/* - Return lanes: edges that run right-to-left (wallet → token     */
+/*   "holds", pool → token "holds in its token vault") leave the     */
+/*   main field entirely — they drop from the source node's bottom   */
+/*   into a dedicated lane beneath the grid and rise into the        */
+/*   target node's bottom, one lane per edge, so no long edge       */
+/*   crosses the map. Forward edges keep the cubic path.             */
+/* - Full labels: labels wrap onto as many lines as they need       */
+/*   (word wrap; a single over-long word is hard-split), nodes      */
+/*   grow taller to fit. Nothing is truncated — the venue name in   */
+/*   a pool-group label and the tail of a wallet address are         */
+/*   visible, not replaced by "…".                                  */
+/*                                                                     */
+/* The component renders this layout responsively (viewBox scaled    */
+/* to the container, never a fixed pixel width) with zoom / pan /    */
+/* focus controls; that part lives in RelationshipGraph.tsx.         */
+/* ------------------------------------------------------------------ */
+
+/** Characters per label line at the map's 11px title size in a
+ *  156px node. */
+export const MAP_LABEL_MAX_CHARS = 22;
+
+/** Word-wrap a node label into lines of at most `maxChars`
+ *  characters. Words longer than the limit are hard-split so no
+ *  text is ever dropped — the joined lines preserve every
+ *  non-space character of the label, in order. */
+export function wrapNodeLabel(
+  label: string,
+  maxChars: number = MAP_LABEL_MAX_CHARS,
+): string[] {
+  const lines: string[] = [];
+  let current = "";
+  function push(word: string): void {
+    if (word.length <= maxChars) {
+      if (current === "") {
+        current = word;
+      } else if (current.length + 1 + word.length <= maxChars) {
+        current += ` ${word}`;
+      } else {
+        lines.push(current);
+        current = word;
+      }
+      return;
+    }
+    // Over-long word: hard-split it across lines. A leading
+    // partial current line is flushed first so the split starts
+    // clean.
+    if (current !== "") {
+      lines.push(current);
+      current = "";
+    }
+    for (let i = 0; i < word.length; i += maxChars) {
+      lines.push(word.slice(i, i + maxChars));
+    }
+  }
+  for (const word of label.split(" ")) {
+    if (word === "") continue;
+    push(word);
+  }
+  if (current !== "") lines.push(current);
+  return lines.length === 0 ? [""] : lines;
+}
+
+/** Node height for a wrapped title of `lineCount` lines: the
+ *  original 48px single-line node, +14px per extra line. */
+export function mapNodeHeight(lineCount: number): number {
+  return 34 + 14 * Math.max(1, lineCount);
+}
+
+export interface MapNodePosition {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Wrapped label lines, in order — rendered verbatim. */
+  lines: string[];
+  /** Row index inside its column (0 = top). */
+  row: number;
+}
+
+export interface MapEdgeRoute {
+  /** "forward": cubic path between adjacent-or-forward columns.
+   *  "return": right-to-left edge, routed through a lane below
+   *  the grid — never drawn across the map. */
+  kind: "forward" | "return";
+  /** Return-lane index (0 = nearest the grid), for return edges. */
+  lane: number;
+}
+
+export interface RelationshipGraphLayout {
+  positions: Map<string, MapNodePosition>;
+  /** Full map bounds: the viewBox that shows the whole map. */
+  width: number;
+  height: number;
+  /** Height of the node grid alone (lanes sit below it). */
+  contentHeight: number;
+  edges: Map<string, MapEdgeRoute>;
+}
+
+export const MAP_COLUMN_WIDTH = 172;
+export const MAP_NODE_WIDTH = 156;
+export const MAP_NODE_GAP = 10;
+export const MAP_PAD = 12;
+export const MAP_LANE_HEIGHT = 16;
+
+export function layoutRelationshipGraph(
+  nodes: RelationshipNode[],
+  edges: RelationshipEdge[],
+): RelationshipGraphLayout {
+  const columns: RelationshipNode[][] = [[], [], [], [], []];
+  for (const node of nodes) {
+    columns[relationshipColumn(node.kind)].push(node);
+  }
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+
+  // Neighbours of each node (either direction), for ordering.
+  const neighbours = new Map<string, Set<string>>();
+  for (const node of nodes) neighbours.set(node.id, new Set());
+  for (const edge of edges) {
+    neighbours.get(edge.from)?.add(edge.to);
+    neighbours.get(edge.to)?.add(edge.from);
+  }
+  // Row fraction of a node inside its column's current order.
+  function rowFraction(
+    column: RelationshipNode[],
+    id: string,
+  ): number | null {
+    const at = column.findIndex((node) => node.id === id);
+    if (at === -1) return null;
+    return column.length <= 1 ? 0 : at / (column.length - 1);
+  }
+  // One barycentric pass over a column: order by the mean row
+  // fraction of neighbours in the given neighbour columns.
+  function orderColumn(
+    colIndex: number,
+    neighbourColumns: number[],
+  ): void {
+    const column = columns[colIndex];
+    const scored = column.map((node, currentIndex) => {
+      const fractions: number[] = [];
+      for (const other of neighbours.get(node.id) ?? []) {
+        const otherNode = byId.get(other);
+        if (!otherNode) continue;
+        const otherCol = relationshipColumn(otherNode.kind);
+        if (!neighbourColumns.includes(otherCol)) continue;
+        const fraction = rowFraction(columns[otherCol], other);
+        if (fraction !== null) fractions.push(fraction);
+      }
+      // No scored neighbours in this direction: keep the node's
+      // current place (its own row fraction) instead of falling
+      // to the bottom — otherwise each sweep would undo the
+      // other sweep's ordering for nodes with neighbours on one
+      // side only (venues, holders, the token).
+      return {
+        node,
+        score:
+          fractions.length === 0
+            ? column.length <= 1
+              ? 0
+              : currentIndex / (column.length - 1)
+            : fractions.reduce((a, b) => a + b, 0) / fractions.length,
+        current: currentIndex,
+      };
+    });
+    scored.sort((a, b) => {
+      if (a.score !== b.score) return a.score - b.score;
+      return a.current - b.current;
+    });
+    columns[colIndex] = scored.map((entry) => entry.node);
+  }
+  // Two deterministic sweeps: left-to-right (neighbours to the
+  // left pull a node into place), then right-to-left.
+  for (let sweep = 0; sweep < 2; sweep++) {
+    for (let col = 1; col < 5; col++) orderColumn(col, [col - 1]);
+    for (let col = 3; col >= 0; col--) orderColumn(col, [col + 1]);
+  }
+
+  const positions = new Map<string, MapNodePosition>();
+  let contentHeight = 0;
+  columns.forEach((column, colIndex) => {
+    let y = MAP_PAD;
+    column.forEach((node, rowIndex) => {
+      const lines = wrapNodeLabel(node.label);
+      const height = mapNodeHeight(lines.length);
+      positions.set(node.id, {
+        x: MAP_PAD + colIndex * MAP_COLUMN_WIDTH,
+        y,
+        width: MAP_NODE_WIDTH,
+        height,
+        lines,
+        row: rowIndex,
+      });
+      y += height + MAP_NODE_GAP;
+    });
+    contentHeight = Math.max(contentHeight, y - MAP_NODE_GAP);
+  });
+  contentHeight += MAP_PAD;
+
+  // Return lanes: one per right-to-left edge, in deterministic
+  // order (source row, then target row, then edge id).
+  const returnEdges = edges
+    .filter(
+      (edge) =>
+        relationshipColumn(byId.get(edge.from)?.kind ?? "token") >
+        relationshipColumn(byId.get(edge.to)?.kind ?? "token"),
+    )
+    .sort((a, b) => {
+      const aFrom = positions.get(a.from);
+      const bFrom = positions.get(b.from);
+      const aTo = positions.get(a.to);
+      const bTo = positions.get(b.to);
+      if ((aFrom?.y ?? 0) !== (bFrom?.y ?? 0))
+        return (aFrom?.y ?? 0) - (bFrom?.y ?? 0);
+      if ((aTo?.y ?? 0) !== (bTo?.y ?? 0))
+        return (aTo?.y ?? 0) - (bTo?.y ?? 0);
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+  const edgeRoutes = new Map<string, MapEdgeRoute>();
+  for (const edge of edges) {
+    edgeRoutes.set(edge.id, { kind: "forward", lane: -1 });
+  }
+  returnEdges.forEach((edge, lane) => {
+    edgeRoutes.set(edge.id, { kind: "return", lane });
+  });
+
+  const laneSpace =
+    returnEdges.length > 0
+      ? MAP_PAD + returnEdges.length * MAP_LANE_HEIGHT
+      : 0;
+  return {
+    positions,
+    width: MAP_PAD * 2 + 5 * MAP_COLUMN_WIDTH - (MAP_COLUMN_WIDTH - MAP_NODE_WIDTH),
+    height: contentHeight + laneSpace,
+    contentHeight,
+    edges: edgeRoutes,
+  };
+}
+
+/** Y of a return lane's horizontal run, inside a layout of the
+ *  given height. Lane 0 is nearest the grid. */
+export function mapReturnLaneY(
+  layout: RelationshipGraphLayout,
+  lane: number,
+): number {
+  return (
+    layout.contentHeight + MAP_PAD / 2 + lane * MAP_LANE_HEIGHT + MAP_LANE_HEIGHT / 2
+  );
+}
+
 /** Resolve one end of an observed transfer to a graph node id,
  *  creating a wallet node for an established counterparty that
  *  is neither a pool nor an already-traced wallet. A measured
