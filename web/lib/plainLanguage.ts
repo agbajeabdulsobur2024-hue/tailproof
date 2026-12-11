@@ -1167,6 +1167,225 @@ export function splitSummaryParagraphs(
   return paragraphs;
 }
 
+/* ------------------------------------------------------------------ */
+/* The gist (Michael feedback, 11 Dec 2026) — beginner-first lead.    */
+/*                                                                    */
+/* A beginner understood that Tailproof shows what the data proves   */
+/* and where the blind spots are, with no fake safe/scam tag — but    */
+/* there was too much talk, the words were not simple, and the main   */
+/* gist did not stand out quickly. This derivation is presentation    */
+/* only: it reads the SAME structured conclusion the professional    */
+/* detail renders (assessment, severity findings, coverage,          */
+/* not-established list, unresolved questions) and says it in plain   */
+/* words first. It invents no figure, strengthens no claim, and       */
+/* keeps the assessment (what the risk evidence supports) apart       */
+/* from the verdict (whether the evidence is enough). The full        */
+/* detail stays below it, unchanged.                                  */
+/* ------------------------------------------------------------------ */
+
+export type AudienceMode = "beginner" | "professional";
+
+/** localStorage key for the audience preference (browser only; no
+ *  account, no backend). Beginner is the default when unset. */
+export const AUDIENCE_MODE_STORAGE_KEY = "tailproof_audience_mode";
+
+export function parseAudienceMode(value: string | null): AudienceMode {
+  return value === "professional" ? "professional" : "beginner";
+}
+
+export interface ConclusionGist {
+  /** Plain headline naming the token. No safe/scam tag. */
+  headline: string;
+  /** Assessment and verdict, kept apart, in plain words. */
+  assessmentLine: string;
+  /** 2–3 short "why" lines, figures copied from the conclusion. */
+  why: string[];
+  /** What we still cannot see, in plain words. */
+  blindSpots: string;
+  /** One plain next step. */
+  nextStep: string;
+}
+
+function plainFinding(finding: string): string | null {
+  const f = finding.trim();
+  if (/^mint authority present$/i.test(f))
+    return "Someone can still create new tokens.";
+  if (/^freeze authority present$/i.test(f))
+    return "Someone can still freeze people's tokens.";
+  const largest = f.match(
+    /^largest non-vault account holds ([\d.]+)% of supply$/i,
+  );
+  if (largest)
+    return `One account holds ${largest[1]}% of all the tokens.`;
+  const top10 = f.match(/^top-10 non-vault holders hold ([\d.]+)%/i);
+  if (top10)
+    return `The 10 biggest holders hold ${top10[1]}% of all the tokens between them.`;
+  const outflow = f.match(
+    /outflow-only flow among top traders \((\d+) of (\d+) traders, (\$[\d,]+\.\d{2}) combined outflow/i,
+  );
+  if (outflow)
+    return `${outflow[1]} of the top ${outflow[2]} traders only took money out (${outflow[3]} in total; no time window was given).`;
+  const creator = f.match(/^(creator|developer) holding ([\d.]+)%/i);
+  if (creator)
+    return `The creator's wallet holds ${creator[2]}% of all the tokens.`;
+  return null;
+}
+
+/** Generic plain line for a Material/Significant finding with no
+ *  mapped wording: the finding itself, framed plainly — never
+ *  silently dropped, never embellished. */
+function plainFindingFallback(finding: string): string {
+  const f = finding.trim().replace(/\.$/, "");
+  return `One serious check found: ${f.charAt(0).toLowerCase()}${f.slice(1)}.`;
+}
+
+function plainBlindSpot(item: string, symbol: string | null): string {
+  const s = item.trim().replace(/\.$/, "");
+  const other = s.match(/^liquidity in the other (\d+) discovered pools$/i);
+  if (other) return `the money in the other ${other[1]} trading pools`;
+  if (/^liquidity in any discovered pool$/i.test(s))
+    return "the money in any trading pool";
+  if (/full attestation of the token's identity/i.test(s))
+    return "full proof that this is the token it claims to be";
+  if (/whether this is the original/i.test(s))
+    return symbol
+      ? `whether this is the original ${symbol} or a copy`
+      : "whether this is the original token or a copy";
+  if (/^who holds this token$/i.test(s)) return "who holds this token";
+  if (/how many holders/i.test(s)) return "how many holders there are";
+  if (/provider pool list is complete/i.test(s))
+    return "whether we found every trading pool";
+  if (/transfer history/i.test(s)) return "its transfer history";
+  if (/liquidity lock status/i.test(s))
+    return "whether the pool money is locked so it cannot be taken out";
+  if (/deployer's total share/i.test(s))
+    return "how much the creator holds in total";
+  return s.charAt(0).toLowerCase() + s.slice(1);
+}
+
+/** The beginner gist for a report's conclusion, or null when the
+ *  report carries no conclusion (absence renders nothing). */
+export function deriveGist(report: CheckReport | null): ConclusionGist | null {
+  const conclusion = report?.conclusion;
+  if (!report || !conclusion) return null;
+  const name = report.identity.symbol ?? tokenLabel(report);
+  const assessment = conclusion.assessment;
+  const coverage = conclusion.coverage;
+  const measured = coverage?.pools_measured ?? measuredCount(report);
+  const discovered =
+    coverage?.pools_discovered ?? (report.identity.pools ?? []).length;
+
+  let headline: string;
+  if (assessment === "High risk")
+    headline = `Avoid ${name} — the checks found serious risks.`;
+  else if (assessment === "Elevated risk")
+    headline = `Be very careful with ${name} — the checks found risks.`;
+  else if (assessment === "Caution advised")
+    headline = `Take care with ${name} — the checks found a risk.`;
+  else if (
+    assessment === "No major risks identified within the checks completed"
+  )
+    headline = `No major risks were found in the checks that ran on ${name}.`;
+  else if (assessment === "Inconclusive")
+    headline = `We cannot call ${name} safe or risky yet.`;
+  else headline = `${name}: ${assessment}.`;
+
+  const verdictReason = report.verdict_reason ?? "";
+  const verdictPlain = !/insufficient/i.test(report.verdict)
+    ? "the checks prove neither safety nor risk"
+    : /retrieval failed|budget|partial/i.test(verdictReason)
+      ? "not enough evidence yet — some data could not be retrieved and coverage is partial"
+      : measured === 0
+        ? "not enough evidence on the pool money"
+        : measured < discovered || coverage?.volume_complete === false
+          ? "not enough evidence yet — coverage is partial"
+          : "not enough evidence yet";
+  const assessmentLine = `Risk check: ${assessment}. Evidence check: ${verdictPlain}.`;
+
+  const why: string[] = [];
+  if (discovered > 0) {
+    why.push(
+      measured === 0
+        ? `We could not measure any of the ${discovered} trading pools we found, so there is no pool-money figure to trust.`
+        : measured >= discovered
+          ? `We measured all ${discovered} trading pools we found.`
+          : measured * 2 < discovered
+            ? `We measured ${measured} of ${discovered} trading pools, so most of ${name} is still unseen.`
+            : measured * 2 === discovered
+              ? `We measured ${measured} of ${discovered} trading pools, so the other half is still unseen.`
+              : `We measured ${measured} of ${discovered} trading pools, so part of ${name} is still unseen.`,
+    );
+  }
+  const severity = [...(conclusion.severity ?? [])].sort((a, b) => {
+    const rank = (c: string) =>
+      c === "Material" ? 0 : c === "Significant" ? 1 : 2;
+    return rank(a.severity_class) - rank(b.severity_class);
+  });
+  for (const item of severity) {
+    if (why.length >= 3) break;
+    if (item.severity_class === "Noting" && why.length >= 2) break;
+    const plain =
+      plainFinding(item.finding) ??
+      (item.severity_class === "Material" ||
+      item.severity_class === "Significant"
+        ? plainFindingFallback(item.finding)
+        : null);
+    if (plain && !why.includes(plain)) why.push(plain);
+  }
+  if (why.length < 3) {
+    const reassuring = (conclusion.reassuring ?? []).map((r) => r.text);
+    const noMint = reassuring.some((t) => /mint authority is disabled/i.test(t));
+    const noFreeze = reassuring.some((t) =>
+      /freeze authority is disabled/i.test(t),
+    );
+    if (noMint && noFreeze)
+      why.push("Reassuring: no one can create or freeze tokens.");
+    else if (noMint)
+      why.push("One check was reassuring: no one can create new tokens.");
+    else if (noFreeze)
+      why.push("One check was reassuring: no one can freeze people's tokens.");
+  }
+  if (why.length < 2) {
+    why.push(
+      "The detail below shows every check, what it found, and what it could not prove.",
+    );
+  }
+
+  const blindItems: string[] = [];
+  for (const item of conclusion.meaning?.not_established ?? []) {
+    const plain = plainBlindSpot(item, report.identity.symbol ?? null);
+    if (!blindItems.includes(plain)) blindItems.push(plain);
+  }
+  for (const item of conclusion.unresolved ?? []) {
+    if (blindItems.length >= 3) break;
+    if (/liquidity lock|deployer's total share/i.test(item)) {
+      const plain = plainBlindSpot(item, report.identity.symbol ?? null);
+      if (!blindItems.includes(plain)) blindItems.push(plain);
+    }
+  }
+  const shownBlind = blindItems.slice(0, 3);
+  const blindSpots =
+    shownBlind.length === 0
+      ? "Blind spots: none were recorded for this check — the detail below still shows what each check could not prove."
+      : `Blind spots — we still cannot see ${joinUnknownClauses(shownBlind)}${blindItems.length > shownBlind.length ? ", and more below" : ""}.`;
+
+  let nextStep: string;
+  if (assessment === "High risk")
+    nextStep =
+      "Next step: avoid it unless new evidence removes those risks.";
+  else if (assessment === "Elevated risk" || assessment === "Caution advised")
+    nextStep =
+      blindItems.length > 0
+        ? "Next step: treat it as risky until the blind spots are closed."
+        : "Next step: treat it as risky — read the full detail before deciding.";
+  else if (discovered > measured)
+    nextStep = "Next step: measure more of its trading pools, then check again.";
+  else
+    nextStep = "Next step: read what was not checked below before deciding.";
+
+  return { headline, assessmentLine, why: why.slice(0, 3), blindSpots, nextStep };
+}
+
 /** Word count helper, used by the tests (plan §9.2: every plain
  *  line is ≤ 25 words). */
 export function wordCount(text: string): number {

@@ -62,6 +62,16 @@ export default function RootLayout({
       className={`${inter.variable} ${jetbrainsMono.variable}`}
     >
       <body className="min-h-screen bg-ground font-sans text-ink antialiased selection:bg-accent-tint selection:text-accent">
+        {/* Beginner/Professional flash guard: stamp the stored
+            audience preference on <html> before hydration so a
+            Professional reader never flashes the Beginner gist.
+            Default (unset) is Beginner; see globals.css. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{if(localStorage.getItem('tailproof_audience_mode')==='professional')document.documentElement.dataset.audience='professional'}catch(e){}",
+          }}
+        />
         {/* Reconciliation (spec §4.1 has no shell, the app needs
             one): AppShell provides the footer, TourMount, and
             FeatureWalkthroughProvider around every route. */}

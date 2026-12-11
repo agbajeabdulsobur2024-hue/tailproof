@@ -313,3 +313,12 @@ button,
     animation: none;
   }
 }
+
+/* Beginner/Professional flash guard (11 Dec 2026): the layout
+   script stamps data-audience="professional" on <html> before
+   hydration when that preference is stored, so the Beginner gist
+   never flashes for a Professional reader. React then renders the
+   Professional detail and removes the gist from the DOM. */
+html[data-audience="professional"] #gist {
+  display: none;
+}

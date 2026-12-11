@@ -40,7 +40,7 @@
 
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import * as Tabs from "@radix-ui/react-tabs";
 import {
@@ -133,7 +133,10 @@ import { cn } from "@/lib/utils";
    glossary definitions and "so what" lines derived from this
    report. It explains the SAME findings; it never changes them. */
 import {
-  deriveIntro,
+  AUDIENCE_MODE_STORAGE_KEY,
+  deriveGist,
+  parseAudienceMode,
+  type AudienceMode,
   findingLabelDefinitions,
   hasHolderCensus,
   hasOwnerScan,
@@ -1088,6 +1091,39 @@ export function ReportHeader({
   /* Hooks first (before the null return): the copy-summary state
      and the share URL/summary memos. */
   const [summaryCopied, setSummaryCopied] = useState(false);
+  /* Beginner / Professional (founder, 11 Dec 2026): Beginner is
+     the default — plain words, the gist first, blind spots, next
+     step. Professional opens the full detail (same evidence,
+     classifications, figures, methodology). The preference is
+     remembered in localStorage only — no account, no backend. */
+  const storedAudience = useSyncExternalStore(
+    (onChange) => {
+      window.addEventListener("storage", onChange);
+      return () => window.removeEventListener("storage", onChange);
+    },
+    () => {
+      try {
+        return parseAudienceMode(
+          window.localStorage.getItem(AUDIENCE_MODE_STORAGE_KEY),
+        );
+      } catch {
+        return "beginner" as AudienceMode;
+      }
+    },
+    () => "beginner" as AudienceMode,
+  );
+  const [audienceOverride, setAudienceOverride] =
+    useState<AudienceMode | null>(null);
+  const audience = audienceOverride ?? storedAudience;
+  const setAudience = (next: AudienceMode) => {
+    setAudienceOverride(next);
+    try {
+      window.localStorage.setItem(AUDIENCE_MODE_STORAGE_KEY, next);
+      document.documentElement.setAttribute("data-audience", next);
+    } catch {
+      // Storage unavailable: the toggle still works for this visit.
+    }
+  };
   const url = useMemo(
     () =>
       typeof window === "undefined"
@@ -1208,7 +1244,7 @@ export function ReportHeader({
      report says about risk, derived from the verdict and the §10
      facts; rendered in the conclusion block below. */
   const riskStates = threeRiskStates(report);
-  const intro = deriveIntro(report);
+  const gist = deriveGist(report);
   const liquidityContext =
     liquidity && selectedPool
       ? ` Measured in the ${programLabel(selectedPool.program)} pool ${shortAddress(selectedPool.address, 8, 8)}, at T (${formatUtcShort(liquidity.horizon_iso)}).`
@@ -1235,9 +1271,11 @@ export function ReportHeader({
        ~688px at any desktop width. container-type: inline-size
        only; it creates no positioning context for fixed
        descendants, and the header holds none. */
-    <div className="@container space-y-6">
-      {/* Row 1 — breadcrumb + action cluster. */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="@container flex flex-col gap-4 sm:gap-6">
+      {/* Row 1 — breadcrumb + action cluster. On phones it moves
+          below the gist (visual order only; DOM order unchanged)
+          so the Beginner gist is in the first screen. */}
+      <div className="flex flex-wrap items-center justify-between gap-2 max-sm:order-6">
         <Link
           href="/"
           className="text-xs font-medium text-faint hover:text-ink"
@@ -1280,15 +1318,16 @@ export function ReportHeader({
       </div>
 
       {/* Row 2 — token title + symbol pill. */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 max-sm:order-1">
         <h1 className="text-2xl sm:text-[28px] font-bold tracking-[-0.025em] text-ink">
           {tokenName}
         </h1>
         <ClassificationPill tone="neutral" label={tokenSymbol ?? "Unknown"} />
       </div>
 
-      {/* Row 3 — mint, investigation ID, timestamp. */}
-      <div className="flex flex-wrap items-center gap-2 mt-2.5">
+      {/* Row 3 — mint, investigation ID, timestamp. Below the gist
+          on phones (visual order only), still on the page. */}
+      <div className="flex flex-wrap items-center gap-2 sm:mt-2.5 max-sm:order-4">
         <CopyHashPill
           value={report.mint}
           shortValue={shortAddress(report.mint, 8, 8)}
@@ -1307,32 +1346,30 @@ export function ReportHeader({
         <ClaimFreshness observedAt={generatedAt} />
       </div>
 
-      {/* Freshness M1: the threshold, stated once per report. */}
-      <FreshnessLegend />
+      {/* Freshness M1: the threshold, stated once per report.
+          Below the gist on phones, still stated once. */}
+      <div className="max-sm:order-5">
+        <FreshnessLegend />
+      </div>
 
       {/* Row 4 — demo / seeded-record notice (conditional). The
           seeded label applies only to the retired 3 Dec record;
           the demo record is a genuine investigation, shown from
           storage. The date is the record's own generated_at. */}
       {isSeededJob || isDemoJob ? (
-        <p className="mt-4 flex items-center gap-2.5 rounded-[var(--radius-control)] border border-chip-partial-border bg-chip-partial-bg px-3.5 py-2 text-xs text-chip-partial-text">
+        <p className="flex items-center gap-2.5 rounded-[var(--radius-control)] border border-chip-partial-border bg-chip-partial-bg px-3.5 py-2 text-xs text-chip-partial-text max-sm:order-2">
           <Info className="h-4 w-4 shrink-0" aria-hidden />
           <span>
             {isSeededJob ? (
               <>
-                Seeded record — prototype replay, not a live
-                investigation. This screen replays the seeded JOB
-                record from {formatGeneratedAt(generatedAt)}{" "}
-                (investigation{" "}
-                {shortAddress(investigation.investigation_id, 8, 6)}).
+                Seeded record — a prototype replay from{" "}
+                {formatGeneratedAt(generatedAt)}, not a live
+                investigation.
               </>
             ) : (
               <>
-                Demo record — a genuine investigation, shown from
-                storage, not a live investigation. This screen shows
-                the stored JOB investigation from{" "}
-                {formatGeneratedAt(generatedAt)} (investigation{" "}
-                {shortAddress(investigation.investigation_id, 8, 6)}).
+                Demo record — a genuine stored investigation from{" "}
+                {formatGeneratedAt(generatedAt)}, not live.
               </>
             )}{" "}
             Nothing here is current market activity.
@@ -1349,7 +1386,7 @@ export function ReportHeader({
           gap replaces the parent space-y-6 spacing between these
           three (the KPI grid's mt-6 is removed for the same
           reason), so desktop geometry is identical. */}
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-4 sm:gap-6 max-sm:order-3">
         {/* L1 conclusion block (readability programme, founder D0) —
             first and most prominent: the assessment, its meaning in
             plain English, the stance, confidence, and the main
@@ -1371,15 +1408,72 @@ export function ReportHeader({
                separates the headline assessment (summary) from
                the supporting detail, so the block reads as
                arranged sections, not a wall of dense text. */
-            className="border-l-4 border-l-accent space-y-6 p-5 sm:p-6"
+            className="border-l-4 border-l-accent space-y-4 sm:space-y-6 p-4 sm:p-6"
           >
             <div className="flex flex-wrap items-center gap-2">
-              <EyebrowLabel>Conclusion</EyebrowLabel>
+              <EyebrowLabel>
+                {audience === "beginner" ? "The gist" : "Conclusion"}
+              </EyebrowLabel>
               <ClassificationPill
                 label={report.conclusion.assessment}
                 tone="partial"
               />
             </div>
+            {/* Beginner / Professional toggle: obvious on phone and
+                desktop, Beginner by default, remembered locally.
+                Both modes show the same evidence and conclusion;
+                neither shows a score or a safe/scam tag. */}
+            <div
+              role="group"
+              aria-label="Beginner or Professional"
+              className="grid w-full grid-cols-2 border border-line-strong sm:inline-grid sm:w-auto"
+            >
+              {(
+                [
+                  { id: "beginner", label: "Beginner" },
+                  { id: "professional", label: "Professional" },
+                ] as const
+              ).map((option) => {
+                const active = audience === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setAudience(option.id)}
+                    className={cn(
+                      "min-h-12 touch-manipulation px-4 py-2 text-sm font-semibold select-none transition-colors duration-150 ease-out-strong active:scale-[0.98]",
+                      active
+                        ? "bg-accent text-accent-ink"
+                        : "text-fg-muted hover:text-fg",
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+            {audience === "beginner" && gist && (
+              <div id="gist" className="space-y-2.5 sm:space-y-3">
+                <p className="text-xl sm:text-2xl font-bold text-ink leading-snug">
+                  {gist.headline}
+                </p>
+                <ul className="list-disc space-y-1 pl-5 text-[15px] sm:text-base leading-snug sm:leading-relaxed text-fg">
+                  {gist.why.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+                <p className="text-[15px] sm:text-base leading-snug sm:leading-relaxed text-fg">
+                  {gist.blindSpots}
+                </p>
+                <p className="text-[15px] sm:text-base font-semibold leading-snug sm:leading-relaxed text-ink">
+                  {gist.nextStep}
+                </p>
+                <p className="text-sm leading-relaxed text-muted">
+                  {gist.assessmentLine}
+                </p>
+              </div>
+            )}
             {/* R6: a superseded conclusion never presents as
                 authoritative, and a revised one says what changed
                 and that the previous conclusion is preserved. */}
@@ -1406,6 +1500,15 @@ export function ReportHeader({
                 report&rsquo;s conclusion history.
               </p>
             )}
+            {/* Full detail, retained in both modes: folded for
+                Beginner (the gist above is the lead), open for
+                Professional. Same evidence, classifications,
+                figures and methodology either way. */}
+            <details open={audience === "professional"}>
+              <summary className="cursor-pointer text-sm font-semibold text-ink">
+                Full detail — same evidence, classifications and figures
+              </summary>
+              <div className="mt-6 space-y-6">
             {/* F1 sub-item (founder visual check, 10 Dec 2026):
                 the Assessment paragraph rendered as one ~15-line
                 bold wall. The summary's own sentences are now
@@ -1610,28 +1713,16 @@ export function ReportHeader({
                 </li>
               </ul>
             </div>
+              </div>
+            </details>
           </SurfaceCard>
         )}
 
-        {/* L2 intro (readability programme) — the deterministic
-            plain-English intro (deriveIntro, web/lib/plainLanguage.ts),
-            rendered on the report itself directly under the conclusion
-            block, not only inside the assistant panel. Same derivation
-            the assistant shows; no new copy, no new figures. No order
-            class: directly under the conclusion in the DOM and on
-            mobile too (the KPI grid is order-3 there). */}
-        {intro && (
-          <SurfaceCard id="intro" className="space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-widest text-fg">
-              {intro.heading}
-            </p>
-            <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-fg">
-              {intro.lines.map((line, i) => (
-                <li key={i}>{line}</li>
-              ))}
-            </ol>
-          </SurfaceCard>
-        )}
+        {/* The old L2 intro card is removed here (11 Dec 2026):
+            the Beginner gist at the top of the conclusion card
+            replaces it, so the report no longer says the same
+            summary twice. deriveIntro still serves the assistant
+            panel, where there is no report beside it. */}
 
         {/* 4-card KPI telemetry grid (#overview). Replaces the dense
             inline OVERVIEW paragraph. F1 (readability programme):
@@ -1855,7 +1946,7 @@ export function ReportHeader({
 
       {/* Provenance, kept apart: market observations are CoinGecko
           (cached), the liquidity measurement is verified on-chain. */}
-      <p className="text-xs leading-relaxed text-faint">
+      <p className="text-xs leading-relaxed text-faint max-sm:order-7">
         Market observations (identity, pools, trading): CoinGecko,
         cached from the stored report. Boundary liquidity: verified
         on-chain (E4). The two sources are kept apart — a CoinGecko
@@ -1864,7 +1955,7 @@ export function ReportHeader({
       </p>
       {/* Audit 1.4: the provenance terms themselves need a plain
           line — CoinGecko, cached, verified on-chain, (E4). */}
-      <p className="text-xs leading-relaxed text-fg-muted">
+      <p className="text-xs leading-relaxed text-fg-muted max-sm:order-8">
         In plain language: {plainLine("CoinGecko / market observation")}
       </p>
     </div>

@@ -51,8 +51,10 @@ function indexOf(haystack, needle, label) {
 describe("(a) KPI grid follows the column width, not the viewport", () => {
   it("ReportHeader root is a container for the grid's query", () => {
     assert.ok(
-      reportView.includes('<div className="@container space-y-6">'),
-      "ReportHeader root carries @container",
+      reportView.includes(
+        '<div className="@container flex flex-col gap-4 sm:gap-6">',
+      ),
+      "ReportHeader root carries @container (flex column for phone gist order)",
     );
   });
 
@@ -141,10 +143,14 @@ describe("(c) plain-English summary appears once", () => {
     );
   });
 
-  it("the report page still renders its own intro card", () => {
+  it("the report page leads with the Beginner gist, not a duplicate intro card", () => {
     assert.ok(
-      reportView.includes('id="intro"'),
-      "report-page intro card still exists",
+      reportView.includes('id="gist"'),
+      "report-page gist block exists",
+    );
+    assert.ok(
+      !reportView.includes('id="intro"'),
+      "duplicate intro card removed (11 Dec 2026 gist trim)",
     );
   });
 });
@@ -425,9 +431,9 @@ describe("conclusion-block layout pass: arrangement only, order preserved", () =
     // hit is a comment; the class follows the F1 comment block).
     assert.ok(
       reportView.includes(
-        'className="border-l-4 border-l-accent space-y-6 p-5 sm:p-6"',
+        'className="border-l-4 border-l-accent space-y-4 sm:space-y-6 p-4 sm:p-6"',
       ),
-      "card uses space-y-6 with wider padding",
+      "card uses responsive breathing room (compact phone, space-y-6 desktop)",
     );
   });
 
