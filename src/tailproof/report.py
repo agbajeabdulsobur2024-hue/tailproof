@@ -78,7 +78,9 @@ __all__ = [
     "apply_conclusion_revision",
     "conclusion_from_report_data",
     "revise_conclusion",
+    "serve_time_concentration_view",
     "stored_conclusion_lock_contradicted",
+    "stored_conclusion_superseded",
 ]
 
 INSUFFICIENT_EVIDENCE = "INSUFFICIENT EVIDENCE"
@@ -195,6 +197,200 @@ def _share_of_supply_pct(amount: int, supply) -> float | None:
     return round(amount / supply * 100, 4)
 
 
+# ---------------------------------------------------------------------------
+# Vault concentration (founder ruling, 11 Dec 2026).
+#
+# Labelled pool vaults are infrastructure holding other people's
+# liquidity, not holders controlling supply. They stay labelled and
+# visible in the census, but they come out of the top-10
+# concentration figure: that figure is over non-vault holders only,
+# and wherever it is shown the exclusion and the labelled vault
+# share are stated with it. A discovered pool's vault account is a
+# pool vault regardless of the pool's quote asset — a non-SOL-quote
+# pool (for example XMAS / AMZNx on PumpSwap) is outside the D-19
+# measurement scope, but its vault still does not count as a holder.
+# Thresholds are unchanged.
+# ---------------------------------------------------------------------------
+
+
+def _pool_addresses_from_report(data: dict) -> set[str]:
+    """Every discovered pool address recorded in a report dict.
+
+    Sources: the identity pool list (any quote asset), the
+    owner-scan pool list, the ``solana_pools`` list, and the
+    measured pools in the liquidity observations. A census owner
+    equal to one of these addresses is that pool itself, so its
+    token accounts are pool vaults.
+    """
+    addresses: set[str] = set()
+    if not isinstance(data, dict):
+        return addresses
+    identity = data.get("identity")
+    pools = []
+    if isinstance(identity, dict):
+        pools.extend(identity.get("pools") or [])
+    owner_scan = data.get("owner_scan")
+    if isinstance(owner_scan, dict):
+        pools.extend(owner_scan.get("pools") or [])
+    pools.extend(data.get("solana_pools") or [])
+    for pool in pools:
+        if isinstance(pool, dict):
+            address = pool.get("address")
+            if isinstance(address, str) and address:
+                addresses.add(address)
+    for obs in data.get("liquidity_observations") or []:
+        if isinstance(obs, dict):
+            address = obs.get("pool")
+            if isinstance(address, str) and address:
+                addresses.add(address)
+    return addresses
+
+
+def _distribution_is_vault(entry: dict, pool_addresses: set[str]) -> bool:
+    """Whether one census distribution entry is a labelled pool
+    vault: already labelled, or its owner is a discovered pool."""
+    return bool(entry.get("is_pool_vault")) or (
+        entry.get("owner") in pool_addresses
+    )
+
+
+def _concentration_figures(data: dict) -> dict | None:
+    """Vault-excluded top-10 concentration from a report dict.
+
+    Derived from the census distribution (the top owners, each
+    with its share and vault label): the top 10 non-vault holders'
+    combined share, the labelled pool vaults' combined share in
+    the distribution, and how many labelled vault owners the
+    distribution carries. Exact only when the distribution proves
+    it — at least 10 non-vault holders are listed, or the
+    distribution covers every holder (fewer than the 100-owner
+    cap, or holder_count no larger than the list). A truncated
+    distribution with fewer than 10 non-vault holders listed
+    cannot prove the figure, so it returns None rather than a
+    lower bound dressed as the figure. None also when there is
+    no completed census distribution with shares.
+    """
+    census = data.get("holder_census") if isinstance(data, dict) else None
+    if not isinstance(census, dict) or census.get("status") != "complete":
+        return None
+    distribution = [
+        entry for entry in census.get("distribution") or []
+        if isinstance(entry, dict)
+        and isinstance(entry.get("share_of_supply_pct"), (int, float))
+        and not isinstance(entry.get("share_of_supply_pct"), bool)
+    ]
+    if not distribution:
+        return None
+    pool_addresses = _pool_addresses_from_report(data)
+    vaults = [
+        entry for entry in distribution
+        if _distribution_is_vault(entry, pool_addresses)
+    ]
+    non_vault = [
+        entry for entry in distribution
+        if not _distribution_is_vault(entry, pool_addresses)
+    ]
+    holder_count = census.get("holder_count")
+    covers_all = len(distribution) < 100 or (
+        isinstance(holder_count, int)
+        and holder_count <= len(distribution)
+    )
+    if len(non_vault) < 10 and not covers_all:
+        return None
+    # Prefer raw amounts over the stored (rounded) shares when
+    # the census carries its supply, so the derived figure
+    # matches the amount-based census figure exactly.
+    supply_raw = census.get("supply_raw")
+    def _pct(entries):
+        if (
+            isinstance(supply_raw, int)
+            and not isinstance(supply_raw, bool)
+            and supply_raw > 0
+            and all(
+                isinstance(e.get("amount_raw"), int) for e in entries
+            )
+        ):
+            return round(
+                sum(e["amount_raw"] for e in entries)
+                / supply_raw * 100, 4,
+            )
+        return round(
+            sum(e["share_of_supply_pct"] for e in entries), 4
+        )
+    return {
+        "top_10_non_vault_share_pct": _pct(non_vault[:10]),
+        "pool_vault_share_pct": _pct(vaults),
+        "labelled_pool_vault_owner_count": len(vaults),
+        "non_vault_holder_count_in_distribution": len(non_vault),
+    }
+
+
+def _vault_account_addresses(data: dict) -> set[str]:
+    """Token-account addresses that are pool vaults in a report
+    dict: the accounts of labelled-vault census owners, plus any
+    largest account already labelled a vault. Used so the
+    largest-non-vault derivation never names a pool vault, even
+    when the vault was labelled only through its pool owner (the
+    non-SOL-quote case)."""
+    addresses: set[str] = set()
+    if not isinstance(data, dict):
+        return addresses
+    pool_addresses = _pool_addresses_from_report(data)
+    census = data.get("holder_census")
+    if isinstance(census, dict):
+        for entry in census.get("distribution") or []:
+            if isinstance(entry, dict) and _distribution_is_vault(
+                entry, pool_addresses
+            ):
+                for address in entry.get("account_addresses") or []:
+                    if isinstance(address, str) and address:
+                        addresses.add(address)
+    largest = data.get("largest_accounts")
+    if isinstance(largest, dict):
+        for account in largest.get("accounts") or []:
+            if isinstance(account, dict) and account.get("is_pool_vault"):
+                address = account.get("address")
+                if isinstance(address, str) and address:
+                    addresses.add(address)
+    return addresses
+
+
+
+def _non_vault_concentration_sentence(census) -> str:
+    """The vault-excluded top-10 sentence for a normalized census,
+    or "" when the figure is not established. Stated wherever the
+    census distribution shares are shown, so the concentration
+    figure and its exclusion travel together (founder ruling
+    11 Dec 2026)."""
+    if not isinstance(census, dict):
+        return ""
+    pct = census.get("top_10_non_vault_share_pct")
+    if not isinstance(pct, (int, float)):
+        return ""
+    vault_pct = census.get("pool_vault_share_pct")
+    vault_count = census.get("labelled_pool_vault_owner_count") or 0
+    sentence = (
+        f" Concentration excluding labelled pool vaults: the "
+        f"top 10 non-vault holders hold {pct:.2f}% of supply. "
+        "Labelled pool vaults are excluded from that figure "
+        "because they hold other people's liquidity, not supply "
+        "under one holder's control"
+    )
+    if vault_count and isinstance(vault_pct, (int, float)):
+        sentence += (
+            f"; labelled pool vaults in the census distribution "
+            f"hold {vault_pct:.2f}% of supply across "
+            f"{vault_count} vault owner(s) and remain labelled "
+            "in the census."
+        )
+    else:
+        sentence += (
+            "; no labelled pool vault appears in the census "
+            "distribution."
+        )
+    return sentence
+
+
 def _normalize_largest_accounts(
     largest_accounts, *, supply, known_vaults, observed_at,
 ) -> dict | None:
@@ -261,6 +457,7 @@ LARGEST_ACCOUNTS_CAVEAT = (
 
 def _normalize_holder_census(
     holder_census, *, supply, known_vaults, observed_at,
+    known_pool_owners=(),
 ) -> dict | None:
     """Normalize the raw holder-census record for the report.
 
@@ -313,6 +510,9 @@ def _normalize_holder_census(
             "top_25_share_pct": None,
             "top_50_share_pct": None,
             "top_100_share_pct": None,
+            "top_10_non_vault_share_pct": None,
+            "pool_vault_share_pct": None,
+            "labelled_pool_vault_owner_count": 0,
             "long_tail_share_pct": None,
             "supply_match": None,
             "supply_known": False,
@@ -360,6 +560,9 @@ def _normalize_holder_census(
         "top_25_share_pct": None,
         "top_50_share_pct": None,
         "top_100_share_pct": None,
+        "top_10_non_vault_share_pct": None,
+        "pool_vault_share_pct": None,
+        "labelled_pool_vault_owner_count": 0,
         "long_tail_share_pct": None,
         "supply_match": holder_census.get("supply_match"),
         "supply_known": bool(holder_census.get("supply_known")),
@@ -402,6 +605,12 @@ def _normalize_holder_census(
             if isinstance(address, str) and address in known_vaults:
                 vault_label = known_vaults[address]
                 break
+        if vault_label is None and owner in known_pool_owners:
+            # The owner is a discovered pool itself (any quote
+            # asset — a non-SOL-quote pool is outside the D-19
+            # measurement scope, but its vault is still a pool
+            # vault, never a holder: founder ruling 11 Dec 2026).
+            vault_label = f"pool vault of discovered pool `{owner}`"
         amounts.append(amount)
         distribution.append({
             "owner": owner,
@@ -435,6 +644,36 @@ def _normalize_holder_census(
                     sum(amounts[:n]), supply
                 )
             base.update(top_shares)
+            # Vault-excluded concentration (founder ruling
+            # 11 Dec 2026): labelled pool vaults stay in the
+            # census distribution above, labelled and visible,
+            # but the top-10 concentration figure is over
+            # non-vault holders only. Exact only when the
+            # distribution proves it (see
+            # _concentration_figures); otherwise None.
+            vault_amounts = [
+                entry["amount_raw"] for entry in distribution
+                if entry["is_pool_vault"]
+            ]
+            non_vault_amounts = [
+                entry["amount_raw"] for entry in distribution
+                if not entry["is_pool_vault"]
+            ]
+            base["labelled_pool_vault_owner_count"] = len(vault_amounts)
+            base["pool_vault_share_pct"] = _share_of_supply_pct(
+                sum(vault_amounts), supply
+            )
+            holder_count_value = base["holder_count"]
+            covers_all = len(distribution) < 100 or (
+                isinstance(holder_count_value, int)
+                and holder_count_value <= len(distribution)
+            )
+            if len(non_vault_amounts) >= 10 or covers_all:
+                base["top_10_non_vault_share_pct"] = (
+                    _share_of_supply_pct(
+                        sum(non_vault_amounts[:10]), supply
+                    )
+                )
             if (
                 base["total_share_of_supply_pct"] is not None
                 and base["top_100_share_pct"] is not None
@@ -1259,6 +1498,7 @@ def _build_risk_facts(
                     f"top 50 {top_50:.2f}%, top 100 {top_100:.2f}%, "
                     f"and the remaining {remaining:,} holders hold "
                     f"{long_tail:.2f}%."
+                    + _non_vault_concentration_sentence(holder_census)
                 )
             else:
                 # Shares are None either because supply is unknown
@@ -4323,53 +4563,120 @@ def _r1_concentration_findings(
             "kind": "B",
             "complete": True,
         })
-    # B2a — top-10 combined share (holder census, §10
-    # largest_accounts). Requires a completed census.
+    # B2a — top-10 combined share over non-vault holders only
+    # (holder census, §10 largest_accounts; founder ruling
+    # 11 Dec 2026: labelled pool vaults are infrastructure, not
+    # holders — they stay labelled in the census but come out of
+    # this figure, and the exclusion and vault share are stated
+    # with it). Requires a completed census. The figure is
+    # derived from the census distribution; a record with no
+    # distribution to derive from (older/synthetic shape) falls
+    # back to its stored top-10 figure, stated as stored.
     census = data.get("holder_census")
+    figures = _concentration_figures(data)
     census_complete = (
         isinstance(census, dict)
         and census.get("status") == "complete"
-        and isinstance(census.get("top_10_share_pct"), (int, float))
+        and (
+            figures is not None
+            or isinstance(
+                census.get("top_10_non_vault_share_pct"), (int, float)
+            )
+            or isinstance(census.get("top_10_share_pct"), (int, float))
+        )
     )
     if census_complete and _r1_fact_counts(
         facts, "largest_accounts", ("OBSERVED",)
     ):
-        pct = census["top_10_share_pct"]
+        if figures is not None:
+            pct = figures["top_10_non_vault_share_pct"]
+            vault_pct = figures["pool_vault_share_pct"]
+            vault_count = figures["labelled_pool_vault_owner_count"]
+            exclusion = (
+                " Labelled pool vaults are excluded from this "
+                "figure: they hold other people's liquidity, not "
+                "supply under one holder's control"
+                + (
+                    f"; labelled pool vaults in the census "
+                    f"distribution hold {vault_pct:.2f}% of supply "
+                    f"across {vault_count} vault owner(s), and "
+                    "remain labelled in the census."
+                    if vault_count
+                    else "; no labelled pool vault appears in the "
+                    "census distribution."
+                )
+            )
+            evidence_ref = (
+                "holder_census: distribution (top 10 non-vault "
+                "holders; labelled pool vaults excluded)"
+            )
+        elif isinstance(
+            census.get("top_10_non_vault_share_pct"), (int, float)
+        ):
+            pct = census["top_10_non_vault_share_pct"]
+            vault_pct = census.get("pool_vault_share_pct")
+            exclusion = (
+                " Labelled pool vaults are excluded from this "
+                "figure: they hold other people's liquidity, not "
+                "supply under one holder's control"
+                + (
+                    f"; labelled pool vaults in the census "
+                    f"distribution hold {vault_pct:.2f}% of supply "
+                    "and remain labelled in the census."
+                    if isinstance(vault_pct, (int, float))
+                    else "."
+                )
+            )
+            evidence_ref = "holder_census: top_10_non_vault_share_pct"
+        else:
+            pct = census["top_10_share_pct"]
+            exclusion = (
+                " This record carries no census distribution to "
+                "exclude labelled pool vaults from, so the stored "
+                "top-10 figure is stated as recorded."
+            )
+            evidence_ref = "holder_census: top_10_share_pct"
         significant = pct >= _R1_TOP10_SIGNIFICANT_PCT
         findings.append({
             "finding": (
-                f"Top-10 holders hold {pct:.2f}% of supply"
+                f"Top-10 non-vault holders hold {pct:.2f}% of supply"
             ),
             "text": (
-                f"The top 10 holders hold {pct:.2f}% of the "
-                "supply between them."
+                f"The top 10 non-vault holders hold {pct:.2f}% of "
+                "the supply between them." + exclusion
             ),
             "severity_class": (
                 "Significant" if significant else "Noting"
             ),
             "evidence_refs": [
                 "risk_facts: largest_accounts",
-                "holder_census: top_10_share_pct",
+                evidence_ref,
             ],
             "kind": "B",
             "complete": True,
         })
     # B2b — largest single non-vault account (largest-accounts
-    # read, §10 largest_accounts). Pool vaults are labelled, not
-    # removed; the largest account that is not a known vault is
-    # the finding. When supply is unknown no share exists, so
-    # no finding is derived.
+    # read, §10 largest_accounts). Pool vaults stay labelled in
+    # the census; the largest account that is not a pool vault
+    # is the finding — including vaults labelled only through
+    # their pool owner (a discovered non-SOL-quote pool), which
+    # must never be named here. When supply is unknown no share
+    # exists, so no finding is derived.
     largest = data.get("largest_accounts")
     if (
         isinstance(largest, dict)
         and not largest.get("error")
         and _r1_fact_counts(facts, "largest_accounts", ("OBSERVED",))
     ):
+        vault_accounts = _vault_account_addresses(data)
+        pool_addresses = _pool_addresses_from_report(data)
         shares = [
             a.get("share_of_supply_pct")
             for a in largest.get("accounts") or []
             if isinstance(a, dict)
             and not a.get("is_pool_vault")
+            and a.get("address") not in vault_accounts
+            and a.get("address") not in pool_addresses
             and isinstance(
                 a.get("share_of_supply_pct"), (int, float)
             )
@@ -4445,7 +4752,8 @@ def _r1_flow_finding(data: dict, facts: dict) -> dict | None:
     return {
         "finding": (
             f"Outflow-only flow among top traders ({count} of "
-            f"{returned} traders, {total_text} combined outflow)"
+            f"{returned} traders, {total_text} combined outflow; "
+            "the source states no time window for these totals)"
         ),
         "text": (
             f"{count} of the top {returned} traders show "
@@ -5001,7 +5309,12 @@ def _r1_derive(
 
     # Stance (§7 fixed table + Q7 governing rule: never
     # stronger than the assessment and its confidence justify).
-    driving = material or significant_bc
+    # The driving findings name every finding the assessment
+    # rests on: a Material finding corroborated by Significant
+    # concentration (row 2) must name the concentration too —
+    # the stance basis omitting it was a recorded mismatch
+    # (11 Dec 2026 validation).
+    driving = material + significant_bc
     driving_texts = [f["text"] for f in driving]
     driving_labels = [f["finding"] for f in driving]
     if assessment == "High risk":
@@ -5134,6 +5447,16 @@ def _r1_derive(
             ", so neither side supports a reliable overall "
             "assessment."
         )
+        if flow is not None and flow["severity_class"] == "Significant":
+            # X2: the flow limitation travels with the finding
+            # into the conclusion summary, not only the risk
+            # fact (recorded mismatch, JOB 11 Dec 2026).
+            extra += (
+                " The outflow totals carry no time window: the "
+                "source states no time window for these totals, "
+                "so they do not establish when the outflow "
+                "happened or that any trader has exited."
+            )
         summary_extra = extra
     elif assessment == "Inconclusive" and direction in (
         "towards_risk",
@@ -5379,6 +5702,37 @@ def conclusion_from_report_data(data: dict) -> dict:
         not_established=not_established,
     )
     assessment = r1["assessment"]
+    if assessment in ("High risk", "Elevated risk", "Caution advised"):
+        # Wording must not contradict the assessment (recorded
+        # mismatch, 11 Dec 2026 validation): beside a risk
+        # assessment, "a reliable overall assessment" in
+        # not_established and an "Insufficient evidence" reason
+        # read as the conclusion denying itself. The verdict
+        # stays INSUFFICIENT EVIDENCE where it is — that verdict
+        # concerns the liquidity measurement, and there is no
+        # verdict gate — so it is framed as the liquidity
+        # verdict, and the assessment rests on the verified
+        # findings. The remaining not_established phrases still
+        # name every open gap.
+        not_established = [
+            phrase for phrase in not_established
+            if phrase != "a reliable overall assessment"
+        ]
+        r1["unresolved"] = [
+            item for item in r1["unresolved"]
+            if item != "a reliable overall assessment"
+        ]
+        for reason in r1["reasons"]:
+            if reason["title"] == "Insufficient evidence":
+                reason["title"] = "Liquidity evidence is incomplete"
+                reason["detail"] = (
+                    "The liquidity verdict is INSUFFICIENT "
+                    f"EVIDENCE: {reason['detail']} That verdict "
+                    "concerns the liquidity measurement; the "
+                    f"{assessment} assessment rests on the "
+                    "verified findings, and no verdict gate "
+                    "applies."
+                )
     driving_texts = r1.pop("_driving_texts")
     summary_extra = r1.pop("_summary_extra")
     r1.pop("_row")
@@ -5440,7 +5794,8 @@ def conclusion_from_report_data(data: dict) -> dict:
         if insufficient:
             reason = verdict_reason or ""
             prefix = (
-                _conclusion_ensure_period(reason) + " "
+                "The liquidity verdict is INSUFFICIENT EVIDENCE: "
+                + _conclusion_ensure_period(reason) + " "
                 if reason
                 else ""
             )
@@ -5731,6 +6086,143 @@ def rederive_conclusion_for_serve(report: dict) -> dict:
     return conclusion_from_report_data(serve_time_report_view(report))
 
 
+def serve_time_concentration_view(report: dict) -> dict:
+    """A serve-time view with vault labelling/concentration current.
+
+    Copy-on-write: the stored report is never mutated. Census
+    distribution entries whose owner is a discovered pool (any
+    quote asset) gain their pool-vault label, the census gains
+    the vault-excluded top-10 figure and labelled vault share
+    (founder ruling 11 Dec 2026), and largest accounts that are
+    pool vaults gain their label. The census distribution itself
+    — vaults labelled and visible, top-10/25/50/100 census
+    shares — is unchanged. A record with no completed census
+    distribution serves as stored.
+    """
+    if not isinstance(report, dict):
+        return report
+    figures = _concentration_figures(report)
+    if figures is None:
+        return report
+    pool_addresses = _pool_addresses_from_report(report)
+    vault_accounts = _vault_account_addresses(report)
+    view = dict(report)
+    census = dict(report["holder_census"])
+    distribution = []
+    for entry in census.get("distribution") or []:
+        if isinstance(entry, dict) and _distribution_is_vault(
+            entry, pool_addresses
+        ) and not entry.get("is_pool_vault"):
+            entry = {
+                **entry,
+                "is_pool_vault": True,
+                "vault_label": (
+                    "pool vault of discovered pool "
+                    f"`{entry.get('owner')}`"
+                ),
+            }
+        distribution.append(entry)
+    census["distribution"] = distribution
+    census["top_10_non_vault_share_pct"] = figures[
+        "top_10_non_vault_share_pct"
+    ]
+    census["pool_vault_share_pct"] = figures["pool_vault_share_pct"]
+    census["labelled_pool_vault_owner_count"] = figures[
+        "labelled_pool_vault_owner_count"
+    ]
+    view["holder_census"] = census
+    largest = report.get("largest_accounts")
+    if isinstance(largest, dict) and isinstance(
+        largest.get("accounts"), list
+    ):
+        accounts = []
+        changed = False
+        # Owner lookup for the label wording.
+        account_owner = {}
+        for entry in distribution:
+            if isinstance(entry, dict) and entry.get("is_pool_vault"):
+                for address in entry.get("account_addresses") or []:
+                    account_owner[address] = entry.get("owner")
+        for account in largest["accounts"]:
+            if (
+                isinstance(account, dict)
+                and not account.get("is_pool_vault")
+                and account.get("address") in vault_accounts
+            ):
+                owner = account_owner.get(account.get("address"))
+                account = {
+                    **account,
+                    "is_pool_vault": True,
+                    "vault_label": (
+                        f"pool vault of discovered pool `{owner}`"
+                        if owner
+                        else "pool vault"
+                    ),
+                }
+                changed = True
+            accounts.append(account)
+        if changed:
+            view["largest_accounts"] = {
+                **largest, "accounts": accounts,
+            }
+    return view
+
+
+def stored_conclusion_superseded(report: dict) -> bool:
+    """Whether a stored R1 conclusion no longer matches its own
+    evidence under the current builder.
+
+    The vault-concentration ruling (11 Dec 2026) and its wording
+    fixes change what the builder derives from a stored record:
+    a conclusion carrying a vault-inclusive top-10 figure, a
+    pool vault named as the largest non-vault account, a stance
+    basis omitting corroborating concentration, or meaning text
+    contradicting its assessment is superseded by the
+    re-derivation. Comparison is on the material fields only
+    (assessment, direction, stance, severity findings, meaning
+    not_established, reason titles); a stored conclusion that
+    already matches serves verbatim. The stored record is never
+    rewritten — this only decides what is served.
+    """
+    if not isinstance(report, dict):
+        return False
+    stored = report.get("conclusion")
+    if not isinstance(stored, dict) or is_pre_r1_conclusion(stored):
+        return False
+    # Only an R1-shaped stored conclusion can be superseded; a
+    # marker or malformed value serves as-is (existing rule).
+    if "direction" not in stored or not isinstance(
+        stored.get("severity"), list
+    ):
+        return False
+    try:
+        current = rederive_conclusion_for_serve(report)
+    except Exception:  # noqa: BLE001 - serve as stored
+        return False
+    def _material(conclusion: dict):
+        return (
+            conclusion.get("assessment"),
+            conclusion.get("direction"),
+            conclusion.get("stance"),
+            [
+                (item.get("finding"), item.get("severity_class"))
+                for item in conclusion.get("severity") or []
+                if isinstance(item, dict)
+            ],
+            list(
+                (conclusion.get("meaning") or {}).get(
+                    "not_established"
+                ) or []
+            ),
+            [
+                item.get("title")
+                for item in conclusion.get("reasons") or []
+                if isinstance(item, dict)
+            ],
+        )
+    return _material(stored) != _material(current)
+
+
 # ---------------------------------------------------------------------------
 # R6 — conclusion updating on new evidence (founder go-ahead
 # 11 Dec 2026). When a follow-up investigation for the same mint
@@ -5780,6 +6272,7 @@ def _served_conclusion(report: dict) -> dict:
         isinstance(stored, dict)
         and not is_pre_r1_conclusion(stored)
         and not stored_conclusion_lock_contradicted(report)
+        and not stored_conclusion_superseded(report)
     ):
         return copy.deepcopy(stored)
     return rederive_conclusion_for_serve(report)
@@ -6377,6 +6870,49 @@ def build_report(
                         vault,
                         f"pool vault of on-chain pool `{pool_address}`",
                     )
+    # Discovered pools, any quote asset (founder ruling
+    # 11 Dec 2026): a census owner that is a discovered pool is
+    # that pool itself, so its token accounts are pool vaults —
+    # including non-SOL-quote pools outside the D-19 measurement
+    # scope, whose vaults the owner scan never lists. The census
+    # owner list maps each such pool to its token accounts, so
+    # the largest-accounts list labels them too.
+    known_pool_owners: set[str] = set()
+    for pool in getattr(resolution, "pools", None) or []:
+        address = getattr(pool, "address", None)
+        if isinstance(address, str) and address:
+            known_pool_owners.add(address)
+    for pool_fact in solana_pool_facts:
+        address = pool_fact.get("address")
+        if isinstance(address, str) and address:
+            known_pool_owners.add(address)
+    if isinstance(owner_scan, dict):
+        for pool in owner_scan.get("pools") or []:
+            if isinstance(pool, dict):
+                address = pool.get("address")
+                if isinstance(address, str) and address:
+                    known_pool_owners.add(address)
+    for obs in observations:
+        if getattr(obs, "pool", None):
+            known_pool_owners.add(obs.pool)
+    if isinstance(holder_census, dict):
+        census_owners = (
+            holder_census.get("top_owners")
+            or holder_census.get("distribution")
+            or []
+        )
+        for entry in census_owners:
+            if not isinstance(entry, dict):
+                continue
+            owner = entry.get("owner")
+            if owner in known_pool_owners:
+                for address in entry.get("account_addresses") or []:
+                    if isinstance(address, str) and address:
+                        known_vaults.setdefault(
+                            address,
+                            "pool vault of discovered pool "
+                            f"`{owner}`",
+                        )
     supply_for_shares = (
         solana_mint.get("supply")
         if isinstance(solana_mint, dict) else None
@@ -6398,6 +6934,7 @@ def build_report(
         supply=supply_for_shares,
         known_vaults=known_vaults,
         observed_at=generated_at,
+        known_pool_owners=known_pool_owners,
     )
     # Owner scan: normalize the scan record once; the §2 pool
     # list, §7 unknowns, the §10 pool-list-completeness fact
@@ -7384,6 +7921,7 @@ def build_report(
                     f"top 100 {top_100:.2f}%, and the remaining "
                     f"{max(holder_count - 100, 0):,} holders hold "
                     f"{long_tail:.2f}% (the long tail)."
+                    + _non_vault_concentration_sentence(census)
                 )
             else:
                 # Shares are None either because supply is unknown

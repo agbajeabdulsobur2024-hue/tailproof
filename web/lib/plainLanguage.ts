@@ -710,6 +710,15 @@ export function soWhatForSection(
         const holders = (census?.holder_count ?? 0).toLocaleString(
           "en-US",
         );
+        const top10NonVault = census?.top_10_non_vault_share_pct;
+        if (typeof top10NonVault === "number") {
+          const vaultShare = census?.pool_vault_share_pct;
+          const vaultText =
+            typeof vaultShare === "number" && vaultShare > 0
+              ? ` Labelled pool vaults hold ${vaultShare.toFixed(2)}% and are excluded from that figure — they hold other people's liquidity, not supply under one holder's control, and they stay labelled in the census.`
+              : " Labelled pool vaults are excluded from that figure.";
+          return `So what: ${holders} wallets hold this token, and the top 10 non-vault holders hold ${top10NonVault.toFixed(2)}% of the supply between them.${vaultText} But one person can hold it in many wallets, so the real concentration could be higher.`;
+        }
         const top10 = census?.top_10_share_pct;
         const top10Text =
           typeof top10 === "number"

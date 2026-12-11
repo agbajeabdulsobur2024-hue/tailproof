@@ -3980,6 +3980,23 @@ export function ReportView({
                 Top 10 holders:{" "}
                 {formatPct(holderCensus?.top_10_share_pct)} of supply.
               </li>
+              {typeof holderCensus?.top_10_non_vault_share_pct ===
+              "number" ? (
+                <li>
+                  Top 10 non-vault holders:{" "}
+                  {formatPct(
+                    holderCensus.top_10_non_vault_share_pct,
+                  )}{" "}
+                  of supply. Labelled pool vaults are excluded from
+                  this concentration figure
+                  {typeof holderCensus.pool_vault_share_pct ===
+                    "number" &&
+                  holderCensus.pool_vault_share_pct > 0
+                    ? ` — they hold ${formatPct(holderCensus.pool_vault_share_pct)} of supply across ${holderCensus.labelled_pool_vault_owner_count ?? 0} vault owner(s), other people's liquidity rather than supply under one holder's control`
+                    : ""}
+                  , and remain labelled in the census.
+                </li>
+              ) : null}
               <li>
                 Top 25 holders:{" "}
                 {formatPct(holderCensus?.top_25_share_pct)} of supply.
@@ -4010,7 +4027,9 @@ export function ReportView({
               This is the raw distribution: one person can hold
               this token in many wallets, so the real concentration
               could be higher than these shares show. Known pool
-              vaults are included, not removed.
+              vaults stay labelled and visible in this census;
+              they are excluded only from the top-10 non-vault
+              concentration figure above.
             </p>
           </>
         ) : null}
