@@ -583,9 +583,9 @@ def test_locked_pool_is_not_listed_as_unresolved():
     LOCKED, so the lean must not claim no lock check runs. The
     direction and reasoning are unchanged — only the false
     unknown is gone."""
-    lean = conclusion_from_report_data(
+    lean = _lean(
         _away_record_with_lock(pools=[_lock_pool(status="locked")])
-    )["lean"]
+    )
     assert lean["direction"] == "away_from_identified_risk"
     assert LOCK_UNKNOWN_PHRASE not in lean["unresolved"]
     assert not any(
@@ -597,9 +597,9 @@ def test_locked_pool_is_not_listed_as_unresolved():
 def test_unlocked_pool_is_not_listed_as_unresolved():
     """An UNLOCKED determination is equally established: the
     lock status is not unknown just because it is unlocked."""
-    lean = conclusion_from_report_data(
+    lean = _lean(
         _away_record_with_lock(pools=[_lock_pool(status="unlocked")])
-    )["lean"]
+    )
     assert lean["direction"] == "away_from_identified_risk"
     assert LOCK_UNKNOWN_PHRASE not in lean["unresolved"]
     _check_no_forbidden(lean, where="unlocked-pool lean")
@@ -610,7 +610,7 @@ def test_mixed_lock_record_is_not_listed_as_unresolved():
     check runs, which is false when any pool was determined.
     The unresolved pool's status stays visible in the §10 fact,
     not in the lean."""
-    lean = conclusion_from_report_data(
+    lean = _lean(
         _away_record_with_lock(pools=[
             _lock_pool(status="locked"),
             _lock_pool(
@@ -618,7 +618,7 @@ def test_mixed_lock_record_is_not_listed_as_unresolved():
                 pool="OtherPool1111111111111111111111111111111111",
             ),
         ])
-    )["lean"]
+    )
     assert lean["direction"] == "away_from_identified_risk"
     assert LOCK_UNKNOWN_PHRASE not in lean["unresolved"]
     _check_no_forbidden(lean, where="mixed-lock lean")
@@ -628,14 +628,14 @@ def test_all_unresolved_lock_record_stays_unknown():
     """No pool determined means the lock status really is
     unknown: the phrase stays. The fix removes a false unknown,
     never a true one."""
-    lean = conclusion_from_report_data(
+    lean = _lean(
         _away_record_with_lock(pools=[
             _lock_pool(
                 status="unresolved",
                 pool="OtherPool1111111111111111111111111111111111",
             ),
         ])
-    )["lean"]
+    )
     assert lean["direction"] == "away_from_identified_risk"
     assert LOCK_UNKNOWN_PHRASE in lean["unresolved"]
     _check_no_forbidden(lean, where="all-unresolved-lock lean")
@@ -644,24 +644,26 @@ def test_all_unresolved_lock_record_stays_unknown():
 def test_failed_lock_lookup_stays_unknown():
     """A failed lock lookup determines nothing: unknown stays,
     with the reason recorded on the lock record, not guessed."""
-    lean = conclusion_from_report_data(
+    lean = _lean(
         _away_record_with_lock(
             lock=_lock_record(
                 pools=[], status="failed",
                 error="liquidity-lock lookup failed",
             )
         )
-    )["lean"]
+    )
     assert lean["direction"] == "away_from_identified_risk"
     assert LOCK_UNKNOWN_PHRASE in lean["unresolved"]
     _check_no_forbidden(lean, where="failed-lock lean")
 
 
 def test_build_report_with_lock_stores_matching_lean():
-    """build_report with a determined lock check stores a lean
-    without the lock-unknown phrase, and the stored-dict builder
-    agrees exactly — the build-time conclusion and the
-    stored-record derivation cannot disagree."""
+    """build_report with a determined lock check stores the R1
+    conclusion (no lean key) and the lock record, and the D4 lean
+    computed directly from the stored data drops the lock-unknown
+    phrase — the build-time conclusion and the stored-record
+    derivation cannot disagree. The R1 direction agrees with the
+    lean's direction."""
     from decimal import Decimal
 
     from tailproof.market import MarketSummary
@@ -699,11 +701,14 @@ def test_build_report_with_lock_stores_matching_lean():
     )
     assert report.verdict == CHECKS_RUN
     assert report.data["verdict"] == CHECKS_RUN
-    lean = report.data["conclusion"]["lean"]
+    assert "lean" not in report.data["conclusion"]
+    lean = _lean(report.data)
     assert lean["direction"] == "away_from_identified_risk"
     assert LOCK_UNKNOWN_PHRASE not in lean["unresolved"]
     assert report.data["liquidity_lock"]["pools_determined"] == 1
-    assert conclusion_from_report_data(report.data)["lean"] == lean
+    assert conclusion_from_report_data(report.data)["direction"] == (
+        lean["direction"]
+    )
     _check_no_forbidden(lean, where="build_report locked lean")
 
 
