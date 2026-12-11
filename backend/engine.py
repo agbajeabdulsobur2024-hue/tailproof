@@ -16,6 +16,26 @@ a health-check loop does not burn a call per probe; the cache is
 deliberately short so the number stays live. When the lookup fails
 the caller reports CoinGecko as unavailable — never a faked number.
 
+Three different counters — do not reconcile them against each other
+(criterion-10 accounting investigation, 11 Dec 2026):
+
+1. ``/health`` ``coingecko.used`` — CoinGecko's server-side monthly
+   total from ``/key``, as last observed (live read, 60 s cache, or
+   persisted snapshot; ``status`` + ``observed_at`` say which and
+   when). It covers every consumer of the shared key, it only moves
+   when a live ``/key`` read happens, and a reading taken during or
+   just after a run can be a cached mid-run value — so its delta
+   across a run is NOT the run's spend.
+2. Local accounting ``total_calls`` — live HTTP attempts recorded
+   by this deployment in the shared accounting ledger (every
+   writer on that path: investigations, live ``/key`` reads).
+   Cached and breaker-refused records cost 0 and never move it.
+3. A record's ``coingecko_calls_this_run`` — live attempts made
+   through that run's own client instance (retries and failures
+   included), identical to the sum of ``cost_calls`` over the
+   run's attributed ``coingecko_request_records``. This is the
+   only figure that states what one investigation spent.
+
 CoinGecko freeze, REMOVED (founder decision 1, revised 4 Dec 2026,
 FD-2026-12-04-05): CoinGecko must never be deliberately blocked,
 frozen or disabled by Tailproof. There is no freeze guard here any
@@ -280,7 +300,11 @@ def get_cached_usage() -> dict | None:
 def coingecko_usage_status(config: BackendConfig) -> dict:
     """Labeled usage state for /health. Never a live /key call.
 
-    - ``{"used", "limit"}`` when a live read is within the 60 s TTL.
+    - ``{"status": "cached", "used", "limit", "observed_at"}`` when
+      a live read is within the 60 s TTL — the value is as of
+      ``observed_at`` (when present), not as of now, and is
+      labelled cached so a mid-run value is never mistaken for a
+      fresh post-run total.
     - ``{"status": "snapshot", "used", "limit", "observed_at"}``
       when the cache holds a seeded snapshot within the freshness
       window — last-known usage, labelled as such, never live.
@@ -311,7 +335,14 @@ def coingecko_usage_status(config: BackendConfig) -> dict:
             # Seeded entry aged past the window: fall through to
             # the snapshot file, which labels it stale.
         elif now - at < _KEY_CACHE_TTL_S:
-            return {"used": value["used"], "limit": value["limit"]}
+            cached = {
+                "status": "cached",
+                "used": value["used"],
+                "limit": value["limit"],
+            }
+            if value.get("observed_at"):
+                cached["observed_at"] = value["observed_at"]
+            return cached
     snapshot = read_usage_snapshot(config)
     if snapshot is not None:
         observed = _parse_observed_at(snapshot["observed_at"])
@@ -357,7 +388,7 @@ def get_coingecko_usage_live(config: BackendConfig) -> dict | None:
             # presented as a live call. Best-effort; a failed
             # record never fails the read.
             _record_cached_key_read(config)
-            return dict(_key_cache["value"])
+            return {**_key_cache["value"], "served_from_cache": True}
     try:
         cfg = load_config()
         client = build_client(accounting_path=config.accounting_path)
@@ -371,6 +402,7 @@ def get_coingecko_usage_live(config: BackendConfig) -> dict | None:
             "limit": int(limit),
             "observed_at": _now_iso(),
             "source": "live",
+            "served_from_cache": False,
         }
     except Exception:
         return None
@@ -537,9 +569,10 @@ def run_investigation(
     fresh; without it the walk resumes from the ``checkpoints/``
     file or starts from scratch. The creator checkpoint dir is
     the same ``checkpoints/`` sibling as the market checkpoint
-    dir — ephemeral container storage on the API service, so
-    only a completed record (in Postgres, via the stored
-    report) survives a deploy.
+    dir (``BackendConfig.checkpoint_dir``) — on the Railway
+    volume in the production layout, so checkpoint files
+    survive a redeploy there; a completed record (in Postgres,
+    via the stored report) survives regardless of layout.
 
     ``prior_census_record`` is a completed holder-census record
     from a stored investigation for this mint (the durable path
@@ -608,12 +641,8 @@ def run_investigation(
         # built, so this run cannot make a CoinGecko call.
         outcome = check_mint(
             mint, coingecko=None, rpc=rpc, store=store, pool=pool,
-            market_checkpoint_dir=(
-                config.evidence_dir.parent / "checkpoints"
-            ),
-            creator_checkpoint_dir=(
-                config.evidence_dir.parent / "checkpoints"
-            ),
+            market_checkpoint_dir=config.checkpoint_dir,
+            creator_checkpoint_dir=config.checkpoint_dir,
             prior_creator_record=prior_creator_record,
             prior_census_record=prior_census_record,
             prior_owner_scan_record=prior_owner_scan_record,
@@ -651,10 +680,18 @@ def run_investigation(
         )
         before_seq = _client_request_seq(cg)
         before = cg.usage_summary()["total_calls"]
+        # The run's own spend is measured on its own client
+        # instance (criterion-10 accounting fix): the shared
+        # accounting total also moves for concurrent writers
+        # (another investigation, a live /key read from /health),
+        # so a shared-total delta overstates this run whenever
+        # anything else spends during it. Fake clients without
+        # the counter keep the shared-delta fallback.
+        before_own = getattr(cg, "calls_made", None)
         outcome = check_mint(
             mint, coingecko=cg, rpc=rpc, store=store, pool=pool,
-            market_checkpoint_dir=config.evidence_dir.parent / "checkpoints",
-            creator_checkpoint_dir=config.evidence_dir.parent / "checkpoints",
+            market_checkpoint_dir=config.checkpoint_dir,
+            creator_checkpoint_dir=config.checkpoint_dir,
             prior_creator_record=prior_creator_record,
             prior_census_record=prior_census_record,
             prior_owner_scan_record=prior_owner_scan_record,
@@ -666,7 +703,11 @@ def run_investigation(
             jupiter=jup,
             jupiter_tokens=jup_tokens,
         )
-        calls_this_run = cg.usage_summary()["total_calls"] - before
+        own_calls = getattr(cg, "calls_made", None)
+        if isinstance(own_calls, int) and isinstance(before_own, int):
+            calls_this_run = own_calls - before_own
+        else:
+            calls_this_run = cg.usage_summary()["total_calls"] - before
         request_records = _client_request_records(
             cg, investigation_id=inv_id, before_seq=before_seq,
         )
