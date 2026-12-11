@@ -107,6 +107,12 @@ export function AgentStrip({
             ))}
           </ol>
         </div>
+      ) : model.source === "agent-task-no-trace" ? (
+        <p className="text-sm leading-relaxed text-fg-muted">
+          This report came from an agent task, but no plan or tool
+          list is stored with this investigation — open the agent
+          task record below for what the task recorded.
+        </p>
       ) : (
         <p className="text-sm leading-relaxed text-fg-muted">
           This report came from a direct engine check, not an agent
