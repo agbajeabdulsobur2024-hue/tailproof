@@ -73,6 +73,7 @@ from tailproof.service import check_mint
 from .config import BackendConfig
 
 __all__ = [
+    "HEALTH_USAGE_TIMEOUT_S",
     "USAGE_SNAPSHOT_FRESHNESS_S",
     "coingecko_usage_status",
     "current_investigation_id",
@@ -89,8 +90,33 @@ logger = logging.getLogger("tailproof.backend")
 
 _COINGECKO_LIMIT = 500_000
 _KEY_CACHE_TTL_S = 60.0
+# /health live-usage bound (key-absent degradation, 11 Dec 2026):
+# the live /key read behind /health is a SINGLE attempt with a
+# short transport timeout — never the client's default retry
+# chain (6 attempts, 30 s/120 s each, ~32 s of backoff alone when
+# the helper was missing), which blocked /health past the Railway
+# healthcheck, the monitor worker's 30 s health timeout and every
+# external probe, so the deployment never became reachable. A
+# failed read is cached for the same TTL as a successful one
+# (``source: "unavailable"`` sentinel) so a healthcheck loop
+# cannot re-trigger the provider call on every probe; recovery
+# is observed within one TTL, and a redeploy (the usual way a
+# restored key arrives) starts with an empty cache anyway.
+HEALTH_USAGE_TIMEOUT_S = 5.0
 _key_cache_lock = threading.Lock()
-_key_cache: dict = {"at": 0.0, "value": None}
+_key_cache: dict = {"at": 0.0, "value": None, "failure_at": None}
+# ``failure_at`` (monotonic) is deliberately separate from the
+# cached ``value``: the breaker re-seeds ``value`` from a fresh
+# snapshot when it holds no usable usage, and that re-seed used
+# to overwrite the cached-failure sentinel — re-arming a second
+# live /key attempt (and a second cost-1 accounting record for a
+# call that never reached the provider) inside the 60 s TTL.
+# The snapshot still seeds for breaker/labelling purposes; the
+# failure TTL survives it.
+# Single-flight for the live /key fetch: concurrent /health
+# probes share one bounded attempt instead of each spawning its
+# own provider call.
+_key_fetch_lock = threading.Lock()
 
 # Per-request attribution (WS7 GAP 52): the investigation id the
 # current run belongs to. The investigation starter sets it around
@@ -231,9 +257,13 @@ def _persist_usage_snapshot(config: BackendConfig, value: dict) -> None:
 def seed_coingecko_usage_cache(config: BackendConfig) -> dict:
     """Seed the in-memory usage cache from the persisted snapshot.
 
-    Called once at startup. Seeds only when the snapshot is within
+    Called once at startup, and by the breaker when the cache
+    holds no usable usage. Seeds only when the snapshot is within
     the freshness window; a stale snapshot is never seeded as live
-    usage. Returns a small outcome dict for startup logging.
+    usage. Seeding replaces the cached value only — a cached
+    live-read failure (``failure_at``) inside its TTL survives
+    the re-seed, so the live attempt is not re-armed early.
+    Returns a small outcome dict for startup logging.
     Never raises.
     """
     try:
@@ -284,6 +314,11 @@ def get_cached_usage() -> dict | None:
         if value is None:
             return None
         value = dict(value)
+    if value.get("source") == "unavailable":
+        # Cached live-read failure: usage is unknown, never a
+        # number — the breaker refuses (or re-seeds from a fresh
+        # snapshot) exactly as for an empty cache.
+        return None
     if value.get("source") == "snapshot":
         observed = _parse_observed_at(value.get("observed_at"))
         if observed is None:
@@ -319,7 +354,12 @@ def coingecko_usage_status(config: BackendConfig) -> dict:
         value = dict(_key_cache["value"]) if _key_cache["value"] else None
         at = _key_cache["at"]
     if value is not None:
-        if value.get("source") == "snapshot":
+        if value.get("source") == "unavailable":
+            # Cached live-read failure: fall through to the
+            # snapshot file (labelled snapshot/stale) or report
+            # unavailable below — never a substituted number.
+            pass
+        elif value.get("source") == "snapshot":
             observed = _parse_observed_at(value.get("observed_at"))
             if observed is not None:
                 age_s = (
@@ -361,6 +401,52 @@ def coingecko_usage_status(config: BackendConfig) -> dict:
     return {"status": "unavailable", "used": None, "limit": _COINGECKO_LIMIT}
 
 
+def _cached_live_usage() -> dict | None:
+    """Fresh cached live value, or None (also None on cached failure
+    is indistinguishable here — see _live_failure_cached)."""
+    now = time.monotonic()
+    with _key_cache_lock:
+        value = _key_cache["value"]
+        if (
+            value is not None
+            and value.get("source", "live") == "live"
+            and now - _key_cache["at"] < _KEY_CACHE_TTL_S
+        ):
+            return dict(value)
+    return None
+
+
+def _live_failure_cached() -> bool:
+    """True while a failed live read is inside its cache TTL.
+
+    Reads ``failure_at``, not the cached value: a breaker re-seed
+    may have replaced the sentinel value with a fresh snapshot
+    (breaker/labelling behaviour unchanged) without re-arming
+    the live attempt inside the TTL.
+    """
+    now = time.monotonic()
+    with _key_cache_lock:
+        failure_at = _key_cache.get("failure_at")
+        if failure_at is not None:
+            return now - failure_at < _KEY_CACHE_TTL_S
+        value = _key_cache["value"]
+        return bool(
+            value is not None
+            and value.get("source") == "unavailable"
+            and now - _key_cache["at"] < _KEY_CACHE_TTL_S
+        )
+
+
+def _cache_live_failure() -> None:
+    with _key_cache_lock:
+        _key_cache["at"] = time.monotonic()
+        _key_cache["failure_at"] = _key_cache["at"]
+        _key_cache["value"] = {
+            "source": "unavailable",
+            "observed_at": _now_iso(),
+        }
+
+
 def get_coingecko_usage_live(config: BackendConfig) -> dict | None:
     """Live CoinGecko monthly usage, or None when it cannot be read.
 
@@ -374,43 +460,63 @@ def get_coingecko_usage_live(config: BackendConfig) -> dict | None:
     in for a live read (a live read is a live read — it performs
     the /key call and refreshes the snapshot). A successful live
     read persists the snapshot for the next restart.
+
+    Bounded for /health (11 Dec 2026): the fetch is a single
+    attempt (``max_retries=0``) with a
+    :data:`HEALTH_USAGE_TIMEOUT_S` transport timeout, single-flight
+    across concurrent probes, and a failure is cached for the TTL
+    so a healthcheck loop neither blocks on nor re-triggers the
+    provider call per probe. Key absent + helper absent fails
+    fast as ``TransportUnavailableError`` inside that attempt.
     """
-    now = time.monotonic()
-    with _key_cache_lock:
-        if (
-            _key_cache["value"] is not None
-            and _key_cache["value"].get("source", "live") == "live"
-            and now - _key_cache["at"] < _KEY_CACHE_TTL_S
-        ):
-            # Cached read (WS7 GAP 52): a /key value served from
-            # the 60 s cache spends zero live calls and is
-            # accounted as ``cached`` — explicitly labelled, never
-            # presented as a live call. Best-effort; a failed
-            # record never fails the read.
-            _record_cached_key_read(config)
-            return {**_key_cache["value"], "served_from_cache": True}
-    try:
-        cfg = load_config()
-        client = build_client(accounting_path=config.accounting_path)
-        info = client.key_info()
-        used = info.get("current_total_monthly_calls")
-        limit = info.get("monthly_call_credit") or _COINGECKO_LIMIT
-        if not isinstance(used, int):
-            return None
-        value = {
-            "used": used,
-            "limit": int(limit),
-            "observed_at": _now_iso(),
-            "source": "live",
-            "served_from_cache": False,
-        }
-    except Exception:
+    cached = _cached_live_usage()
+    if cached is not None:
+        # Cached read (WS7 GAP 52): a /key value served from
+        # the 60 s cache spends zero live calls and is
+        # accounted as ``cached`` — explicitly labelled, never
+        # presented as a live call. Best-effort; a failed
+        # record never fails the read.
+        _record_cached_key_read(config)
+        return {**cached, "served_from_cache": True}
+    if _live_failure_cached():
         return None
-    with _key_cache_lock:
-        _key_cache["at"] = now
-        _key_cache["value"] = dict(value)
-    _persist_usage_snapshot(config, value)
-    return value
+    with _key_fetch_lock:
+        # Re-check inside the single-flight lock: a concurrent
+        # probe may have just fetched (or just failed).
+        cached = _cached_live_usage()
+        if cached is not None:
+            _record_cached_key_read(config)
+            return {**cached, "served_from_cache": True}
+        if _live_failure_cached():
+            return None
+        try:
+            client = build_client(
+                accounting_path=config.accounting_path,
+                timeout=HEALTH_USAGE_TIMEOUT_S,
+                max_retries=0,
+            )
+            info = client.key_info()
+            used = info.get("current_total_monthly_calls")
+            limit = info.get("monthly_call_credit") or _COINGECKO_LIMIT
+            if not isinstance(used, int) or isinstance(used, bool):
+                _cache_live_failure()
+                return None
+            value = {
+                "used": used,
+                "limit": int(limit),
+                "observed_at": _now_iso(),
+                "source": "live",
+                "served_from_cache": False,
+            }
+        except Exception:
+            _cache_live_failure()
+            return None
+        with _key_cache_lock:
+            _key_cache["at"] = time.monotonic()
+            _key_cache["value"] = dict(value)
+            _key_cache["failure_at"] = None
+        _persist_usage_snapshot(config, value)
+        return value
 
 
 def _record_cached_key_read(config: BackendConfig) -> None:

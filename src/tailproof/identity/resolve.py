@@ -58,6 +58,7 @@ from ..providers.coingecko.errors import (
     RateLimitError,
     ServerError,
     TransportError,
+    TransportUnavailableError,
     TruncatedError,
 )
 from .lineage import (
@@ -257,6 +258,11 @@ def failure_kind(exc: BaseException) -> str:
         return "rate_limited"
     if isinstance(exc, ServerError):
         return "server_error"
+    if isinstance(exc, TransportUnavailableError):
+        # Not configured on this host (no key/helper): permanent
+        # until configuration changes, never a transient outage —
+        # a later run only recovers once the key/helper exists.
+        return "transport_unavailable"
     if isinstance(exc, TransportError):
         return "transport_error"
     if isinstance(exc, AuthError):

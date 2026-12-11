@@ -318,7 +318,7 @@ def test_main_fails_loudly_when_backend_unreachable(monkeypatch):
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "fake-token")
     monkeypatch.setenv("TAILPROOF_API_BASE_URL", "http://127.0.0.1:1")
     with pytest.raises(SystemExit, match="not reachable"):
-        main([])
+        main([], _health_max_attempts=2, _sleep_fn=lambda s: None)
 
 
 # -- comparison slots + Tier 1 response contract (TEL-2026-12-04-03) -------

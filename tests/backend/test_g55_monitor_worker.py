@@ -19,7 +19,10 @@ completes with the fixture report):
   process_pending_follow_ups is backend/monitor_worker.py).
 - API and worker share monitoring state over the same store.
 - run_forever is bounded by stop_after and survives a failing tick.
-- main() refuses to start when the backend is unreachable.
+- main() waits out an unreachable backend with capped backoff
+  (11 Dec 2026: exiting put it in a restart loop that never
+  recovered); it only refuses when a finite attempt bound —
+  a test seam, never production — is exhausted.
 """
 
 from __future__ import annotations
@@ -295,11 +298,14 @@ def test_run_forever_is_bounded_and_survives_a_failing_tick():
 
 
 def test_main_refuses_to_start_when_backend_unreachable(monkeypatch):
+    # Production waits indefinitely with capped backoff; the
+    # finite attempt bound is the test seam that lets this test
+    # observe the refusal path without hanging.
     monkeypatch.setenv("TAILPROOF_API_BASE_URL", "http://127.0.0.1:1")
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)
     with pytest.raises(SystemExit, match="not reachable"):
-        worker_main()
+        worker_main(_health_max_attempts=2, _sleep_fn=lambda s: None)
 
 
 def test_build_monitor_worker_uses_in_app_delivery_without_a_token():

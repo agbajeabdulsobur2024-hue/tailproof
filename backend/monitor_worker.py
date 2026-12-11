@@ -50,8 +50,10 @@ would be safe — observation tasks are claimed atomically from
 the WS1 queue and ``run_due`` enqueues idempotently — but only
 one is deployed, so the loop has a single owner. A tick that
 fails is logged and the loop continues on the next poll; the
-worker never dies on one bad tick, and a restart loses nothing
-(all scheduling state is in the store).
+worker never dies on one bad tick or on a startup health-check
+failure (it waits with capped backoff until the API answers),
+and a restart loses nothing (all scheduling state is in the
+store).
 """
 
 from __future__ import annotations
@@ -301,11 +303,21 @@ def build_monitor_worker(*, config=None, api_base: str | None = None,
     ), backend
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Start the shared monitoring worker. Fails loudly when the
-    backend is unreachable — never silently runs without it."""
+def main(argv: list[str] | None = None, *,
+         _health_max_attempts: int | None = None,
+         _sleep_fn=None) -> int:
+    """Start the shared monitoring worker.
+
+    An unreachable backend at startup is waited out with capped
+    exponential backoff (``wait_for_backend``), never an exit:
+    on 11 Dec 2026 the startup health check timed out against
+    the key-absent /health block, the process exited into a
+    platform restart loop, and monitoring never resumed after
+    the API recovered. The worker stays alive, probes until the
+    API answers, then starts ticking.
+    """
     from backend.config import load_backend_config
-    from backend.telegram.worker import BackendError
+    from backend.telegram.worker import wait_for_backend
 
     config = load_backend_config()
     api_base = os.environ.get(
@@ -318,12 +330,13 @@ def main(argv: list[str] | None = None) -> int:
         config=config, api_base=api_base,
         telegram_token=os.environ.get("TELEGRAM_BOT_TOKEN"),
     )
-    try:
-        backend.health()
-    except BackendError as exc:
+    if not wait_for_backend(
+        backend, sleep_fn=_sleep_fn,
+        max_attempts=_health_max_attempts,
+    ):
         raise SystemExit(
-            f"Tailproof backend at {api_base} is not reachable "
-            f"({exc}); refusing to start the monitoring worker."
+            f"Tailproof backend at {api_base} is not reachable; "
+            "refusing to start the monitoring worker."
         )
     logger.info(json.dumps({
         "event": "monitor_worker_started",

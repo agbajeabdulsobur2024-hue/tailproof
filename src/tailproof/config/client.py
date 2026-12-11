@@ -35,7 +35,9 @@ def load_config() -> TailproofConfig:
     """
     accounting = os.environ.get("TAILPROOF_ACCOUNTING_PATH")
     return TailproofConfig(
-        coingecko_use_helper="COINGECKO_API_KEY" not in os.environ,
+        coingecko_use_helper=not (
+            os.environ.get("COINGECKO_API_KEY") or ""
+        ).strip(),
         solana_rpc_url=os.environ.get(
             "SOLANA_RPC_URL", "https://api.mainnet-beta.solana.com"
         ),

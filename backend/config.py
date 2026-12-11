@@ -178,7 +178,12 @@ def load_backend_config() -> BackendConfig:
         evidence_dir=(
             Path(evidence) if evidence else _REPO_ROOT / "evidence" / "checks"
         ),
-        coingecko_key_configured="COINGECKO_API_KEY" in os.environ,
+        # Present-but-blank counts as not configured: a blanked or
+        # renamed-away variable must report degraded, never
+        # "configured" while every call fails (11 Dec 2026).
+        coingecko_key_configured=bool(
+            (os.environ.get("COINGECKO_API_KEY") or "").strip()
+        ),
         llm_provider_configured=bool(_chain),
         llm_provider=_chain[0].name if _chain else "",
         environment=environment,
