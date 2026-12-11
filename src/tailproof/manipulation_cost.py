@@ -128,6 +128,14 @@ def _sanitised_executability(executability: object) -> dict:
     if not isinstance(executability, dict):
         return {}
     ex = copy.deepcopy(executability)
+    refs = ex.get("evidence_refs")
+    ex["evidence_refs"] = (
+        [r for r in refs if isinstance(r, str)]
+        if isinstance(refs, list) else [])
+    failed = ex.get("failed_tiers")
+    ex["failed_tiers"] = (
+        [f for f in failed if isinstance(f, dict)]
+        if isinstance(failed, list) else [])
     if _dec(ex.get("spot_price_usd")) is None:
         ex["spot_price_usd"] = None
     tiers = ex.get("tiers")
@@ -190,7 +198,9 @@ def _residual_rows(price_records: list) -> list[dict]:
     never presented as an assessment.
     """
     rows = []
-    for record in price_records or []:
+    if not isinstance(price_records, list):
+        return rows
+    for record in price_records:
         if not isinstance(record, dict):
             continue
         verification = record.get("price_verification")
@@ -204,6 +214,8 @@ def _residual_rows(price_records: list) -> list[dict]:
         materiality = (
             materiality if isinstance(materiality, dict) else {})
         comparable = verification.get("comparable") is True
+        equivalence = verification.get("equivalence")
+        equivalence = equivalence if isinstance(equivalence, dict) else {}
         rows.append({
             "tier_usd": verification.get("tier_usd"),
             "comparable": comparable,
@@ -220,10 +232,16 @@ def _residual_rows(price_records: list) -> list[dict]:
             "quoted_at_utc": observed.get("execution"),
             "gap_seconds": observed.get("gap_seconds"),
             "equivalence_reasons": (
-                (verification.get("equivalence") or {}).get("reasons")
-                or []),
+                [r for r in equivalence.get("reasons") or []
+                 if isinstance(r, str)]
+                if isinstance(equivalence.get("reasons"), list)
+                else []),
         })
-    return rows
+    deduped = []
+    for row in rows:
+        if row not in deduped:
+            deduped.append(row)
+    return deduped
 
 
 def _estimate_wording(pool, estimate: dict, tiers_by_sell: dict) -> str:
@@ -373,6 +391,11 @@ def build_manipulation_cost(
     only when the D-3 gate passes.
     """
     ex = _sanitised_executability(executability)
+    if (discovered_pool_addresses is not None
+            and not isinstance(discovered_pool_addresses, list)):
+        # Malformed coverage container: fail closed as a
+        # malformed identity list, never crash, never pass.
+        discovered_pool_addresses = [None]
     depth = build_executable_liquidity(
         ex,
         pools_discovered=pools_discovered,
@@ -479,7 +502,7 @@ def build_manipulation_cost(
     fraction_pct = _dec(coverage_in.get("fraction_pct"))
     gate_passed = bool(
         coverage_in.get("gate_passed")
-        and coverage_in.get("identity_verified") is not False
+        and coverage_in.get("identity_verified") is True
         and fraction_pct is not None
         and fraction_pct >= AGGREGATION_GATE_PCT
     )
@@ -537,12 +560,13 @@ def build_manipulation_cost(
             "reason": None,
         }
     else:
-        if coverage_in.get("identity_verified") is False:
+        if coverage_in.get("identity_verified") is not True:
             reason = (
                 "measurement coverage is unresolved because the "
                 "measured pool is not established in the "
-                "discovered-pool list (or the list is malformed), "
-                "so no coverage fraction passes the 80% gate"
+                "discovered-pool list (or the list is malformed "
+                "or was not supplied), so no coverage fraction "
+                "passes the 80% gate"
             )
         elif discovered is None:
             reason = (
@@ -578,11 +602,12 @@ def build_manipulation_cost(
         }
 
     # Scope statement (§10 template): above the first figure.
-    if usable and coverage_in.get("identity_verified") is False:
+    if usable and coverage_in.get("identity_verified") is not True:
         scope_statement = (
             f"The cost figures below are for one pool, `{pool}`. "
             "That pool is not established in the discovered-pool "
-            "list for this record (or the list is malformed), so "
+            "list for this record (or the list is malformed or "
+            "was not supplied), so "
             "measurement coverage is unresolved and no token-wide "
             "statement is made. The pool's own tier figures stand "
             "as observed."
@@ -776,7 +801,7 @@ def build_manipulation_cost(
         "status": (
             "ok" if cost_known and not failed and not excluded
             and timing_verified
-            and coverage_in.get("identity_verified") is not False
+            and coverage_in.get("identity_verified") is True
             and price_band == "substantial"
             else "partial" if usable and not price_disputed
             else "unknown"
@@ -880,6 +905,7 @@ def build_manipulation_cost_from_report(
     report = report if isinstance(report, dict) else {}
     identity = report.get("identity")
     pools = identity.get("pools") if isinstance(identity, dict) else None
+    pools = pools if isinstance(pools, list) else None
     ex = report.get("executability")
     ex = ex if isinstance(ex, dict) else None
     pool_address = ex.get("pool") if ex else None
@@ -889,8 +915,10 @@ def build_manipulation_cost_from_report(
         None,
     )
     observations = report.get("liquidity_observations")
+    observations = (
+        observations if isinstance(observations, list) else [])
     observation = next(
-        (o for o in observations or []
+        (o for o in observations
          if isinstance(o, dict) and o.get("pool") == pool_address),
         None,
     )
@@ -908,8 +936,10 @@ def build_manipulation_cost_from_report(
         and r.get("outcome") == "disagree"
         for r in disagreements
     )
+    raw_tiers = (ex or {}).get("tiers")
     quote_times = sorted(
-        t["quoted_at_utc"] for t in (ex or {}).get("tiers") or []
+        t["quoted_at_utc"]
+        for t in (raw_tiers if isinstance(raw_tiers, list) else [])
         if isinstance(t, dict) and isinstance(t.get("quoted_at_utc"), str)
     )
     spot_observed_at = spot_observed_at_from_request_records(
@@ -950,7 +980,7 @@ def render_manipulation_cost_lines(
     mc = manipulation_cost
     coverage = mc.get("coverage") or {}
     lines.append(f"- {mc.get('scope_statement')}")
-    if coverage.get("identity_verified") is False:
+    if coverage.get("identity_verified") is not True:
         lines.append(
             "- Coverage: unresolved — the measured pool is not "
             "established in the discovered-pool list, so no "

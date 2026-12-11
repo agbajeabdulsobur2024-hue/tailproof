@@ -337,3 +337,108 @@ def test_from_report_reuses_stored_price_pairs():
     assert [r["residual_bps"] for r in mc["residuals"]] == [
         "-24.42", "-21.81", "-17.50"]
     assert mc["confidence"]["per_pool"]["level"] == "substantial"
+
+
+def test_gate_unverified_identity_never_passes():
+    # D1 regression: no discovered-pool list supplied means
+    # identity is unverified (None) — the D-3 gate must not
+    # pass and no token-wide figure may be stated, even at
+    # a claimed 1 of 1 coverage.
+    mc = build_manipulation_cost(
+        _demo(), pools_discovered=1, spot_observed_at_utc=SPOT_DEMO)
+    assert mc["coverage"]["identity_verified"] is None
+    assert mc["coverage"]["gate_passed"] is False
+    assert mc["coverage"]["token_wide_claim_allowed"] is False
+    assert mc["token_wide"]["status"] == "unknown"
+    assert mc["token_wide"]["statement"] is None
+    assert mc["status"] != "ok"
+    text = "\n".join(render_manipulation_cost_lines(mc))
+    assert "Token-wide cost: UNKNOWN" in text
+    assert "Coverage: unresolved" in text
+
+
+def test_malformed_container_shapes_fail_closed():
+    # D2 regression: every malformed container shape returns an
+    # honest, JSON-serialisable section — never a crash.
+    import json as _json
+
+    base_report = {
+        "identity": {"pools": [{"address": POOL}]
+                     + [{"address": f"p{i}"} for i in range(26)]},
+        "executability": _demo(),
+        "disagreements": [],
+        "liquidity_observations": [],
+    }
+    shapes = []
+    report = copy.deepcopy(base_report)
+    report["identity"]["pools"] = 42
+    shapes.append(report)
+    report = copy.deepcopy(base_report)
+    report["liquidity_observations"] = 42
+    shapes.append(report)
+    report = copy.deepcopy(base_report)
+    report["disagreements"] = [{
+        "pair_id": "pool_price_spot_vs_execution:500",
+        "outcome": "agree",
+        "price_verification": {
+            "tier_usd": "500", "comparable": True,
+            "equivalence": "oops",
+            "difference": {"gap_bps": "-124.66",
+                           "impact_bps": "+100.24",
+                           "residual_bps": "-24.42"},
+            "materiality": {"band": "below_materiality",
+                            "exceeds_materiality": False},
+            "observed_at_utc": {"spot": SPOT_DEMO,
+                                "execution": "2026-12-10T18:27:58Z",
+                                "gap_seconds": 10},
+            "resolution_status": "resolved",
+        },
+    }]
+    shapes.append(report)
+    for report in shapes:
+        mc = build_manipulation_cost_from_report(report)
+        _json.dumps(mc)
+        assert mc["token_wide"]["statement"] is None
+        assert mc["finding_kind"] in (
+            "vulnerability", "insufficient_evidence")
+
+    ex = _demo()
+    ex["evidence_refs"] = 42
+    mc = _build(ex)
+    _json.dumps(mc)
+    assert mc["evidence_refs"] == []
+
+    ex = _demo()
+    ex["failed_tiers"] = 42
+    mc = _build(ex)
+    _json.dumps(mc)
+    assert mc["failed_tiers"] == []
+
+    mc = build_manipulation_cost(
+        _demo(), pools_discovered=27,
+        discovered_pool_addresses=42,
+        spot_observed_at_utc=SPOT_DEMO)
+    _json.dumps(mc)
+    assert mc["coverage"]["gate_passed"] is False
+    assert mc["token_wide"]["statement"] is None
+
+    # Malformed price_records container and tiers container.
+    mc = build_manipulation_cost(
+        _demo(), pools_discovered=27,
+        discovered_pool_addresses=[POOL] + [f"p{i}" for i in range(26)],
+        price_records=42)
+    _json.dumps(mc)
+    ex = _demo()
+    ex["tiers"] = 42
+    mc = _build(ex)
+    _json.dumps(mc)
+    assert mc["finding_kind"] == "insufficient_evidence"
+
+
+def test_duplicate_tiers_single_residual_row():
+    ex = _demo()
+    ex["tiers"] = ex["tiers"] + [copy.deepcopy(ex["tiers"][0])]
+    mc = _build(ex)
+    tier_500 = [r for r in mc["residuals"]
+                if str(r["tier_usd"]) == "500"]
+    assert len(tier_500) == 1
