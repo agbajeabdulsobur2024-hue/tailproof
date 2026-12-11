@@ -14,7 +14,7 @@ know — in plain language, with the evidence next to every claim.
 **Demo video:** ≤3 minutes, public link to be added by the founder once recorded
 (Long Tail deadline 15 Dec 2026, 23:59 UTC). Recording script: `web/DEMO_SCRIPT.md`.
 
-**Current build on `main`:** `c253c2d` (11 Dec 2026; live `/health` reported `c253c2d`, status ok, 11 Dec 2026 ~18:50 WAT). Landed since
+**Current build on `main`:** `cc587ad` (11 Dec 2026; live `/health` reported `cc587ad`, status ok, store postgres, worker healthy, 11 Dec 2026 ~20:31 WAT; PR #48 large-token timeout fix, live mSOL proof below). Landed since
 `8ade577b` (10 Dec 2026; Phase 2 readability lanes R7, R4, F3, F4, R2,
 R5 merged and live on that build — R5 deployment `2922464c`
 live-verified): PR #19 (README header to `8ade577b`), PR #20 (R1
@@ -56,10 +56,13 @@ corrected conclusion), PR #44 (README header to `90fcc1e`,
 validation passage, criterion 10, acceptance totals), PR #45
 (monitoring signed-in session sent to the monitoring API;
 footer/settings sign-in state kept current) and PR #46
-(monitoring create reconciled instead of a false failure).
+(monitoring create reconciled instead of a false failure), PR #47
+(README Long Tail judge-first refresh) and PR #48 (large-token
+timeout fix — heuristic budget scaling; live mSOL proof completed
+in 187.2 s with partial coverage disclosed, see Validation limits).
 Signed-in monitoring was proven live 11 Dec 2026, 18:09–18:11 WAT.
 This header names the build current when it
-was written; it does not claim live verification of `c253c2d` beyond the `/health` read above —
+was written; it does not claim live verification of `cc587ad` beyond the `/health` read and the mSOL proof above —
 the verification figures below keep their own builds and dates (plan-copy fix 4/4 PASS
 on `c608984`, panel-freeze fix 7 PASS / 0 FAIL / 0 INCONCLUSIVE on
 `b6bfdbc`, objective/stale 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be` —
@@ -697,7 +700,7 @@ as shipped anywhere above.
 Tailproof already investigates what a token is, where it trades, and what the evidence does and does not support. The next work follows from a capability audit conducted on 10 December 2026, which examined what the investigation still cannot answer. Some of this work has since been implemented and verified; the remaining capabilities are not yet built.
 
 - The approved risk-conclusion model (R1) has landed. The methodology and implementation passed independent verification, and the change has been merged, deployed and live-verified (PR #20, with serve-time re-derivation of pre-R1 stored conclusions in PR #24; V4 fully re-passed on 11 Dec 2026). It enables Tailproof to draw an evidence-governed assessment — Inconclusive, Caution advised, Elevated risk, High risk, or No major risks identified within the checks completed — with the direction of the evidence shown separately. There is no safety score. The assessment must not be confused with the investigation's existing evidence-sufficiency verdict.
-  - Validation limits, kept visible: decision rows 1, 2 and 5 have been exercised on genuine fresh investigations (row 2 twice, 11 Dec 2026, both Elevated risk as the table prescribes). Rows 3, 4, 6 and 7 remain unvalidated: row 3's candidates timed out, row 4 requires reassuring checks to be absent while a Significant finding completes, row 6 still cannot pass while the deployer's share is unknown and pool coverage is 1 of 27, and every completed Inconclusive record fell in row 5 rather than row 7. Five large/older tokens timed out at 600 s with no report during the validation exercise; that limitation is disclosed, not hidden. Labelled pool vaults are excluded from the top-10 concentration figure (founder ruling, 11 Dec 2026): a pool vault holds other people's liquidity, not supply under one holder's control; vaults stay labelled and visible in the census. CASH serves High risk beside INSUFFICIENT EVIDENCE; there is no verdict gate. FIGHT and QEPE serve Inconclusive (`not_established`, `limited`).
+  - Validation limits, kept visible: decision rows 1, 2 and 5 have been exercised on genuine fresh investigations (row 2 twice, 11 Dec 2026, both Elevated risk as the table prescribes). Rows 3, 4, 6 and 7 remain unvalidated: row 3's candidates timed out, row 4 requires reassuring checks to be absent while a Significant finding completes, row 6 still cannot pass while the deployer's share is unknown and pool coverage is 1 of 27, and every completed Inconclusive record fell in row 5 rather than row 7. Five large/older tokens timed out at 600 s with no report during the validation exercise. That limitation is now addressed by heuristic budget scaling (PR #48, merged `cc587ad`, live 11 Dec 2026): shared pool-creation page budget, a soft time budget that scales stage budgets down for large tokens, tail reserves, and conditional partial-coverage disclosure — a heuristic, not a hard bound (transport retries can still overshoot). Live proof, 11 Dec 2026 ~20:34–20:37 WAT: mSOL, which previously timed out at 600 s with no report, completed in 187.2 s (investigation `67854da09c3c4f408bc0fa7e1ee406cd`, 36 CoinGecko calls) with partial coverage disclosed in the record — pool-creations budget reduced from 400 to 275 pages by the time budget, 289 pools discovered and 0 measured, assessment Elevated risk beside an INSUFFICIENT EVIDENCE verdict, confidence limited. One token proven; other large tokens are not thereby proven, and partial coverage on large tokens remains a disclosed limitation, not a hidden one. Labelled pool vaults are excluded from the top-10 concentration figure (founder ruling, 11 Dec 2026): a pool vault holds other people's liquidity, not supply under one holder's control; vaults stay labelled and visible in the census. CASH serves High risk beside INSUFFICIENT EVIDENCE; there is no verdict gate. FIGHT and QEPE serve Inconclusive (`not_established`, `limited`).
 
 - Revising conclusions when evidence changes (R6) has landed (PR #30). A follow-up investigation that materially changes the evidence triggers reassessment and revision of the stored conclusion. Previous conclusions and their reasoning remain traceable; the current conclusion reflects the latest accepted evidence. It has fired live (11 Dec 2026: record `4e2ff424980e4913bd269e5252cdcae8` carries a `conclusion_revision` against `419643d23a6e4b0da72b9cbd3b9839e6`, the prior record is annotated superseded, and its stored conclusion is preserved).
 
