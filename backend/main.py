@@ -498,10 +498,12 @@ def _latest_completed_creator_record(store, mint: str) -> dict | None:
     and therefore persists in Postgres with the investigation
     record. The next investigation for the same mint reuses it
     with zero walk calls instead of re-paging the mint's history.
-    The in-flight ``checkpoints/`` file is ephemeral container
-    storage (wiped on every deploy); this lookup is what survives
-    a deploy. Best-effort: a store failure or an invalid record
-    is the same as no record (the walk runs instead). Never
+    The in-flight ``checkpoints/`` file sits next to the evidence
+    store (``BackendConfig.checkpoint_dir``) — on the Railway
+    volume in the production layout, ephemeral only when the
+    evidence dir itself is; this Postgres lookup survives a
+    deploy regardless of layout. Best-effort: a store failure
+    or an invalid record is the same as no record (the walk runs instead). Never
     raises. ``list_investigations`` is newest-first, so the first
     match for the mint is the latest.
     """
@@ -544,10 +546,11 @@ def _latest_completed_census_record(store, mint: str) -> dict | None:
     regardless of age, mirroring
     :func:`_latest_completed_creator_record`, and the reuse
     decision re-fetches when it is stale. The in-flight
-    ``checkpoints/`` file is ephemeral container storage
-    (wiped on every deploy); this lookup is what survives a
-    deploy. Best-effort: a store failure or an invalid record
-    is the same as no record (the walk runs instead). Never
+    ``checkpoints/`` file sits next to the evidence store
+    (``BackendConfig.checkpoint_dir``) — on the Railway volume
+    in the production layout; this Postgres lookup survives a
+    deploy regardless of layout. Best-effort: a store failure
+    or an invalid record is the same as no record (the walk runs instead). Never
     raises. ``list_investigations`` is newest-first, so the
     first match for the mint is the latest.
     """
@@ -591,10 +594,11 @@ def _latest_completed_owner_scan_record(store, mint: str) -> dict | None:
     regardless of age, mirroring
     :func:`_latest_completed_census_record`, and the reuse
     decision re-scans when it is stale or snapshot-mismatched.
-    The in-flight ``checkpoints/`` file is ephemeral container
-    storage (wiped on every deploy); this lookup is what
-    survives a deploy. Best-effort: a store failure or an
-    invalid record is the same as no record (the scan runs
+    The in-flight ``checkpoints/`` file sits next to the evidence
+    store (``BackendConfig.checkpoint_dir``) — on the Railway
+    volume in the production layout; this Postgres lookup
+    survives a deploy regardless of layout. Best-effort: a store failure
+    or an invalid record is the same as no record (the scan runs
     instead). Never raises. ``list_investigations`` is
     newest-first, so the first match for the mint is the latest.
     """
@@ -642,10 +646,11 @@ def _latest_transfer_trace_record(store, mint: str) -> dict | None:
     a complete record observed within 24 hours is reused with
     zero RPC calls, a stale complete record refreshes
     incrementally, and an incomplete record resumes from its
-    cursor. The in-flight ``checkpoints/`` file is ephemeral
-    container storage (wiped on every deploy); this lookup is
-    what survives a deploy. Best-effort: a store failure or an
-    invalid record is the same as no record (the trace runs
+    cursor. The in-flight ``checkpoints/`` file sits next to
+    the evidence store (``BackendConfig.checkpoint_dir``) — on the Railway
+    volume in the production layout; this Postgres lookup
+    survives a deploy regardless of layout. Best-effort: a store failure
+    or an invalid record is the same as no record (the trace runs
     instead). Never raises. ``list_investigations`` is
     newest-first, so the first match for the mint is the latest.
     """
@@ -690,10 +695,12 @@ def _latest_completed_pool_creations_record(store, mint: str) -> dict | None:
     in ``tailproof.identity.pool_creation.resolve_pool_creations``:
     completed per-pool entries are reused with zero RPC calls
     and incomplete entries resume from their stored cursors.
-    The in-flight ``checkpoints/`` file is ephemeral container
-    storage (wiped on every deploy); this lookup is what survives
-    a deploy. Best-effort: a store failure or an invalid record
-    is the same as no record (the walk runs instead). Never
+    The in-flight ``checkpoints/`` file sits next to the evidence
+    store (``BackendConfig.checkpoint_dir``) — on the Railway
+    volume in the production layout, ephemeral only when the
+    evidence dir itself is; this Postgres lookup survives a
+    deploy regardless of layout. Best-effort: a store failure
+    or an invalid record is the same as no record (the walk runs instead). Never
     raises. ``list_investigations`` is newest-first, so the first
     match for the mint is the latest.
     """
@@ -735,9 +742,11 @@ def _latest_completed_originality_record(store, mint: str) -> dict | None:
     lookup returns the latest validated completed record
     regardless of age, mirroring
     :func:`_latest_completed_creator_record`, and the reuse
-    decision re-searches when it is stale. The in-flight state
-    is ephemeral container storage (wiped on every deploy);
-    this lookup is what survives a deploy. Best-effort: a store
+    decision re-searches when it is stale. The in-flight
+    checkpoint state sits next to the evidence store
+    (``BackendConfig.checkpoint_dir``) — on the Railway
+    volume in the production layout; this Postgres lookup
+    survives a deploy regardless of layout. Best-effort: a store
     failure or an invalid record is the same as no record (the
     search runs instead). Never raises. ``list_investigations``
     is newest-first, so the first match for the mint is the
@@ -1241,7 +1250,23 @@ def create_app(
                     "limit": 500000,
                 }
             else:
-                coingecko = {"used": usage["used"], "limit": usage["limit"]}
+                # Labelled with status + observation time
+                # (criterion-10 accounting fix): a value served
+                # from the 60 s cache is as of observed_at, which
+                # can be mid-investigation — never present it as
+                # a fresh total. See backend/engine.py's three-
+                # counters note.
+                coingecko = {
+                    "status": (
+                        "cached"
+                        if usage.get("served_from_cache")
+                        else "live"
+                    ),
+                    "used": usage["used"],
+                    "limit": usage["limit"],
+                }
+                if usage.get("observed_at"):
+                    coingecko["observed_at"] = usage["observed_at"]
         else:
             coingecko = coingecko_usage_status(config)
         public_api = {

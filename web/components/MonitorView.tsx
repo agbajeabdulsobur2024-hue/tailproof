@@ -24,6 +24,7 @@ import type {
 } from "@/lib/types";
 import {
   formatInt,
+  formatPriceUsd,
   formatUsd,
   formatUtcShort,
   shortAddress,
@@ -825,7 +826,7 @@ export function MonitorView() {
                                 {shortAddress(pool, 8, 8)}
                               </span>
                               {row.current_price_usd != null
-                                ? ` · price ${formatUsd(row.current_price_usd)}`
+                                ? ` · price ${formatPriceUsd(row.current_price_usd)}`
                                 : ""}
                               {row.volume_usd != null
                                 ? ` · first-24h volume ${formatUsd(row.volume_usd)}${row.volume_complete ? "" : " (partial)"}`

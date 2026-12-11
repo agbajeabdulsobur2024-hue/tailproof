@@ -147,11 +147,14 @@ def _full_agree_kwargs():
 
 # -- shape -----------------------------------------------------------------
 
-def test_detect_always_returns_five_records_in_pair_order():
+def test_detect_always_returns_records_in_pair_order():
     records = _detect()
     assert [r["pair_id"] for r in records] == [
         "token_decimals", "mint_authority", "freeze_authority",
         "pool_set", "pool_coverage",
+        # Ko-Rema Lane A: price verification pair, visible as
+        # both-unmeasured when no exit simulation ran.
+        "pool_price_spot_vs_execution",
     ]
     for record in records:
         assert record["outcome"] in (

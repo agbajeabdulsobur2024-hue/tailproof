@@ -1,6 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ComparabilityBadge } from "@/components/ComparabilityBadge";
@@ -20,6 +25,7 @@ import {
   isStoreUnavailableError,
   listComparisons,
 } from "@/lib/api";
+import { buildCompareUrl } from "@/lib/compareLink";
 import { setCurrentInvestigationId } from "@/lib/persistence";
 import {
   formatBoundaryLiquidity,
@@ -767,6 +773,22 @@ function nextStepsOf(report: CheckReport | null): {
     .filter(({ step }) => step.trim().length > 0);
 }
 
+/** The page origin never changes during a session, so there is
+ *  nothing to subscribe to; the store exists only to give React a
+ *  server snapshot ("") that differs from the client snapshot
+ *  (the real origin) without a hydration mismatch. */
+function subscribeNever(): () => void {
+  return () => {};
+}
+
+function getOriginSnapshot(): string {
+  return window.location.origin;
+}
+
+function getServerOriginSnapshot(): string {
+  return "";
+}
+
 export default function CompareView({
   aId,
   bId,
@@ -790,12 +812,18 @@ export default function CompareView({
     message: string;
   } | null>(null);
   // The stored-comparison deep link (/compare?a=&b=) is shareable.
-  // Computed in render (same pattern as ShareInvestigation): the
-  // server render has no origin, so no link is rendered there.
-  const compareUrl = useMemo(() => {
-    if (typeof window === "undefined" || !aId || !bId) return "";
-    return `${window.location.origin}/compare?a=${encodeURIComponent(aId)}&b=${encodeURIComponent(bId)}`;
-  }, [aId, bId]);
+  // The origin exists only in the browser, so it is read through
+  // useSyncExternalStore with an empty server snapshot: hydration
+  // renders exactly what the server rendered (no copy-link row),
+  // then React re-renders with the real origin. Computing it in
+  // render from `window` made the first client render differ
+  // from the server HTML — React hydration error #418.
+  const origin = useSyncExternalStore(
+    subscribeNever,
+    getOriginSnapshot,
+    getServerOriginSnapshot,
+  );
+  const compareUrl = buildCompareUrl(origin, aId, bId);
 
   // One slot record, or null when the id is unknown
   // (fetchInvestigation throws on 404). A store outage (503) is

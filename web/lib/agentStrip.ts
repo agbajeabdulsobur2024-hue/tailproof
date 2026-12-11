@@ -101,10 +101,17 @@ export interface AgentStripModel {
    * Where the strip's content comes from:
    * - "stored-trace": the record's classification carries a
    *   non-empty action trace (tools used, from stored state).
-   * - "engine-only": no trace on the record — the strip shows
+   * - "agent-task-no-trace": the record carries a task id (an
+   *   agent task produced it) but no stored action trace — the
+   *   strip links the task and states that no plan or tool list
+   *   is stored on the investigation record itself. (Observed
+   *   live 11 Dec 2026 on c703e259…: objective + task link
+   *   rendered beside "direct engine check, not an agent task",
+   *   which contradicted the record.)
+   * - "engine-only": no trace and no task link — the strip shows
    *   the engine-run facts and states the missing-link gap.
    */
-  source: "stored-trace" | "engine-only";
+  source: "stored-trace" | "agent-task-no-trace" | "engine-only";
   /** The objective as the agent understood it: the record's
    *  stored objective when present (F4), else the caller's
    *  (the linked turn's message on live runs). Null on stored
@@ -219,7 +226,12 @@ export function agentStripFromInvestigation(
       ? inv.task_id
       : null;
   return {
-    source: tools.length > 0 ? "stored-trace" : "engine-only",
+    source:
+      tools.length > 0
+        ? "stored-trace"
+        : taskId !== null
+          ? "agent-task-no-trace"
+          : "engine-only",
     objective: resolvedObjective,
     objectiveMissing: resolvedObjective === null,
     taskId,
