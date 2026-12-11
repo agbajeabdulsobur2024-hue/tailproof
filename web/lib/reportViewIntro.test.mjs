@@ -184,34 +184,33 @@ describe("L2 intro — deriveIntro carries the real figures", () => {
 });
 
 describe("L2 intro — mount point in ReportView", () => {
-  it("deriveIntro is imported from the plain-language module and called on the report", () => {
+  it("the Beginner gist replaces the duplicate intro card on the report page", () => {
+    // 11 Dec 2026 (Michael feedback): the gist leads the conclusion
+    // card; the old intro card repeated the same summary below it,
+    // so it is gone from the report page. deriveIntro still serves
+    // the assistant panel (unit tests above).
     assert.match(
       REPORT_VIEW_SOURCE,
-      /import\s*\{[^}]*\bderiveIntro\b[^}]*\}\s*from\s*"@\/lib\/plainLanguage"/s,
+      /import\s*\{[^}]*\bderiveGist\b[^}]*\}\s*from\s*"@\/lib\/plainLanguage"/s,
     );
     assert.ok(
-      REPORT_VIEW_SOURCE.includes("const intro = deriveIntro(report);"),
+      REPORT_VIEW_SOURCE.includes("const gist = deriveGist(report);"),
     );
+    assert.ok(!REPORT_VIEW_SOURCE.includes('id="intro"'));
   });
 
-  it("the intro renders directly under the conclusion block, above the KPI grid", () => {
+  it("the gist renders inside the conclusion block, above the KPI grid", () => {
     const conclusionAt = REPORT_VIEW_SOURCE.indexOf('id="conclusion"');
-    const introAt = REPORT_VIEW_SOURCE.indexOf('id="intro"');
+    const gistAt = REPORT_VIEW_SOURCE.indexOf('id="gist"');
     const overviewAt = REPORT_VIEW_SOURCE.indexOf('id="overview"');
     assert.ok(conclusionAt >= 0, "conclusion block missing");
-    assert.ok(introAt >= 0, "intro block missing");
+    assert.ok(gistAt >= 0, "gist block missing");
     assert.ok(overviewAt >= 0, "KPI grid missing");
-    assert.ok(
-      conclusionAt < introAt,
-      "intro must render after the conclusion block",
-    );
-    assert.ok(
-      introAt < overviewAt,
-      "intro must render before the KPI grid",
-    );
-    assert.ok(REPORT_VIEW_SOURCE.includes("{intro && ("));
-    assert.ok(REPORT_VIEW_SOURCE.includes("intro.heading"));
-    assert.ok(REPORT_VIEW_SOURCE.includes("intro.lines.map"));
+    assert.ok(conclusionAt < gistAt, "gist must render in the conclusion");
+    assert.ok(gistAt < overviewAt, "gist must render before the KPI grid");
+    assert.ok(REPORT_VIEW_SOURCE.includes("gist.headline"));
+    assert.ok(REPORT_VIEW_SOURCE.includes("gist.blindSpots"));
+    assert.ok(REPORT_VIEW_SOURCE.includes("gist.nextStep"));
   });
 
   it("no seeded figure is hardcoded into ReportView, and no mockup placeholder is copied", () => {

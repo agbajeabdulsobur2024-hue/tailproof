@@ -141,10 +141,14 @@ describe("(c) plain-English summary appears once", () => {
     );
   });
 
-  it("the report page still renders its own intro card", () => {
+  it("the report page leads with the Beginner gist, not a duplicate intro card", () => {
     assert.ok(
-      reportView.includes('id="intro"'),
-      "report-page intro card still exists",
+      reportView.includes('id="gist"'),
+      "report-page gist block exists",
+    );
+    assert.ok(
+      !reportView.includes('id="intro"'),
+      "duplicate intro card removed (11 Dec 2026 gist trim)",
     );
   });
 });

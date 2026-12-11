@@ -131,10 +131,185 @@ def _evidence_links(record: dict, frontend_origin: str) -> list[str]:
     return links
 
 
+def _plain_finding(finding: str) -> str | None:
+    """One severity finding in plain words, or None (detail below
+    still carries the original finding verbatim)."""
+    f = finding.strip()
+    if re.fullmatch(r"mint authority present", f, re.I):
+        return "Someone can still create new tokens."
+    if re.fullmatch(r"freeze authority present", f, re.I):
+        return "Someone can still freeze people's tokens."
+    m = re.match(r"largest non-vault account holds ([\d.]+)% of supply", f, re.I)
+    if m:
+        return f"One account holds {m.group(1)}% of all the tokens."
+    m = re.match(r"top-10 non-vault holders hold ([\d.]+)%", f, re.I)
+    if m:
+        return f"The 10 biggest holders hold {m.group(1)}% of all the tokens between them."
+    m = re.search(
+        r"outflow-only flow among top traders \((\d+) of (\d+) traders, "
+        r"(\$[\d,]+\.\d{2}) combined outflow",
+        f,
+        re.I,
+    )
+    if m:
+        return (
+            f"{m.group(1)} of the top {m.group(2)} traders only took money "
+            f"out ({m.group(3)} in total; no time window was given)."
+        )
+    m = re.match(r"(creator|developer) holding ([\d.]+)%", f, re.I)
+    if m:
+        return f"The creator's wallet holds {m.group(2)}% of all the tokens."
+    return None
+
+
+def _plain_blind_spot(item: str, symbol: str | None) -> str:
+    s = item.strip().rstrip(".")
+    m = re.match(r"liquidity in the other (\d+) discovered pools", s, re.I)
+    if m:
+        return f"the money in the other {m.group(1)} trading pools"
+    if re.fullmatch(r"liquidity in any discovered pool", s, re.I):
+        return "the money in any trading pool"
+    if "full attestation of the token's identity" in s.lower():
+        return "full proof that this is the token it claims to be"
+    if "whether this is the original" in s.lower():
+        return (
+            f"whether this is the original {symbol} or a copy"
+            if symbol
+            else "whether this is the original token or a copy"
+        )
+    if re.fullmatch(r"who holds this token", s, re.I):
+        return "who holds this token"
+    if "how many holders" in s.lower():
+        return "how many holders there are"
+    if "provider pool list is complete" in s.lower():
+        return "whether we found every trading pool"
+    if "transfer history" in s.lower():
+        return "its transfer history"
+    if "liquidity lock status" in s.lower():
+        return "whether the pool money is locked so it cannot be taken out"
+    if "deployer's total share" in s.lower():
+        return "how much the creator holds in total"
+    return s[:1].lower() + s[1:]
+
+
+def _gist_lines(report: dict, conclusion: dict) -> list[str]:
+    """The beginner gist (Michael feedback, 11 Dec 2026), mirroring
+    web/lib/plainLanguage.ts deriveGist: plain headline, 2–3 why
+    lines, blind spots, next step, assessment apart from verdict.
+    Telegram is a single plain card — there is no Beginner /
+    Professional toggle here; the full detail follows below and
+    the web report carries the toggle. Presentation only: same
+    structured conclusion, no new figure, no stronger claim."""
+    identity = report.get("identity") if isinstance(report.get("identity"), dict) else {}
+    symbol = identity.get("symbol") or identity.get("name") or "this token"
+    assessment = str(conclusion.get("assessment") or "").strip()
+    coverage = conclusion.get("coverage") if isinstance(conclusion.get("coverage"), dict) else {}
+    measured = coverage.get("pools_measured")
+    discovered = coverage.get("pools_discovered")
+    headlines = {
+        "High risk": f"Avoid {symbol} — the checks found serious risks.",
+        "Elevated risk": f"Be very careful with {symbol} — the checks found risks.",
+        "Caution advised": f"Take care with {symbol} — the checks found a risk.",
+        "Inconclusive": f"We cannot call {symbol} safe or risky yet.",
+        "No major risks identified within the checks completed": (
+            f"No major risks were found in the checks that ran on {symbol}."
+        ),
+    }
+    lines = ["The gist:", headlines.get(assessment, f"{symbol}: {assessment}.")]
+    why: list[str] = []
+    if isinstance(measured, int) and isinstance(discovered, int) and discovered > 0:
+        if measured == 0:
+            why.append(
+                f"We could not measure any of the {discovered} trading pools "
+                "we found, so there is no pool-money figure to trust."
+            )
+        elif measured >= discovered:
+            why.append(f"We measured all {discovered} trading pools we found.")
+        else:
+            why.append(
+                f"We measured {measured} of {discovered} trading pools, "
+                f"so most of {symbol} is still unseen."
+            )
+    rank = {"Material": 0, "Significant": 1}
+    severity = [
+        x for x in (conclusion.get("severity") or []) if isinstance(x, dict)
+    ]
+    severity.sort(key=lambda x: rank.get(str(x.get("severity_class")), 2))
+    for item in severity:
+        if len(why) >= 3:
+            break
+        if item.get("severity_class") == "Noting" and len(why) >= 2:
+            break
+        plain = _plain_finding(str(item.get("finding") or ""))
+        if plain and plain not in why:
+            why.append(plain)
+    if len(why) < 3:
+        reassuring = " ".join(
+            str(x.get("text") or "")
+            for x in (conclusion.get("reassuring") or [])
+            if isinstance(x, dict)
+        ).lower()
+        if "mint authority is disabled" in reassuring and "freeze authority is disabled" in reassuring:
+            why.append("Reassuring: no one can create or freeze tokens.")
+        elif "mint authority is disabled" in reassuring:
+            why.append("One check was reassuring: no one can create new tokens.")
+        elif "freeze authority is disabled" in reassuring:
+            why.append("One check was reassuring: no one can freeze people's tokens.")
+    if len(why) < 2:
+        why.append("The detail below shows every check, what it found, and what it could not prove.")
+    lines.extend(f"- {line}" for line in why[:3])
+    meaning = conclusion.get("meaning") if isinstance(conclusion.get("meaning"), dict) else {}
+    blind: list[str] = []
+    for item in meaning.get("not_established") or []:
+        if isinstance(item, str) and item.strip():
+            plain = _plain_blind_spot(item, identity.get("symbol"))
+            if plain not in blind:
+                blind.append(plain)
+    for item in conclusion.get("unresolved") or []:
+        if len(blind) >= 3:
+            break
+        if isinstance(item, str) and re.search(
+            r"liquidity lock|deployer's total share", item, re.I
+        ):
+            plain = _plain_blind_spot(item, identity.get("symbol"))
+            if plain not in blind:
+                blind.append(plain)
+    if blind:
+        shown = blind[:3]
+        if len(shown) == 1:
+            joined = shown[0]
+        elif len(shown) == 2:
+            joined = f"{shown[0]} or {shown[1]}"
+        else:
+            joined = ", ".join(shown[:-1]) + f", or {shown[-1]}"
+        extra = ", and more below" if len(blind) > len(shown) else ""
+        lines.append(f"Blind spots — we still cannot see {joined}{extra}.")
+    if assessment == "High risk":
+        lines.append("Next step: avoid it unless new evidence removes those risks.")
+    elif assessment in ("Elevated risk", "Caution advised"):
+        lines.append("Next step: treat it as risky until the blind spots are closed.")
+    elif isinstance(measured, int) and isinstance(discovered, int) and discovered > measured:
+        lines.append("Next step: measure more of its trading pools, then check again.")
+    else:
+        lines.append("Next step: read what was not checked below before deciding.")
+    verdict = str(report.get("verdict") or "")
+    verdict_plain = (
+        "not enough evidence on the pool money"
+        if "insufficient" in verdict.lower()
+        else "the checks prove neither safety nor risk"
+    )
+    lines.append(f"Risk check: {assessment}. Evidence check: {verdict_plain}.")
+    lines.append(
+        "Full detail below. On the web report, Beginner shows this gist "
+        "first and Professional opens the full evidence."
+    )
+    return lines
+
+
 def _conclusion_block(report: dict) -> list[str]:
     """Plain-English conclusion lines from a report's L1 conclusion.
 
-    R5 (readability coverage): the summary message leads with the
+    The summary message leads with the plain gist, then the
     conclusion Phase 1 built, rendered verbatim from
     ``report["conclusion"]`` — assessment, stance, summary,
     confidence, what was established / could not be established.
@@ -151,10 +326,11 @@ def _conclusion_block(report: dict) -> list[str]:
         return []
     if not isinstance(summary, str) or not summary.strip():
         return []
-    lines = [f"Conclusion: {assessment.strip()}"]
+    lines = _gist_lines(report, conclusion)
+    lines.extend(["", "Full detail:", f"Conclusion: {assessment.strip()}"])
     stance = conclusion.get("stance")
     if isinstance(stance, str) and stance.strip():
-        lines[0] += f" — {stance.strip()}"
+        lines[-1] += f" — {stance.strip()}"
     lines.append("")
     lines.append(summary.strip())
     confidence = conclusion.get("confidence")

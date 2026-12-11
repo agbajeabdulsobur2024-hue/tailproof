@@ -1,8 +1,12 @@
 # Tailproof
 
-Evidence-backed Solana token intelligence. Paste a token mint and Tailproof
-writes down what it found, what it only identified, and what it does not
-know — in plain language, with the evidence next to every claim.
+Paste a Solana token mint. Tailproof checks it and shows, in plain
+words first: what it found, what it still cannot see, and what to do
+next. No fake "safe" or "scam" tag, and no safety score.
+
+Beginner view (the default) leads with that gist. Professional view
+opens the full evidence, classifications, figures and methodology.
+Both views use the same evidence and the same conclusion.
 
 **Live app / demo:** https://accomplished-optimism-production-d09a7522.up.railway.app
 (judge path: https://accomplished-optimism-production-d09a7522.up.railway.app/judge)

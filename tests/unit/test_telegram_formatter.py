@@ -210,7 +210,20 @@ def _record_with_report(report):
 
 def test_summary_leads_with_conclusion_when_present():
     record = _record_with_report({
-        "conclusion": _CONCLUSION,
+        "identity": {"name": "DogWifJob", "symbol": "JOB"},
+        "verdict": "INSUFFICIENT EVIDENCE",
+        "conclusion": {
+            **_CONCLUSION,
+            "coverage": {
+                "pools_measured": 1,
+                "pools_discovered": 17,
+                "volume_complete": False,
+                "material_unknown_count": 2,
+            },
+            "severity": [],
+            "reassuring": [],
+            "unresolved": [],
+        },
         "next_steps": [
             "- Measure the remaining pools. Blocker: Route C needs CoinGecko trades.",
             "- Re-run the volume window.",
@@ -223,8 +236,17 @@ def test_summary_leads_with_conclusion_when_present():
     assert messages
     assert all(len(m) <= MAX_TELEGRAM_MESSAGE for m in messages)
     first = messages[0]
-    # Conclusion first: assessment + stance + summary + confidence.
-    assert first.startswith("Tailproof investigation\n\nConclusion: Inconclusive")
+    # Gist first (plain words), then the full detail verbatim.
+    assert first.startswith(
+        "Tailproof investigation\n\nThe gist:\n"
+        "We cannot call JOB safe or risky yet."
+    )
+    assert "We measured 1 of 17 trading pools" in first
+    assert "Blind spots — we still cannot see the money in the other 16 trading pools." in first
+    assert "Next step: measure more of its trading pools, then check again." in first
+    assert "Risk check: Inconclusive. Evidence check: not enough evidence" in first
+    assert first.index("The gist:") < first.index("Full detail:")
+    assert "Conclusion: Inconclusive" in first
     assert "insufficient information to make a reliable assessment" in first
     assert "Confidence: limited" in first
     assert "1 of 17 discovered pools measured" in first
