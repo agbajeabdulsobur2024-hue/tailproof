@@ -1,0 +1,17 @@
+{
+ "mint": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+ "pool": null,
+ "error": "Investigation timed out after 600s without returning; no report was produced \u2014 please retry.",
+ "report": null,
+ "status": "failed",
+ "verdict": null,
+ "created_at": "2026-12-10T19:30:31Z",
+ "duration_s": 600.0,
+ "updated_at": "2026-12-10T19:40:31Z",
+ "verdict_reason": null,
+ "report_markdown": null,
+ "evidence_entries": [],
+ "investigation_id": "527a1c2077dd49a9955ea979f5268a92",
+ "coingecko_calls_this_run": null,
+ "coingecko_request_records": []
+}
