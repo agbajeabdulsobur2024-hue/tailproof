@@ -11,6 +11,10 @@ import { RecentInvestigations } from "@/components/RecentInvestigations";
 import { SystemStatus } from "@/components/SystemStatus";
 import { TourLauncher } from "@/components/TourMount";
 import {
+  OnboardingGreeting,
+  ReplayOnboardingButton,
+} from "@/components/Onboarding";
+import {
   Button,
   ClassificationPill,
   EyebrowLabel,
@@ -167,6 +171,9 @@ export default function Home() {
             label="Evidence-led · every claim cites its record"
           />
         </p>
+        <div className="mt-4 empty:hidden">
+          <OnboardingGreeting />
+        </div>
         <h1 className="mt-[22px] text-[28px] font-bold leading-[1.2] tracking-[-0.025em] text-ink">
           Check a token
           <br />
@@ -311,7 +318,7 @@ export default function Home() {
             validated).
           </p>
           <hr className="mt-5 border-border" />
-          <div className="mt-4">
+          <div id="tour-blind-spots" className="mt-4 scroll-mt-24">
             <p className="flex flex-wrap items-center gap-2 text-sm font-semibold leading-[1.35] text-ink">
               Whether this mint is the original token or a copycat
               <ClassificationPill label="UNKNOWN" tone="neutral" />
@@ -574,8 +581,9 @@ export default function Home() {
       </Suspense>
 
       <section
+        id="tour-monitoring"
         aria-label="Monitoring"
-        className="border-b border-border pb-8 md:pb-10"
+        className="scroll-mt-24 border-b border-border pb-8 md:pb-10"
       >
         <EyebrowLabel>Monitoring</EyebrowLabel>
         {/* Monitoring, split into its two destinations: one row per
@@ -648,11 +656,19 @@ export default function Home() {
           <p className="text-lg font-semibold leading-[1.35] tracking-[-0.015em] text-ink">
             New here? Take the tour.
           </p>
+          <span className="flex flex-wrap gap-2">
+          <Suspense fallback={null}>
+            <ReplayOnboardingButton
+              label="Replay the welcome"
+              className="inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] border border-border-strong bg-surface px-4 py-2 text-sm font-medium text-ink transition-[background-color,transform] duration-[160ms] ease-out-strong hover:bg-surface-hover active:scale-[0.97] motion-reduce:active:scale-100"
+            />
+          </Suspense>
           <TourLauncher
             tour="home"
             label="Take the tour"
             className="inline-flex min-h-11 items-center justify-center rounded-[var(--radius-control)] border border-border-strong bg-surface px-4 py-2 text-sm font-medium text-ink transition-[background-color,transform] duration-[160ms] ease-out-strong hover:bg-surface-hover active:scale-[0.97] motion-reduce:active:scale-100"
           />
+          </span>
         </div>
         <details className="group mt-5 border-t border-border pt-5">
           <summary className="cursor-pointer list-none text-lg font-semibold leading-[1.35] tracking-[-0.015em] marker:hidden">

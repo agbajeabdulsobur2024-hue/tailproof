@@ -125,7 +125,7 @@ export function AudienceModeToggle({
         role="group"
         aria-label="Beginner or Professional"
         data-audience-toggle=""
-        className="grid w-full grid-cols-2 border border-line-strong sm:inline-grid sm:w-auto"
+        className="grid w-full scroll-mt-24 grid-cols-2 border border-line-strong sm:inline-grid sm:w-auto"
       >
         {OPTIONS.map((option) => {
           const active = mode === option.id;
@@ -136,7 +136,7 @@ export function AudienceModeToggle({
               aria-pressed={active}
               onClick={() => setMode(option.id)}
               className={cn(
-                "min-h-12 touch-manipulation px-4 py-2 text-sm font-semibold select-none transition-colors duration-150 ease-out-strong active:scale-[0.98]",
+                "min-h-12 touch-manipulation px-4 py-2 text-sm font-semibold select-none transition-[background-color,color,transform] duration-150 ease-out-strong motion-reduce:active:scale-100 active:scale-[0.98]",
                 active
                   ? "bg-accent text-accent-ink"
                   : "text-fg-muted hover:text-fg",
@@ -165,7 +165,7 @@ export function AudienceModeBar() {
   return (
     <div
       data-audience-bar={mode}
-      className="border-b border-border bg-ground"
+      className="scroll-mt-20 border-b border-border bg-ground"
     >
       <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-10">
         <p className="text-sm leading-snug text-muted">
