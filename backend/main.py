@@ -225,7 +225,8 @@ from backend.store import create_store, new_investigation, new_session
 from backend.task_service import recover_tasks
 from backend.tools import build_tools
 from tailproof.report import (
-    conclusion_from_report_data,
+    is_pre_r1_conclusion,
+    rederive_conclusion_for_serve,
     stored_conclusion_lock_contradicted,
 )
 from tailproof.service import validate_mint_address
@@ -1300,23 +1301,30 @@ def create_app(
                 status_code=404,
                 detail=f"unknown investigation: {investigation_id}",
             )
-        # L1 conclusion block (readability programme, founder D0):
+        # L1 conclusion block (readability programme, founder D0),
+        # extended by R1 serve-time re-derivation (V4 remedy (a)):
         # records completed before the conclusion existed gain it at
         # serve time, derived from their own stored report dict by
         # the same builder build_report uses — one implementation,
         # so the served conclusion can never disagree with a fresh
-        # report's. The stored record is never rewritten (copy on
+        # report's. Records whose stored conclusion is pre-R1
+        # shaped (a D4 ``lean``, no ``direction``) are re-derived
+        # the same way, so the live API stops serving stale
+        # pre-R1 conclusions. R1-shaped stored conclusions serve
+        # as-is. The stored record is never rewritten (copy on
         # write); the frozen judge fixture route below is untouched.
-        # A stored conclusion that contradicts its own stored lock
-        # record — it claims the lock status is unknown while the
-        # lock check determined a pool — is re-derived the same
-        # way, so the served conclusion cannot contradict the
-        # stored §10 lock fact. Best-effort: a record too
-        # malformed to derive from is still served as stored,
-        # without a conclusion.
+        # The re-derivation consults the report's liquidity-lock
+        # record, so a lock-determined record never re-serves the
+        # lock-unknown phrase — including an R1-shaped stored
+        # conclusion that still contradicts the lock record (R4):
+        # the same view-correcting re-derivation serves both
+        # cases. Best-effort: a record too malformed to derive
+        # from is still served as stored, without a conclusion
+        # (or with its stored conclusion, for the pre-R1 case).
         report = record.get("report") if isinstance(record, dict) else None
         if isinstance(report, dict) and (
             "conclusion" not in report
+            or is_pre_r1_conclusion(report.get("conclusion"))
             or stored_conclusion_lock_contradicted(report)
         ):
             try:
@@ -1324,7 +1332,7 @@ def create_app(
                     **record,
                     "report": {
                         **report,
-                        "conclusion": conclusion_from_report_data(report),
+                        "conclusion": rederive_conclusion_for_serve(report),
                     },
                 }
             except Exception as exc:  # noqa: BLE001 - serve as stored
