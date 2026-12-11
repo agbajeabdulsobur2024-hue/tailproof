@@ -100,7 +100,9 @@ def test_default_health_reports_fresh_cached_usage_without_live_call(
     resp = _client(tmp_path).get("/health")
     assert resp.status_code == 200
     body = resp.json()
-    assert body["coingecko"] == {"used": 5654, "limit": 500000}
+    assert body["coingecko"] == {
+        "status": "cached", "used": 5654, "limit": 500000,
+    }
     assert body["store"] == "memory"
     assert body["database"] == {"status": "not_configured"}
 
@@ -131,7 +133,9 @@ def test_opt_in_health_calls_live_and_reports_its_value(
     resp = _client(tmp_path, health_live_usage=True).get("/health")
     assert resp.status_code == 200
     body = resp.json()
-    assert body["coingecko"] == {"used": 4723, "limit": 500000}
+    assert body["coingecko"] == {
+        "status": "live", "used": 4723, "limit": 500000,
+    }
     assert body["store"] == "memory"
     assert body["database"] == {"status": "not_configured"}
 
@@ -167,7 +171,9 @@ def test_opt_in_health_ignores_cache_and_calls_live(
     monkeypatch.setattr("backend.main.get_coingecko_usage_live", _live)
     resp = _client(tmp_path, health_live_usage=True).get("/health")
     assert resp.status_code == 200
-    assert resp.json()["coingecko"] == {"used": 2222, "limit": 500000}
+    assert resp.json()["coingecko"] == {
+        "status": "live", "used": 2222, "limit": 500000,
+    }
     assert len(calls) == 1
 
 

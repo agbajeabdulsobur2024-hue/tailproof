@@ -123,6 +123,23 @@ class BackendConfig:
         return bool(self.telegram_link_secret)
 
     @property
+    def checkpoint_dir(self) -> Path:
+        """Checkpoint working-state directory for investigations.
+
+        ``checkpoints/`` next to the evidence store. Durability
+        follows the evidence layout: in production
+        ``TAILPROOF_EVIDENCE_DIR=/app/evidence/checks`` on the
+        Railway volume mounted at ``/app/evidence``, so this is
+        ``/app/evidence/checkpoints`` — on the same volume, and
+        checkpoint files survive a redeploy. With an evidence
+        dir on ephemeral container storage they do not; the
+        durable resume path then is the completed/incomplete
+        records stored in Postgres (see backend/main.py prior-
+        record lookups), which survive regardless.
+        """
+        return self.evidence_dir.parent / "checkpoints"
+
+    @property
     def require_postgres(self) -> bool:
         """True only in production: DATABASE_URL is mandatory there."""
         return self.environment == "production"
