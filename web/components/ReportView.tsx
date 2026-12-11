@@ -123,6 +123,10 @@ import {
   solscanBlockUrl,
   solscanTxUrl,
 } from "@/lib/format";
+import {
+  JOB_INVESTIGATION_ID,
+  SEEDED_JOB_INVESTIGATION_ID,
+} from "@/lib/constants";
 import { cn } from "@/lib/utils";
 /* Beginner readability (slice 1): the plain-language layer —
    glossary definitions and "so what" lines derived from this
@@ -896,15 +900,11 @@ function programLabel(program: string | null): string {
   }
 }
 
-/** The demo JOB record (API_CONTRACT.md §1): the only record for
- *  which the prototype-replay note applies. Any other record is a
- *  live investigation result, not a replay. (Same constant as
- *  InvestigationWorkspace; kept in sync by the contract, not by
- *  import, so the report header stays self-contained.) Regenerated
- *  demo record 10 Dec 2026 (R3 pointer swap; D2) — the retired
- *  3 Dec record aa440eb7… no longer carries the note. */
-const SEEDED_JOB_INVESTIGATION_ID =
-  "7d9b7560e66d43beaeb0bc0062ca3cdb";
+/* Demo vs seeded JOB records (ids in lib/constants): the demo
+ *  record (7d9b7560…, generated 10 Dec 2026) is a genuine stored
+ *  investigation; only the retired 3 Dec record (aa440eb7…) is the
+ *  seeded prototype replay. The header notice below says which is
+ *  which, with the date derived from the record itself. */
 
 /**
  * Spec §6.1.3 — the Radix Tabs segmented control that replaces the
@@ -1105,6 +1105,8 @@ export function ReportHeader({
   const tokenSymbol = identity.symbol ?? null;
   const isSeededJob =
     investigation.investigation_id === SEEDED_JOB_INVESTIGATION_ID;
+  const isDemoJob =
+    investigation.investigation_id === JOB_INVESTIGATION_ID;
   const pools = identity.pools ?? [];
   // Select a pool only when its own candidate has a usable, classified
   // observation. Candidate order is not evidence and array position
@@ -1307,15 +1309,31 @@ export function ReportHeader({
       {/* Freshness M1: the threshold, stated once per report. */}
       <FreshnessLegend />
 
-      {/* Row 4 — seeded-record notice (conditional). */}
-      {isSeededJob ? (
+      {/* Row 4 — demo / seeded-record notice (conditional). The
+          seeded label applies only to the retired 3 Dec record;
+          the demo record is a genuine investigation, shown from
+          storage. The date is the record's own generated_at. */}
+      {isSeededJob || isDemoJob ? (
         <p className="mt-4 flex items-center gap-2.5 rounded-[var(--radius-control)] border border-chip-partial-border bg-chip-partial-bg px-3.5 py-2 text-xs text-chip-partial-text">
           <Info className="h-4 w-4 shrink-0" aria-hidden />
           <span>
-            Seeded record — prototype replay, not a live investigation.
-            This screen replays the seeded JOB record from{" "}
-            {formatGeneratedAt(generatedAt)} (investigation{" "}
-            {shortAddress(investigation.investigation_id, 8, 6)}).
+            {isSeededJob ? (
+              <>
+                Seeded record — prototype replay, not a live
+                investigation. This screen replays the seeded JOB
+                record from {formatGeneratedAt(generatedAt)}{" "}
+                (investigation{" "}
+                {shortAddress(investigation.investigation_id, 8, 6)}).
+              </>
+            ) : (
+              <>
+                Demo record — a genuine investigation, shown from
+                storage, not a live investigation. This screen shows
+                the stored JOB investigation from{" "}
+                {formatGeneratedAt(generatedAt)} (investigation{" "}
+                {shortAddress(investigation.investigation_id, 8, 6)}).
+              </>
+            )}{" "}
             Nothing here is current market activity.
           </span>
         </p>

@@ -31,6 +31,7 @@ import {
   type WalkthroughStep,
 } from "@/components/walkthroughSteps";
 import { cn } from "@/lib/utils";
+import { JOB_DEMO_GENERATED_AT } from "@/lib/constants";
 
 /**
  * Four-stage learning walkthrough (doc 06 §1, DESIGN_INVENTORY §5)
@@ -1037,7 +1038,8 @@ export function WalkthroughDemoLink({ className }: { className?: string }) {
         className,
       )}
     >
-      See a worked example — JOB, investigated 2026-12-03
+      See a worked example — JOB, investigated{" "}
+      {JOB_DEMO_GENERATED_AT.slice(0, 10)}
     </button>
   );
 }

@@ -8,10 +8,26 @@ know — in plain language, with the evidence next to every claim.
 
 **Repo:** public, `agbajeabdulsobur2024-hue/tailproof`, branch `main`.
 
-**Verified against build:** `8ade577b` (10 Dec 2026; Phase 2 readability lanes R7, R4, F3, F4, R2, R5 merged and live on this build — R5 deployment `2922464c` live-verified; earlier figures: plan-copy fix 4/4 PASS on `c608984`, panel-freeze fix 7 PASS / 0 FAIL / 0 INCONCLUSIVE on `b6bfdbc`, objective/stale 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be` — static checks only; the typed-objective live run is still owed). Dated status and verification figures
-below are as of 6 Dec 2026 at `8554a5b` unless a later date is stated.
+**Current build on `main`:** `f5e771d` (11 Dec 2026). Landed since
+`8ade577b` (10 Dec 2026; Phase 2 readability lanes R7, R4, F3, F4, R2,
+R5 merged and live on that build — R5 deployment `2922464c`
+live-verified): PR #19 (README header to `8ade577b`), PR #20 (R1
+evidence-governed risk-conclusion model), PR #21 (README "What's
+next"), PR #22 (R2 relationship-map mobile readability), PR #23 (R4
+conclusion / liquidity-lock contradiction fix), PR #18 (R3 demo-record
+pointer swap to `7d9b7560…`), PR #24 (R1 serve-time re-derivation of
+pre-R1 stored conclusions), PR #25 (R2 relationship-map hub-and-spoke
+redesign) and PR #26 (stale lib-test expectations updated to the
+landed R1/R4 wording). This header names the build current when it
+was written; it does not claim live verification of `f5e771d` —
+the verification figures below keep their own builds and dates (plan-copy fix 4/4 PASS
+on `c608984`, panel-freeze fix 7 PASS / 0 FAIL / 0 INCONCLUSIVE on
+`b6bfdbc`, objective/stale 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be` —
+static checks only; the typed-objective live run is still owed).
+Dated status and verification figures below are as of 6 Dec 2026 at
+`8554a5b` unless a later date is stated.
 
-**Demo record (10 Dec 2026, R3 pointer swap; D2):** the demo/seeded JOB record is now investigation `7d9b7560e66d43beaeb0bc0062ca3cdb`, generated 2026-12-10T18:28:00Z (live build `ac86f39e`; 47.5 s, 68 CoinGecko calls). It carries the fields the retired record predates: 18 risk facts (§10), 4 next steps (§9), 5 disagreements (§11), 9/9 resolved citations, a complete first-24h window (16,910 trades / $903,181.48), 27 pools with 1 measured, holder census 2,858, and an identified creator. The 3 Dec 2026 record `aa440eb7c9ec487884b20011717af3f9` is retired as the demo and retained for audit history — in Postgres, and as the frozen file `evidence/judge/job-fixture-aa440eb7-2026-12-03.json`. Figures below that name a 3 Dec date stay true as 3 Dec history.
+**Demo record (10 Dec 2026, R3 pointer swap; D2):** the demo JOB record — a genuine investigation, not a seeded replay — is now investigation `7d9b7560e66d43beaeb0bc0062ca3cdb`, generated 2026-12-10T18:28:00Z (live build `ac86f39e`; 47.5 s, 68 CoinGecko calls). It carries the fields the retired record predates: 18 risk facts (§10), 4 next steps (§9), 5 disagreements (§11), 9/9 resolved citations, a complete first-24h window (16,910 trades / $903,181.48), 27 pools with 1 measured, holder census 2,858, and an identified creator. The 3 Dec 2026 record `aa440eb7c9ec487884b20011717af3f9` is retired as the demo and retained for audit history — in Postgres, and as the frozen file `evidence/judge/job-fixture-aa440eb7-2026-12-03.json`. Figures below that name a 3 Dec date stay true as 3 Dec history.
 
 **Track:** AI Agents — CoinGecko × Superteam Long Tail hackathon.
 
@@ -168,7 +184,10 @@ never retrieved is ever drawn.
   "Checks run as described below; no risk conclusion is drawn."
   Signal A is UNVALIDATED and its experiment verdict is INCONCLUSIVE.
 - **Live verification of the newest merges.** The merges listed
-  under "Since 6 Dec 2026" above are on `main` at `8ade577b`;
+  under "Since 6 Dec 2026" above are on `main` at `8ade577b`, and
+  PRs #19–#26 and #18 have since landed on top of it (current build
+  in the header above); live verification of that newest build is
+  not claimed here —
   end-to-end live re-verification for this README passed 5 PASS /
   0 PARTIAL / 0 FAIL on `0dc99a3` and 4 PASS / 1 PARTIAL / 0 FAIL on
   `e9aeaf5` (9 Dec 2026; the single partial is the seeded record
@@ -554,7 +573,7 @@ API_INTERNAL_URL=http://127.0.0.1:8000 npm run start
 
 `API_INTERNAL_URL` is needed at build time as well as runtime — the build
 bakes the `/api/*` rewrite destinations from it. With no backend running,
-the frontend serves the seeded replay only.
+the frontend serves the frozen demo replay only.
 
 ## Deployment
 
