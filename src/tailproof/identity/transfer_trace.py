@@ -1034,6 +1034,7 @@ def resolve_transfer_trace(
     prior_trace_record: dict | None = None,
     creator_record: dict | None = None,
     max_signatures: int = TRACE_PER_WALLET_SIGNATURE_BUDGET,
+    max_signatures_total: int | None = None,
     pace_s: float = PACE_S,
     tx_pace_s: float = TX_PACE_S,
 ) -> dict:
@@ -1073,6 +1074,13 @@ def resolve_transfer_trace(
         or max_signatures < 1
     ):
         raise ValueError("max_signatures must be a positive integer")
+    if max_signatures_total is not None and (
+        not isinstance(max_signatures_total, int)
+        or isinstance(max_signatures_total, bool)
+        or max_signatures_total < 1
+    ):
+        raise ValueError(
+            "max_signatures_total must be a positive integer")
     get_signatures = getattr(rpc, "get_signatures_for_address", None)
     get_transaction = getattr(rpc, "get_transaction", None)
     # Reuse: a valid, fresh, completed prior record costs zero
@@ -1189,15 +1197,38 @@ def resolve_transfer_trace(
             record.get("instructions_unparsed") or 0
         ),
     }
+    # Shared total across ALL traced wallets: the per-wallet cap
+    # alone is unbounded in total (creator + every other signer
+    # of the creation transaction, each fetching a transaction
+    # per signature). Targets beyond the total stay incomplete
+    # with their window preserved; they are not refreshed or
+    # walked this run.
+    total_remaining = max_signatures_total
     for target in record.get("targets") or []:
+        if total_remaining is not None and total_remaining <= 0:
+            target["status"] = "incomplete"
+            target["error"] = (
+                "transfer-trace walk incomplete: the shared "
+                f"{max_signatures_total}-signature per-run budget "
+                "across all traced wallets was exhausted before "
+                "this wallet was walked; it resumes in a later "
+                "investigation"
+            )
+            continue
         _refresh_token_accounts(rpc, mint, target)
+        wallet_cap = max_signatures
+        if total_remaining is not None:
+            wallet_cap = min(wallet_cap, total_remaining)
         _walk_wallet(
             rpc, mint, target, transfers_by_key,
-            max_signatures=max_signatures,
+            max_signatures=wallet_cap,
             pace_s=pace_s,
             tx_pace_s=tx_pace_s,
             stats=stats,
         )
+        if total_remaining is not None:
+            total_remaining -= int(
+                target.get("signatures_walked_this_run") or 0)
     # Recompute the per-wallet transfer counts from the merged
     # events (one event between two traced wallets counts for
     # both wallets' windows, once in the record's transfer list).

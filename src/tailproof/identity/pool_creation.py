@@ -915,6 +915,13 @@ def resolve_pool_creations(
     if not isinstance(mint, str) or not mint.strip():
         raise ValueError("mint address is empty; a mint address is required")
     mint = mint.strip()
+    for name, value in (
+        ("max_pages_per_pool", max_pages_per_pool),
+        ("max_pages_total", max_pages_total),
+    ):
+        if (not isinstance(value, int) or isinstance(value, bool)
+                or value < 1):
+            raise ValueError(f"{name} must be a positive integer")
     pool_list = list(pools or [])
     get_signatures = getattr(rpc, "get_signatures_for_address", None)
     get_transaction = getattr(rpc, "get_transaction", None)
@@ -1051,10 +1058,16 @@ def resolve_pool_creations(
             })
 
     pages_this_run = 0
+    tx_fetches_this_run = 0
+    walked_addresses: set[str] = set()
     for pool in pool_list:
         address = _pool_address(pool)
         if not address or address not in entries:
             continue
+        if address in walked_addresses:
+            # Duplicate pool address: never walk it twice.
+            continue
+        walked_addresses.add(address)
         entry = entries[address]
         if entry["status"] == "complete":
             continue
@@ -1143,6 +1156,7 @@ def resolve_pool_creations(
             )
             entry["observed_at_utc"] = _now_iso()
             continue
+        tx_fetches_this_run += 1
         try:
             tx = get_transaction(signature)
         except Exception as exc:  # noqa: BLE001 - lookup failure, not a crash
@@ -1183,6 +1197,7 @@ def resolve_pool_creations(
         "pages_walked": sum(e["pages_walked"] for e in entries.values()),
         "pages_walked_this_run": pages_this_run,
         "pages_budget_total": max_pages_total,
+        "tx_fetches_this_run": tx_fetches_this_run,
         "observed_at_utc": _now_iso(),
         "retrieved_from": "live_walk",
         "error": None,

@@ -611,8 +611,16 @@ def resolve_liquidity_lock(
     unresolved = len(results) - determined
     record["pools_determined"] = determined
     record["pools_unresolved"] = unresolved
-    if determined == len(results):
+    if determined == len(results) and skipped == 0:
         record["status"] = "complete"
+    elif determined == len(results):
+        # Every attempted pool determined, but pools beyond the
+        # cap were skipped: coverage is partial, not complete.
+        record["status"] = "incomplete"
+        record["error"] = (
+            f"{skipped} pool(s) were skipped at the "
+            f"{max_pools}-pool per-run cap and were not checked"
+        )
     elif determined > 0:
         record["status"] = "incomplete"
         record["error"] = (
