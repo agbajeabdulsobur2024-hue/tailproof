@@ -703,3 +703,132 @@ def test_section12_no_unnegated_forbidden_claims():
             if phrase in lowered:
                 assert any(n in lowered for n in negations), (
                     phrase, sentence)
+
+
+# ---------------------------------------------------------------------------
+# Narrow re-verification defect regressions (11 Dec 2026).
+# Token-wide identity fail-open, UNKNOWN fact beside plain
+# retained, stance marker evasion, fraction/count mismatch.
+# ---------------------------------------------------------------------------
+
+def _mc_token_wide_report(identity_marker):
+    report = _report()
+    coverage = {
+        "pools_measured": 9, "pools_discovered": 10,
+        "gate_passed": True,
+    }
+    if identity_marker != "missing":
+        coverage["identity_verified"] = identity_marker
+    report["manipulation_cost"] = {
+        "status": "ok",
+        "coverage": coverage,
+        "token_wide": {"status": "stated",
+                       "statement": "Token-wide cost is $4,774."},
+        "cost_estimates": [{
+            "target_impact_pct": "10", "method": "interpolated",
+            "capital_usd": "4774.14",
+            "bracketing_tiers_usd": ["2500", "10000"]}],
+    }
+    return report
+
+
+def test_mc_token_wide_requires_identity_verified_true():
+    # 9/10 coverage passes the gate numerically; identity
+    # missing, None or False must still fail closed.
+    for identity in ("missing", None, False):
+        challenge = _by_id(build_adversarial_review(
+            _mc_token_wide_report(identity)))["manipulation_cost"]
+        assert challenge["outcome"] == "did_not_survive", identity
+        assert "identity verified" in challenge[
+            "evidence_in_record"]
+    # Positive control: positively verified identity at gate
+    # coverage survives (scoped, with unmeasured pool open).
+    challenge = _by_id(build_adversarial_review(
+        _mc_token_wide_report(True)))["manipulation_cost"]
+    assert challenge["outcome"] == "survived"
+    assert challenge["open_items"]
+
+
+def test_depth_token_wide_identity_false_does_not_survive():
+    for identity, expected in (
+        (False, "did_not_survive"),
+        # Matching executable_liquidity's gate logic, only an
+        # explicit False voids the coverage fraction.
+        (None, "survived"),
+        ("missing", "survived"),
+        (True, "survived"),
+    ):
+        report = _all_surviving_report()
+        coverage = report["executable_liquidity"]["coverage"]
+        coverage["token_wide_claim_allowed"] = True
+        if identity != "missing":
+            coverage["identity_verified"] = identity
+        report["executable_liquidity"]["token_wide"] = {
+            "statement": "Market-wide depth is deep."}
+        depth = _by_id(build_adversarial_review(report))[
+            "executable_depth"]
+        assert depth["outcome"] == expected, identity
+
+
+def test_unknown_risk_fact_beside_all_surviving_stays_open():
+    report = _all_surviving_report()
+    report["risk_facts"].append(
+        {"id": "mint_authority", "classification": "UNKNOWN"})
+    review = build_adversarial_review(report)
+    assessment = _by_id(review)["assessment"]
+    assert assessment["outcome"] == "survived"
+    assert any("mint_authority" in item
+               for item in assessment["open_items"])
+    assert review["summary"]["did_not_survive"] == 0
+    assert review["conclusion_disposition"] == (
+        "retained_with_open_challenges")
+    assert "mint_authority" in review[
+        "conclusion_disposition_reason"]
+    assert "no material unknown is left open" not in review[
+        "conclusion_disposition_reason"]
+
+
+def test_stance_marker_evasions_do_not_survive():
+    for stance in (
+        "safe  to trade",          # double space
+        "safe\tto\ntrade",         # tab / newline
+        "totally safe",
+        "no risk here",
+        "green light, buy it",
+    ):
+        report = _all_surviving_report()
+        report["conclusion"]["stance"] = stance
+        assessment = _by_id(build_adversarial_review(report))[
+            "assessment"]
+        assert assessment["outcome"] == "did_not_survive", stance
+
+
+def test_mc_fraction_pct_contradicting_counts_flagged_open():
+    report = _report()
+    report["manipulation_cost"] = {
+        "status": "partial",
+        "coverage": {
+            "pools_measured": 1, "pools_discovered": 27,
+            "fraction_pct": "90.00",
+            "gate_passed": False, "identity_verified": True},
+        "token_wide": {"status": "unknown", "statement": None},
+        "cost_estimates": [{
+            "target_impact_pct": "10", "method": "interpolated",
+            "capital_usd": "4774.14",
+            "bracketing_tiers_usd": ["2500", "10000"]}],
+    }
+    challenge = _by_id(build_adversarial_review(report))[
+        "manipulation_cost"]
+    # Flagged open, not a survival blocker on its own: the
+    # gate is re-derived from the counts regardless.
+    assert challenge["outcome"] == "survived"
+    assert any("fraction_pct" in item
+               for item in challenge["open_items"])
+
+    report["manipulation_cost"]["coverage"][
+        "fraction_pct"] = "3.70"
+    challenge = _by_id(build_adversarial_review(report))[
+        "manipulation_cost"]
+    assert challenge["outcome"] == "survived"
+    assert not any("fraction_pct" in item
+                   for item in challenge["open_items"])

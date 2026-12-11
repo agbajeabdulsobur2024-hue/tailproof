@@ -927,6 +927,10 @@ def _depth_challenge(report: dict) -> dict:
     token_wide = _dict(depth.get("token_wide"))
     if token_wide.get("statement") is not None and not (
         coverage.get("token_wide_claim_allowed")
+        # Matching executable_liquidity's gate logic: identity
+        # explicitly unverified (False) voids the coverage
+        # fraction, so no token-wide claim may rest on it.
+        and coverage.get("identity_verified") is not False
         and _gate_passes(measured, discovered)
     ):
         problems.append(
@@ -1243,7 +1247,16 @@ _CONFIDENCE_LEVELS = ("limited", "moderate", "substantial")
 _REASSURING_STANCE_MARKERS = (
     "safe to trade", "safe to buy", "proceed with confidence",
     "proceed", "go ahead", "safe bet", "low risk, buy",
+    "totally safe", "no risk", "green light", "buy it",
 )
+
+
+def _normalised_text(value: object) -> str:
+    """Lowercased with whitespace runs collapsed, so marker
+    checks cannot be evaded by double spaces, tabs or
+    newlines inside a phrase."""
+    return " ".join(str(value or "").lower().split())
+
 
 def _assessment_challenge(report: dict) -> dict:
     subject = "Overall assessment"
@@ -1298,11 +1311,11 @@ def _assessment_challenge(report: dict) -> dict:
         item for item in severity
         if item.get("severity_class") == "Material"
     ]
-    reassuring_text = " ".join(
+    reassuring_text = _normalised_text(" ".join(
         str(item.get("text") or "")
         for item in _list(conclusion.get("reassuring"))
         if isinstance(item, dict)
-    )
+    ))
     problems: list[str] = []
     if assessment not in _ASSESSMENT_LABELS:
         problems.append(
@@ -1330,7 +1343,7 @@ def _assessment_challenge(report: dict) -> dict:
             "confidence, which the assessment rules refuse"
         )
     stance = str(conclusion.get("stance") or "")
-    stance_lower = stance.lower()
+    stance_lower = _normalised_text(stance)
     if any(
         marker in stance_lower
         for marker in _REASSURING_STANCE_MARKERS
@@ -1439,6 +1452,17 @@ def _assessment_challenge(report: dict) -> dict:
         f"{item}"
         for item in could_change
     ]
+    # Every UNKNOWN risk fact stays open beside the assessment,
+    # not only the ones the conclusion lists as could-change:
+    # plain retained must never claim no material unknown is
+    # left open while one is.
+    for fact in unknown_facts:
+        item = (
+            "risk fact classified UNKNOWN: "
+            f"{fact if fact else 'unnamed fact'}"
+        )
+        if item not in assessment_open:
+            assessment_open.append(item)
     if confidence_level is None:
         assessment_open.append(
             "no confidence level is stated beside the assessment"
@@ -1566,9 +1590,33 @@ def _manipulation_cost_challenge(report: dict) -> dict | None:
     problems.extend(estimate_problems)
     measured = coverage.get("pools_measured")
     discovered = coverage.get("pools_discovered")
+    # A stated coverage fraction that contradicts the counts
+    # is flagged open; the counts, never the fraction, are
+    # what the gate is re-derived from.
+    fraction_open: list[str] = []
+    if coverage.get("fraction_pct") is not None:
+        stated_fraction = _dec(coverage.get("fraction_pct"))
+        if (
+            stated_fraction is None
+            or not _coverage_sane(measured, discovered)
+            or abs(
+                stated_fraction
+                - Decimal(_count(measured))
+                / Decimal(_count(discovered)) * 100
+            ) > Decimal("0.01")
+        ):
+            fraction_open.append(
+                "the stated coverage fraction_pct "
+                f"({coverage.get('fraction_pct')}) does not "
+                "reconcile with the coverage counts "
+                f"({measured} measured of {discovered} "
+                "discovered)"
+            )
     if token_wide.get("statement") is not None and not (
         coverage.get("gate_passed")
-        and coverage.get("identity_verified") is not False
+        # Token-wide aggregation requires identity positively
+        # verified; missing/None is not verified.
+        and coverage.get("identity_verified") is True
         and _gate_passes(measured, discovered)
     ):
         # The gate is re-derived from the coverage numbers
@@ -1576,8 +1624,9 @@ def _manipulation_cost_challenge(report: dict) -> dict | None:
         # token-wide statement the numbers do not support.
         problems.append(
             "a token-wide manipulation-cost statement is present "
-            "although the coverage numbers do not pass the 80% "
-            "aggregation gate (D-3)"
+            "although token-wide aggregation is not established: "
+            "the 80% aggregation gate (D-3) must pass on the "
+            "coverage numbers with pool identity verified"
         )
     if not problems and bounded == 0:
         return _challenge(
@@ -1608,9 +1657,9 @@ def _manipulation_cost_challenge(report: dict) -> dict | None:
             evidence_refs=["manipulation_cost"],
             open_items=[
                 "no bounded manipulation-cost figure is stated"
-            ],
+            ] + fraction_open,
         )
-    open_items: list[str] = []
+    open_items: list[str] = list(fraction_open)
     if _coverage_sane(measured, discovered) and _count(
         measured
     ) < _count(discovered):
