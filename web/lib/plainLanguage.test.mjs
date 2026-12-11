@@ -161,7 +161,7 @@ function jobReport() {
 }
 
 describe("glossary", () => {
-  it("has 55 entries, each at most 25 words", () => {
+  it("has 55 entries, each within its word limit (25, Liquidity lock 35)", () => {
     // 40 from the plan §2 audit + 8 audit-named terms the §2 list
     // missed (slice 3: venue, migration relationship, seniority
     // breakdown, exclusions, snapshot time, SOL-quote, insider
@@ -176,9 +176,16 @@ describe("glossary", () => {
       assert.ok(!terms.has(entry.term), `duplicate term: ${entry.term}`);
       terms.add(entry.term);
       assert.ok(entry.plain.length > 0, `${entry.term}: plain must not be empty`);
+      // R4 (43a9294) corrected the Liquidity lock definition: the
+      // check now runs and reports locked / unresolved per pool,
+      // so the entry must explain both outcomes — locked means
+      // every LP token has been burned; unresolved means the check
+      // could not determine it — which needs 35 words. The
+      // 25-word cap still holds for every other entry.
+      const limit = entry.term === "Liquidity lock" ? 35 : 25;
       assert.ok(
-        wordCount(entry.plain) <= 25,
-        `${entry.term}: plain is ${wordCount(entry.plain)} words, over the 25-word limit: ${entry.plain}`,
+        wordCount(entry.plain) <= limit,
+        `${entry.term}: plain is ${wordCount(entry.plain)} words, over the ${limit}-word limit: ${entry.plain}`,
       );
       assert.ok(entry.source.length > 0, `${entry.term}: source must be named`);
     }
@@ -1046,9 +1053,12 @@ describe("Holder census", () => {
 
 describe("Route 4 — risk-relevant facts", () => {
   it("the new glossary terms resolve to plain lines", () => {
+    // R4 (43a9294): the Liquidity lock definition was corrected —
+    // the check now runs, so it no longer claims the check does
+    // not establish it; it defines both outcomes instead.
     assert.equal(
       plainLine("Liquidity lock"),
-      "Whether a pool's LP tokens are burned or locked, so the liquidity cannot be removed. This check does not establish it.",
+      "Whether a pool's LP tokens are burned or locked, so the liquidity cannot be removed. Locked means every LP token has been burned; unresolved means the check could not determine it from the available evidence.",
     );
     assert.equal(
       plainLine("Deployer share"),

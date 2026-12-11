@@ -390,12 +390,17 @@ describe("F1 sub-item: Assessment paragraph broken into short paragraphs", () =>
       "report.conclusion.summary",
       "conclusion summary",
     );
-    const leanAt = indexOf(
+    // R1 (7335e0a, founder D1): D4's lean is subsumed into the one
+    // unified conclusion — the served conclusion carries no separate
+    // `lean` key, and the direction renders from `direction`. The
+    // section after Stance + Confidence is now the R1 direction
+    // block, so the chunk ends at its comment, not at a lean render.
+    const directionAt = indexOf(
       reportView,
-      "report.conclusion.lean",
-      "conclusion lean",
+      "R1 unified conclusion (founder D1",
+      "R1 direction block",
     );
-    const chunk = reportView.slice(summaryAt, leanAt);
+    const chunk = reportView.slice(summaryAt, directionAt);
     assert.ok(
       !chunk.includes('<div className="space-y-2">'),
       "no shared tight wrapper around Stance + Confidence",
@@ -432,10 +437,12 @@ describe("conclusion-block layout pass: arrangement only, order preserved", () =
       "report.conclusion.summary",
       "conclusion summary",
     );
+    // R1 (7335e0a): the lean render is gone; the direction now
+    // renders via directionStatement(report.conclusion.direction).
     const leanAt = indexOf(
       reportView,
-      "report.conclusion.lean",
-      "conclusion lean",
+      "directionStatement(report.conclusion.direction)",
+      "conclusion direction",
     );
     const chunk = reportView.slice(summaryAt, leanAt);
     assert.ok(
@@ -458,7 +465,9 @@ describe("conclusion-block layout pass: arrangement only, order preserved", () =
       "report.conclusion.summary",
       "report.conclusion.stance",
       "report.conclusion.confidence.level",
-      "report.conclusion.lean",
+      // R1 (7335e0a): lean subsumed into the unified conclusion;
+      // the direction statement renders from `direction` now.
+      "directionStatement(report.conclusion.direction)",
       "report.conclusion.meaning.established",
       "report.conclusion.meaning.not_established",
       "report.conclusion.meaning.why_caution",
@@ -478,7 +487,10 @@ describe("conclusion-block layout pass: arrangement only, order preserved", () =
       "report.conclusion.summary",
       "{report.conclusion.stance}",
       "{report.conclusion.confidence.basis}",
-      "{report.conclusion.lean.statement}",
+      // R1 (7335e0a): the lean statement render is gone; the same
+      // three direction sentences D4's lean carried now render from
+      // `direction` via directionStatement.
+      "{directionStatement(report.conclusion.direction)}",
       "{report.conclusion.meaning.why_caution}",
       "Evidence: {reason.evidence_refs.join(",
     ]) {
