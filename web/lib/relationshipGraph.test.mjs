@@ -51,6 +51,7 @@ import {
   bubbleClusterHint,
   bubbleDetail,
   bubbleInnerText,
+  bubbleVenueChipLabel,
   bubbleVenueSummaries,
   bubbleDiameterPx,
   bubbleEmphasis,
@@ -2089,9 +2090,28 @@ describe("interactive bubble map — selection, detail, layout (11 Dec 2026)", (
 
   it("diameter: area-proportional, unsized distinct, lone neutral", () => {
     const wallets = clustersOf(freshLikeReport()).wallets;
-    const sized = wallets.bubbles.filter((b) => b.sizeValue !== null);
+    // Holders scale only against holders: the creator (1.043%,
+    // largest-accounts snapshot) is excluded from the holder
+    // census scaling, exactly as it is excluded from ranking.
+    const sized = wallets.bubbles.filter(
+      (b) => b.sizeValue !== null && b.label === "Holder",
+    );
     const biggest = [...sized].sort((a, b) => b.sizeValue - a.sizeValue)[0];
     const smallest = [...sized].sort((a, b) => a.sizeValue - b.sizeValue)[0];
+    const creator = wallets.bubbles.find((b) => b.label === "Creator");
+    assert.equal(creator.sizeValue, 1.043);
+    assert.equal(
+      bubbleDiameterPx(creator, wallets),
+      BUBBLE_NEUTRAL_DIAMETER_PX,
+      "creator neutral, never scaled against the holder census",
+    );
+    assert.equal(bubbleAtMinimumSize(creator, wallets), false);
+    assert.match(
+      bubbleDetail(wallets, creator.id).sizeNote,
+      /neutral size.*different snapshots.*no comparison against the holders/,
+    );
+    assert.match(wallets.caption, /neutral size, not scaled against them/);
+    assert.match(creator.detail, /not scaled against the holder census/);
     assert.ok(
       bubbleDiameterPx(biggest, wallets) > bubbleDiameterPx(smallest, wallets),
     );
@@ -2298,6 +2318,134 @@ describe("interactive bubble map — selection, detail, layout (11 Dec 2026)", (
       bubbleInnerText(creator, seeded.wallets, 69, "unknown"),
       { primary: "Creator", secondary: "unknown" },
     );
+  });
+
+  it("measured pool confidence note states verified boundary liquidity, never unmeasured", () => {
+    const pools = clustersOf(freshLikeReport()).pools;
+    const measured = pools.bubbles.find((b) => b.sizeValue !== null);
+    // Regression: measured and identified-only pools share the
+    // "bubble:pool:" id prefix; the unmeasured note must not
+    // fire for the measured pumpswap pool ($131,859.82).
+    assert.ok(measured.id.startsWith("bubble:pool:"));
+    assert.equal(
+      measured.confidenceNote,
+      "Boundary liquidity measurement: verified.",
+    );
+    assert.ok(!/unmeasured/.test(measured.confidenceNote));
+    assert.equal(
+      bubbleDetail(pools, measured.id).confidenceNote,
+      "Boundary liquidity measurement: verified.",
+    );
+    const unmeasured = pools.bubbles.find((b) => b.sizeValue === null);
+    assert.equal(
+      unmeasured.confidenceNote,
+      "Pool identified only; its liquidity is unmeasured, so no figure is verified.",
+    );
+  });
+
+  it("pools copy: zero unmeasured pools never mentions 0 squares (hint + caption)", () => {
+    const mk = (id, sizeValue) => ({
+      id, label: "venue", valueLabel: sizeValue === null ? "unmeasured" : "100",
+      valueKind: sizeValue === null ? "text" : "usd", detail: "",
+      status: sizeValue === null ? "unknown" : "verified",
+      sizeValue, sizeUnit: sizeValue === null ? null : "usd",
+      nodeId: null, subCluster: "venue", dashed: sizeValue === null,
+    });
+    const oneMeasured = { groupId: "pools", links: [], caption: "", bubbles: [mk("m0", 100)] };
+    assert.match(bubbleClusterHint(oneMeasured), /every discovered pool was measured/);
+    assert.ok(!/\b0 small/.test(bubbleClusterHint(oneMeasured)));
+    const twoMeasured = { ...oneMeasured, bubbles: [mk("m0", 100), mk("m1", 50)] };
+    assert.match(bubbleClusterHint(twoMeasured), /The 2 circles are measured pools/);
+    assert.match(bubbleClusterHint(twoMeasured), /no unmeasured squares/);
+    assert.ok(!/\b0 small/.test(bubbleClusterHint(twoMeasured)));
+    // Caption: same edge through the real derivation with the
+    // unmeasured pool-groups removed from the graph data.
+    const data = deriveRelationshipGraph(freshLikeReport());
+    const allMeasured = deriveBubbleClusters({
+      ...data,
+      nodes: data.nodes.filter((node) => node.kind !== "pool-group"),
+    }).pools;
+    assert.equal(allMeasured.bubbles.length, 1);
+    assert.match(allMeasured.caption, /Every discovered pool was measured/);
+    assert.match(allMeasured.caption, /no pool is unmeasured/);
+    assert.ok(!/\b0 unmeasured/.test(allMeasured.caption));
+  });
+
+  it("detail size tag: Unmeasured only for unmeasured pools, Not sized for established facts", () => {
+    const clusters = clustersOf(freshLikeReport());
+    const unmeasuredPool = clusters.pools.bubbles.find(
+      (b) => b.sizeValue === null,
+    );
+    assert.equal(
+      bubbleDetail(clusters.pools, unmeasuredPool.id).sizeTag,
+      "Unmeasured",
+    );
+    const measuredPool = clusters.pools.bubbles.find(
+      (b) => b.sizeValue !== null,
+    );
+    assert.equal(bubbleDetail(clusters.pools, measuredPool.id).sizeTag, null);
+    // Established facts with no magnitude: token centre,
+    // verified signer, LP-events count.
+    assert.equal(
+      bubbleDetail(clusters.wallets, "bubble:token").sizeTag,
+      "Not sized",
+    );
+    const signer = clusters.wallets.bubbles.find(
+      (b) => b.label === "Creation signer",
+    );
+    assert.equal(bubbleDetail(clusters.wallets, signer.id).sizeTag, "Not sized");
+    // LP-events count: graft the verified walk fact (same
+    // shape as the hub-row test above).
+    const lpReport = freshLikeReport();
+    lpReport.risk_facts.push({
+      id: "lp_events",
+      subject: "LP events in (boundary, T]",
+      classification: "VERIFIED",
+      value: "Walk over (boundary, T]: complete; LP events: 0; unknown events: 0",
+      evidence: "Boundary transaction",
+      observed_at_utc: "2026-12-10T14:00:13Z",
+      means: "Nothing was found that would change the boundary balance before T.",
+      does_not_establish: "This covers only the window (boundary, T].",
+    });
+    const lpLiquidity = clustersOf(lpReport).liquidity;
+    const lpEvents = lpLiquidity.bubbles.find(
+      (b) => b.label === "LP-events walk",
+    );
+    assert.ok(lpEvents, "LP-events bubble present");
+    assert.equal(bubbleDetail(lpLiquidity, lpEvents.id).sizeTag, "Not sized");
+    // Determined lock: VERIFIED lock fact.
+    const report = freshLikeReport();
+    const lockFact = report.risk_facts.find(
+      (fact) => fact.subject === "Liquidity lock status",
+    );
+    lockFact.classification = "VERIFIED";
+    lockFact.value = "Locked — all LP tokens burned (LP supply 0)";
+    const liquidity = clustersOf(report).liquidity;
+    const lock = liquidity.bubbles.find((b) => b.label === "Liquidity lock");
+    assert.equal(bubbleDetail(liquidity, lock.id).sizeTag, "Not sized");
+  });
+
+  it("venue chip label shows the measured count in words, including zero", () => {
+    assert.equal(
+      bubbleVenueChipLabel({ venue: "manifest", count: 3, measuredCount: 0 }),
+      "manifest · 3 · none measured",
+    );
+    assert.equal(
+      bubbleVenueChipLabel({ venue: "pumpswap", count: 1, measuredCount: 1 }),
+      "pumpswap · 1 · 1 measured",
+    );
+    assert.equal(
+      bubbleVenueChipLabel({ venue: "raydium", count: 5, measuredCount: 2 }),
+      "raydium · 5 · 2 measured",
+    );
+    // And on the real record every zero-measured venue chip
+    // says so visibly.
+    const pools = clustersOf(freshLikeReport()).pools;
+    for (const summary of bubbleVenueSummaries(pools)) {
+      const label = bubbleVenueChipLabel(summary);
+      if (summary.measuredCount === 0) assert.match(label, /none measured$/);
+      else assert.match(label, new RegExp(`${summary.measuredCount} measured$`));
+    }
   });
 
   it("layout: deterministic, inside stage, hit targets never overlap", () => {

@@ -2169,9 +2169,11 @@ export function deriveBubbleClusters(
       poolBubbles.length === 0
         ? "No pools were discovered in this report, so there is nothing to cluster."
         : `One bubble per discovered pool, grouped by venue. ` +
-          (measuredPools.length > 0
-            ? `Only the ${measuredPools.length} measured pool${measuredPools.length === 1 ? " is" : "s are"} sized, by boundary liquidity; the ${unmeasuredCount} unmeasured pool${unmeasuredCount === 1 ? " is a" : "s are"} small uniform grey dashed square${unmeasuredCount === 1 ? "" : "s"} — no figure exists for ${unmeasuredCount === 1 ? "it" : "them"}, so ${unmeasuredCount === 1 ? "it is" : "they are"} not sized as if known. `
-            : `No pool was measured, so every bubble is a small uniform grey dashed square — no figure exists for any of them. `) +
+          (measuredPools.length > 0 && unmeasuredCount === 0
+            ? `Every discovered pool was measured and is sized by boundary liquidity; no pool is unmeasured. `
+            : measuredPools.length > 0
+              ? `Only the ${measuredPools.length} measured pool${measuredPools.length === 1 ? " is" : "s are"} sized, by boundary liquidity; the ${unmeasuredCount} unmeasured pool${unmeasuredCount === 1 ? " is a" : "s are"} small uniform grey dashed square${unmeasuredCount === 1 ? "" : "s"} — no figure exists for ${unmeasuredCount === 1 ? "it" : "them"}, so ${unmeasuredCount === 1 ? "it is" : "they are"} not sized as if known. `
+              : `No pool was measured, so every bubble is a small uniform grey dashed square — no figure exists for any of them. `) +
           `Pools are infrastructure, not wallets. Tap a bubble for its evidence. ${sizingRule}`,
   };
 
@@ -2454,7 +2456,7 @@ export function deriveBubbleClusters(
       detail:
         `Creator wallet ${creatorNode.address ? short(creatorNode.address) : ""}, established by the creator record. ${creatorNode.confidenceReason}` +
         (share !== null
-          ? ` Holds ${share}% of supply in the largest-accounts snapshot — sized by that share.`
+          ? ` Holds ${share}% of supply in the largest-accounts snapshot — drawn at a neutral size, not scaled against the holder census (different snapshot).`
           : ` No holding share is recorded for this wallet, so its bubble is not sized.`),
       status: "verified",
       sizeValue: share,
@@ -2586,7 +2588,7 @@ export function deriveBubbleClusters(
           walletBubbles.some(
             (bubble) => bubble.label === "Creator" && bubble.sizeValue !== null,
           )
-            ? `The creator's share is from the largest-accounts snapshot and the holders' shares are from the holder census — different snapshots — so the creator is not ranked against the holders. `
+            ? `The creator's share is from the largest-accounts snapshot and the holders' shares are from the holder census — different snapshots — so the creator is not ranked against the holders and its bubble is drawn at a neutral size, not scaled against them. `
             : ``)
         : `Holder-to-holder transfers were not investigated, and no holder bubbles are drawn in this report. `) +
       `A cluster raises a question; it does not establish common control. ${sizingRule}`,
@@ -2719,7 +2721,14 @@ export function deriveBubbleClusters(
       if (bubble.id === "bubble:lp-events") {
         return `LP-events walk: ${confidence}.`;
       }
-      if (bubble.id.startsWith("bubble:pool:")) {
+      // Measured pools share the "bubble:pool:" id prefix
+      // with identified-only pools, so the measured check
+      // must come first and the unmeasured note is gated on
+      // having no measured figure at all.
+      if (cluster.groupId === "pools" && bubble.sizeValue !== null) {
+        return `Boundary liquidity measurement: ${confidence}.`;
+      }
+      if (bubble.id.startsWith("bubble:pool:") && bubble.sizeValue === null) {
         return "Pool identified only; its liquidity is unmeasured, so no figure is verified.";
       }
       if (cluster.groupId === "pools") {
@@ -2793,12 +2802,30 @@ export const BUBBLE_NEUTRAL_DIAMETER_PX = 96;
 export const BUBBLE_UNSIZED_FACT_PX = 88;
 export const BUBBLE_UNSIZED_POOL_PX = 34;
 
+/** The creator's share comes from the largest-accounts
+ *  snapshot, holder shares from the holder census. Ranking
+ *  already excludes the creator; sizing must too — scaling
+ *  diameters across the snapshot boundary would draw the
+ *  comparison the rank note disclaims. The creator renders
+ *  at the neutral diameter (lone peer), holders scale only
+ *  against holders. */
+function isCreatorBubble(
+  bubble: ClusterBubble,
+  cluster: BubbleCluster,
+): boolean {
+  return cluster.groupId === "wallets" && bubble.label === "Creator";
+}
+
 function sameUnitPeers(
   bubble: ClusterBubble,
   cluster: BubbleCluster,
 ): ClusterBubble[] {
+  if (isCreatorBubble(bubble, cluster)) return [bubble];
   return cluster.bubbles.filter(
-    (peer) => peer.sizeUnit === bubble.sizeUnit && peer.sizeValue !== null,
+    (peer) =>
+      peer.sizeUnit === bubble.sizeUnit &&
+      peer.sizeValue !== null &&
+      !isCreatorBubble(peer, cluster),
   );
 }
 
@@ -2939,6 +2966,11 @@ export function bubbleClusterHint(cluster: BubbleCluster): string {
     if (measured === 0) {
       return "No pool was measured: every bubble is a small dashed grey square — an identified-only pool with no measured figure.";
     }
+    if (unmeasured === 0) {
+      return measured === 1
+        ? "The circle is the one measured pool, drawn at a neutral size; every discovered pool was measured, so there are no unmeasured squares."
+        : `The ${measured} circles are measured pools, sized by boundary liquidity; every discovered pool was measured, so there are no unmeasured squares.`;
+    }
     if (measured === 1) {
       return `The circle is the one measured pool, drawn at a neutral size; the ${unmeasured} small dashed grey square${unmeasured === 1 ? " is an" : "s are"} identified-only pool${unmeasured === 1 ? "" : "s"} with no measured figure.`;
     }
@@ -2973,6 +3005,20 @@ export function bubbleVenueSummaries(
     measuredCount: bubbles.filter((bubble) => bubble.sizeValue !== null)
       .length,
   }));
+}
+
+/** Visible venue-chip text. The measured count is always
+ *  shown in words — including zero ("none measured") — so a
+ *  venue with no measured pool never reads as merely a grey
+ *  dot beside a count; the precise wording is not aria-only. */
+export function bubbleVenueChipLabel(summary: {
+  venue: string;
+  count: number;
+  measuredCount: number;
+}): string {
+  return summary.measuredCount === 0
+    ? `${summary.venue} · ${summary.count} · none measured`
+    : `${summary.venue} · ${summary.count} · ${summary.measuredCount} measured`;
 }
 
 export interface BubblePlacement {
@@ -3027,11 +3073,17 @@ export function layoutBubbleCluster(
     return a.index - b.index;
   });
 
-  const placed: BubblePlacement[] = [];
+  // Squares (unsized bubbles) reach past their hit circle at
+  // the corners, so packing keeps extra clearance around
+  // them; otherwise a square corner can sit on a neighbour
+  // circle even though the hit circles never overlap.
+  const placed: (BubblePlacement & { square: boolean })[] = [];
   const gap = 3;
+  const squareGap = 10;
   for (const { bubble, diameter } of order) {
     const hitDiameter = Math.max(diameter, 44);
     const hitRadius = hitDiameter / 2;
+    const square = bubble.sizeValue === null || bubble.sizeUnit === null;
     if (placed.length === 0) {
       placed.push({
         id: bubble.id,
@@ -3039,6 +3091,7 @@ export function layoutBubbleCluster(
         y: 0,
         diameter,
         hitDiameter,
+        square,
       });
       continue;
     }
@@ -3056,10 +3109,13 @@ export function layoutBubbleCluster(
         const angle = (step / steps) * Math.PI * 2 + radius * 0.11;
         const x = stageWidth / 2 + radius * Math.cos(angle);
         const y = radius * Math.sin(angle) * 0.82;
-        if (x - hitRadius < 2 || x + hitRadius > stageWidth - 2) continue;
+        const edgeRadius = hitRadius + (square ? squareGap / 2 : 0);
+        if (x - edgeRadius < 2 || x + edgeRadius > stageWidth - 2) continue;
         const overlaps = placed.some((other) => {
           const minDistance =
-            (hitDiameter + other.hitDiameter) / 2 + gap;
+            (hitDiameter + other.hitDiameter) / 2 +
+            gap +
+            (square || other.square ? squareGap : 0);
           return Math.hypot(x - other.x, y - other.y) < minDistance;
         });
         if (overlaps) continue;
@@ -3079,7 +3135,14 @@ export function layoutBubbleCluster(
       );
       best = { x: stageWidth / 2, y: lowest + hitRadius + gap };
     }
-    placed.push({ id: bubble.id, x: best.x, y: best.y, diameter, hitDiameter });
+    placed.push({
+      id: bubble.id,
+      x: best.x,
+      y: best.y,
+      diameter,
+      hitDiameter,
+      square,
+    });
   }
 
   const top = Math.min(
@@ -3091,8 +3154,11 @@ export function layoutBubbleCluster(
   const pad = 6;
   return {
     placements: placed.map((placement) => ({
-      ...placement,
+      id: placement.id,
+      x: placement.x,
       y: placement.y - top + pad,
+      diameter: placement.diameter,
+      hitDiameter: placement.hitDiameter,
     })),
     height: Math.ceil(bottom - top + pad * 2),
   };
@@ -3149,6 +3215,13 @@ export interface BubbleDetail {
   bubble: ClusterBubble;
   /** True when the bubble is sized by a real measurement. */
   measured: boolean;
+  /** Header tag for an unsized bubble: "Unmeasured" only
+   *  where a figure was sought and none exists (identified-
+   *  only pools); "Not sized" for established facts that
+   *  simply carry no magnitude (token centre, verified
+   *  signer, determined lock, LP-events count). Null when
+   *  the bubble is sized. */
+  sizeTag: "Unmeasured" | "Not sized" | null;
   /** Plain-words sizing note: what the size means (area-
    *  proportional, minimum, or neutral), or why the bubble
    *  is a square and explicitly unmeasured/unsized. */
@@ -3193,6 +3266,9 @@ export function bubbleDetail(
   if (measured && atMinimumSize) {
     sizeNote =
       "At the minimum visual size (marked \u201cmin\u201d): the measured figure is so small beside the largest shown that its true area would vanish, so this size does not show its magnitude.";
+  } else if (measured && lonePeer && isCreatorBubble(bubble, cluster)) {
+    sizeNote =
+      "Drawn at a neutral size: this share is from the largest-accounts snapshot and the holder shares are from the holder census — different snapshots — so its size carries no comparison against the holders.";
   } else if (measured && lonePeer) {
     sizeNote =
       bubble.sizeUnit === "share-pct"
@@ -3257,6 +3333,11 @@ export function bubbleDetail(
   return {
     bubble,
     measured,
+    sizeTag: measured
+      ? null
+      : cluster.groupId === "pools"
+        ? "Unmeasured"
+        : "Not sized",
     sizeNote,
     atMinimumSize,
     rank,

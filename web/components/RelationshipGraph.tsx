@@ -65,6 +65,7 @@ import {
   bubbleDetail,
   bubbleEmphasis,
   bubbleInnerText,
+  bubbleVenueChipLabel,
   bubbleVenueSummaries,
   deriveBubbleClusters,
   deriveHubGroups,
@@ -750,8 +751,7 @@ function BubbleClusterView({
                             : "var(--color-chip-partial-text)",
                     }}
                   />
-                  {venue} · {count}
-                  {measuredCount > 0 ? ` · ${measuredCount} measured` : ""}
+                  {bubbleVenueChipLabel({ venue, count, measuredCount })}
                 </button>
               </li>
             );
@@ -886,9 +886,9 @@ function BubbleClusterView({
                   {detail.rankLabel}
                 </span>
               )}
-              {!detail.measured && (
+              {detail.sizeTag !== null && (
                 <span className="text-xs font-medium text-muted">
-                  Unmeasured / not sized
+                  {detail.sizeTag}
                 </span>
               )}
               {detail.atMinimumSize && (
