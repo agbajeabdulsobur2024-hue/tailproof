@@ -500,6 +500,218 @@ def test_complete_record_with_no_mint_lookup_is_not_established():
     _check_no_forbidden(lean, where="complete-record lean")
 
 
+# -- Lock check determined: not unresolved ----------------------------------
+
+# The exact phrase the lean appends when no lock check ran (kept as
+# one value so the tests and the builder cannot drift apart).
+LOCK_UNKNOWN_PHRASE = (
+    "liquidity lock status — no liquidity-lock check runs in "
+    "this check, so whether the pool's LP tokens are locked or "
+    "burned is unknown"
+)
+
+
+def _lock_pool(*, status, pool=JOB_POOL):
+    return {
+        "pool": pool,
+        "dex": "pumpswap",
+        "lp_mint": "5dgT8286qy4nRPqKid6DFZuoD8zWbbwJUdnhxWWNend5",
+        "status": status,
+        "lp_mint_supply": 0 if status == "locked" else 1_000_000,
+        "lp_mint_decimals": 9,
+        "lp_mint_authority": pool,
+        "lp_mint_freeze_authority": None,
+        "lp_holder_count": 0,
+        "lp_accounts_walked": 0,
+        "lp_pages_walked": 1,
+        "lp_walk_complete": True,
+        "lp_top_holders": [],
+        "lp_non_zero_sum_raw": 0,
+        "lp_supply_reconciled": True,
+        "evidence": [],
+        "observed_at_utc": "2026-12-10T15:50:00Z",
+        "reason": (
+            "all LP tokens burned: the LP mint supply is 0 and no "
+            "LP token account holds a balance"
+            if status == "locked"
+            else (
+                "LP tokens are in circulation"
+                if status == "unlocked"
+                else "no LP mint is established for this pool"
+            )
+        ),
+        "limitation": (
+            "No recognized locker-program registry is consulted "
+            "in this check."
+        ),
+    }
+
+
+def _lock_record(*, pools, status=None, error=None):
+    determined = sum(
+        1 for p in pools if p["status"] in ("locked", "unlocked")
+    )
+    return {
+        "status": status
+        or ("complete" if determined == len(pools) else "incomplete"),
+        "mint": JOB_MINT,
+        "pools": pools,
+        "pools_attempted": len(pools),
+        "pools_determined": determined,
+        "pools_unresolved": len(pools) - determined,
+        "pools_skipped": 0,
+        "observed_at_utc": "2026-12-10T15:50:00Z",
+        "retrieved_from": "live_reads",
+        "error": error,
+    }
+
+
+def _away_record_with_lock(*, pools=None, lock=None):
+    """A complete record leaning away from identified risk (both
+    authorities disabled) plus the given lock record — so any
+    change to the unresolved list comes from the lock record
+    alone."""
+    record = _record_with(solana_mint=_mint())
+    record["liquidity_lock"] = (
+        lock if lock is not None else _lock_record(pools=pools or [])
+    )
+    return record
+
+
+def test_locked_pool_is_not_listed_as_unresolved():
+    """The contradiction fix: the lock check ran and determined
+    LOCKED, so the lean must not claim no lock check runs. The
+    direction and reasoning are unchanged — only the false
+    unknown is gone."""
+    lean = _lean(
+        _away_record_with_lock(pools=[_lock_pool(status="locked")])
+    )
+    assert lean["direction"] == "away_from_identified_risk"
+    assert LOCK_UNKNOWN_PHRASE not in lean["unresolved"]
+    assert not any(
+        "liquidity lock status" in phrase for phrase in lean["unresolved"]
+    )
+    _check_no_forbidden(lean, where="locked-pool lean")
+
+
+def test_unlocked_pool_is_not_listed_as_unresolved():
+    """An UNLOCKED determination is equally established: the
+    lock status is not unknown just because it is unlocked."""
+    lean = _lean(
+        _away_record_with_lock(pools=[_lock_pool(status="unlocked")])
+    )
+    assert lean["direction"] == "away_from_identified_risk"
+    assert LOCK_UNKNOWN_PHRASE not in lean["unresolved"]
+    _check_no_forbidden(lean, where="unlocked-pool lean")
+
+
+def test_mixed_lock_record_is_not_listed_as_unresolved():
+    """One determined pool is enough: the phrase claims NO lock
+    check runs, which is false when any pool was determined.
+    The unresolved pool's status stays visible in the §10 fact,
+    not in the lean."""
+    lean = _lean(
+        _away_record_with_lock(pools=[
+            _lock_pool(status="locked"),
+            _lock_pool(
+                status="unresolved",
+                pool="OtherPool1111111111111111111111111111111111",
+            ),
+        ])
+    )
+    assert lean["direction"] == "away_from_identified_risk"
+    assert LOCK_UNKNOWN_PHRASE not in lean["unresolved"]
+    _check_no_forbidden(lean, where="mixed-lock lean")
+
+
+def test_all_unresolved_lock_record_stays_unknown():
+    """No pool determined means the lock status really is
+    unknown: the phrase stays. The fix removes a false unknown,
+    never a true one."""
+    lean = _lean(
+        _away_record_with_lock(pools=[
+            _lock_pool(
+                status="unresolved",
+                pool="OtherPool1111111111111111111111111111111111",
+            ),
+        ])
+    )
+    assert lean["direction"] == "away_from_identified_risk"
+    assert LOCK_UNKNOWN_PHRASE in lean["unresolved"]
+    _check_no_forbidden(lean, where="all-unresolved-lock lean")
+
+
+def test_failed_lock_lookup_stays_unknown():
+    """A failed lock lookup determines nothing: unknown stays,
+    with the reason recorded on the lock record, not guessed."""
+    lean = _lean(
+        _away_record_with_lock(
+            lock=_lock_record(
+                pools=[], status="failed",
+                error="liquidity-lock lookup failed",
+            )
+        )
+    )
+    assert lean["direction"] == "away_from_identified_risk"
+    assert LOCK_UNKNOWN_PHRASE in lean["unresolved"]
+    _check_no_forbidden(lean, where="failed-lock lean")
+
+
+def test_build_report_with_lock_stores_matching_lean():
+    """build_report with a determined lock check stores the R1
+    conclusion (no lean key) and the lock record, and the D4 lean
+    computed directly from the stored data drops the lock-unknown
+    phrase — the build-time conclusion and the stored-record
+    derivation cannot disagree. The R1 direction agrees with the
+    lean's direction."""
+    from decimal import Decimal
+
+    from tailproof.market import MarketSummary
+    from tailproof.report import LiquidityObservation
+
+    resolution = _resolution()
+    market = MarketSummary(
+        pool=JOB_POOL, token_mint=JOB_MINT,
+        from_iso="2026-10-27T19:13", to_iso="2026-10-28T19:13",
+        trade_count=3, volume_usd=Decimal("1234.50"),
+        volume_complete=True, volume_data_quality="ok",
+        pages_fetched=1, current_price_usd="0.001",
+        current_fdv_usd="100000", current_reserve_in_usd="50000",
+        current_as_of="CURRENT (pool state at check time, not history)",
+        error=None)
+    observation = LiquidityObservation(
+        pool=JOB_POOL, token_mint=JOB_MINT,
+        horizon_iso="2026-10-28T19:13:28Z",
+        boundary_tx_hash="sigboundary",
+        boundary_liquidity_usd="131333.00", side_gap_pct="0.95",
+        data_quality="ok", classification="EXACT",
+        classification_reasons=[],
+        classification_version="2026-12-03.3",
+        limitation="boundary balance is the liquidity seconds before T",
+        walk_complete=True, deposit_detection_verified=True,
+        boundary_verified_onchain_last=True,
+        lp_event_count=0, unknown_event_count=0,
+        error=None,
+        evidence_refs=["sigboundary", JOB_POOL])
+    report = build_report(
+        resolution=resolution, market_summaries=[market],
+        observations=[observation], evidence_entries=[],
+        solana_mint=_mint(),
+        liquidity_lock=_lock_record(pools=[_lock_pool(status="locked")]),
+    )
+    assert report.verdict == CHECKS_RUN
+    assert report.data["verdict"] == CHECKS_RUN
+    assert "lean" not in report.data["conclusion"]
+    lean = _lean(report.data)
+    assert lean["direction"] == "away_from_identified_risk"
+    assert LOCK_UNKNOWN_PHRASE not in lean["unresolved"]
+    assert report.data["liquidity_lock"]["pools_determined"] == 1
+    assert conclusion_from_report_data(report.data)["direction"] == (
+        lean["direction"]
+    )
+    _check_no_forbidden(lean, where="build_report locked lean")
+
+
 # -- build_report integration ---------------------------------------------------
 
 def test_build_report_stores_lean_without_changing_verdict():
