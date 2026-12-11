@@ -489,8 +489,12 @@ def _section_4(report):
 
 
 def _section_10(report):
+    # §10 only: §11/§12 follow it, and §12's required wording
+    # (surviving a challenge never means safe) is outside this
+    # section's forbidden-language scope.
     start = report.markdown.index("## 10. Risk-relevant facts")
-    return report.markdown[start:]
+    end = report.markdown.index("## 11. Source disagreements", start)
+    return report.markdown[start:end]
 
 
 def test_section_4_priced_current_liquidity_is_observed_not_exact():

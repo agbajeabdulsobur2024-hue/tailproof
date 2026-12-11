@@ -260,11 +260,13 @@ def _full_report():
 
 
 def _section_10(report):
-    """The §10 Markdown slice (it is the last section before the
-    attribution footer)."""
+    """The §10 Markdown slice (up to §11; §11/§12 follow it
+    before the attribution footer, and §12's required wording —
+    surviving a challenge never means safe — is outside this
+    section's forbidden-language scope)."""
     text = report.markdown
     start = text.index("## 10. Risk-relevant facts")
-    end = text.index("\n---", start)
+    end = text.index("## 11. Source disagreements", start)
     return text[start:end]
 
 
