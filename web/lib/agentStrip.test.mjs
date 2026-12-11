@@ -256,6 +256,21 @@ describe("agentStripFromInvestigation — F4 task link + objective", () => {
     );
   });
 
+  it("task link with no stored trace is not a direct engine check", () => {
+    // Live shape observed 11 Dec 2026 (c703e259…): objective +
+    // task_id stored, classification action_trace empty. The
+    // strip must not call that a direct engine check.
+    const record = {
+      ...seededJobRecord(),
+      task_id: "e8b6a598a9674aaf82f378ae299247e0",
+      objective: "Investigate JOB.",
+    };
+    const model = agentStripFromInvestigation(record, null);
+    assert.equal(model.source, "agent-task-no-trace");
+    assert.equal(model.tools.length, 0);
+    assert.equal(model.taskLinkMissing, false);
+  });
+
   it("treats a blank stored task id / objective as absent", () => {
     const record = {
       ...seededJobRecord(),
