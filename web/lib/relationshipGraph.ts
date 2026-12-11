@@ -70,6 +70,7 @@ import type {
   CheckReport,
   DisagreementRecord,
   DiscoveredPool,
+  ReportConclusion,
   RiskFact,
 } from "./types";
 
@@ -1296,6 +1297,604 @@ export function deriveRelationshipGraph(
     timeline: deriveReportTimeline(report),
     riskFacts: report.risk_facts ?? [],
     disagreements: report.disagreements ?? [],
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Hub-and-spoke grouping (map redesign, Dec 2026).                  */
+/*                                                                     */
+/* The founder rejected the five-column dense grid (PR #22) as      */
+/* "aesthetically nonsense": the map must read as the mockup's       */
+/* hub-and-spoke — the token at the centre, four grouped nodes      */
+/* around it, one glance. This is a grouping of the derivation      */
+/* above, not a second derivation: every group, item, figure and    */
+/* status below is built from `RelationshipGraphData` (the same     */
+/* served report JSON the L1 conclusion block renders from) plus    */
+/* the served R1 conclusion object. No node, edge, label, figure,  */
+/* confidence or reason changes; nothing is invented.               */
+/*                                                                     */
+/* The four groups cover the seven 6B items between them:           */
+/*  (1) the token — the centre, with the served conclusion and      */
+/*      the identity/provenance line; (2) discovered pools — the    */
+/*      DEX Pools group, venues inside it as each pool's venue;    */
+/*      (3) liquidity relationships — the Liquidity Evidence       */
+/*      group: measured-pool vaults, boundary liquidity, the §10    */
+/*      lock fact, LP events, and the explicit statement that no    */
+/*      LP identities exist (the mockup's "Liquidity Providers"    */
+/*      label is never used — no LP identity data exists);         */
+/*      (4) market activity — first-24h trading, observed          */
+/*      transfers, exit quotes; (5) identity and provenance — the  */
+/*      creator and the creation-transaction signer, visible on    */
+/*      the centre (provenance line) and as the Wallet              */
+/*      Relationships group's first items, never only inside an    */
+/*      expansion; (6/7) verified vs unresolved per part — each    */
+/*      group's status dot + word + scope summary in the collapsed */
+/*      hub, so the scope (how much was investigated, how much is  */
+/*      settled) reads without expanding anything.                 */
+/*                                                                     */
+/* Statuses are the mockup's three — verified (green), partial     */
+/* (amber), unknown (grey) — each always paired with its word,    */
+/* never colour alone. The rules are deterministic and written     */
+/* on the evidence, not on a feeling:                               */
+/*  - pools: verified only when every discovered pool was          */
+/*    measured; partial when at least one was measured and some    */
+/*    were not; unknown when nothing was measured.                 */
+/*  - liquidity: verified only when a boundary was measured AND    */
+/*    the §10 lock fact classifies the lock as determined          */
+/*    (unreachable today — no lock check runs — so the rule stays  */
+/*    honest rather than reachable); partial when a boundary was   */
+/*    measured but the lock is not determined; unknown when        */
+/*    nothing was measured.                                        */
+/*  - market: the first-24h market node's own confidence —         */
+/*    verified when the window is complete, partial when it is a   */
+/*    lower bound; unknown when there is no market activity.       */
+/*  - wallets: verified only when the creator is established AND   */
+/*    the census read top holders AND no transfer counterparty     */
+/*    went unestablished; partial when at least one wallet is      */
+/*    established but not all of that holds; unknown when no       */
+/*    wallet relationship was established at all.                  */
+/*                                                                     */
+/* The lock status comes from the §10 risk fact, the same fact     */
+/* the R1 conclusion's lean consults — so the map cannot           */
+/* contradict the served conclusion: on 7d9b7560 the lock record   */
+/* determines no pool (`liquidity_lock: null`), the §10 fact is    */
+/* UNKNOWN and the served conclusion still lists the lock as      */
+/* unresolved; the R4 serve-time correction (PR #23) re-derives   */
+/* only conclusions whose stored lock record determines a pool,   */
+/* and on those records the §10 fact is the determined one, so    */
+/* the map follows it. The centre carries the served conclusion's  */
+/* assessment and confidence level — the direction statement      */
+/* itself is NOT repeated here; it lives in the L1 conclusion     */
+/* block above the map (one fact, one place).                      */
+/*                                                                     */
+/* Originality (activity:originality) is an identity question,    */
+/* not market activity: it lives on the token centre, as the       */
+/* token panel's item. Venues live inside the DEX Pools expansion */
+/* as each pool's venue, never as a separate column.               */
+/* ------------------------------------------------------------------ */
+
+export type HubStatus = "verified" | "partial" | "unknown";
+export type HubGroupId = "pools" | "liquidity" | "market" | "wallets";
+
+/** One row of a hub group's expansion. `nodeId` selects the
+ *  graph node (detail panel, evidence links) — null for fact
+ *  rows (lock status, LP events, LP identities), which are not
+ *  graph nodes and carry no address to inspect. */
+export interface HubItem {
+  nodeId: string | null;
+  label: string;
+  detail: string | null;
+  confidence: RelationshipConfidence;
+  /** Venue for pool items (the pool's venue, inside the DEX
+   *  Pools expansion). Null for non-pool items. */
+  venue: string | null;
+  facts: { label: string; value: string }[];
+  memberAddresses?: string[];
+  address: string | null;
+}
+
+export interface HubGroup {
+  id: HubGroupId;
+  label: string;
+  status: HubStatus;
+  /** Why this status — the evidence rule, in plain words. */
+  statusReason: string;
+  /** Collapsed-hub scope line: how much was investigated and
+   *  how much of it is settled, without expanding. Money figures
+   *  are NOT in this string — they travel raw in the fields
+   *  below and the component formats them (lib stores raw, the
+   *  component formats; the existing convention). */
+  summary: string;
+  /** Raw money figures for the component to format into the
+   *  scope line; null when the group has none. */
+  boundaryUsd: string | null;
+  lockWord: string | null;
+  volumeUsd: string | null;
+  tradeCount: number | null;
+  volumeComplete: boolean | null;
+  items: HubItem[];
+  /** One line on what is still open in this group (null when
+   *  nothing is). Reasons live in the Unresolved list below
+   *  the map — this is a pointer, not a second copy. */
+  openNote: string | null;
+}
+
+export interface HubToken {
+  name: string | null;
+  symbol: string | null;
+  mint: string;
+  /** Served identity confidence label (MEDIUM, HIGH, …) or
+   *  "not recorded". */
+  identityConfidence: string;
+  /** The token node's own confidence (inferred for MEDIUM —
+   *  resolver-only, never verified). */
+  identityStatus: RelationshipConfidence;
+  identityReason: string;
+  /** Served R1 conclusion, when the served report carries
+   *  one; null renders as "not served", never as a conclusion
+   *  of the map's own. */
+  assessment: string | null;
+  confidenceLevel: string | null;
+  confidenceBasis: string | null;
+  poolsDiscovered: number;
+  poolsMeasured: number;
+  creatorAddress: string | null;
+  signerAddress: string | null;
+  /** Identity and provenance, visible on the centre in the
+   *  collapsed hub: "Created by … · Creation signer …", or
+   *  "Creator not established in this report." */
+  provenanceLine: string;
+  /** Originality check — an identity question, so it lives
+   *  on the token, not in Market Activity. Null when the
+   *  report carries no originality node. */
+  originality: {
+    nodeId: string;
+    label: string;
+    detail: string | null;
+  } | null;
+}
+
+export interface HubData {
+  token: HubToken;
+  groups: HubGroup[];
+}
+
+/** §10 risk-fact classification → hub confidence. OBSERVED is
+ *  observed, not verified — it maps to inferred, never to
+ *  verified. */
+function riskClassificationConfidence(
+  classification: string,
+): RelationshipConfidence {
+  switch (classification) {
+    case "VERIFIED":
+      return "verified";
+    case "INFERRED":
+    case "OBSERVED":
+      return "inferred";
+    default:
+      return "unresolved";
+  }
+}
+
+function hubStatusFromConfidence(
+  confidence: RelationshipConfidence,
+): HubStatus {
+  switch (confidence) {
+    case "verified":
+      return "verified";
+    case "inferred":
+      return "partial";
+    case "unverified":
+    case "unresolved":
+      return "unknown";
+  }
+}
+
+export function deriveHubGroups(
+  data: RelationshipGraphData,
+  conclusion: ReportConclusion | null | undefined,
+): HubData {
+  const nodeById = new Map(data.nodes.map((node) => [node.id, node]));
+  // Venue per pool/group node, from the "listed on" edges —
+  // the derivation's own venue attribution, not a re-read of
+  // the report.
+  const venueByNode = new Map<string, string>();
+  for (const edge of data.edges) {
+    if (edge.label !== "listed on") continue;
+    const venueId = edge.to;
+    if (venueId.startsWith("venue:")) {
+      venueByNode.set(edge.from, venueId.slice("venue:".length));
+    }
+  }
+  const pools = data.nodes.filter(
+    (node) => node.kind === "pool" || node.kind === "pool-group",
+  );
+  const measuredPools = data.nodes.filter((node) => node.kind === "pool");
+  const unmeasuredCount = pools
+    .filter((node) => node.kind === "pool-group")
+    .reduce(
+      (sum, node) => sum + (node.memberAddresses?.length ?? 0),
+      0,
+    );
+  const poolsDiscovered = measuredPools.length + unmeasuredCount;
+  const poolsMeasured = measuredPools.length;
+
+  const tokenNode = nodeById.get("token") ?? null;
+  const creatorNode =
+    data.nodes.find(
+      (node) =>
+        node.kind === "wallet" && node.label.startsWith("Creator —"),
+    ) ?? null;
+  const signerNode =
+    data.nodes.find(
+      (node) =>
+        node.kind === "wallet" &&
+        node.label.startsWith("Creation-transaction signer"),
+    ) ?? null;
+  const holderNodes = data.nodes.filter(
+    (node) =>
+      node.kind === "wallet" && node.label.startsWith("Holder —"),
+  );
+  const walletNodes = data.nodes.filter((node) => node.kind === "wallet");
+  const originalityNode =
+    data.nodes.find((node) => node.id === "activity:originality") ?? null;
+  const marketNode =
+    data.nodes.find((node) => node.id === "activity:market") ?? null;
+  const vaultNodes = data.nodes.filter((node) => node.kind === "vault");
+  const lockFact =
+    (data.riskFacts ?? []).find(
+      (fact) => fact.subject === "Liquidity lock status",
+    ) ?? null;
+  const lpEventsFact =
+    (data.riskFacts ?? []).find(
+      (fact) => fact.subject === "LP events in (boundary, T]",
+    ) ?? null;
+  const lpIdentitiesUnresolved =
+    data.unresolved.find(
+      (item) => item.kind === "liquidity-providers",
+    ) ?? null;
+  const unattestedCreations = data.unresolved.filter(
+    (item) => item.kind === "pool-creation",
+  ).length;
+  const unestablishedCounterparties = data.unresolved.some(
+    (item) => item.kind === "counterparty",
+  );
+  const moreHolders = data.unresolved.find((item) =>
+    item.subject.includes("more top holders not drawn"),
+  );
+
+  // ---- DEX Pools ----
+  const poolsStatus: HubStatus =
+    poolsDiscovered > 0 && unmeasuredCount === 0
+      ? "verified"
+      : poolsMeasured > 0
+        ? "partial"
+        : "unknown";
+  const poolsGroup: HubGroup = {
+    id: "pools",
+    label: "DEX Pools",
+    status: poolsStatus,
+    statusReason:
+      poolsStatus === "verified"
+        ? "Every discovered pool was measured."
+        : poolsStatus === "partial"
+          ? "Some pools were measured; the rest were identified only and never measured."
+          : "No pool was measured in this report.",
+    summary:
+      poolsDiscovered > 0
+        ? `${poolsDiscovered} pool${poolsDiscovered === 1 ? "" : "s"} · ${poolsMeasured} measured · ${unmeasuredCount} unmeasured`
+        : "No pools discovered",
+    boundaryUsd: null,
+    lockWord: null,
+    volumeUsd: null,
+    tradeCount: null,
+    volumeComplete: null,
+    items: pools.map((node) => ({
+      nodeId: node.id,
+      label: node.label,
+      detail: node.detail,
+      confidence: node.confidence,
+      venue: venueByNode.get(node.id) ?? null,
+      facts: node.facts,
+      memberAddresses: node.memberAddresses,
+      address: node.address,
+    })),
+    openNote:
+      unmeasuredCount > 0
+        ? `${unmeasuredCount} of ${poolsDiscovered} pools unmeasured${unattestedCreations > 0 ? ` · ${unattestedCreations} pool creation${unattestedCreations === 1 ? "" : "s"} unattested` : ""} — see Unresolved below.`
+        : null,
+  };
+
+  // ---- Liquidity Evidence (never "Liquidity Providers": no LP
+  // identity data exists in any report) ----
+  const boundaryByPool = new Map<string, string>();
+  for (const pool of measuredPools) {
+    const fact = pool.facts.find(
+      (entry) => entry.label === "Boundary liquidity",
+    );
+    if (fact) boundaryByPool.set(pool.id, fact.value);
+  }
+  const firstBoundary =
+    measuredPools.length > 0
+      ? (boundaryByPool.get(measuredPools[0].id) ?? null)
+      : null;
+  const lockWord =
+    lockFact === null
+      ? "not recorded"
+      : lockFact.classification === "UNKNOWN"
+        ? "unknown"
+        : lockFact.classification === "VERIFIED"
+          ? "determined"
+          : "recorded";
+  const liquidityStatus: HubStatus =
+    poolsMeasured > 0 && lockFact?.classification === "VERIFIED"
+      ? "verified"
+      : poolsMeasured > 0
+        ? "partial"
+        : "unknown";
+  const liquidityItems: HubItem[] = [];
+  for (const pool of measuredPools) {
+    const boundary = boundaryByPool.get(pool.id) ?? null;
+    liquidityItems.push({
+      nodeId: pool.id,
+      label: `Boundary liquidity — ${venueByNode.get(pool.id) ?? "unknown venue"} pool`,
+      detail:
+        boundary !== null
+          ? `Measured ${pool.facts.find((entry) => entry.label === "Classification")?.value ?? "unclassified"} at the measurement horizon — see the boundary figure below.`
+          : pool.detail,
+      confidence: pool.confidence,
+      venue: venueByNode.get(pool.id) ?? null,
+      facts: pool.facts,
+      address: pool.address,
+    });
+  }
+  for (const vault of vaultNodes) {
+    liquidityItems.push({
+      nodeId: vault.id,
+      label: vault.label,
+      detail: vault.detail,
+      confidence: vault.confidence,
+      venue: null,
+      facts: vault.facts,
+      address: vault.address,
+    });
+  }
+  if (lpEventsFact !== null) {
+    liquidityItems.push({
+      nodeId: null,
+      label: lpEventsFact.subject,
+      detail: `${lpEventsFact.value} — ${lpEventsFact.means}`,
+      confidence: riskClassificationConfidence(lpEventsFact.classification),
+      venue: null,
+      facts: [],
+      address: null,
+    });
+  }
+  liquidityItems.push({
+    nodeId: null,
+    label: "Liquidity lock status",
+    detail:
+      lockFact !== null
+        ? `${lockFact.value} — ${lockFact.means}`
+        : "Not recorded in this report — no lock check ran and no lock fact was stored.",
+    confidence:
+      lockFact !== null
+        ? riskClassificationConfidence(lockFact.classification)
+        : "unresolved",
+    venue: null,
+    facts: [],
+    address: null,
+  });
+  liquidityItems.push({
+    nodeId: null,
+    label: "Liquidity-provider identities",
+    detail:
+      lpIdentitiesUnresolved !== null
+        ? lpIdentitiesUnresolved.reason
+        : "No liquidity-provider identity data in this report — no provider is named or implied.",
+    confidence: "unresolved",
+    venue: null,
+    facts: [],
+    address: null,
+  });
+  const liquidityGroup: HubGroup = {
+    id: "liquidity",
+    label: "Liquidity Evidence",
+    status: liquidityStatus,
+    statusReason:
+      liquidityStatus === "verified"
+        ? "Boundary liquidity was measured and the lock status is determined."
+        : liquidityStatus === "partial"
+          ? "Boundary liquidity was measured, but the lock status is not determined and no provider identities exist."
+          : "No pool was measured, so no liquidity evidence exists.",
+    summary:
+      poolsMeasured > 0
+        ? `${poolsMeasured} pool${poolsMeasured === 1 ? "" : "s"} measured · lock ${lockWord}`
+        : "No pool measured",
+    boundaryUsd: firstBoundary,
+    lockWord,
+    volumeUsd: null,
+    tradeCount: null,
+    volumeComplete: null,
+    items: liquidityItems,
+    openNote: null,
+  };
+
+  // ---- Market Activity ----
+  const activityNodes = data.nodes.filter(
+    (node) =>
+      node.kind === "activity" && node.id !== "activity:originality",
+  );
+  const confidenceRank: Record<RelationshipConfidence, number> = {
+    verified: 3,
+    inferred: 2,
+    unverified: 1,
+    unresolved: 0,
+  };
+  const marketStatus: HubStatus =
+    marketNode !== null
+      ? hubStatusFromConfidence(marketNode.confidence)
+      : activityNodes.length > 0
+        ? hubStatusFromConfidence(
+            activityNodes.reduce((weakest, node) =>
+              confidenceRank[node.confidence] <=
+              confidenceRank[weakest.confidence]
+                ? node
+                : weakest,
+            ).confidence,
+          )
+        : "unknown";
+  let marketSummary = "No market activity recorded";
+  let marketVolumeUsd: string | null = null;
+  let marketTradeCount: number | null = null;
+  let marketVolumeComplete: boolean | null = null;
+  if (marketNode !== null) {
+    const volume = marketNode.facts.find(
+      (entry) => entry.label === "Volume",
+    )?.value;
+    const trades = marketNode.facts.find(
+      (entry) => entry.label === "Trades",
+    )?.value;
+    marketVolumeUsd = volume ?? null;
+    marketTradeCount =
+      trades !== undefined && !Number.isNaN(Number(trades))
+        ? Number(trades)
+        : null;
+    marketVolumeComplete = marketNode.confidence === "verified";
+    marketSummary =
+      marketNode.confidence === "verified"
+        ? "First-24h trading · complete"
+        : "First-24h trading · partial lower bound";
+  }
+  const marketGroup: HubGroup = {
+    id: "market",
+    label: "Market Activity",
+    status: marketStatus,
+    statusReason:
+      marketStatus === "verified"
+        ? "First-24h trading was read complete."
+        : marketStatus === "partial"
+          ? "First-24h trading was read only in part — a lower bound, not the full window."
+          : "No market activity was recorded in this report.",
+    summary: marketSummary,
+    boundaryUsd: null,
+    lockWord: null,
+    volumeUsd: marketVolumeUsd,
+    tradeCount: marketTradeCount,
+    volumeComplete: marketVolumeComplete,
+    items: activityNodes.map((node) => ({
+      nodeId: node.id,
+      label: node.label,
+      detail: node.detail,
+      confidence: node.confidence,
+      venue: null,
+      facts: node.facts,
+      address: node.address,
+    })),
+    openNote:
+      marketNode !== null && marketNode.confidence !== "verified"
+        ? (marketNode.detail ?? "First-24h volume is a partial read.")
+        : null,
+  };
+
+  // ---- Wallet Relationships ----
+  const walletsStatus: HubStatus =
+    walletNodes.length === 0
+      ? "unknown"
+      : creatorNode !== null &&
+          holderNodes.length > 0 &&
+          !unestablishedCounterparties
+        ? "verified"
+        : "partial";
+  const walletSummaryParts: string[] = [];
+  if (creatorNode !== null && signerNode !== null) {
+    walletSummaryParts.push("Creator + signer established");
+  } else if (creatorNode !== null) {
+    walletSummaryParts.push("Creator established");
+  } else if (signerNode !== null) {
+    walletSummaryParts.push("Creation signer established");
+  }
+  if (holderNodes.length > 0) {
+    walletSummaryParts.push(
+      `${holderNodes.length} top holder${holderNodes.length === 1 ? "" : "s"}`,
+    );
+  }
+  const walletsOpenSubjects: string[] = [];
+  const creatorUnresolved = data.unresolved.find(
+    (item) => item.kind === "creator",
+  );
+  if (creatorUnresolved) walletsOpenSubjects.push(creatorUnresolved.subject);
+  if (moreHolders) walletsOpenSubjects.push(moreHolders.subject);
+  const walletsGroup: HubGroup = {
+    id: "wallets",
+    label: "Wallet Relationships",
+    status: walletsStatus,
+    statusReason:
+      walletsStatus === "verified"
+        ? "Creator and creation signer are established, and the holder census read top holders with every transfer counterparty established."
+        : walletsStatus === "partial"
+          ? "Some wallet relationships are established, but not all of them — see what is still open."
+          : "No wallet relationship was established in this report.",
+    summary:
+      walletSummaryParts.length > 0
+        ? walletSummaryParts.join(" · ")
+        : "No wallets established",
+    boundaryUsd: null,
+    lockWord: null,
+    volumeUsd: null,
+    tradeCount: null,
+    volumeComplete: null,
+    items: walletNodes.map((node) => ({
+      nodeId: node.id,
+      label: node.label,
+      detail: node.detail,
+      confidence: node.confidence,
+      venue: null,
+      facts: node.facts,
+      address: node.address,
+    })),
+    openNote:
+      walletsOpenSubjects.length > 0
+        ? `${walletsOpenSubjects.join(" · ")} — see Unresolved below.`
+        : null,
+  };
+
+  // ---- Token (centre) ----
+  const provenanceLine =
+    creatorNode !== null && signerNode !== null
+      ? `Created by ${short(creatorNode.address ?? "")} · Creation signer ${short(signerNode.address ?? "")}`
+      : creatorNode !== null
+        ? `Created by ${short(creatorNode.address ?? "")}`
+        : signerNode !== null
+          ? `Creation signer ${short(signerNode.address ?? "")}`
+          : "Creator not established in this report";
+  return {
+    token: {
+      name: data.token.name,
+      symbol: data.token.symbol,
+      mint: data.token.mint,
+      identityConfidence: data.token.confidence ?? "not recorded",
+      identityStatus: tokenNode?.confidence ?? "unresolved",
+      identityReason:
+        tokenNode?.confidenceReason ?? "Identity not established.",
+      assessment: conclusion?.assessment ?? null,
+      confidenceLevel: conclusion?.confidence?.level ?? null,
+      confidenceBasis: conclusion?.confidence?.basis ?? null,
+      poolsDiscovered,
+      poolsMeasured,
+      creatorAddress: creatorNode?.address ?? null,
+      signerAddress: signerNode?.address ?? null,
+      provenanceLine,
+      originality:
+        originalityNode !== null
+          ? {
+              nodeId: originalityNode.id,
+              label: originalityNode.label,
+              detail: originalityNode.detail,
+            }
+          : null,
+    },
+    groups: [poolsGroup, liquidityGroup, marketGroup, walletsGroup],
   };
 }
 
