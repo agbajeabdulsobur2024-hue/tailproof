@@ -154,6 +154,23 @@ def _sanitised_executability(executability: object) -> dict:
                       "jupiter_price_usd", "out_amount_sol"):
             if tier.get(field) is not None and _dec(tier.get(field)) is None:
                 tier[field] = None
+        # Route evidence: only a list of address strings is
+        # usable. Anything else (a scalar, a bare string, a
+        # dict, non-string entries) is malformed — sanitise to
+        # the string entries (or empty) so downstream joins
+        # cannot crash, and withdraw the route attribution so
+        # the tier is route-excluded / non-comparable rather
+        # than attributed to the measured pool on malformed
+        # evidence. A valid list of strings is untouched.
+        route = tier.get("route_pool_addresses")
+        clean_route = (
+            [r for r in route if isinstance(r, str)]
+            if isinstance(route, list) else [])
+        tier["route_pool_addresses"] = clean_route
+        if not clean_route or clean_route != route:
+            tier["route_uses_measurable_pool"] = False
+        elif tier.get("route_uses_measurable_pool") is not True:
+            tier["route_uses_measurable_pool"] = False
     return ex
 
 

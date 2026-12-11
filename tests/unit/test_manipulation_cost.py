@@ -435,6 +435,50 @@ def test_malformed_container_shapes_fail_closed():
     assert mc["finding_kind"] == "insufficient_evidence"
 
 
+def test_malformed_route_pool_addresses_fail_closed():
+    # D2 residual regression: a malformed route_pool_addresses
+    # crashed the Lane A join (', '.join(route)) via the
+    # manipulation-cost builder. Every malformed shape must
+    # degrade honestly: tiers route-excluded, residuals
+    # non-comparable, no cost attributed, token-wide UNKNOWN,
+    # and builder + markdown + JSON all succeed.
+    import json as _json
+
+    for bad in (42, True, [42], [None], [{"x": 1}], "oops",
+                {"pool": POOL}):
+        ex = _demo()
+        for tier in ex["tiers"]:
+            tier["route_pool_addresses"] = copy.deepcopy(bad)
+        before = copy.deepcopy(ex)
+        mc = _build(ex)
+        _json.dumps(mc)
+        text = "\n".join(render_manipulation_cost_lines(mc))
+        assert "Token-wide cost: UNKNOWN" in text, bad
+        assert mc["finding_kind"] == "insufficient_evidence", bad
+        assert mc["token_wide"]["status"] == "unknown", bad
+        assert mc["token_wide"]["statement"] is None, bad
+        assert all(e["capital_usd"] is None
+                   for e in mc["cost_estimates"]), bad
+        assert mc["observations"] == [], bad
+        assert len(mc["excluded_tiers"]) == 3, bad
+        assert all(not r["comparable"] for r in mc["residuals"]), bad
+        assert all(r["residual_bps"] is None
+                   for r in mc["residuals"]), bad
+        # The caller's record is never mutated.
+        assert ex == before, bad
+
+    # One malformed tier is excluded; the valid tiers still
+    # carry the section (no whole-record failure).
+    ex = _demo()
+    ex["tiers"][0]["route_pool_addresses"] = 42
+    mc = _build(ex)
+    _json.dumps(mc)
+    assert [o["sell_usd"] for o in mc["observations"]] == [
+        "2500", "10000"]
+    assert len(mc["excluded_tiers"]) == 1
+    assert mc["token_wide"]["statement"] is None
+
+
 def test_duplicate_tiers_single_residual_row():
     ex = _demo()
     ex["tiers"] = ex["tiers"] + [copy.deepcopy(ex["tiers"][0])]
