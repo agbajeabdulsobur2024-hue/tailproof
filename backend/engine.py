@@ -634,6 +634,7 @@ def run_investigation(
     prior_trace_record: dict | None = None,
     prior_pool_creations_record: dict | None = None,
     prior_originality_record: dict | None = None,
+    elapsed_before_s: float = 0.0,
 ) -> dict:
     """Run one investigation through the shared engine.
 
@@ -756,6 +757,8 @@ def run_investigation(
             prior_pool_creations_record=prior_pool_creations_record,
             progress=_progress,
             coingecko_block_reason=coingecko_block_reason,
+            **({"elapsed_before_s": elapsed_before_s}
+               if elapsed_before_s else {}),
         )
         calls_this_run = 0
         # No CoinGecko client exists on this path, so there are no
@@ -808,6 +811,8 @@ def run_investigation(
             geckoterminal=gt,
             jupiter=jup,
             jupiter_tokens=jup_tokens,
+            **({"elapsed_before_s": elapsed_before_s}
+               if elapsed_before_s else {}),
         )
         own_calls = getattr(cg, "calls_made", None)
         if isinstance(own_calls, int) and isinstance(before_own, int):

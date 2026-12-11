@@ -130,6 +130,7 @@ def _walk_one_vault(
     boundary_signature: str,
     before_signature: str | None = None,
     store: EvidenceStore | None = None,
+    max_pages: int = DEFAULT_MAX_PAGES,
 ) -> tuple[list[dict], list[int], bool, str | None, list[dict]]:
     """Page one vault newest-first until exhaustion (or the cap).
 
@@ -152,9 +153,9 @@ def _walk_one_vault(
     probing = False  # True when the page being fetched is the extra-page probe
     while True:
         page_no += 1
-        if page_no > DEFAULT_MAX_PAGES:
+        if page_no > max_pages:
             walk_error = (
-                f"walk stopped at the {DEFAULT_MAX_PAGES}-page cap for "
+                f"walk stopped at the {max_pages}-page cap for "
                 f"vault {vault[:8]}; the un-walked remainder may hide a "
                 "deposit"
             )
@@ -211,6 +212,8 @@ def walk_pool_vaults(
     program: str | None = None,
     before_signature: str | None = None,
     store: EvidenceStore | None = None,
+    max_pages_per_vault: int = DEFAULT_MAX_PAGES,
+    max_tx_fetches: int | None = None,
 ) -> WalkResult:
     """Walk both vaults over (boundary, T] and classify every in-window tx.
 
@@ -243,11 +246,13 @@ def walk_pool_vaults(
 
     all_rows: list[dict] = []
     reasons: list[str] = []
-    for vault in (sol_vault, token_vault):
+    # Duplicate vault addresses would double-walk the same vault.
+    for vault in dict.fromkeys((sol_vault, token_vault)):
         rows, page_sizes, extra_empty, walk_error, entries = _walk_one_vault(
             rpc, vault=vault, pool=pool,
             boundary_signature=boundary_signature,
             before_signature=before_signature, store=store,
+            max_pages=max_pages_per_vault,
         )
         result.pages_fetched += len(page_sizes)
         result.evidence_entries.extend(entries)
@@ -290,7 +295,18 @@ def walk_pool_vaults(
     result.boundary_verified_onchain_last = len(in_window) == 0
 
     fetch_errors: list[str] = []
-    for signature in in_window:
+    signatures_to_fetch = list(in_window)
+    if (max_tx_fetches is not None
+            and len(signatures_to_fetch) > max_tx_fetches):
+        # Time-budget cap: unfetched in-window signatures make
+        # the walk incomplete (partial, never EXACT).
+        reasons.append(
+            f"transaction fetch cap {max_tx_fetches} reached: "
+            f"{len(signatures_to_fetch) - max_tx_fetches} "
+            "in-window signature(s) were not fetched"
+        )
+        signatures_to_fetch = signatures_to_fetch[:max_tx_fetches]
+    for signature in signatures_to_fetch:
         try:
             tx = rpc.get_transaction(signature)
         except (SolanaRpcError, TransactionNotFoundError) as exc:

@@ -1020,43 +1020,61 @@ def create_app(
     # delivery. Best-effort — a store failure here is logged
     # inside recover_tasks and startup continues.
     recover_tasks(store)
-    runner = engine_runner or (lambda mint, pool: run_investigation(
-        mint, pool, config,
-        prior_creator_record=_latest_completed_creator_record(
-            store, mint),
-        prior_census_record=_latest_completed_census_record(
-            store, mint),
-        prior_owner_scan_record=_latest_completed_owner_scan_record(
-            store, mint),
-        prior_trace_record=_latest_transfer_trace_record(
-            store, mint),
-        prior_pool_creations_record=_latest_completed_pool_creations_record(
-            store, mint),
-        prior_originality_record=_latest_completed_originality_record(
-            store, mint),
-    ))
+    def _default_runner(mint, pool):
+        # Prior-record lookups run inside the starter's 600s
+        # window; their elapsed time counts against the engine's
+        # investigation time budget.
+        started = time.monotonic()
+        priors = dict(
+            prior_creator_record=_latest_completed_creator_record(
+                store, mint),
+            prior_census_record=_latest_completed_census_record(
+                store, mint),
+            prior_owner_scan_record=(
+                _latest_completed_owner_scan_record(store, mint)),
+            prior_trace_record=_latest_transfer_trace_record(
+                store, mint),
+            prior_pool_creations_record=(
+                _latest_completed_pool_creations_record(store, mint)),
+            prior_originality_record=(
+                _latest_completed_originality_record(store, mint)),
+        )
+        return run_investigation(
+            mint, pool, config,
+            elapsed_before_s=time.monotonic() - started,
+            **priors,
+        )
+
+    runner = engine_runner or _default_runner
     # Degraded mode (WS7 gap 46): the production default runs a
     # budget-refused investigation on Solana evidence. An injected
     # engine_runner is a test harness — it opts into degraded
     # simulation explicitly via degraded_runner (see docstring).
     if degraded_runner is None and engine_runner is None:
-        degraded_runner = (
-            lambda mint, pool, reason: run_investigation(
-                mint, pool, config,
-                coingecko_blocked=True,
-                coingecko_block_reason=reason,
+        def _default_degraded_runner(mint, pool, reason):
+            started = time.monotonic()
+            priors = dict(
                 prior_creator_record=_latest_completed_creator_record(
                     store, mint),
                 prior_census_record=_latest_completed_census_record(
                     store, mint),
-                prior_owner_scan_record=_latest_completed_owner_scan_record(
-                    store, mint),
+                prior_owner_scan_record=(
+                    _latest_completed_owner_scan_record(store, mint)),
                 prior_trace_record=_latest_transfer_trace_record(
                     store, mint),
-                prior_pool_creations_record=_latest_completed_pool_creations_record(
-                    store, mint),
+                prior_pool_creations_record=(
+                    _latest_completed_pool_creations_record(
+                        store, mint)),
             )
-        )
+            return run_investigation(
+                mint, pool, config,
+                coingecko_blocked=True,
+                coingecko_block_reason=reason,
+                elapsed_before_s=time.monotonic() - started,
+                **priors,
+            )
+
+        degraded_runner = _default_degraded_runner
     app = FastAPI(title="Tailproof API", version=__version__)
 
     app.add_middleware(

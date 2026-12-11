@@ -112,6 +112,199 @@ LIQUIDITY_MEASUREMENT_FAILED = (
     "Liquidity measurement failed for this pool"
 )
 
+# Investigation time budget (large-token timeout fix, 11 Dec 2026;
+# verifier defects D1-D4 fixed same day). Each optional identity
+# stage was individually page-bounded, but the bounds summed far
+# beyond the starter's 600s timeout for large tokens (creator
+# 200p + pool creations 200p/pool + census 100p + owner scan 500
+# batches + trace 1,000 sig/wallet, all sequential):
+# mSOL/bSOL/rhea/chex/HNT timed out at 600s with no report.
+#
+# This is heuristic scaling, NOT a hard bound: per-unit estimates
+# include pacing plus typical latency and the known multipliers
+# (census supply-mismatch retry walks up to 2x its page cap;
+# liquidity lock walks up to 10 DAS pages per pool; pool creations
+# fetch one creation transaction per completed pool; the transfer
+# trace cap is a TOTAL across all traced wallets, each signature
+# fetching its transaction), but a single transport call can
+# still retry for far longer than its estimate (DAS/RPC retry
+# chains), so no estimate here can guarantee finishing inside
+# 600s without a transport-level deadline. The deadlines below
+# therefore keep wide reserves: optional stages share a 330s soft
+# budget, market pages are scaled to finish by ~370s (30s
+# reserved for current-state + OHLCV reads after them), the
+# Route C vault walk is scaled/skipped against a 480s deadline,
+# and ~60s is reserved after it for current liquidity, the
+# Jupiter exit simulation and report build/store, inside a 540s
+# hard target. Time spent before check_mint (prior-record
+# lookups in the starter) counts via ``elapsed_before_s``.
+#
+# A scaled stage that completes anyway (prior-record reuse, or a
+# short walk inside the reduced cap) is NOT disclosed as partial:
+# reductions are pending until the stage returns and are only
+# recorded when its coverage actually is incomplete. When the
+# soft budget is exhausted, expensive optional stages are skipped
+# outright (disclosed) instead of running on a floor; cheap
+# stages keep a 1-unit floor so zero-call reuse still runs.
+INVESTIGATION_SOFT_BUDGET_S = 330.0
+INVESTIGATION_MARKET_DEADLINE_S = 400.0
+INVESTIGATION_WALK_DEADLINE_S = 480.0
+INVESTIGATION_HARD_BUDGET_S = 540.0
+# Per-unit cost estimates (seconds), multipliers included.
+_UNIT_CREATOR_PAGE_S = 0.75      # page + creation-tx fetch amortised
+_UNIT_POOL_CREATION_PAGE_S = 1.0  # page + per-completed-pool tx fetch
+_UNIT_SEARCH_PAGE_S = 0.8        # search page + fixed enrichment reads
+_UNIT_CENSUS_PAGE_S = 4.0        # 2.0s/page x supply-mismatch retry (2x)
+_UNIT_OWNER_BATCH_S = 0.6
+_UNIT_LIQUIDITY_POOL_S = 20.0    # up to 10 DAS pages/pool at 2.0s
+_UNIT_TRACE_SIGNATURE_S = 0.3    # tx pace + fetch, per signature total
+_UNIT_MARKET_PAGE_S = 0.5
+_MARKET_TAIL_RESERVE_S = 30.0    # current-state + OHLCV after pages
+
+
+class _InvestigationBudget:
+    """Remaining-time scaler for optional-stage page/batch caps.
+
+    ``elapsed_before_s`` is time already spent inside the
+    starter's 600s window before check_mint was entered
+    (prior-record lookups); it counts against every deadline.
+    Reductions are pending until :meth:`confirm` sees the stage's
+    record: complete coverage drops the disclosure, incomplete
+    or skipped coverage records it in ``errors``.
+    """
+
+    def __init__(self, soft_budget_s: float = INVESTIGATION_SOFT_BUDGET_S,
+                 elapsed_before_s: float = 0.0):
+        self.soft_budget_s = float(soft_budget_s)
+        self._started = time.monotonic() - max(0.0, float(elapsed_before_s))
+        self.errors: list[str] = []
+        self._pending: dict[str, tuple[str, int]] = {}
+
+    def elapsed_s(self) -> float:
+        return time.monotonic() - self._started
+
+    def remaining_s(self) -> float:
+        return self.soft_budget_s - self.elapsed_s()
+
+    def scaled(self, stage: str, cap: int, unit_s: float,
+               floor: int = 0, share: float = 1.0) -> int:
+        """Cap scaled to a share of remaining soft-budget time.
+
+        Returns ``cap`` unchanged while the remaining time covers
+        it (small-token behaviour unchanged); otherwise the number
+        of units that fit, at least ``floor`` (0 = skip the stage
+        when nothing fits). ``share`` splits the remaining time
+        between two caps sized at once (owner scan batches vs its
+        possible census re-walk) so together they cannot claim
+        the same seconds twice. A reduction stays pending until
+        :meth:`confirm`.
+        """
+        fits = int((self.remaining_s() * share) // unit_s)
+        value = max(floor, min(cap, fits))
+        if value < cap:
+            self._pending[stage] = (
+                f"{stage} budget reduced from {cap} to {value} by "
+                "the investigation time budget; coverage for this "
+                "stage is partial and resumes in a later "
+                "investigation",
+                value,
+            )
+        return value
+
+    def confirm(self, stage: str, record, *, skipped: bool = False,
+                used: int | None = None,
+                bound: bool | None = None) -> None:
+        """Disclose a pending reduction only if it actually bound.
+
+        A stage that completed inside its reduced cap (reuse or a
+        short walk) drops the disclosure — claiming partial
+        coverage for a complete record would be false. So does a
+        stage whose reduced cap never bound it (``used`` units
+        consumed below the reduced cap, or ``bound`` False): its
+        incompleteness has another cause, already stated in its
+        own record. A stage that never ran for an unrelated
+        reason (``record`` None, not ``skipped``) also drops it;
+        its own UNKNOWN reason stands.
+        """
+        pending = self._pending.pop(stage, None)
+        if pending is None:
+            return
+        message, value = pending
+        if isinstance(record, dict) and record.get("status") == "complete":
+            return
+        if record is None and not skipped:
+            return
+        if bound is False:
+            return
+        if used is not None and used < value:
+            return
+        self.errors.append(message)
+
+    def gate(self, stage: str, cost_s: float) -> bool:
+        """True if an unscaled optional stage may run.
+
+        Stages with no page cap to scale (GeckoTerminal
+        cross-check, extensions, top-trader, dev holding, wash
+        tape) run only while the soft budget can cover their
+        worst-case cost; otherwise they are skipped and the skip
+        is disclosed, instead of spending past exhaustion.
+        """
+        if self.remaining_s() >= cost_s:
+            return True
+        self.errors.append(
+            f"{stage} skipped by the investigation time budget; "
+            "coverage for this stage is partial and resumes in a "
+            "later investigation"
+        )
+        return False
+
+    def core_scaled(self, stage: str, cap: int, unit_s: float,
+                    floor: int = 1) -> int:
+        """Market pages scaled to the market deadline (core).
+
+        Reserves time after the pages for the current-state and
+        OHLCV reads that follow them inside the market summary.
+        """
+        remaining = (
+            INVESTIGATION_MARKET_DEADLINE_S - _MARKET_TAIL_RESERVE_S
+            - self.elapsed_s()
+        )
+        fits = int(remaining // unit_s)
+        value = max(floor, min(cap, fits))
+        if value < cap:
+            self._pending[stage] = (
+                f"{stage} budget reduced from {cap} to {value} by "
+                "the investigation time budget; coverage for this "
+                "stage is partial",
+                value,
+            )
+        return value
+
+    def walk_caps(self) -> tuple[int, int]:
+        """(pages per vault, transaction fetches) for Route C.
+
+        The intervening vault walk (2 vaults, one transaction
+        fetch per in-window signature) is scaled to the walk
+        deadline, splitting the remaining time between signature
+        pages and transaction fetches; (0, 0) means skip the walk
+        entirely so current liquidity, Jupiter and the report
+        keep their reserve. A scaled/skipped walk is incomplete
+        by construction and can never earn EXACT.
+        """
+        remaining = INVESTIGATION_WALK_DEADLINE_S - self.elapsed_s()
+        if remaining <= 0:
+            return 0, 0
+        pages = int((remaining * 0.5) // (2 * 0.6))
+        fetches = int((remaining * 0.5) // 0.35)
+        if pages < 1 or fetches < 1:
+            return 0, 0
+        return min(100, pages), fetches
+
+
+def _prior_complete(record) -> bool:
+    return isinstance(record, dict) and record.get("status") == "complete"
+
+
 _PROGRAM_NAMES = {
     RAYDIUM_AMM_V4_PROGRAM_ID: "raydium_amm_v4",
     PUMPSWAP_PROGRAM_ID: "pumpswap",
@@ -230,6 +423,7 @@ def _collect_creator(
     checkpoint_dir: str | Path | None = None,
     prior_creator_record: dict | None = None,
     largest_accounts: dict | None = None,
+    max_pages: int | None = None,
 ) -> dict | None:
     """Deployer/creator identification + current holding.
 
@@ -251,6 +445,7 @@ def _collect_creator(
             rpc, mint,
             checkpoint_dir=checkpoint_dir,
             prior_creator_record=prior_creator_record,
+            **({"max_pages": max_pages} if max_pages is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, not raised
         logger.warning(
@@ -307,6 +502,7 @@ def _collect_pool_creations(
     checkpoint_dir: str | Path | None = None,
     prior_pool_creations_record: dict | None = None,
     creator_record: dict | None = None,
+    max_pages_total: int | None = None,
 ) -> dict | None:
     """Pool creation signatures: one attestation per base-side pool.
 
@@ -333,6 +529,8 @@ def _collect_pool_creations(
             checkpoint_dir=checkpoint_dir,
             prior_record=prior_pool_creations_record,
             creator_record=creator_record,
+            **({"max_pages_total": max_pages_total}
+               if max_pages_total is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, not raised
         logger.warning(
@@ -361,6 +559,7 @@ def _collect_originality(
     name: str | None,
     symbol: str | None,
     prior_originality_record: dict | None = None,
+    max_pages: int | None = None,
 ) -> dict | None:
     """Same-name/same-symbol first-creation ordering.
 
@@ -381,6 +580,7 @@ def _collect_originality(
             coingecko,
             mint=mint, name=name, symbol=symbol,
             prior_record=prior_originality_record,
+            **({"max_pages": max_pages} if max_pages is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, not raised
         logger.warning(
@@ -421,6 +621,7 @@ def _collect_candidate_discovery(
     name: str | None,
     symbol: str | None,
     submitted_metadata: dict | None = None,
+    max_pages: int | None = None,
 ) -> dict | None:
     """Candidate discovery (D-19A): competing mints, never verdicts.
 
@@ -450,6 +651,7 @@ def _collect_candidate_discovery(
             coingecko, jupiter_tokens, das,
             mint=mint, name=name, symbol=symbol,
             submitted_metadata=submitted_metadata,
+            **({"max_pages": max_pages} if max_pages is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, not raised
         logger.warning(
@@ -520,6 +722,7 @@ def _collect_holder_census(
     prior_census_record: dict | None = None,
     largest_accounts: dict | None = None,
     supply: int | None = None,
+    max_pages: int | None = None,
 ) -> dict | None:
     """Full holder census via Helius DAS ``getTokenAccounts``.
 
@@ -544,6 +747,7 @@ def _collect_holder_census(
             checkpoint_dir=checkpoint_dir,
             prior_census_record=prior_census_record,
             supply=supply,
+            **({"max_pages": max_pages} if max_pages is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, not raised
         logger.warning(
@@ -583,6 +787,7 @@ def _collect_liquidity_lock(
     *,
     pools: list | None = None,
     creator_wallet: str | None = None,
+    max_pools: int | None = None,
 ) -> dict | None:
     """Liquidity-lock status per pool, from on-chain evidence (R4).
 
@@ -607,6 +812,7 @@ def _collect_liquidity_lock(
             rpc, das, mint,
             pools=pools,
             creator_wallet=creator_wallet,
+            **({"max_pools": max_pools} if max_pools is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, not raised
         logger.warning(
@@ -641,6 +847,8 @@ def _collect_owner_scan(
     checkpoint_dir: str | Path | None = None,
     supply: int | None = None,
     provider_addresses=None,
+    max_batches: int | None = None,
+    census_max_pages: int | None = None,
 ) -> tuple[dict | None, dict | None]:
     """On-chain owner scan: enumerate the mint's in-scope pools.
 
@@ -670,6 +878,10 @@ def _collect_owner_scan(
             census_record=census_record,
             supply=supply,
             provider_addresses=provider_addresses,
+            **({"max_batches": max_batches}
+               if max_batches is not None else {}),
+            **({"census_max_pages": census_max_pages}
+               if census_max_pages is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, not raised
         logger.warning(
@@ -708,6 +920,7 @@ def _collect_transfer_trace(
     checkpoint_dir: str | Path | None = None,
     prior_trace_record: dict | None = None,
     creator_record: dict | None = None,
+    max_signatures_total: int | None = None,
 ) -> dict | None:
     """Observed direct token transfers for the traced wallets.
 
@@ -744,6 +957,8 @@ def _collect_transfer_trace(
             checkpoint_dir=checkpoint_dir,
             prior_trace_record=prior_trace_record,
             creator_record=creator_record,
+            **({"max_signatures_total": max_signatures_total}
+               if max_signatures_total is not None else {}),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, not raised
         logger.warning(
@@ -1410,6 +1625,7 @@ def _run_degraded_investigation(
     prior_trace_record: dict | None = None,
     prior_pool_creations_record: dict | None = None,
     das=None,
+    budget: _InvestigationBudget | None = None,
 ) -> CheckOutcome:
     """Full degraded-mode investigation (WS7 gap 46).
 
@@ -1445,7 +1661,11 @@ def _run_degraded_investigation(
         if callable(progress):
             progress(message)
 
+    if budget is None:
+        budget = _InvestigationBudget()
     errors: list[str] = [resolution.pools_error or "Pool discovery failed"]
+    # Confirmed budget reductions disclose in the report errors.
+    budget.errors = errors
     evidence_entries: list[dict] = []
     identity_evidence_refs: list[str] = []
 
@@ -1459,20 +1679,39 @@ def _run_degraded_investigation(
         checkpoint_dir=creator_checkpoint_dir,
         prior_creator_record=prior_creator_record,
         largest_accounts=largest_accounts,
+        max_pages=budget.scaled(
+            "creator walk", 200, _UNIT_CREATOR_PAGE_S, floor=1),
     )
+    budget.confirm(
+        "creator walk", creator,
+        used=(creator.get("pages_walked_this_run")
+              if isinstance(creator, dict) else None))
     # Holder census is DAS-only, so it runs in degraded mode
     # too: the walk needs no CoinGecko data. The supply
     # cross-check runs from the mint read above.
     das_client = (
         das if das is not None else _build_das_client(rpc)
     )
-    holder_census = _collect_holder_census(
-        das_client, mint,
-        checkpoint_dir=creator_checkpoint_dir,
-        prior_census_record=prior_census_record,
-        largest_accounts=largest_accounts,
-        supply=_census_supply(solana_mint),
-    )
+    census_pages = budget.scaled(
+        "holder census", 50, _UNIT_CENSUS_PAGE_S)
+    if census_pages == 0 and not _prior_complete(prior_census_record):
+        holder_census = None
+        budget.confirm(
+            "holder census", None,
+            skipped=das_client is not None)
+    else:
+        holder_census = _collect_holder_census(
+            das_client, mint,
+            checkpoint_dir=creator_checkpoint_dir,
+            prior_census_record=prior_census_record,
+            max_pages=max(1, census_pages),
+            largest_accounts=largest_accounts,
+            supply=_census_supply(solana_mint),
+        )
+        budget.confirm(
+            "holder census", holder_census,
+            used=(holder_census.get("pages_walked_this_run")
+                  if isinstance(holder_census, dict) else None))
     if holder_census is not None:
         _say(
             "holder census: "
@@ -1486,12 +1725,25 @@ def _run_degraded_investigation(
     # Transfer trace is Helius-RPC-only, so it runs in degraded
     # mode too: the walk needs no CoinGecko data. The targets
     # come from the creator record collected above.
-    transfer_trace = _collect_transfer_trace(
-        rpc, mint,
-        checkpoint_dir=creator_checkpoint_dir,
-        prior_trace_record=prior_trace_record,
-        creator_record=creator,
-    )
+    trace_total = budget.scaled(
+        "transfer trace", 1000, _UNIT_TRACE_SIGNATURE_S)
+    if trace_total == 0 and not _prior_complete(prior_trace_record):
+        transfer_trace = None
+        budget.confirm(
+            "transfer trace", None,
+            skipped=_prior_complete(creator))
+    else:
+        transfer_trace = _collect_transfer_trace(
+            rpc, mint,
+            checkpoint_dir=creator_checkpoint_dir,
+            prior_trace_record=prior_trace_record,
+            creator_record=creator,
+            max_signatures_total=max(1, trace_total),
+        )
+        budget.confirm(
+            "transfer trace", transfer_trace,
+            used=(transfer_trace.get("signatures_walked_this_run")
+                  if isinstance(transfer_trace, dict) else None))
     if transfer_trace is not None:
         _say(
             "transfer trace: "
@@ -1508,7 +1760,10 @@ def _run_degraded_investigation(
     # census / trace reads. The CoinGecko reads (08b/08c) and
     # the pool-trade flow (08d) have no client / no selected
     # pool here, so they do not run and render UNKNOWN.
-    token_extensions = _collect_token_extensions(rpc, mint)
+    token_extensions = (
+        _collect_token_extensions(rpc, mint)
+        if budget.gate("token extensions", 15.0) else None
+    )
     if token_extensions is not None:
         _say(
             "token extensions: "
@@ -1565,7 +1820,14 @@ def _run_degraded_investigation(
         checkpoint_dir=creator_checkpoint_dir,
         prior_pool_creations_record=prior_pool_creations_record,
         creator_record=creator,
+        max_pages_total=budget.scaled(
+            "pool creations", 400, _UNIT_POOL_CREATION_PAGE_S,
+            floor=1),
     )
+    budget.confirm(
+        "pool creations", pool_creations,
+        used=(pool_creations.get("pages_walked_this_run")
+              if isinstance(pool_creations, dict) else None))
     if pool_creations is not None:
         _say(
             "pool creations: "
@@ -1610,16 +1872,28 @@ def _run_degraded_investigation(
     # carry the LP mint — on the same terms as the normal
     # path. The creator wallet is passed only when the creator
     # lookup completed.
-    liquidity_lock = _collect_liquidity_lock(
-        rpc, das_client, mint,
-        pools=[p.to_dict() for p in discovery.pools],
-        creator_wallet=(
-            creator.get("creator")
-            if isinstance(creator, dict)
-            and creator.get("status") == "complete"
-            else None
-        ),
-    )
+    liquidity_pools = budget.scaled(
+        "liquidity lock", 10, _UNIT_LIQUIDITY_POOL_S)
+    if liquidity_pools == 0:
+        liquidity_lock = None
+        budget.confirm(
+            "liquidity lock", None, skipped=bool(discovery.pools))
+    else:
+        liquidity_lock = _collect_liquidity_lock(
+            rpc, das_client, mint,
+            pools=[p.to_dict() for p in discovery.pools],
+            creator_wallet=(
+                creator.get("creator")
+                if isinstance(creator, dict)
+                and creator.get("status") == "complete"
+                else None
+            ),
+            max_pools=liquidity_pools,
+        )
+        budget.confirm(
+            "liquidity lock", liquidity_lock,
+            bound=(isinstance(liquidity_lock, dict)
+                   and bool(liquidity_lock.get("pools_skipped"))))
     if liquidity_lock is not None:
         _say(
             "liquidity lock: "
@@ -1753,6 +2027,8 @@ def check_mint(
     prior_pool_creations_record: dict | None = None,
     prior_originality_record: dict | None = None,
     das=None,
+    time_budget_s: float = INVESTIGATION_SOFT_BUDGET_S,
+    elapsed_before_s: float = 0.0,
 ) -> CheckOutcome:
     """Run one full mint check through the shared engine.
 
@@ -1878,12 +2154,16 @@ def check_mint(
     displace the earliest mint.
     """
     mint = validate_mint_address(mint)
+    budget = _InvestigationBudget(
+        time_budget_s, elapsed_before_s=elapsed_before_s)
 
     def _say(message: str) -> None:
         if callable(progress):
             progress(message)
 
     errors: list[str] = []
+    # Confirmed budget reductions disclose in the report errors.
+    budget.errors = errors
     evidence_entries: list[dict] = []
     # WS3 (§7.1): the identity finding's evidence refs. Empty on
     # the could_not_run path (no token→pools response exists);
@@ -1928,6 +2208,7 @@ def check_mint(
             prior_trace_record=prior_trace_record,
             prior_pool_creations_record=prior_pool_creations_record,
             das=das,
+            budget=budget,
         )
     resolution = resolve_token(mint, coingecko)
     _say(
@@ -1957,6 +2238,7 @@ def check_mint(
             prior_trace_record=prior_trace_record,
             prior_pool_creations_record=prior_pool_creations_record,
             das=das,
+            budget=budget,
         )
 
     # B7 (master closure): the normal CoinGecko path never
@@ -2001,7 +2283,13 @@ def check_mint(
         checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
         prior_creator_record=prior_creator_record,
         largest_accounts=largest_accounts,
+        max_pages=budget.scaled(
+            "creator walk", 200, _UNIT_CREATOR_PAGE_S, floor=1),
     )
+    budget.confirm(
+        "creator walk", creator,
+        used=(creator.get("pages_walked_this_run")
+              if isinstance(creator, dict) else None))
     if creator is not None:
         _say(
             "creator lookup: "
@@ -2027,7 +2315,14 @@ def check_mint(
         checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
         prior_pool_creations_record=prior_pool_creations_record,
         creator_record=creator,
+        max_pages_total=budget.scaled(
+            "pool creations", 400, _UNIT_POOL_CREATION_PAGE_S,
+            floor=1),
     )
+    budget.confirm(
+        "pool creations", pool_creations,
+        used=(pool_creations.get("pages_walked_this_run")
+              if isinstance(pool_creations, dict) else None))
     if pool_creations is not None:
         apply_pool_creations(resolution, pool_creations)
         _say(
@@ -2051,7 +2346,14 @@ def check_mint(
         name=resolution.name,
         symbol=resolution.symbol,
         prior_originality_record=prior_originality_record,
+        max_pages=budget.scaled(
+            "same-symbol ordering", 30, _UNIT_SEARCH_PAGE_S,
+            floor=1),
     )
+    budget.confirm(
+        "same-symbol ordering", originality,
+        used=(originality.get("pages_fetched")
+              if isinstance(originality, dict) else None))
     if originality is not None:
         _say(
             "same-symbol ordering: "
@@ -2081,7 +2383,11 @@ def check_mint(
         mint=mint,
         name=resolution.name,
         symbol=resolution.symbol,
+        max_pages=budget.scaled(
+            "candidate discovery", 30, _UNIT_SEARCH_PAGE_S,
+            floor=1),
     )
+    budget.confirm("candidate discovery", candidate_discovery)
     if candidate_discovery is not None:
         _say(
             "candidate discovery: "
@@ -2107,13 +2413,26 @@ def check_mint(
     # otherwise the client is built from the RPC URL — the DAS
     # endpoint is the same Helius host. (``das_client`` was built
     # above for candidate discovery and is reused here.)
-    holder_census = _collect_holder_census(
-        das_client, mint,
-        checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
-        prior_census_record=prior_census_record,
-        largest_accounts=largest_accounts,
-        supply=_census_supply(solana_mint),
-    )
+    census_pages = budget.scaled(
+        "holder census", 50, _UNIT_CENSUS_PAGE_S)
+    if census_pages == 0 and not _prior_complete(prior_census_record):
+        holder_census = None
+        budget.confirm(
+            "holder census", None,
+            skipped=das_client is not None)
+    else:
+        holder_census = _collect_holder_census(
+            das_client, mint,
+            checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
+            prior_census_record=prior_census_record,
+            largest_accounts=largest_accounts,
+            supply=_census_supply(solana_mint),
+            max_pages=max(1, census_pages),
+        )
+        budget.confirm(
+            "holder census", holder_census,
+            used=(holder_census.get("pages_walked_this_run")
+                  if isinstance(holder_census, dict) else None))
     if holder_census is not None:
         _say(
             "holder census: "
@@ -2131,9 +2450,14 @@ def check_mint(
     # into every normal-path report below. A missing client means
     # no cross-check ran (None); a failed or inconclusive fetch
     # is recorded as such in the result, never as an empty list.
-    geckoterminal_pools = _collect_geckoterminal_pools(
-        geckoterminal, mint,
-        coingecko_addresses={p.address for p in resolution.pools},
+    geckoterminal_pools = (
+        _collect_geckoterminal_pools(
+            geckoterminal, mint,
+            coingecko_addresses={p.address for p in resolution.pools},
+        )
+        if (geckoterminal is None
+            or budget.gate("GeckoTerminal cross-check", 50.0))
+        else None
     )
     if geckoterminal_pools is not None:
         _say(
@@ -2158,14 +2482,45 @@ def check_mint(
         for gt_pool in geckoterminal_pools.get("pools") or []:
             if isinstance(gt_pool, dict) and gt_pool.get("address"):
                 provider_addresses.add(gt_pool["address"])
-    owner_scan, holder_census = _collect_owner_scan(
-        rpc, das_client, mint,
-        census_record=holder_census,
-        prior_scan_record=prior_owner_scan_record,
-        checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
-        supply=_census_supply(solana_mint),
-        provider_addresses=provider_addresses,
-    )
+    # Split the remaining time: batches and a possible forced
+    # census re-walk (2x pages on supply-mismatch retry) must not
+    # each claim all of it.
+    owner_batches = budget.scaled(
+        "owner scan", 500, _UNIT_OWNER_BATCH_S, share=0.5)
+    owner_census_pages = budget.scaled(
+        "owner-scan census", 50, _UNIT_CENSUS_PAGE_S, share=0.5)
+    census_before_owner = holder_census
+    if owner_batches == 0 and not _prior_complete(
+            prior_owner_scan_record):
+        owner_scan = None
+        budget.confirm(
+            "owner scan", None,
+            skipped=_prior_complete(holder_census))
+        budget.confirm("owner-scan census", None)
+    else:
+        owner_scan, holder_census = _collect_owner_scan(
+            rpc, das_client, mint,
+            census_record=holder_census,
+            prior_scan_record=prior_owner_scan_record,
+            checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
+            supply=_census_supply(solana_mint),
+            provider_addresses=provider_addresses,
+            max_batches=max(1, owner_batches),
+            census_max_pages=max(1, owner_census_pages),
+        )
+        budget.confirm(
+            "owner scan", owner_scan,
+            bound=(isinstance(owner_scan, dict)
+                   and "batch per-run budget"
+                   in (owner_scan.get("error") or "")))
+        # The re-walk reduction is disclosed only when a re-walk
+        # actually happened (fresh census replaced the input)
+        # and did not complete.
+        budget.confirm(
+            "owner-scan census",
+            holder_census
+            if holder_census is not census_before_owner else None,
+        )
     if owner_scan is not None:
         _say(
             "owner scan: "
@@ -2187,19 +2542,33 @@ def check_mint(
     # pools (no scan, or an incomplete one) means no check ran:
     # the collector returns None and the §10 fact stays UNKNOWN
     # with the reason.
-    liquidity_lock = _collect_liquidity_lock(
-        rpc, das_client, mint,
-        pools=(
-            owner_scan.get("pools")
-            if isinstance(owner_scan, dict) else None
-        ),
-        creator_wallet=(
-            creator.get("creator")
-            if isinstance(creator, dict)
-            and creator.get("status") == "complete"
-            else None
-        ),
-    )
+    liquidity_pools = budget.scaled(
+        "liquidity lock", 10, _UNIT_LIQUIDITY_POOL_S)
+    if liquidity_pools == 0:
+        liquidity_lock = None
+        budget.confirm(
+            "liquidity lock", None,
+            skipped=bool(isinstance(owner_scan, dict)
+                         and owner_scan.get("pools")))
+    else:
+        liquidity_lock = _collect_liquidity_lock(
+            rpc, das_client, mint,
+            pools=(
+                owner_scan.get("pools")
+                if isinstance(owner_scan, dict) else None
+            ),
+            creator_wallet=(
+                creator.get("creator")
+                if isinstance(creator, dict)
+                and creator.get("status") == "complete"
+                else None
+            ),
+            max_pools=liquidity_pools,
+        )
+        budget.confirm(
+            "liquidity lock", liquidity_lock,
+            bound=(isinstance(liquidity_lock, dict)
+                   and bool(liquidity_lock.get("pools_skipped"))))
     if liquidity_lock is not None:
         _say(
             "liquidity lock: "
@@ -2222,12 +2591,25 @@ def check_mint(
     # within 24 hours is reused with zero RPC calls; otherwise
     # the bounded per-wallet walk runs and resumes from its
     # checkpoint (or the stored record) in a later investigation.
-    transfer_trace = _collect_transfer_trace(
-        rpc, mint,
-        checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
-        prior_trace_record=prior_trace_record,
-        creator_record=creator,
-    )
+    trace_total = budget.scaled(
+        "transfer trace", 1000, _UNIT_TRACE_SIGNATURE_S)
+    if trace_total == 0 and not _prior_complete(prior_trace_record):
+        transfer_trace = None
+        budget.confirm(
+            "transfer trace", None,
+            skipped=_prior_complete(creator))
+    else:
+        transfer_trace = _collect_transfer_trace(
+            rpc, mint,
+            checkpoint_dir=creator_checkpoint_dir or market_checkpoint_dir,
+            prior_trace_record=prior_trace_record,
+            creator_record=creator,
+            max_signatures_total=max(1, trace_total),
+        )
+        budget.confirm(
+            "transfer trace", transfer_trace,
+            used=(transfer_trace.get("signatures_walked_this_run")
+                  if isinstance(transfer_trace, dict) else None))
     if transfer_trace is not None:
         _say(
             "transfer trace: "
@@ -2245,13 +2627,19 @@ def check_mint(
     # carried into every normal-path report below. The
     # pool-dependent reads (developer holding, pool-trade flow)
     # run after pool selection, once a pool exists.
-    token_extensions = _collect_token_extensions(rpc, mint)
+    token_extensions = (
+        _collect_token_extensions(rpc, mint)
+        if budget.gate("token extensions", 15.0) else None
+    )
     if token_extensions is not None:
         _say(
             "token extensions: "
             f"{token_extensions.get('status')}"
         )
-    top_trader_flow = _collect_top_trader_flow(coingecko, mint)
+    top_trader_flow = (
+        _collect_top_trader_flow(coingecko, mint)
+        if budget.gate("top-trader flow", 15.0) else None
+    )
     if top_trader_flow is not None:
         _say(
             "top-trader flow: "
@@ -2297,15 +2685,21 @@ def check_mint(
     dev_holding = None
     wash_tape = None
     if selected is not None:
-        dev_holding = _collect_dev_holding(
-            coingecko, selected.address, mint=mint,
+        dev_holding = (
+            _collect_dev_holding(
+                coingecko, selected.address, mint=mint,
+            )
+            if budget.gate("developer holding", 15.0) else None
         )
         if dev_holding is not None:
             _say(
                 "developer holding: "
                 f"{dev_holding.get('status')}"
             )
-        wash_tape = _collect_wash_tape(selected.address)
+        wash_tape = (
+            _collect_wash_tape(selected.address)
+            if budget.gate("pool-trade flow", 20.0) else None
+        )
         if wash_tape is not None:
             _say(
                 "pool-trade flow: "
@@ -2427,11 +2821,24 @@ def check_mint(
     to_iso = horizon.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
     _say(f"Market summary for [{from_iso}, {to_iso})")
+    market_pages = budget.core_scaled(
+        "market summary", 200, _UNIT_MARKET_PAGE_S)
     market = summarize_pool_market(
         coingecko, pool_address=selected.address, token_mint=mint,
         from_iso=from_iso, to_iso=to_iso, dex=selected.dex,
         checkpoint_dir=market_checkpoint_dir,
         geckoterminal=geckoterminal,
+        # Both caps: max_new_pages binds on the checkpoint-resume
+        # path, max_pages on the no-checkpoint (CLI) path —
+        # scaling only one left the other unbounded.
+        max_pages=market_pages,
+        max_new_pages=market_pages,
+    )
+    budget.confirm(
+        "market summary",
+        {"status": "complete"}
+        if market.volume_complete and not market.error else None,
+        skipped=not market.volume_complete,
     )
     if market.error:
         _say(f"market summary incomplete: {market.error}")
@@ -2486,28 +2893,45 @@ def check_mint(
         horizon_unix = int(horizon.timestamp())
         walk = None
         if boundary_unix is not None:
-            _say("finding a post-T anchor for the intervening walk ...")
-            anchor = _find_post_t_anchor(
-                coingecko, pool=selected.address, horizon=horizon)
-            _say(f"walking vaults over (boundary, T] "
-                 f"(anchor: {anchor[:12] if anchor else 'none'}) ...")
-            walk = walk_pool_vaults(
-                rpc, pool=selected.address, token_mint=mint,
-                sol_vault=result.sol_vault.address,
-                token_vault=result.token_vault.address,
-                boundary_signature=result.boundary_tx_hash,
-                boundary_block_time_unix=boundary_unix,
-                horizon_unix=horizon_unix,
-                program=program,
-                before_signature=anchor,
-                store=store,
-            )
-            _say(f"walk: {walk.rows_seen} rows, "
-                 f"{walk.in_window_signatures} in-window, "
-                 f"{walk.lp_event_count} LP events, "
-                 f"{walk.unknown_count} unknown, "
-                 f"complete={walk.walk_complete}")
-            evidence_entries.extend(walk.evidence_entries)
+            walk_pages, walk_fetches = budget.walk_caps()
+            if walk_pages == 0:
+                # Tail reserve: no time for the intervening walk
+                # without endangering current liquidity, the exit
+                # simulation and the report. The measurement
+                # stays partial (never EXACT) and the skip is
+                # disclosed.
+                errors.append(
+                    "Route C intervening vault walk skipped by "
+                    "the investigation time budget; the boundary "
+                    "measurement is partial and cannot be "
+                    "classified EXACT"
+                )
+                _say("intervening vault walk skipped (time budget)")
+            else:
+                _say("finding a post-T anchor for the intervening walk ...")
+                anchor = _find_post_t_anchor(
+                    coingecko, pool=selected.address, horizon=horizon)
+                _say(f"walking vaults over (boundary, T] "
+                     f"(anchor: {anchor[:12] if anchor else 'none'}) ...")
+                walk = walk_pool_vaults(
+                    rpc, pool=selected.address, token_mint=mint,
+                    sol_vault=result.sol_vault.address,
+                    token_vault=result.token_vault.address,
+                    boundary_signature=result.boundary_tx_hash,
+                    boundary_block_time_unix=boundary_unix,
+                    horizon_unix=horizon_unix,
+                    program=program,
+                    before_signature=anchor,
+                    store=store,
+                    max_pages_per_vault=walk_pages,
+                    max_tx_fetches=walk_fetches,
+                )
+                _say(f"walk: {walk.rows_seen} rows, "
+                     f"{walk.in_window_signatures} in-window, "
+                     f"{walk.lp_event_count} LP events, "
+                     f"{walk.unknown_count} unknown, "
+                     f"complete={walk.walk_complete}")
+                evidence_entries.extend(walk.evidence_entries)
         measurement = result.to_dict()
         if walk is not None:
             measurement.update({
@@ -2634,8 +3058,17 @@ def check_mint(
             if isinstance(_raw_decimals, int) and not isinstance(
                     _raw_decimals, bool):
                 _decimals = _raw_decimals
+    if (jupiter is not None
+            and budget.elapsed_s() >= INVESTIGATION_HARD_BUDGET_S - 30.0):
+        errors.append(
+            "exit simulation skipped by the investigation time "
+            "budget; coverage for this stage is partial"
+        )
     executability = _collect_executability(
-        jupiter, mint=mint, pool=selected.address,
+        jupiter
+        if budget.elapsed_s() < INVESTIGATION_HARD_BUDGET_S - 30.0
+        else None,
+        mint=mint, pool=selected.address,
         spot_price_usd=market.current_price_usd,
         sol_price_usd=market.current_quote_price_usd,
         decimals=_decimals,

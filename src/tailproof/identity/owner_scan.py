@@ -310,6 +310,7 @@ def resolve_owner_scan(
     provider_addresses=None,
     batch_size: int = BATCH_SIZE,
     max_batches: int = OWNER_SCAN_BATCH_BUDGET,
+    census_max_pages: int | None = None,
     pace_s: float = PACE_S,
 ) -> tuple[dict, dict | None]:
     """Resolve a mint's in-scope pools by scanning the census owners.
@@ -436,6 +437,8 @@ def resolve_owner_scan(
                 checkpoint_dir=checkpoint_dir,
                 prior_census_record=None,
                 supply=supply,
+                **({"max_pages": census_max_pages}
+                   if census_max_pages is not None else {}),
             )
         except Exception as exc:  # noqa: BLE001 - lookup failure, not a crash
             logger.warning(json.dumps({

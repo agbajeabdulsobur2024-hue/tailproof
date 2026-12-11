@@ -145,6 +145,7 @@ from ..providers.solana_rpc.client import base58_decode, resolve_account_keys
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "POOL_CREATION_TOTAL_PAGE_BUDGET",
     "POOL_CREATION_WALK_PAGE_BUDGET",
     "PAGE_LIMIT",
     "TIER2_DEX_PREMISES",
@@ -161,6 +162,15 @@ PAGE_LIMIT = 1000
 # walk's per-run budget (200 pages x 1,000 signatures); a busy pool
 # completes across runs exactly as the creator walk did.
 POOL_CREATION_WALK_PAGE_BUDGET = 200
+# Pages walked across ALL pools per investigation run. The per-pool
+# budget alone is unbounded in total: a large token with N busy
+# base-side pools could walk N x 200 pages sequentially (11 Dec 2026
+# validation: mSOL/bSOL/rhea/chex/HNT all hit the 600s investigation
+# timeout with no report). The shared budget caps the stage; pools
+# beyond it stay "incomplete" with their resume cursor preserved, so
+# coverage is partial and labelled, never silently complete, and a
+# later investigation resumes where this one stopped.
+POOL_CREATION_TOTAL_PAGE_BUDGET = 400
 # Pacing between paged calls: 0.2 s keeps the walk at ~5 req/s,
 # under Helius's 10 req/s free-tier limit (creator-walk pacing).
 PACE_S = 0.2
@@ -881,6 +891,7 @@ def resolve_pool_creations(
     prior_record: dict | None = None,
     creator_record: dict | None = None,
     max_pages_per_pool: int = POOL_CREATION_WALK_PAGE_BUDGET,
+    max_pages_total: int = POOL_CREATION_TOTAL_PAGE_BUDGET,
     pace_s: float = PACE_S,
 ) -> dict:
     """Resolve one creation signature per base-side pool.
@@ -904,6 +915,13 @@ def resolve_pool_creations(
     if not isinstance(mint, str) or not mint.strip():
         raise ValueError("mint address is empty; a mint address is required")
     mint = mint.strip()
+    for name, value in (
+        ("max_pages_per_pool", max_pages_per_pool),
+        ("max_pages_total", max_pages_total),
+    ):
+        if (not isinstance(value, int) or isinstance(value, bool)
+                or value < 1):
+            raise ValueError(f"{name} must be a positive integer")
     pool_list = list(pools or [])
     get_signatures = getattr(rpc, "get_signatures_for_address", None)
     get_transaction = getattr(rpc, "get_transaction", None)
@@ -1040,10 +1058,16 @@ def resolve_pool_creations(
             })
 
     pages_this_run = 0
+    tx_fetches_this_run = 0
+    walked_addresses: set[str] = set()
     for pool in pool_list:
         address = _pool_address(pool)
         if not address or address not in entries:
             continue
+        if address in walked_addresses:
+            # Duplicate pool address: never walk it twice.
+            continue
+        walked_addresses.add(address)
         entry = entries[address]
         if entry["status"] == "complete":
             continue
@@ -1059,9 +1083,30 @@ def resolve_pool_creations(
         before = prior_cursors.get(address)
         base_pages = prior_pages.get(address, 0)
         base_sigs = prior_sigs.get(address, 0)
+        remaining_total = max_pages_total - pages_this_run
+        if remaining_total <= 0:
+            # Shared stage budget exhausted: do not start this
+            # pool's walk. It stays incomplete with its resume
+            # cursor preserved (partial coverage, disclosed).
+            entry.update({
+                "status": "incomplete",
+                "error": (
+                    "creation-signature walk incomplete: the shared "
+                    f"{max_pages_total}-page per-run budget across "
+                    "all pools was exhausted before this pool was "
+                    "walked; it resumes in a later investigation"
+                ),
+                "cursor": before,
+                "pages_walked": base_pages,
+                "pages_walked_this_run": 0,
+                "signatures_walked": base_sigs,
+                "observed_at_utc": _now_iso(),
+            })
+            continue
         oldest, progress = _walk_oldest_signature(
             get_signatures, address, before=before,
-            max_pages=max_pages_per_pool, pace_s=pace_s,
+            max_pages=min(max_pages_per_pool, remaining_total),
+            pace_s=pace_s,
         )
         entry["pages_walked"] = base_pages + progress["pages_walked"]
         entry["pages_walked_this_run"] = progress["pages_walked"]
@@ -1082,6 +1127,12 @@ def resolve_pool_creations(
             else:
                 entry["status"] = "incomplete"
             entry["error"] = progress["error"]
+            if remaining_total < max_pages_per_pool and progress["error"]:
+                entry["error"] = (
+                    f"{progress['error']} (shared "
+                    f"{max_pages_total}-page per-run budget across "
+                    "all pools)"
+                )
             entry["cursor"] = progress["cursor"]
             entry["observed_at_utc"] = _now_iso()
             continue
@@ -1105,6 +1156,7 @@ def resolve_pool_creations(
             )
             entry["observed_at_utc"] = _now_iso()
             continue
+        tx_fetches_this_run += 1
         try:
             tx = get_transaction(signature)
         except Exception as exc:  # noqa: BLE001 - lookup failure, not a crash
@@ -1144,6 +1196,8 @@ def resolve_pool_creations(
         "pool_count": len(entries),
         "pages_walked": sum(e["pages_walked"] for e in entries.values()),
         "pages_walked_this_run": pages_this_run,
+        "pages_budget_total": max_pages_total,
+        "tx_fetches_this_run": tx_fetches_this_run,
         "observed_at_utc": _now_iso(),
         "retrieved_from": "live_walk",
         "error": None,
