@@ -1,4 +1,85 @@
-# F3 demo script — browser acceptance pass (11 steps)
+# Long Tail demo video script — ≤3 minutes (founder records)
+
+Public link required: YouTube / Loom / X, viewable by anyone with the
+link. Deadline 15 Dec 2026, 23:59 UTC. Record on phone, portrait or
+landscape, one take per segment is fine; total edited length ≤3:00.
+Never show API keys, session IDs, email or any credential. Sign in
+before recording if you show monitoring; do not record the sign-in.
+
+Live app: https://accomplished-optimism-production-d09a7522.up.railway.app
+Judge path: https://accomplished-optimism-production-d09a7522.up.railway.app/judge
+Demo JOB record: https://accomplished-optimism-production-d09a7522.up.railway.app/investigations/7d9b7560e66d43beaeb0bc0062ca3cdb
+Fresh JOB record: https://accomplished-optimism-production-d09a7522.up.railway.app/investigations/c703e25958af4d3694510ac5d7411b3a
+CASH record: https://accomplished-optimism-production-d09a7522.up.railway.app/investigations/dc5def94cebb49a496de2f35ca868f8d
+JOB mint: 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump
+Repo: https://github.com/agbajeabdulsobur2024-hue/tailproof
+
+## Shots (exact clicks, timing)
+
+### 0:00–0:20 — The problem, home page
+Open the live app home. Say: "I built Tailproof because a token page
+tells you a price, not what the evidence supports. Paste a Solana mint
+and Tailproof investigates it — what it found, what it only identified,
+and what it does not know. No safety score." Point at the mint form and
+the "Powered by CoinGecko" attribution.
+
+### 0:20–0:55 — Genuine execution, judge path
+Open /judge, tap "Run the live JOB investigation →". While it runs say:
+"This is a live investigation, no account, no key. CoinGecko resolves
+the token and its pools; Solana RPC independently verifies liquidity
+on-chain." Do not promise speed: a warm run measured 28.9 s (9 Dec),
+later fresh runs took 97–196 s. If it runs long, cut to the demo JOB
+record and say so plainly: "This is the stored genuine investigation
+from 10 December." Never present a stored record as live.
+
+### 0:55–1:35 — The conclusion and its limits
+On the JOB report, show the Conclusion card: Assessment Inconclusive,
+27 pools discovered, 1 measured, boundary liquidity $131,859.82 EXACT,
+first-24h 16,910 trades / $903,181.48 complete. Say: "One pool measured
+is not total liquidity, and Tailproof says so in the conclusion itself.
+Identity is MEDIUM; original or copycat is UNKNOWN." Scroll to the
+classifications (VERIFIED / OBSERVED / UNKNOWN) and one evidence link.
+
+### 1:35–2:05 — Decisive without overstating: CASH + adversarial
+Open the CASH record. Show "Assessment: High risk" beside "INSUFFICIENT
+EVIDENCE". Say: "The assessment describes what the risk evidence
+supports; the verdict describes whether the evidence is sufficient.
+Both are shown — a material finding is never gated away." Then on the
+fresh JOB record show §11 (genuine price disagreement, about
++119.82 bps), the manipulation-cost section (measured pool only,
+coverage 1 of 27, token-wide UNKNOWN — low cost means vulnerability,
+not proof of manipulation) and the adversarial challenges (a genuine
+did_not_survive; survival never means safe). One sentence each; do not
+read figures you cannot see on screen.
+
+### 2:05–2:30 — Interactive bubble map + monitoring
+On the fresh JOB record scroll to the relationship map, tap Wallet
+Relationships, tap the creator bubble. Say: "Pools, liquidity, market
+activity and wallets — each marked Verified, Partial or Unknown, and
+every bubble opens its evidence. No holder links are invented." Then,
+signed in, open Monitoring and show your subscription. Say: "Monitoring
+watches a token after the investigation and alerts on material change."
+(Signed-in monitoring proven live 11 Dec 2026, 18:09–18:11 WAT.)
+
+### 2:30–3:00 — Limitations and close
+Say plainly: "Pool coverage is partial — 1 of 27 measured on JOB.
+Validation rows 3, 4, 6 and 7 are still unvalidated. There is no
+safety score and no safe-or-scam verdict." Close: "Tailproof is an
+evidence-led investigation agent: CoinGecko for market intelligence,
+Solana for independent on-chain proof, and a conclusion that never
+claims more than the evidence allows. Live app and public repo are
+linked below." Show the repo README screenshots/setup briefly.
+
+## Do not
+- Do not claim full acceptance, complete pool coverage, a validated
+  verdict, or that survival of adversarial challenges means safe.
+- Do not present estimates as measurements, identified pools as
+  measured, or a stored record as a live investigation.
+- Do not show keys, tokens, session IDs or sign-in credentials.
+- Keep it ≤3:00; trim pauses, not limitations.
+
+---
+# Browser acceptance pass (11 steps) — internal, not the demo video
 
 *Frontend browser acceptance, founder-approved 4 Dec 2026 ~15:08 WAT.
 Updated for the D-2 consolidated layout + walkthrough re-entry +
