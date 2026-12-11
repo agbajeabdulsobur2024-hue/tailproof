@@ -1898,6 +1898,607 @@ export function deriveHubGroups(
   };
 }
 
+/* ------------------------------------------------------------------ */
+/* Bubble clusters (founder, 11 Dec 2026).                            */
+/*                                                                     */
+/* Inside each hub group's expansion, above the text rows, a       */
+/* Bubblemaps-grammar cluster visual: circles clustered together,  */
+/* sized by a real measured quantity where one exists, coloured    */
+/* by evidence status (the hub's verified / partial / unknown),    */
+/* labelled, and tappable for detail. The grammar is adapted, not  */
+/* copied: no interface, score or branding is reproduced, and      */
+/* there is no decentralisation score. A cluster raises a          */
+/* question; it does not answer one.                               */
+/*                                                                     */
+/* This is a presentation of the derivation above, not a second    */
+/* derivation: every bubble, figure, status and link below is      */
+/* built from `RelationshipGraphData` — the same served report     */
+/* JSON the hub renders from. The binding rules:                   */
+/*  - Sizes come only from real measurements. An unmeasured or     */
+/*    unknown bubble carries `sizeValue: null` and renders at a    */
+/*    uniform size; it is never sized as if known. Bubbles are     */
+/*    only scaled against bubbles of the same `sizeUnit` — a       */
+/*    boundary-liquidity dollar figure is never scaled against a   */
+/*    vault's share of supply.                                     */
+/*  - Colour is evidence status, never same-entity grouping. No    */
+/*    transfer-graph data between holders exists in any report,    */
+/*    so no holder-to-holder link is drawn and no two holders      */
+/*    share a colour that would imply common control. Grey means   */
+/*    unmeasured, unidentified or unresolved, and the caption      */
+/*    says which.                                                  */
+/*  - Links exist only where a real transaction relationship is    */
+/*    in evidence: creator → token creation and creation signer →  */
+/*    creation transaction. Nothing else is linked.                */
+/*  - No liquidity-provider bubble exists: no LP identity data     */
+/*    exists in any report, so no provider is named or implied.    */
+/*  - Market activity is one aggregate in the report (first-24h    */
+/*    volume and trades for the measured pool). There is no        */
+/*    per-pool or per-wallet breakdown to bubble, so none is       */
+/*    invented; the caption states the limit.                      */
+/* ------------------------------------------------------------------ */
+
+export interface ClusterBubble {
+  id: string;
+  /** Short label inside / above the bubble (venue, role, fact). */
+  label: string;
+  /** The figure or state shown in the bubble. Money travels raw
+   *  with `valueKind: "usd"` and the component formats it (the
+   *  lib-stores-raw convention); null when there is no figure. */
+  valueLabel: string | null;
+  valueKind: "usd" | "text" | null;
+  /** Full context for the tap detail: what, where, when, how. */
+  detail: string;
+  status: HubStatus;
+  /** The real measured quantity the bubble is sized by, or null
+   *  when nothing was measured — null renders uniform, never
+   *  sized as if known. */
+  sizeValue: number | null;
+  /** Bubbles are scaled only against the same unit. */
+  sizeUnit: "usd" | "share-pct" | null;
+  /** Graph node this bubble selects on tap, or null for fact
+   *  bubbles (lock, LP events) that are not graph nodes. */
+  nodeId: string | null;
+  /** Sub-cluster heading (the venue, for pool bubbles). */
+  subCluster: string | null;
+  /** Dashed outline: explicitly unresolved (lock, creator). */
+  dashed: boolean;
+}
+
+export interface ClusterLink {
+  from: string;
+  to: string;
+  label: string;
+}
+
+export interface BubbleCluster {
+  groupId: HubGroupId;
+  bubbles: ClusterBubble[];
+  links: ClusterLink[];
+  /** What the cluster shows, what sizes and colours mean, and
+   *  what the data does not support — in plain words, under the
+   *  visual. */
+  caption: string;
+}
+
+function parseSharePct(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const match = value.match(/([\d.]+)%/);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+export function deriveBubbleClusters(
+  data: RelationshipGraphData,
+): Record<HubGroupId, BubbleCluster> {
+  const nodeById = new Map(data.nodes.map((node) => [node.id, node]));
+  const venueByNode = new Map<string, string>();
+  for (const edge of data.edges) {
+    if (edge.label !== "listed on") continue;
+    if (edge.to.startsWith("venue:")) {
+      venueByNode.set(edge.from, edge.to.slice("venue:".length));
+    }
+  }
+  const measuredPools = data.nodes.filter((node) => node.kind === "pool");
+  const poolGroups = data.nodes.filter(
+    (node) => node.kind === "pool-group",
+  );
+  const vaultNodes = data.nodes.filter((node) => node.kind === "vault");
+  const lockFact =
+    (data.riskFacts ?? []).find(
+      (fact) => fact.subject === "Liquidity lock status",
+    ) ?? null;
+  const lpEventsFact =
+    (data.riskFacts ?? []).find(
+      (fact) => fact.subject === "LP events in (boundary, T]",
+    ) ?? null;
+
+  // ---- DEX Pools: one bubble per discovered pool ----
+  const poolBubbles: ClusterBubble[] = [];
+  for (const pool of measuredPools) {
+    const venue = venueByNode.get(pool.id) ?? "unknown venue";
+    const boundary = pool.facts.find(
+      (fact) => fact.label === "Boundary liquidity",
+    )?.value;
+    const classification = pool.facts.find(
+      (fact) => fact.label === "Classification",
+    )?.value;
+    const horizon = pool.facts.find(
+      (fact) => fact.label === "Horizon T",
+    )?.value;
+    const measurementEdge = data.edges.find(
+      (edge) => edge.id === `edge:measured:${pool.address}`,
+    );
+    poolBubbles.push({
+      id: `bubble:${pool.id}`,
+      label: venue,
+      valueLabel: boundary ?? null,
+      valueKind: boundary ? "usd" : null,
+      detail:
+        `Measured pool (infrastructure, not a wallet) on ${venue}` +
+        (pool.address ? ` — ${short(pool.address)}` : "") +
+        `. Boundary liquidity measured${classification ? `, classified ${classification}` : ""}` +
+        `${horizon && horizon !== "not recorded" ? ` at horizon T ${horizon}` : ""}. ` +
+        (measurementEdge?.reason ?? pool.confidenceReason),
+      status: hubStatusFromConfidence(
+        measurementEdge?.confidence ?? pool.confidence,
+      ),
+      sizeValue:
+        boundary !== undefined && !Number.isNaN(Number(boundary))
+          ? Number(boundary)
+          : null,
+      sizeUnit: "usd",
+      nodeId: pool.id,
+      subCluster: venue,
+      dashed: false,
+    });
+  }
+  let unmeasuredCount = 0;
+  for (const group of poolGroups) {
+    const venue = venueByNode.get(group.id) ?? "unknown venue";
+    const reason =
+      group.facts.map((fact) => fact.value).join(" ") ||
+      "No reason recorded in this report.";
+    for (const address of group.memberAddresses ?? []) {
+      unmeasuredCount += 1;
+      poolBubbles.push({
+        id: `bubble:pool:${address}`,
+        label: venue,
+        valueLabel: "unmeasured",
+        valueKind: "text",
+        detail:
+          `Identified-only pool (infrastructure, not a wallet) on ${venue} — ${short(address)}. ` +
+          `Found but never measured, so no liquidity figure exists for it and its bubble is uniform grey, not sized. ${reason}`,
+        status: "unknown",
+        sizeValue: null,
+        sizeUnit: null,
+        nodeId: group.id,
+        subCluster: venue,
+        dashed: false,
+      });
+    }
+  }
+  const poolsCluster: BubbleCluster = {
+    groupId: "pools",
+    bubbles: poolBubbles,
+    links: [],
+    caption:
+      poolBubbles.length === 0
+        ? "No pools were discovered in this report, so there is nothing to cluster."
+        : `One bubble per discovered pool, grouped by venue. ` +
+          (measuredPools.length > 0
+            ? `Only the ${measuredPools.length} measured pool${measuredPools.length === 1 ? " is" : "s are"} sized, by boundary liquidity; the ${unmeasuredCount} unmeasured pool${unmeasuredCount === 1 ? " is a" : "s are"} uniform grey bubble${unmeasuredCount === 1 ? "" : "s"} — no figure exists for ${unmeasuredCount === 1 ? "it" : "them"}, so ${unmeasuredCount === 1 ? "it is" : "they are"} not sized as if known. `
+            : `No pool was measured, so every bubble is uniform grey — no figure exists for any of them. `) +
+          `Pools are infrastructure, not wallets. Tap a bubble for its evidence.`,
+  };
+
+  // ---- Liquidity Evidence: established facts, no providers ----
+  const liquidityBubbles: ClusterBubble[] = [];
+  for (const pool of measuredPools) {
+    const venue = venueByNode.get(pool.id) ?? "unknown venue";
+    const boundary = pool.facts.find(
+      (fact) => fact.label === "Boundary liquidity",
+    )?.value;
+    const classification = pool.facts.find(
+      (fact) => fact.label === "Classification",
+    )?.value;
+    const horizon = pool.facts.find(
+      (fact) => fact.label === "Horizon T",
+    )?.value;
+    const measurementEdge = data.edges.find(
+      (edge) => edge.id === `edge:measured:${pool.address}`,
+    );
+    liquidityBubbles.push({
+      id: `bubble:boundary:${pool.address}`,
+      label: "Boundary liquidity",
+      valueLabel: boundary ?? null,
+      valueKind: boundary ? "usd" : null,
+      detail:
+        `Boundary liquidity of the measured ${venue} pool` +
+        `${classification ? `, classified ${classification}` : ""}` +
+        `${horizon && horizon !== "not recorded" ? `, at horizon T ${horizon} (24 hours after creation)` : ""}. ` +
+        (measurementEdge?.reason ?? pool.confidenceReason),
+      status: hubStatusFromConfidence(
+        measurementEdge?.confidence ?? pool.confidence,
+      ),
+      sizeValue:
+        boundary !== undefined && !Number.isNaN(Number(boundary))
+          ? Number(boundary)
+          : null,
+      sizeUnit: "usd",
+      nodeId: pool.id,
+      subCluster: null,
+      dashed: false,
+    });
+  }
+  for (const vault of vaultNodes) {
+    const share = vault.facts.find(
+      (fact) => fact.label === "Share of supply",
+    )?.value;
+    liquidityBubbles.push({
+      id: `bubble:${vault.id}`,
+      label: "Pool vault",
+      valueLabel:
+        share && share !== "not recorded" ? `${share} of supply` : null,
+      valueKind: "text",
+      detail:
+        `${vault.label}. ${vault.detail ?? ""} ` +
+        `The vault is pool infrastructure holding reserves — it is not a liquidity provider, and no provider identity is recorded.`,
+      status: hubStatusFromConfidence(vault.confidence),
+      sizeValue: parseSharePct(share),
+      sizeUnit: "share-pct",
+      nodeId: vault.id,
+      subCluster: null,
+      dashed: false,
+    });
+  }
+  if (lpEventsFact !== null) {
+    const count = lpEventsFact.value.match(/LP events:\s*(\d+)/)?.[1];
+    liquidityBubbles.push({
+      id: "bubble:lp-events",
+      label: "LP-events walk",
+      valueLabel: count !== undefined ? `${count} LP events` : lpEventsFact.value,
+      valueKind: "text",
+      detail: `${lpEventsFact.value} — ${lpEventsFact.means} The walk covers (boundary, T], the window the boundary measurement rests on.`,
+      status: hubStatusFromConfidence(
+        riskClassificationConfidence(lpEventsFact.classification),
+      ),
+      sizeValue: null,
+      sizeUnit: null,
+      nodeId: null,
+      subCluster: null,
+      dashed: false,
+    });
+  }
+  const lockDetermined = lockFact?.classification === "VERIFIED";
+  liquidityBubbles.push({
+    id: "bubble:lock",
+    label: "Liquidity lock",
+    valueLabel:
+      lockFact === null
+        ? "not recorded"
+        : lockDetermined
+          ? "determined"
+          : lockFact.classification === "UNKNOWN"
+            ? "unknown"
+            : "recorded",
+    valueKind: "text",
+    detail:
+      lockFact !== null
+        ? `${lockFact.value} — ${lockFact.means} ${lockFact.does_not_establish}`
+        : "Not recorded in this report — no lock check ran and no lock fact was stored, so whether the measured pool's LP tokens are burned or locked is unresolved.",
+    status:
+      lockFact !== null
+        ? hubStatusFromConfidence(
+            riskClassificationConfidence(lockFact.classification),
+          )
+        : "unknown",
+    sizeValue: null,
+    sizeUnit: null,
+    nodeId: null,
+    subCluster: null,
+    dashed: lockFact === null || lockFact.classification === "UNKNOWN",
+  });
+  const liquidityCluster: BubbleCluster = {
+    groupId: "liquidity",
+    bubbles: liquidityBubbles,
+    links: [],
+    caption:
+      `Established liquidity facts only; each figure is in its bubble, and sizes are not compared across unlike measures. ` +
+      `The dashed grey bubble is unresolved. No bubble is a liquidity provider: this report contains no provider identity data, so no provider is named or implied.`,
+  };
+
+  // ---- Market Activity: aggregates only, no invented breakdown ----
+  const activityNodes = data.nodes.filter(
+    (node) =>
+      node.kind === "activity" && node.id !== "activity:originality",
+  );
+  const marketBubbles: ClusterBubble[] = activityNodes.map((node) => {
+    if (node.id === "activity:market") {
+      const volume = node.facts.find(
+        (fact) => fact.label === "Volume",
+      )?.value;
+      const trades = node.facts.find(
+        (fact) => fact.label === "Trades",
+      )?.value;
+      const window = node.facts.find(
+        (fact) => fact.label === "Window",
+      )?.value;
+      return {
+        id: `bubble:${node.id}`,
+        label: "First-24h volume",
+        valueLabel: volume ?? null,
+        valueKind: volume ? ("usd" as const) : null,
+        detail:
+          `${node.detail ?? ""} ` +
+          (trades && trades !== "not recorded"
+            ? `${Number(trades).toLocaleString("en-US")} trades`
+            : "Trade count not recorded") +
+          `${window ? `, window ${window}` : ""}, on the measured pool. ${node.confidenceReason}`,
+        status: hubStatusFromConfidence(node.confidence),
+        sizeValue:
+          volume !== undefined && !Number.isNaN(Number(volume))
+            ? Number(volume)
+            : null,
+        sizeUnit: "usd" as const,
+        nodeId: node.id,
+        subCluster: null,
+        dashed: false,
+      };
+    }
+    if (node.id === "activity:transfers") {
+      const transfers = node.facts.find(
+        (fact) => fact.label === "Transfers observed",
+      )?.value;
+      return {
+        id: `bubble:${node.id}`,
+        label: "Observed transfers",
+        valueLabel:
+          transfers && transfers !== "not recorded"
+            ? `${transfers} transfers`
+            : null,
+        valueKind: "text" as const,
+        detail: `${node.detail ?? ""} ${node.confidenceReason}`,
+        status: hubStatusFromConfidence(node.confidence),
+        sizeValue: null,
+        sizeUnit: null,
+        nodeId: node.id,
+        subCluster: null,
+        dashed: false,
+      };
+    }
+    const tiers = node.facts.find(
+      (fact) => fact.label === "Quoted tiers",
+    )?.value;
+    return {
+      id: `bubble:${node.id}`,
+      label: node.label,
+      valueLabel:
+        tiers && tiers !== "not recorded"
+          ? `${tiers} tier${tiers === "1" ? "" : "s"} quoted`
+          : null,
+      valueKind: "text" as const,
+      detail: `${node.detail ?? ""} ${node.confidenceReason}`,
+      status: hubStatusFromConfidence(node.confidence),
+      sizeValue: null,
+      sizeUnit: null,
+      nodeId: node.id,
+      subCluster: null,
+      dashed: false,
+    };
+  });
+  const hasMarketNode = activityNodes.some(
+    (node) => node.id === "activity:market",
+  );
+  const marketCluster: BubbleCluster = {
+    groupId: "market",
+    bubbles: marketBubbles,
+    links: [],
+    caption:
+      marketBubbles.length === 0
+        ? "No market activity was recorded in this report, so there is nothing to cluster."
+        : (hasMarketNode
+            ? `First-24h trading is held in this report as one aggregate for the measured pool — total volume and trade count for the window. There is no per-pool or per-wallet breakdown in the report, so no breakdown bubbles are drawn; inventing one would present a guess as a measurement. `
+            : ``) +
+          `Each bubble is one recorded aggregate, labelled with its figure and completeness. Sizes are not compared across unlike measures.`,
+  };
+
+  // ---- Wallet Relationships: verified links only ----
+  const tokenNode = nodeById.get("token") ?? null;
+  const creatorNode =
+    data.nodes.find(
+      (node) =>
+        node.kind === "wallet" && node.label.startsWith("Creator —"),
+    ) ?? null;
+  const signerNode =
+    data.nodes.find(
+      (node) =>
+        node.kind === "wallet" &&
+        node.label.startsWith("Creation-transaction signer"),
+    ) ?? null;
+  const holderNodes = data.nodes.filter(
+    (node) =>
+      node.kind === "wallet" && node.label.startsWith("Holder —"),
+  );
+  const otherWalletNodes = data.nodes.filter(
+    (node) =>
+      node.kind === "wallet" &&
+      node !== creatorNode &&
+      node !== signerNode &&
+      !holderNodes.includes(node),
+  );
+  const walletBubbles: ClusterBubble[] = [];
+  const walletLinks: ClusterLink[] = [];
+  walletBubbles.push({
+    id: "bubble:token",
+    label: "Token",
+    valueLabel: data.token.symbol ?? data.token.name ?? "token",
+    valueKind: "text",
+    detail:
+      `${data.token.name ?? "This token"} — mint ${short(data.token.mint)}. ` +
+      (tokenNode?.confidenceReason ?? "Identity not established."),
+    status: hubStatusFromConfidence(tokenNode?.confidence ?? "unresolved"),
+    sizeValue: null,
+    sizeUnit: null,
+    nodeId: "token",
+    subCluster: null,
+    dashed: false,
+  });
+  if (creatorNode !== null) {
+    const holdingEdge = data.edges.find(
+      (edge) => edge.id === `edge:creator-holding:${creatorNode.address}`,
+    );
+    const share = parseSharePct(holdingEdge?.detail);
+    walletBubbles.push({
+      id: `bubble:${creatorNode.id}`,
+      label: "Creator",
+      valueLabel:
+        share !== null
+          ? `${share}%`
+          : creatorNode.address
+            ? short(creatorNode.address)
+            : null,
+      valueKind: "text",
+      detail:
+        `Creator wallet ${creatorNode.address ? short(creatorNode.address) : ""}, established by the creator record. ${creatorNode.confidenceReason}` +
+        (share !== null
+          ? ` Holds ${share}% of supply in the largest-accounts snapshot — sized by that share.`
+          : ` No holding share is recorded for this wallet, so its bubble is not sized.`),
+      status: "verified",
+      sizeValue: share,
+      sizeUnit: share !== null ? "share-pct" : null,
+      nodeId: creatorNode.id,
+      subCluster: null,
+      dashed: false,
+    });
+    if (
+      data.edges.some(
+        (edge) => edge.id === `edge:creator:${creatorNode.address}`,
+      )
+    ) {
+      walletLinks.push({
+        from: `bubble:${creatorNode.id}`,
+        to: "bubble:token",
+        label: "created",
+      });
+    }
+  } else {
+    const creatorUnresolved = data.unresolved.find(
+      (item) => item.kind === "creator",
+    );
+    walletBubbles.push({
+      id: "bubble:creator-unresolved",
+      label: "Creator",
+      valueLabel: "unknown",
+      valueKind: "text",
+      detail:
+        creatorUnresolved?.reason ??
+        "The creator is not established in this report, so no creator wallet is shown.",
+      status: "unknown",
+      sizeValue: null,
+      sizeUnit: null,
+      nodeId: null,
+      subCluster: null,
+      dashed: true,
+    });
+  }
+  if (signerNode !== null) {
+    walletBubbles.push({
+      id: `bubble:${signerNode.id}`,
+      label: "Creation signer",
+      valueLabel: null,
+      valueKind: "text",
+      detail:
+        `Creation-transaction signer ${signerNode.address ? short(signerNode.address) : ""}. ${signerNode.confidenceReason} ` +
+        `No holding share is recorded for this wallet, so its bubble is uniform, not sized.`,
+      status: "verified",
+      sizeValue: null,
+      sizeUnit: null,
+      nodeId: signerNode.id,
+      subCluster: null,
+      dashed: false,
+    });
+    if (
+      data.edges.some(
+        (edge) => edge.id === `edge:traced:${signerNode.address}`,
+      )
+    ) {
+      walletLinks.push({
+        from: `bubble:${signerNode.id}`,
+        to: "bubble:token",
+        label: "signed creation",
+      });
+    }
+  }
+  for (const holder of holderNodes) {
+    const shareFact = holder.facts.find(
+      (fact) => fact.label === "Share of supply",
+    )?.value;
+    const observed = holder.facts.find(
+      (fact) => fact.label === "Observed at",
+    )?.value;
+    const share = parseSharePct(shareFact);
+    walletBubbles.push({
+      id: `bubble:${holder.id}`,
+      label: "Holder",
+      valueLabel:
+        shareFact && shareFact !== "not recorded"
+          ? shareFact
+          : "share not recorded",
+      valueKind: "text",
+      detail:
+        `Top holder ${holder.address ? short(holder.address) : ""} by share of supply in the holder census` +
+        `${observed && observed !== "not recorded" ? ` at ${observed}` : ""}. ` +
+        `The share is measured; the identity behind the wallet is not established, so the bubble is grey. Holding tokens does not establish any relationship with the creator or other holders.`,
+      status: "unknown",
+      sizeValue: share,
+      sizeUnit: share !== null ? "share-pct" : null,
+      nodeId: holder.id,
+      subCluster: null,
+      dashed: false,
+    });
+  }
+  for (const wallet of otherWalletNodes) {
+    walletBubbles.push({
+      id: `bubble:${wallet.id}`,
+      label: wallet.label.split(" — ")[0],
+      valueLabel: wallet.address ? short(wallet.address) : null,
+      valueKind: "text",
+      detail:
+        `${wallet.detail ?? ""} ${wallet.confidenceReason} ` +
+        `No holding share is recorded for this wallet, so its bubble is uniform grey — the owner was established, the identity behind it was not.`,
+      status: "unknown",
+      sizeValue: null,
+      sizeUnit: null,
+      nodeId: wallet.id,
+      subCluster: null,
+      dashed: false,
+    });
+  }
+  const moreHolders = data.unresolved.find((item) =>
+    item.subject.includes("more top holders not drawn"),
+  );
+  const walletsCluster: BubbleCluster = {
+    groupId: "wallets",
+    bubbles: walletBubbles,
+    links: walletLinks,
+    caption:
+      (walletLinks.length > 0
+        ? `Links show only relationships Tailproof verified — the creator created the token, and the creation signer signed its creation transaction. `
+        : `No verified wallet relationship exists in this report, so no link is drawn. `) +
+      `Holder-to-holder transfers were not investigated, so no holder is linked to another and no colour groups holders together: grey holders are unidentified, sized only by their measured share of supply` +
+      `${moreHolders ? `, and only the top holders are drawn (${moreHolders.subject.toLowerCase()})` : ``}. ` +
+      `A cluster raises a question; it does not establish common control.`,
+  };
+
+  return {
+    pools: poolsCluster,
+    liquidity: liquidityCluster,
+    market: marketCluster,
+    wallets: walletsCluster,
+  };
+}
+
 /** Column of a node kind in the map's five-column flow
  *  (token | pools | venues & vaults | wallets | activity).
  *  Shared by the layout below and the component. */
