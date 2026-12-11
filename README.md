@@ -6,7 +6,20 @@ next. No fake "safe" or "scam" tag, and no safety score.
 
 Beginner view (the default) leads with that gist. Professional view
 opens the full evidence, classifications, figures and methodology.
-Both views use the same evidence and the same conclusion.
+Both views use the same evidence and the same conclusion. The
+Beginner / Professional choice is product-wide — it applies across
+the app's pages, not only the report — and can be switched at any
+time from the bar above the content or in Settings.
+
+**First open:** a new visitor is met by a short welcome that types
+out what Tailproof does and what it cannot see, asks their name,
+lets them choose Beginner (recommended) or Professional, and then
+offers a six-step guided tour over the real interface (paste a token
+address; read the conclusion gist first; blind spots shown, never
+hidden; check the evidence yourself; keep watching after the check;
+switch Beginner / Professional). Every step can be skipped — "Skip —
+take me straight in" is always there — and no account is needed to
+investigate.
 
 **Live app / demo:** https://accomplished-optimism-production-d09a7522.up.railway.app
 (judge path: https://accomplished-optimism-production-d09a7522.up.railway.app/judge)
@@ -18,7 +31,7 @@ Both views use the same evidence and the same conclusion.
 **Demo video:** ≤3 minutes, public link to be added by the founder once recorded
 (Long Tail deadline 15 Dec 2026, 23:59 UTC). Recording script: `web/DEMO_SCRIPT.md`.
 
-**Current build on `main`:** `cc587ad` (11 Dec 2026; live `/health` reported `cc587ad`, status ok, store postgres, worker healthy, 11 Dec 2026 ~20:31 WAT; PR #48 large-token timeout fix, live mSOL proof below). Landed since
+**Current build on `main`:** `55ce569` (11 Dec 2026; live `/health` reported `55ce569`, status ok, store postgres, worker healthy, 11 Dec 2026 ~23:57 WAT; PR #52 first-open onboarding — typing welcome, name, Beginner/Professional choice, six-step tour). This README refresh itself lands on top of `55ce569`; `/health` names the exact deployed commit at any moment. Landed since
 `8ade577b` (10 Dec 2026; Phase 2 readability lanes R7, R4, F3, F4, R2,
 R5 merged and live on that build — R5 deployment `2922464c`
 live-verified): PR #19 (README header to `8ade577b`), PR #20 (R1
@@ -63,10 +76,15 @@ footer/settings sign-in state kept current) and PR #46
 (monitoring create reconciled instead of a false failure), PR #47
 (README Long Tail judge-first refresh) and PR #48 (large-token
 timeout fix — heuristic budget scaling; live mSOL proof completed
-in 187.2 s with partial coverage disclosed, see Validation limits).
+in 187.2 s with partial coverage disclosed, see Validation limits),
+PR #49 (README large-token proof), PR #50 (plain-language gist —
+Beginner gist first, Beginner/Professional toggle), PR #51
+(Beginner/Professional presentation mode product-wide) and PR #52
+(first-open onboarding: typing welcome, name, mode choice, six-step
+guided tour).
 Signed-in monitoring was proven live 11 Dec 2026, 18:09–18:11 WAT.
 This header names the build current when it
-was written; it does not claim live verification of `cc587ad` beyond the `/health` read and the mSOL proof above —
+was written; it does not claim live verification of `55ce569` beyond the `/health` read above and the mSOL proof at `cc587ad` —
 the verification figures below keep their own builds and dates (plan-copy fix 4/4 PASS
 on `c608984`, panel-freeze fix 7 PASS / 0 FAIL / 0 INCONCLUSIVE on
 `b6bfdbc`, objective/stale 7 PASS / 0 PARTIAL / 0 FAIL on `e97e9be` —
@@ -121,11 +139,43 @@ Powered by CoinGecko (https://www.coingecko.com).
 
 ## Screenshots
 
+The four screens below are the submission set: first-open onboarding,
+then the same JOB investigation read in Beginner and in Professional.
 Captured 11 Dec 2026 from the live app (stored genuine records, shown from
 storage — not live market data, no mockup figures). Market figures in these
 screens are CoinGecko data as of each record's generation time; liquidity
 figures are verified on-chain evidence. Powered by CoinGecko
 (https://www.coingecko.com).
+
+![Onboarding welcome — Tailproof types out what it does and its blind spots, with a skip option](docs/screenshots/onboarding-welcome.png)
+
+*First open (1 of 2): the typing welcome — "I investigate Solana
+tokens and show you the evidence I find. I also show my blind spots"
+— with "Skip — take me straight in" always available.*
+
+![Onboarding mode choice — Beginner recommended or Professional, same evidence either way](docs/screenshots/onboarding-mode-choice.png)
+
+*First open (2 of 2): after asking your name (example name shown),
+choose Beginner (recommended — plain words, gist first, blind spots
+up front) or Professional (full detail first), then start the
+six-step tour or skip it. Same evidence and figures either way.*
+
+![JOB in Beginner mode — plain-words gist: cannot call JOB safe or risky yet, 1 of 27 pools measured, blind spots and next step](docs/screenshots/job-beginner.png)
+
+*Beginner mode (default), JOB record `c5a03af8…04a50c` (11 Dec 2026):
+"We cannot call JOB safe or risky yet" — 1 of 27 pools measured, the
+blind spots named, and a concrete next step. No score, no safe/scam
+tag.*
+
+![JOB in Professional mode — same record, full assessment text, figures, coverage limits](docs/screenshots/job-professional.png)
+
+*Professional mode, the same JOB record `c5a03af8…04a50c` and the
+same Inconclusive conclusion: the full assessment, figures and
+coverage limits behind the gist (27 pools discovered, 1 measured;
+$131,859.82 EXACT in the measured pool; identity MEDIUM).*
+
+### Further evidence screens (supplementary)
+
 
 ![JOB conclusion — Assessment: Inconclusive, 27 pools discovered, 1 measured, boundary liquidity $131,859.82 EXACT](docs/screenshots/job-conclusion.png)
 
@@ -219,6 +269,40 @@ classifications table. `python scripts/judge.py fixture` prints the
 same table from the frozen record with zero network calls.
 `python scripts/build_job_fixture.py --check` verifies the frozen
 fixture against a rebuild from the repo's own evidence.
+
+## Two ways to read the same investigation
+
+Most token checkers give you a tag — safe, scam, a score out of 100 —
+and ask you to trust it. Tailproof does not do that. It shows what the
+data actually proves, where the blind spots are, and what to check
+next. The same investigation can be read two ways, product-wide:
+
+**Beginner (default).** Plain words. The main gist first, in the first
+few lines, so you get the point quickly. Then the blind spots — what
+the data could not confirm — and a concrete next step. No jargon you
+have to decode before you can act, and no detail hidden from you: the
+full evidence is one toggle away.
+
+**Professional.** The full record behind the same conclusion: the
+evidence, the figures, the sources and timestamps, the calculations
+and assumptions, and the coverage limits stated next to the numbers
+they limit. Built for checking the work, not just reading it.
+
+Three rules hold in both modes: (1) same conclusion — two readings of
+one investigation, not two verdicts; (2) no score, no tag in either
+mode; (3) blind spots stay visible — a limit is never smoothed over
+to make the gist read cleaner.
+
+> A first-time reader, in his own words: "Guy I really like wetin you
+> dey try build here Plenty of these token checkers just dey throw
+> fake safe or scam tags give people but you dey actually try show
+> wetin the data really prove and where blind spots dey Buh make I no
+> lie to you right now If you trim the talk drop simpler words and
+> make the main gist stand out quick people go grab am sharp sharp"
+
+That feedback is why Beginner is the default: trim the talk, simpler
+words, main gist first — with the full evidence still there for anyone
+who wants to check it.
 
 ## What it does
 
@@ -349,7 +433,7 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r backend/requirements.txt
 pip install -e .
 pip install pytest   # not in requirements.txt; the test run below needs it
-cp .env.example .env   # fill in COINGECKO_API_KEY; never commit .env
+cp .env.example .env   # placeholders only in .env.example, no real keys; fill in COINGECKO_API_KEY in .env; never commit .env
 python3 -m pytest -q --ignore=tests/integration/test_route_c_live.py --ignore=tests/integration/test_route_c_accuracy_live.py
 ```
 
@@ -401,6 +485,23 @@ health fields are unchanged. Two limits: the Dockerfile build-time step
 was read-verified only (no Docker binary locally), and the live check —
 deployed `deployment.commit_sha` against the Railway deploy log — is
 still outstanding; it needs a fresh authorised `/health` hit.
+
+## Architecture and agent autonomy
+
+Next.js frontend (`web/`) over a FastAPI backend (`backend/`) and a
+stdlib-only deterministic engine (`src/tailproof/`), on Railway with
+Postgres and a write-once evidence volume. CoinGecko supplies market
+intelligence; Solana RPC supplies the independent on-chain check; the
+two are never blended into one figure. Investigations run as durable
+tasks (queue, leases, checkpoints, recovery, idempotency) planned by
+a deterministic planner, or by an LLM planner when Groq is configured
+with deterministic fallback. The agent decides what to investigate
+next and which registered tools to call; deterministic systems retain
+authority over every factual claim and over what Tailproof is
+permitted to conclude, and the number validator blocks any generated
+figure that does not match a stored fact. Detail:
+`docs/ARCHITECTURE.md`, `docs/AGENT_ARCHITECTURE.md`,
+`docs/AI_INVESTIGATOR.md`.
 
 ## The AI investigator
 
@@ -474,9 +575,9 @@ is set on both the Worker and API services (6 Dec ~02:11 WAT). Full detail:
   Signal A is UNVALIDATED and its experiment verdict is INCONCLUSIVE.
 - **Live verification of the newest merges.** The merges listed
   under "Since 6 Dec 2026" above are on `main` at `8ade577b`, and
-  PRs #18–#46 have since landed on top of it (current build
-  `c253c2d` in the header above; live `/health` ok at that SHA,
-  11 Dec 2026 ~18:50 WAT, and signed-in monitoring proven live
+  PRs #18–#52 have since landed on top of it (current build
+  `55ce569` in the header above; live `/health` ok at that SHA,
+  11 Dec 2026 ~23:57 WAT, and signed-in monitoring proven live
   18:09–18:11 WAT the same day); full end-to-end live
   re-verification of that newest build is not claimed here —
   end-to-end live re-verification for this README passed 5 PASS /
@@ -656,6 +757,11 @@ product work.
   investigations (row 2 twice, both Elevated risk); rows 3, 4, 6 and 7
   remain unvalidated, disclosed in "What's next" below. Acceptance:
   11 DONE / 3 PARTIAL (criteria 9, 11, 14) / 0 NOT DONE, 11 Dec 2026.
+  Plain-language Beginner gist with Beginner/Professional toggle
+  (PR #50), Beginner/Professional presentation mode product-wide
+  (PR #51), and first-open onboarding — typing welcome, name, mode
+  choice, six-step guided tour (PR #52, merged `55ce569` and live
+  11 Dec 2026) — all built in the same 1–11 Dec window.
 
 ## In progress — not yet shipped
 
@@ -724,7 +830,7 @@ Demo video (≤3 minutes, YouTube / Loom / X, viewable by anyone with the
 link) — not yet recorded; the founder records it and adds the public link
 here and in the submission. Deadline: 15 Dec 2026, 23:59 UTC (verified
 Long Tail listing). Recording script with exact clicks, URLs and timing:
-`web/DEMO_SCRIPT.md`. Screenshots (3) are in "Screenshots" above.
+`web/DEMO_SCRIPT.md`. Screenshots are in "Screenshots" above (four-screen submission set plus supplementary evidence screens).
 
 ## Layout
 
