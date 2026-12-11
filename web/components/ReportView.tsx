@@ -1379,6 +1379,32 @@ export function ReportHeader({
                 tone="partial"
               />
             </div>
+            {/* R6: a superseded conclusion never presents as
+                authoritative, and a revised one says what changed
+                and that the previous conclusion is preserved. */}
+            {report.conclusion_superseded_by && (
+              <p className="text-sm leading-relaxed text-muted">
+                <span className="font-semibold text-ink">
+                  Superseded:{" "}
+                </span>
+                a later investigation revised this conclusion on{" "}
+                {report.conclusion_superseded_by.revised_at}
+                {report.conclusion_superseded_by.current_assessment
+                  ? ` — the current assessment is ${report.conclusion_superseded_by.current_assessment}`
+                  : ""}
+                . This conclusion is preserved as history.
+              </p>
+            )}
+            {report.conclusion_revision?.changed && (
+              <p className="text-sm leading-relaxed text-muted">
+                <span className="font-semibold text-ink">
+                  Updated from the previous investigation:{" "}
+                </span>
+                {report.conclusion_revision.changes.join(" ")} The
+                previous conclusion is preserved in this
+                report&rsquo;s conclusion history.
+              </p>
+            )}
             {/* F1 sub-item (founder visual check, 10 Dec 2026):
                 the Assessment paragraph rendered as one ~15-line
                 bold wall. The summary's own sentences are now
