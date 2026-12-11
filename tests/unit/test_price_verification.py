@@ -207,6 +207,71 @@ def test_render_shows_residual_band_and_resolution():
         assert forbidden not in text.lower()
 
 
+# -- regression: non-finite / absurd magnitude, D-1 gating ------------
+# Independent verification narrow FAIL (11 Dec 2026): NaN/Infinity
+# inputs crashed report generation via InvalidOperation, and the
+# D-1 material-movement flag fired on non-comparable pairs.
+
+def test_non_finite_and_absurd_magnitude_inputs_are_unmeasured():
+    bad = ["NaN", "Infinity", "-Infinity", "1e999", "-1e999",
+           float("nan"), float("inf"), float("-inf")]
+    for value in bad:
+        # In each parsed position: spot, execution price, impact.
+        for record in (
+            _one(spot=value),
+            _one(_tier(price=value)),
+            _one(_tier(impact=value)),
+        ):
+            v = record["price_verification"]
+            assert record["outcome"] != OUTCOME_DISAGREE
+            assert v["comparable"] is False
+            assert v["resolution_status"] == "insufficient_evidence"
+            assert v["materiality"]["band"] == "not_assessed"
+            assert v["materiality"]["material_movement"] is False
+            # Report generation must not crash on the record.
+            lines, records = render_disagreement_section([record])
+            assert "not assessed (non-comparable)" in "\n".join(lines)
+            json.dumps(records)
+
+
+def test_tiny_spot_ratio_residual_formats_without_quantize_crash():
+    # In-bound inputs can still yield a residual whose integer
+    # part exceeds the Decimal context (ratio vs a tiny spot);
+    # formatting it must not raise InvalidOperation.
+    record = _one(_tier(price="1.0"), spot="1e-100")
+    v = record["price_verification"]
+    assert v["difference"]["residual_bps"].endswith("E+104")
+    lines, _ = render_disagreement_section([record])
+    assert "E+104" in "\n".join(lines)
+
+
+def test_non_comparable_pair_over_10pct_never_flags_material_movement():
+    # -2000 bps raw residual (>=10%), but outside the 60s window,
+    # so the pair is non-comparable: no D-1 flag, no assessed
+    # residual in §11, no disagreement finding.
+    record = _one(_tier(
+        price="0.80", quoted="2026-12-10T18:29:30Z",
+    ))
+    v = record["price_verification"]
+    assert v["comparable"] is False
+    assert v["difference"]["residual_bps"] == "-2000.00"
+    assert v["materiality"]["material_movement"] is False
+    assert v["materiality"]["band"] == "not_assessed"
+    assert v["exceeds_materiality"] is False
+    assert record["outcome"] != OUTCOME_DISAGREE
+    assert "material-movement" not in record["note"]
+    lines, _ = render_disagreement_section([record])
+    text = "\n".join(lines)
+    assert "impact-adjusted residual not assessed (non-comparable)" in text
+    assert "-2000.00 bps" not in text
+    # The same movement on a comparable pair still flags (D-1
+    # itself is unchanged).
+    comparable = _one(_tier(price="0.80"))
+    assert comparable["price_verification"]["materiality"][
+        "material_movement"
+    ] is True
+
+
 # -- genuine stored records -------------------------------------------
 # Demo 7d9b7560e66d43beaeb0bc0062ca3cdb tier values verbatim from
 # the stored record; spot time is the request-log get_pool time

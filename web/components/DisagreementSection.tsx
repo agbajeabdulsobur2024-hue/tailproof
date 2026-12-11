@@ -210,15 +210,27 @@ export default function DisagreementSection({
             <p className="mt-2 text-xs leading-relaxed text-fg-muted">
               Price verification: comparable{" "}
               {record.price_verification.comparable ? "yes" : "no"};
-              gap {record.price_verification.difference?.gap_bps ??
-                "UNKNOWN"}{" "}
-              bps; price impact{" "}
+              gap{" "}
+              {record.price_verification.comparable
+                ? `${
+                    record.price_verification.difference?.gap_bps ??
+                    "UNKNOWN"
+                  } bps`
+                : "not assessed (non-comparable)"}
+              ; price impact{" "}
               {record.price_verification.difference?.impact_bps ??
                 "UNKNOWN"}{" "}
               bps; impact-adjusted residual{" "}
-              {record.price_verification.difference?.residual_bps ??
-                "UNKNOWN"}{" "}
-              bps; band {record.price_verification.materiality.band}{" "}
+              {/* A non-comparable pair has no assessed residual
+                  and no material-movement finding, whatever raw
+                  arithmetic a stored record carries. */}
+              {record.price_verification.comparable
+                ? `${
+                    record.price_verification.difference
+                      ?.residual_bps ?? "UNKNOWN"
+                  } bps`
+                : "not assessed (non-comparable)"}
+              ; band {record.price_verification.materiality.band}{" "}
               (material above{" "}
               {record.price_verification.materiality.threshold_bps} bps,
               large above{" "}

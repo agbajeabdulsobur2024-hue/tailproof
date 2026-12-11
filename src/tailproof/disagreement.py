@@ -654,13 +654,33 @@ _SPOT_SOURCE = "CoinGecko `get_pool` spot price (measured pool)"
 _JUPITER_SOURCE = "Jupiter Swap API v1 execution price (independent routing)"
 
 
+# Input sanity bound for parsed prices / percent impacts, not a
+# methodology threshold: no USD-per-token price or percent impact
+# approaches 10**19, and none is as small as 10**-100. A value
+# outside this range (e.g. 1e999) is a data-quality event treated
+# as unmeasured, like a missing or zero price — it must never
+# reach comparisons or quantize, where non-finite and absurd-
+# magnitude Decimals raise InvalidOperation and crash report
+# generation.
+_MAX_PARSED_ADJUSTED = 18
+_MIN_PARSED_ADJUSTED = -100
+
+
 def _parse_decimal(value):
     if value is None or isinstance(value, bool):
         return None
     try:
-        return Decimal(str(value))
+        parsed = Decimal(str(value))
     except InvalidOperation:
         return None
+    if not parsed.is_finite():
+        return None
+    if parsed != 0 and not (
+        _MIN_PARSED_ADJUSTED <= parsed.adjusted()
+        <= _MAX_PARSED_ADJUSTED
+    ):
+        return None
+    return parsed
 
 
 def _parse_utc(value):
@@ -676,6 +696,14 @@ def _parse_utc(value):
 
 
 def _fmt_bps(value):
+    # Quantize under the default 28-digit context raises
+    # InvalidOperation once the integer part needs more than 26
+    # digits (adjusted exponent >= 26), which a ratio against a
+    # tiny spot price can still produce from in-bound inputs.
+    # Scientific notation keeps such a residual representable and
+    # Decimal-parseable instead of crashing.
+    if value != 0 and value.adjusted() >= 26:
+        return f"{value:+.2E}"
     return f"{value.quantize(Decimal('0.01')):+.2f}"
 
 
@@ -758,8 +786,12 @@ def _verification(*, pool, tier_usd, spot_price, jupiter_price,
             "band": band,
             "material_movement_threshold_pct":
                 str(PRICE_MATERIAL_MOVEMENT_PCT),
+            # D-1 is a finding about comparable observations
+            # only: a non-comparable pair never flags material
+            # movement, however large the raw residual arithmetic.
             "material_movement": (
-                difference is not None
+                equivalent
+                and difference is not None
                 and difference.get("residual_bps") is not None
                 and abs(Decimal(difference["residual_bps"]))
                 >= PRICE_MATERIAL_MOVEMENT_PCT * 100
@@ -1300,14 +1332,27 @@ def render_disagreement_section(disagreements: list[dict]):
             difference = verification.get("difference") or {}
             observed = verification.get("observed_at_utc") or {}
             materiality = verification.get("materiality") or {}
+            # A non-comparable pair has no assessed residual: the
+            # raw arithmetic may sit in the record, but §11 must
+            # not present it (or any material-movement finding
+            # derived from it) as an assessment.
+            residual_text = (
+                f"{difference.get('residual_bps') or 'UNKNOWN'} bps"
+                if verification.get("comparable")
+                else "not assessed (non-comparable)"
+            )
+            gap_text = (
+                f"{difference.get('gap_bps') or 'UNKNOWN'} bps"
+                if verification.get("comparable")
+                else "not assessed (non-comparable)"
+            )
             lines.append(
                 "- Price verification: comparable "
                 f"{'yes' if verification.get('comparable') else 'no'}; "
-                f"gap {difference.get('gap_bps') or 'UNKNOWN'} bps; "
+                f"gap {gap_text}; "
                 "price impact "
                 f"{difference.get('impact_bps') or 'UNKNOWN'} bps; "
-                "impact-adjusted residual "
-                f"{difference.get('residual_bps') or 'UNKNOWN'} bps; "
+                f"impact-adjusted residual {residual_text}; "
                 f"band {materiality.get('band') or 'not assessed'} "
                 f"(material above {materiality.get('threshold_bps')} "
                 f"bps, large above "
