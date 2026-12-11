@@ -24,6 +24,7 @@ import type {
   TaskProgress,
   TranscriptResponse,
 } from "./types";
+import { getAuthSessionId } from "./persistence";
 
 export const API_INTERNAL_URL =
   process.env.API_INTERNAL_URL || "http://127.0.0.1:8000";
@@ -319,22 +320,33 @@ export function serverApiBase(): string {
  *
  * These routes are decision-6 gated: the public surface must be
  * explicitly enabled on the deployment AND the caller must present
- * a valid bearer key (`apiKey`). With no key the backend denies
- * the call (401/403) — the client never invents a credential and
- * never falls back to an unauthenticated route. The product's own
- * web UI does not hold a key today: it reaches the same runtime
- * through the same-origin assistant/investigate endpoints, and
- * these functions exist so an authorised caller (settings UI,
- * future authenticated web session) can use the public surface
- * with the same typed client. `unwrapEnvelope` accepts a bare
- * record too, so a local mock stub without the envelope keeps
- * working.
+ * a credential — a valid bearer key (`apiKey`, external
+ * integrations) or the authenticated OIDC web session. The web UI
+ * holds no key; it sends the stored Auth0 session id as the
+ * `X-Session-Id` header, which the backend resolves server-side to
+ * the tenant (backend/main.py `_session_principal` — only a
+ * session whose tenant_id was set by the validated OIDC callback
+ * authenticates). With neither credential the backend denies the
+ * call (401/403) and call sites render the honest gated state —
+ * the client never invents a credential. `unwrapEnvelope` accepts
+ * a bare record too, so a local mock stub without the envelope
+ * keeps working.
  */
 function publicHeaders(apiKey?: string | null): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
-  if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
+  if (apiKey) {
+    headers["Authorization"] = `Bearer ${apiKey}`;
+  } else {
+    // Signed-in web session (11 Dec 2026 defect fix): without this
+    // header a signed-in browser was denied exactly like a
+    // signed-out one, so /monitoring rendered its gated panel
+    // under a "Signed in" header. An API key takes precedence
+    // when both exist, mirroring the backend.
+    const sessionId = getAuthSessionId();
+    if (sessionId) headers["X-Session-Id"] = sessionId;
+  }
   return headers;
 }
 

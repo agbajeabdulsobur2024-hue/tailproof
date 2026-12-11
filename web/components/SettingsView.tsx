@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { FEATURE_WALKTHROUGH_KEY_PREFIX, WALKTHROUGH_SEEN_KEY } from "@/components/Walkthrough";
+import { fetchAuthMe } from "@/lib/auth";
+import { AUTH_SESSION_KEY, getAuthSessionId } from "@/lib/persistence";
 
 /**
  * Settings (spec §3.1): access, monitoring & notifications,
@@ -19,8 +21,9 @@ import { FEATURE_WALKTHROUGH_KEY_PREFIX, WALKTHROUGH_SEEN_KEY } from "@/componen
  *   sign-in set up. No login button is faked anywhere.
  * - There is no backend preferences store — web notification
  *   preferences are stated as unavailable, not invented.
- * - The public API is enabled on this deployment, bearer-key
- *   authenticated (decision 6, founder-approved); MCP is not
+ * - The public API is enabled on this deployment (decision 6,
+ *   founder-approved): bearer-key authenticated for integrations,
+ *   and the signed-in web session for this browser; MCP is not
  *   exposed. Nothing here holds a key.
  * - Data controls act on this browser's localStorage only — the
  *   keys the app itself writes (assistant sessions/transcripts,
@@ -56,9 +59,153 @@ function countLocalKeys(): { sessions: number; total: number } {
   return { sessions, total };
 }
 
+/**
+ * Signed-in state that stays current without a reload.
+ *
+ * The header sign-out (AppNav) clears the stored session id in
+ * this same tab and does not reload, and the `storage` event
+ * does not fire in the tab that made the change — so listening
+ * for `storage` alone leaves this surface saying "Signed in"
+ * after sign-out until a reload. Re-check instead on:
+ * `storage` (sign-in/out in another tab), window focus,
+ * becoming visible again, pathname change (footer, via
+ * recheckKey), and — the same-tab case — a 1s interval that
+ * only reads the stored session id from localStorage and
+ * re-checks over the network only when that id actually
+ * changed. The API is never polled.
+ *
+ * Overlapping checks are sequenced: each check takes a token
+ * and only the latest may publish, so a slow pre-sign-out
+ * check resolving late cannot overwrite the signed-out result.
+ *
+ * This block is duplicated in AppShell.tsx and SettingsView.tsx,
+ * the two surfaces that show sign-in state. The tests extract
+ * createSignedInWatcher from both files, assert the copies are
+ * identical, and run it against fake events, timers and fetch.
+ */
+type SignedInWatcherDeps = {
+  getSessionId: () => string | null;
+  fetchMe: (
+    sessionId: string | null,
+  ) => Promise<{ authenticated: boolean }>;
+  sessionKey: string;
+  onChange: (signedIn: boolean) => void;
+  isVisible: () => boolean;
+  on: (
+    type: string,
+    handler: (event: { key?: string | null }) => void,
+  ) => () => void;
+  setIntervalFn: (fn: () => void, ms: number) => number;
+  clearIntervalFn: (id: number) => void;
+};
+
+function createSignedInWatcher(deps: SignedInWatcherDeps) {
+  const {
+    getSessionId,
+    fetchMe,
+    sessionKey,
+    onChange,
+    isVisible,
+    on,
+    setIntervalFn,
+    clearIntervalFn,
+  } = deps;
+  let seq = 0;
+  let stopped = false;
+  let lastSessionId: string | null | undefined;
+  const unsubscribes: Array<() => void> = [];
+  const timers: number[] = [];
+
+  async function check() {
+    const mySeq = ++seq;
+    const sessionId = getSessionId();
+    lastSessionId = sessionId;
+    try {
+      const me = await fetchMe(sessionId);
+      if (!stopped && mySeq === seq) onChange(me.authenticated === true);
+    } catch {
+      if (!stopped && mySeq === seq) onChange(false);
+    }
+  }
+
+  function checkIfSessionChanged() {
+    if (getSessionId() !== lastSessionId) void check();
+  }
+
+  function start() {
+    lastSessionId = getSessionId();
+    unsubscribes.push(
+      on("storage", (event) => {
+        if (!event || event.key == null || event.key === sessionKey) {
+          void check();
+        }
+      }),
+    );
+    unsubscribes.push(on("focus", () => void check()));
+    unsubscribes.push(
+      on("visibilitychange", () => {
+        if (isVisible()) void check();
+      }),
+    );
+    timers.push(setIntervalFn(checkIfSessionChanged, 1000));
+  }
+
+  function stop() {
+    stopped = true;
+    seq += 1;
+    for (const unsubscribe of unsubscribes) unsubscribe();
+    for (const timer of timers) clearIntervalFn(timer);
+  }
+
+  return { check, start, stop };
+}
+
+function useSignedIn(recheckKey?: string | null): boolean {
+  const [signedIn, setSignedIn] = useState(false);
+  const watcherRef = useRef<ReturnType<typeof createSignedInWatcher> | null>(
+    null,
+  );
+
+  useEffect(() => {
+    const watcher = createSignedInWatcher({
+      getSessionId: getAuthSessionId,
+      fetchMe: fetchAuthMe,
+      sessionKey: AUTH_SESSION_KEY,
+      onChange: setSignedIn,
+      isVisible: () => document.visibilityState === "visible",
+      on: (type, handler) => {
+        const target = type === "visibilitychange" ? document : window;
+        target.addEventListener(type, handler as EventListener);
+        return () =>
+          target.removeEventListener(type, handler as EventListener);
+      },
+      setIntervalFn: (fn, ms) => window.setInterval(fn, ms),
+      clearIntervalFn: (id) => window.clearInterval(id),
+    });
+    watcherRef.current = watcher;
+    watcher.start();
+    return () => {
+      watcher.stop();
+      watcherRef.current = null;
+    };
+  }, []);
+
+  // Initial check on mount, then again whenever recheckKey
+  // changes (footer: pathname, so navigation re-checks even if
+  // the interval has not ticked yet).
+  useEffect(() => {
+    void watcherRef.current?.check();
+  }, [recheckKey]);
+
+  return signedIn;
+}
+
 export function SettingsView() {
   const [counts, setCounts] = useState({ sessions: 0, total: 0 });
   const [cleared, setCleared] = useState(false);
+  // Kept current across same-tab and other-tab sign-out by
+  // useSignedIn (see above) — not a mount-only check.
+  const signedIn = useSignedIn();
 
   useEffect(() => {
     async function run() {
@@ -95,25 +242,37 @@ export function SettingsView() {
         <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           Access
         </h2>
-        <p className="mt-3 text-sm leading-relaxed text-fg-muted">
-          Signed out, this browser uses anonymous sessions — one per
-          investigation, with the session id kept only in this
-          browser. There is no account, no password, and nothing to
-          recover.{" "}
-          <Link
-            href="/signin"
-            className="text-accent underline-offset-4 hover:underline"
-          >
-            Sign in
-          </Link>{" "}
-          creates a session stored on the server, tied to your
-          account; the browser holds only the session id. Signed in,
-          your tasks, subscriptions, investigations, and Telegram
-          link belong to your account, and only your account can read
-          or change them. Your investigations are reachable from
-          History, and your assistant conversations are restored per
-          investigation.
-        </p>
+        {signedIn ? (
+          <p className="mt-3 text-sm leading-relaxed text-fg-muted">
+            You are signed in. Your session is stored on the server,
+            tied to your account; the browser holds only the session
+            id. Your tasks, subscriptions, investigations, and
+            Telegram link belong to your account, and only your
+            account can read or change them. Your investigations are
+            reachable from History, and your assistant conversations
+            are restored per investigation.
+          </p>
+        ) : (
+          <p className="mt-3 text-sm leading-relaxed text-fg-muted">
+            Signed out, this browser uses anonymous sessions — one per
+            investigation, with the session id kept only in this
+            browser. There is no account, no password, and nothing to
+            recover.{" "}
+            <Link
+              href="/signin"
+              className="text-accent underline-offset-4 hover:underline"
+            >
+              Sign in
+            </Link>{" "}
+            creates a session stored on the server, tied to your
+            account; the browser holds only the session id. Signed in,
+            your tasks, subscriptions, investigations, and Telegram
+            link belong to your account, and only your account can read
+            or change them. Your investigations are reachable from
+            History, and your assistant conversations are restored per
+            investigation.
+          </p>
+        )}
         <p className="mt-2 text-sm leading-relaxed text-fg-muted">
           {counts.sessions === 0
             ? "No assistant sessions stored in this browser yet."
@@ -133,7 +292,9 @@ export function SettingsView() {
           alert alone is not a risk verdict. Web notification
           preferences aren&apos;t stored yet — there
           is no backend preferences store — so there is nothing to
-          configure here. Set up monitoring in Telegram (
+          configure here. {signedIn
+            ? "You are signed in, so your subscriptions and events are on the Monitoring page; you can also set up monitoring in Telegram ("
+            : "Sign in to use the Monitoring page, or set up monitoring in Telegram ("}
           <a
             href="https://t.me/tailproof_bot"
             target="_blank"
@@ -177,9 +338,10 @@ export function SettingsView() {
           </li>
           <li className="py-3">
             <span className="font-medium text-fg">Public API &amp; MCP</span>{" "}
-            — the public API is enabled on this deployment, bearer-key
-            authenticated. MCP is not exposed. Nothing here holds a
-            key.
+            — the public API is enabled on this deployment: bearer-key
+            authenticated for integrations, and your signed-in session
+            for this browser. MCP is not exposed. Nothing here holds
+            a key.
           </li>
         </ul>
       </section>

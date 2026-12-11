@@ -1,11 +1,13 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AppNav } from "@/components/AppNav";
 import { TourMount } from "@/components/TourMount";
 import { FeatureWalkthroughProvider } from "@/components/Walkthrough";
+import { fetchAuthMe } from "@/lib/auth";
+import { AUTH_SESSION_KEY, getAuthSessionId } from "@/lib/persistence";
 
 /**
  * Site shell — spec §5.1 AppNav is the header (sticky 64px, desktop
@@ -95,7 +97,155 @@ function FooterLinkGroup({
  *  directory of real routes only, the honesty line, and the
  *  CoinGecko attribution badge. No invented links, no claimed
  *  capability Tailproof does not have. */
-function FooterContent() {
+/**
+ * Signed-in state that stays current without a reload.
+ *
+ * The header sign-out (AppNav) clears the stored session id in
+ * this same tab and does not reload, and the `storage` event
+ * does not fire in the tab that made the change — so listening
+ * for `storage` alone leaves this surface saying "Signed in"
+ * after sign-out until a reload. Re-check instead on:
+ * `storage` (sign-in/out in another tab), window focus,
+ * becoming visible again, pathname change (footer, via
+ * recheckKey), and — the same-tab case — a 1s interval that
+ * only reads the stored session id from localStorage and
+ * re-checks over the network only when that id actually
+ * changed. The API is never polled.
+ *
+ * Overlapping checks are sequenced: each check takes a token
+ * and only the latest may publish, so a slow pre-sign-out
+ * check resolving late cannot overwrite the signed-out result.
+ *
+ * This block is duplicated in AppShell.tsx and SettingsView.tsx,
+ * the two surfaces that show sign-in state. The tests extract
+ * createSignedInWatcher from both files, assert the copies are
+ * identical, and run it against fake events, timers and fetch.
+ */
+type SignedInWatcherDeps = {
+  getSessionId: () => string | null;
+  fetchMe: (
+    sessionId: string | null,
+  ) => Promise<{ authenticated: boolean }>;
+  sessionKey: string;
+  onChange: (signedIn: boolean) => void;
+  isVisible: () => boolean;
+  on: (
+    type: string,
+    handler: (event: { key?: string | null }) => void,
+  ) => () => void;
+  setIntervalFn: (fn: () => void, ms: number) => number;
+  clearIntervalFn: (id: number) => void;
+};
+
+function createSignedInWatcher(deps: SignedInWatcherDeps) {
+  const {
+    getSessionId,
+    fetchMe,
+    sessionKey,
+    onChange,
+    isVisible,
+    on,
+    setIntervalFn,
+    clearIntervalFn,
+  } = deps;
+  let seq = 0;
+  let stopped = false;
+  let lastSessionId: string | null | undefined;
+  const unsubscribes: Array<() => void> = [];
+  const timers: number[] = [];
+
+  async function check() {
+    const mySeq = ++seq;
+    const sessionId = getSessionId();
+    lastSessionId = sessionId;
+    try {
+      const me = await fetchMe(sessionId);
+      if (!stopped && mySeq === seq) onChange(me.authenticated === true);
+    } catch {
+      if (!stopped && mySeq === seq) onChange(false);
+    }
+  }
+
+  function checkIfSessionChanged() {
+    if (getSessionId() !== lastSessionId) void check();
+  }
+
+  function start() {
+    lastSessionId = getSessionId();
+    unsubscribes.push(
+      on("storage", (event) => {
+        if (!event || event.key == null || event.key === sessionKey) {
+          void check();
+        }
+      }),
+    );
+    unsubscribes.push(on("focus", () => void check()));
+    unsubscribes.push(
+      on("visibilitychange", () => {
+        if (isVisible()) void check();
+      }),
+    );
+    timers.push(setIntervalFn(checkIfSessionChanged, 1000));
+  }
+
+  function stop() {
+    stopped = true;
+    seq += 1;
+    for (const unsubscribe of unsubscribes) unsubscribe();
+    for (const timer of timers) clearIntervalFn(timer);
+  }
+
+  return { check, start, stop };
+}
+
+function useSignedIn(recheckKey?: string | null): boolean {
+  const [signedIn, setSignedIn] = useState(false);
+  const watcherRef = useRef<ReturnType<typeof createSignedInWatcher> | null>(
+    null,
+  );
+
+  useEffect(() => {
+    const watcher = createSignedInWatcher({
+      getSessionId: getAuthSessionId,
+      fetchMe: fetchAuthMe,
+      sessionKey: AUTH_SESSION_KEY,
+      onChange: setSignedIn,
+      isVisible: () => document.visibilityState === "visible",
+      on: (type, handler) => {
+        const target = type === "visibilitychange" ? document : window;
+        target.addEventListener(type, handler as EventListener);
+        return () =>
+          target.removeEventListener(type, handler as EventListener);
+      },
+      setIntervalFn: (fn, ms) => window.setInterval(fn, ms),
+      clearIntervalFn: (id) => window.clearInterval(id),
+    });
+    watcherRef.current = watcher;
+    watcher.start();
+    return () => {
+      watcher.stop();
+      watcherRef.current = null;
+    };
+  }, []);
+
+  // Initial check on mount, then again whenever recheckKey
+  // changes (footer: pathname, so navigation re-checks even if
+  // the interval has not ticked yet).
+  useEffect(() => {
+    void watcherRef.current?.check();
+  }, [recheckKey]);
+
+  return signedIn;
+}
+
+function FooterContent({ pathname }: { pathname: string }) {
+  // Footer sign-in state matches the header (AppNav AuthStatus):
+  // a signed-in browser must not be told to "Sign in" here. Same
+  // check — stored session id confirmed via /api/auth/me; any
+  // failure degrades to the Sign in link. useSignedIn keeps it
+  // current across same-tab sign-out (see above); pathname
+  // changes re-check too.
+  const signedIn = useSignedIn(pathname);
   return (
     <footer className="border-t border-border">
       <div className="mx-auto w-full max-w-[1180px] px-5 py-10 sm:px-10">
@@ -143,12 +293,16 @@ function FooterContent() {
             >
               Powered by CoinGecko
             </a>
-            <Link
-              href="/signin"
-              className="text-xs text-muted transition-[color] duration-[200ms] ease-out-strong hover:text-ink"
-            >
-              Sign in
-            </Link>
+            {signedIn ? (
+              <span className="text-xs text-muted">Signed in</span>
+            ) : (
+              <Link
+                href="/signin"
+                className="text-xs text-muted transition-[color] duration-[200ms] ease-out-strong hover:text-ink"
+              >
+                Sign in
+              </Link>
+            )}
             <span>Rules 2026-12-03.3</span>
           </p>
         </div>
@@ -189,7 +343,7 @@ function AppNavFallback() {
 function ShellFooter() {
   const pathname = usePathname();
   if (!pathname || pathname.startsWith("/investigations/")) return null;
-  return <FooterContent />;
+  return <FooterContent pathname={pathname} />;
 }
 
 /** Pre-hydration footer fallback: nothing. The fallback renders

@@ -117,8 +117,10 @@ export function TaskListView() {
           Agent tasks need sign-in
         </h2>
         <p className="text-sm leading-relaxed text-fg-muted">
-          This browser doesn&apos;t hold credentials for the agent API
-          yet — sign-in arrives with the Auth0 login. Tasks already
+          <Link href="/signin" className="text-accent underline-offset-4 hover:underline">
+            Sign in
+          </Link>{" "}
+          to see your agent tasks here. Tasks already
           run behind the assistant today: ask the investigator about
           a token and the work is tracked as a durable task, with its
           own progress, result and evidence.

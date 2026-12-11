@@ -3,9 +3,10 @@ import { MonitorView } from "@/components/MonitorView";
 /**
  * Monitoring (spec §3.1): subscriptions, observations, events.
  * The view calls the real WS5 backend through the same-origin
- * public API; when the deployment's public surface is disabled or
- * this browser holds no key, it renders the honest gated state
- * instead of data — never a failure, never fake data.
+ * public API, credentialed by the signed-in session; when the
+ * deployment's public surface is disabled or this browser is
+ * signed out, it renders the honest gated state instead of data
+ * — never a failure, never fake data.
  */
 export default function MonitoringPage() {
   return (
