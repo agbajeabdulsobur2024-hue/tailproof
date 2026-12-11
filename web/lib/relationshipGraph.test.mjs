@@ -44,7 +44,14 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import ts from "typescript";
 import {
+  BUBBLE_MAX_DIAMETER_PX,
+  BUBBLE_MIN_DIAMETER_PX,
+  BUBBLE_NEUTRAL_DIAMETER_PX,
+  bubbleAtMinimumSize,
+  bubbleClusterHint,
   bubbleDetail,
+  bubbleInnerText,
+  bubbleVenueSummaries,
   bubbleDiameterPx,
   bubbleEmphasis,
   deriveBubbleClusters,
@@ -1997,9 +2004,21 @@ describe("interactive bubble map — selection, detail, layout (11 Dec 2026)", (
     const top = [...holders].sort((a, b) => b.sizeValue - a.sizeValue)[0];
     const detail = bubbleDetail(wallets, top.id);
     assert.equal(detail.measured, true);
-    // Ranked among same-unit sized peers (creator + holders).
+    // Ranked among the holder bubbles shown only — the creator
+    // is excluded (different snapshot), and the census behind
+    // the shown holders is never implied.
     assert.ok(detail.rank >= 1 && detail.rank <= detail.rankPeers);
-    assert.equal(detail.rankPeers, 5);
+    assert.equal(detail.rankPeers, 4);
+    assert.match(
+      detail.rankLabel,
+      /Rank \d+ of 4 among the 4 holder bubbles shown/,
+    );
+    assert.match(detail.rankNote, /only the holder bubbles shown/);
+    assert.match(detail.rankNote, /holder census snapshot/);
+    assert.equal(
+      detail.confidenceNote,
+      "Share verified in the holder census; identity unknown.",
+    );
     assert.equal(detail.bubble.confidence, "verified"); // share read
     assert.equal(detail.bubble.status, "unknown"); // identity not established
     assert.deepEqual(detail.connections, []);
@@ -2011,6 +2030,13 @@ describe("interactive bubble map — selection, detail, layout (11 Dec 2026)", (
     const wallets = clustersOf(freshLikeReport()).wallets;
     const creator = wallets.bubbles.find((b) => b.label === "Creator");
     const creatorDetail = bubbleDetail(wallets, creator.id);
+    // Creator is not ranked against holders: largest-accounts
+    // snapshot vs holder census.
+    assert.equal(creatorDetail.rank, null);
+    assert.equal(creatorDetail.rankLabel, null);
+    assert.match(creatorDetail.rankNote, /Not ranked against the holder/);
+    assert.match(creatorDetail.rankNote, /different snapshots/);
+    assert.match(creatorDetail.confidenceNote, /Creator identity verified/);
     assert.equal(creatorDetail.connections.length, 1);
     assert.equal(creatorDetail.connections[0].label, "Token");
     assert.equal(creatorDetail.connections[0].direction, "created");
@@ -2061,7 +2087,7 @@ describe("interactive bubble map — selection, detail, layout (11 Dec 2026)", (
     assert.ok(Object.values(none).every((value) => value === "normal"));
   });
 
-  it("diameter: sized scale by area, unsized uniform small", () => {
+  it("diameter: area-proportional, unsized distinct, lone neutral", () => {
     const wallets = clustersOf(freshLikeReport()).wallets;
     const sized = wallets.bubbles.filter((b) => b.sizeValue !== null);
     const biggest = [...sized].sort((a, b) => b.sizeValue - a.sizeValue)[0];
@@ -2069,14 +2095,209 @@ describe("interactive bubble map — selection, detail, layout (11 Dec 2026)", (
     assert.ok(
       bubbleDiameterPx(biggest, wallets) > bubbleDiameterPx(smallest, wallets),
     );
+    assert.equal(bubbleDiameterPx(biggest, wallets), BUBBLE_MAX_DIAMETER_PX);
+    // Area ratio equals value ratio (within rounding).
+    const areaRatio =
+      (bubbleDiameterPx(smallest, wallets) /
+        bubbleDiameterPx(biggest, wallets)) **
+      2;
+    assert.ok(
+      Math.abs(areaRatio - smallest.sizeValue / biggest.sizeValue) < 0.02,
+      `area ratio ${areaRatio} vs value ratio ${smallest.sizeValue / biggest.sizeValue}`,
+    );
     const pools = clustersOf(freshLikeReport()).pools;
     const unmeasured = pools.bubbles.filter((b) => b.sizeValue === null);
     assert.ok(
       unmeasured.every((b) => bubbleDiameterPx(b, pools) === 34),
-      "unmeasured pools uniform",
+      "unmeasured pools uniform small squares",
     );
+    assert.ok(unmeasured.every((b) => b.dashed), "unmeasured pools dashed");
+    // Lone sized bubble: neutral size, never the maximum.
     const measured = pools.bubbles.find((b) => b.sizeValue !== null);
-    assert.ok(bubbleDiameterPx(measured, pools) >= 100);
+    assert.equal(
+      bubbleDiameterPx(measured, pools),
+      BUBBLE_NEUTRAL_DIAMETER_PX,
+    );
+    assert.ok(BUBBLE_NEUTRAL_DIAMETER_PX < BUBBLE_MAX_DIAMETER_PX);
+    const measuredDetail = bubbleDetail(pools, measured.id);
+    assert.match(measuredDetail.sizeNote, /neutral size/);
+    assert.match(measuredDetail.sizeNote, /no comparison/);
+  });
+
+  it("synthetic: extreme disparity is area-proportional with a marked minimum", () => {
+    const cluster = {
+      groupId: "wallets",
+      links: [],
+      caption: "",
+      bubbles: [
+        { id: "big", label: "Holder", valueLabel: "40%", valueKind: "text", detail: "", status: "unknown", sizeValue: 40, sizeUnit: "share-pct", nodeId: null, subCluster: null, dashed: false },
+        { id: "mid", label: "Holder", valueLabel: "10%", valueKind: "text", detail: "", status: "unknown", sizeValue: 10, sizeUnit: "share-pct", nodeId: null, subCluster: null, dashed: false },
+        { id: "tiny", label: "Holder", valueLabel: "0.01%", valueKind: "text", detail: "", status: "unknown", sizeValue: 0.01, sizeUnit: "share-pct", nodeId: null, subCluster: null, dashed: false },
+        { id: "zero", label: "Holder", valueLabel: "0%", valueKind: "text", detail: "", status: "unknown", sizeValue: 0, sizeUnit: "share-pct", nodeId: null, subCluster: null, dashed: false },
+      ],
+    };
+    const [big, mid, tiny, zero] = cluster.bubbles;
+    // 10 is a quarter of 40, so its area is a quarter and its
+    // diameter a half — exactly, not approximately-by-eye.
+    assert.equal(bubbleDiameterPx(big, cluster), BUBBLE_MAX_DIAMETER_PX);
+    assert.equal(
+      bubbleDiameterPx(mid, cluster),
+      Math.round(BUBBLE_MAX_DIAMETER_PX / 2),
+    );
+    // 0.01% and a measured 0% fall below the floor: minimum
+    // size, marked "min", disclosed in the detail.
+    for (const bubble of [tiny, zero]) {
+      assert.equal(bubbleDiameterPx(bubble, cluster), BUBBLE_MIN_DIAMETER_PX);
+      assert.equal(bubbleAtMinimumSize(bubble, cluster), true);
+      assert.deepEqual(
+        bubbleInnerText(bubble, cluster, BUBBLE_MIN_DIAMETER_PX, bubble.valueLabel),
+        { primary: "min", secondary: null },
+      );
+      const detail = bubbleDetail(cluster, bubble.id);
+      assert.equal(detail.atMinimumSize, true);
+      assert.match(detail.sizeNote, /minimum visual size/);
+      assert.match(detail.sizeNote, /does not show its magnitude/);
+    }
+    assert.equal(bubbleAtMinimumSize(big, cluster), false);
+    assert.equal(bubbleAtMinimumSize(mid, cluster), false);
+  });
+
+  it("synthetic: lone cross-unit bubbles share the neutral size, never the maximum", () => {
+    const liquidity = clustersOf(freshLikeReport()).liquidity;
+    const boundary = liquidity.bubbles.find(
+      (b) => b.label === "Boundary liquidity",
+    );
+    const vault = liquidity.bubbles.find((b) => b.label === "Pool vault");
+    // $131,859.82 and 3.493% are unlike units with no same-unit
+    // peer: both neutral, neither at the maximum, and the
+    // caption states the rule.
+    assert.equal(
+      bubbleDiameterPx(boundary, liquidity),
+      BUBBLE_NEUTRAL_DIAMETER_PX,
+    );
+    assert.equal(bubbleDiameterPx(vault, liquidity), BUBBLE_NEUTRAL_DIAMETER_PX);
+    assert.match(liquidity.caption, /neutral size/);
+    assert.match(liquidity.caption, /Square bubbles are not sized/);
+    assert.match(
+      bubbleDetail(liquidity, vault.id).confidenceNote,
+      /Vault role and share of supply: verified/,
+    );
+    // Market volume is likewise lone in dollars beside counts.
+    const market = clustersOf(freshLikeReport()).market;
+    const volume = market.bubbles.find((b) => b.label === "First-24h volume");
+    assert.equal(bubbleDiameterPx(volume, market), BUBBLE_NEUTRAL_DIAMETER_PX);
+  });
+
+  it("synthetic: empty cluster lays out empty; all-unmeasured pools copy is honest", () => {
+    const empty = { groupId: "pools", bubbles: [], links: [], caption: "none" };
+    assert.deepEqual(layoutBubbleCluster(empty, 330), {
+      placements: [],
+      height: 0,
+    });
+    const allUnmeasured = {
+      groupId: "pools",
+      links: [],
+      caption: "",
+      bubbles: [0, 1, 2].map((i) => ({
+        id: `p${i}`,
+        label: "venue",
+        valueLabel: "unmeasured",
+        valueKind: "text",
+        detail: "",
+        status: "unknown",
+        sizeValue: null,
+        sizeUnit: null,
+        nodeId: null,
+        subCluster: "venue",
+        dashed: true,
+      })),
+    };
+    const hint = bubbleClusterHint(allUnmeasured);
+    assert.match(hint, /No pool was measured/);
+    assert.ok(!/large bubble is the measured/.test(hint));
+    // Many-measured wording counts the circles.
+    const manyMeasured = {
+      ...allUnmeasured,
+      bubbles: [
+        ...allUnmeasured.bubbles,
+        ...[0, 1].map((i) => ({
+          id: `m${i}`,
+          label: "venue",
+          valueLabel: "100",
+          valueKind: "usd",
+          detail: "",
+          status: "verified",
+          sizeValue: 100,
+          sizeUnit: "usd",
+          nodeId: null,
+          subCluster: "venue",
+          dashed: false,
+        })),
+      ],
+    };
+    assert.match(bubbleClusterHint(manyMeasured), /The 2 circles are measured/);
+    // Venue summaries count measured precisely (mixed venue).
+    assert.deepEqual(bubbleVenueSummaries(manyMeasured), [
+      { venue: "venue", count: 5, measuredCount: 2 },
+    ]);
+  });
+
+  it("synthetic: rank ties share a rank and the label says \u201camong shown\u201d", () => {
+    const report = freshLikeReport();
+    // Force a tie between two holder census shares.
+    report.holder_census.distribution[3].share_of_supply_pct =
+      report.holder_census.distribution[2].share_of_supply_pct;
+    const wallets = clustersOf(report).wallets;
+    const holders = wallets.bubbles.filter((b) => b.label === "Holder");
+    const tied = holders.filter((b) => b.rankTied);
+    assert.equal(tied.length, 2);
+    assert.equal(tied[0].rank, tied[1].rank);
+    const detail = bubbleDetail(wallets, tied[0].id);
+    assert.match(detail.rankLabel, /Tied rank \d+ of 4 among the 4 holder bubbles shown/);
+    // Competition ranking skips after a tie (1, 1, 3, 4 shape).
+    const ranks = holders.map((b) => b.rank).sort((a, b) => a - b);
+    assert.deepEqual(ranks, [1, 1, 3, 4]);
+  });
+
+  it("in-bubble text: short forms, no long single words", () => {
+    const clusters = clustersOf(freshLikeReport());
+    const seeded = clustersOf(jobReport());
+    for (const cluster of [...Object.values(clusters), ...Object.values(seeded)]) {
+      for (const bubble of cluster.bubbles) {
+        const diameter = bubbleDiameterPx(bubble, cluster);
+        const text = bubbleInnerText(
+          bubble,
+          cluster,
+          Math.round(diameter * 0.78),
+          bubble.valueKind === "usd" ? "$131,859.82" : bubble.valueLabel,
+        );
+        for (const part of [text.primary, text.secondary]) {
+          if (part === null) continue;
+          for (const word of part.split(" ")) {
+            assert.ok(
+              word.length <= 11,
+              `${cluster.groupId}/${bubble.label}: "${word}" would break mid-word`,
+            );
+          }
+        }
+      }
+    }
+    const lock = seeded.liquidity.bubbles.find(
+      (b) => b.label === "Liquidity lock",
+    );
+    assert.deepEqual(
+      bubbleInnerText(lock, seeded.liquidity, 69, "not recorded"),
+      { primary: "Lock", secondary: "no record" },
+    );
+    assert.match(
+      bubbleDetail(seeded.liquidity, lock.id).confidenceNote,
+      /Lock state unresolved/,
+    );
+    const creator = seeded.wallets.bubbles.find((b) => b.label === "Creator");
+    assert.deepEqual(
+      bubbleInnerText(creator, seeded.wallets, 69, "unknown"),
+      { primary: "Creator", secondary: "unknown" },
+    );
   });
 
   it("layout: deterministic, inside stage, hit targets never overlap", () => {

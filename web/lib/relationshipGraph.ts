@@ -2004,13 +2004,24 @@ export interface ClusterBubble {
   subCluster: string | null;
   /** Dashed outline: explicitly unresolved (lock, creator). */
   dashed: boolean;
-  /** Rank among same-unit sized bubbles in this cluster (1 =
-   *  largest measured figure), assigned by
-   *  `deriveBubbleClusters`. Null when the bubble is unsized or
-   *  has no same-unit peer — a rank of "1 of 1" is not shown. */
+  /** Rank among the same-unit sized bubbles SHOWN in this
+   *  cluster (1 = largest measured figure; ties share a rank),
+   *  assigned by `deriveBubbleClusters`. Null when the bubble
+   *  is unsized, has no same-unit peer, or is ranked separately
+   *  (the creator, whose share comes from a different snapshot
+   *  than the holder census — see `rankNote`). A rank of
+   *  "1 of 1" is not shown. */
   rank?: number | null;
-  /** Same-unit sized peer count behind `rank`. */
+  /** Same-unit sized peer count behind `rank` — bubbles shown
+   *  only, never the full census behind them. */
   rankPeers?: number;
+  /** Why there is no rank, or what the ranking does not cover
+   *  (different snapshot, holders not drawn). Null when the
+   *  rank label alone is complete. */
+  rankNote?: string | null;
+  /** True when another shown peer has the identical measured
+   *  figure and shares this rank. */
+  rankTied?: boolean;
   /** Claim-level confidence for the bubble's own figure/role
    *  (verified / inferred / unverified / unresolved), assigned
    *  by `deriveBubbleClusters` from the node, measurement edge
@@ -2018,6 +2029,12 @@ export interface ClusterBubble {
    *  a holder's share is verified while its identity — and so
    *  its hub status — is unknown. */
   confidence?: RelationshipConfidence | null;
+  /** What the confidence is ABOUT, in plain words ("Share
+   *  verified in the holder census; identity unknown") — a
+   *  bare confidence word next to a status pill does not say
+   *  which claim it covers. Assigned by
+   *  `deriveBubbleClusters`. */
+  confidenceNote?: string | null;
 }
 
 export interface ClusterLink {
@@ -2047,6 +2064,16 @@ function parseSharePct(value: string | null | undefined): number | null {
 export function deriveBubbleClusters(
   data: RelationshipGraphData,
 ): Record<HubGroupId, BubbleCluster> {
+  // The sizing rule, stated in every caption so the visual
+  // never implies more than it encodes: area-proportional
+  // within one unit, a marked minimum size, a neutral size
+  // when there is no same-unit peer, and square bubbles for
+  // anything not sized at all.
+  const sizingRule =
+    `Circles are sized by area in proportion to the measured figure, compared only within the same unit; ` +
+    `a circle marked "min" is at the minimum visual size, so its size does not show its magnitude, and ` +
+    `a lone measured circle with no same-unit peer is drawn at a neutral size that carries no comparison. ` +
+    `Square bubbles are not sized — no measured figure is recorded for them.`;
   const nodeById = new Map(data.nodes.map((node) => [node.id, node]));
   const venueByNode = new Map<string, string>();
   for (const edge of data.edges) {
@@ -2124,13 +2151,13 @@ export function deriveBubbleClusters(
         valueKind: "text",
         detail:
           `Identified-only pool (infrastructure, not a wallet) on ${venue} — ${short(address)}. ` +
-          `Found but never measured, so no liquidity figure exists for it and its bubble is uniform grey, not sized. ${reason}`,
+          `Found but never measured, so no liquidity figure exists for it and its bubble is a small dashed grey square, not sized. ${reason}`,
         status: "unknown",
         sizeValue: null,
         sizeUnit: null,
         nodeId: group.id,
         subCluster: venue,
-        dashed: false,
+        dashed: true,
       });
     }
   }
@@ -2143,9 +2170,9 @@ export function deriveBubbleClusters(
         ? "No pools were discovered in this report, so there is nothing to cluster."
         : `One bubble per discovered pool, grouped by venue. ` +
           (measuredPools.length > 0
-            ? `Only the ${measuredPools.length} measured pool${measuredPools.length === 1 ? " is" : "s are"} sized, by boundary liquidity; the ${unmeasuredCount} unmeasured pool${unmeasuredCount === 1 ? " is a" : "s are"} uniform grey bubble${unmeasuredCount === 1 ? "" : "s"} — no figure exists for ${unmeasuredCount === 1 ? "it" : "them"}, so ${unmeasuredCount === 1 ? "it is" : "they are"} not sized as if known. `
-            : `No pool was measured, so every bubble is uniform grey — no figure exists for any of them. `) +
-          `Pools are infrastructure, not wallets. Tap a bubble for its evidence.`,
+            ? `Only the ${measuredPools.length} measured pool${measuredPools.length === 1 ? " is" : "s are"} sized, by boundary liquidity; the ${unmeasuredCount} unmeasured pool${unmeasuredCount === 1 ? " is a" : "s are"} small uniform grey dashed square${unmeasuredCount === 1 ? "" : "s"} — no figure exists for ${unmeasuredCount === 1 ? "it" : "them"}, so ${unmeasuredCount === 1 ? "it is" : "they are"} not sized as if known. `
+            : `No pool was measured, so every bubble is a small uniform grey dashed square — no figure exists for any of them. `) +
+          `Pools are infrastructure, not wallets. Tap a bubble for its evidence. ${sizingRule}`,
   };
 
   // ---- Liquidity Evidence: established facts, no providers ----
@@ -2268,9 +2295,9 @@ export function deriveBubbleClusters(
     caption:
       `Established liquidity facts only; each figure is in its bubble, and sizes are not compared across unlike measures. ` +
       (liquidityBubbles.some((bubble) => bubble.dashed)
-        ? `The dashed grey bubble is unresolved. `
+        ? `The dashed grey square is unresolved. `
         : ``) +
-      `No bubble is a liquidity provider: this report contains no provider identity data, so no provider is named or implied.`,
+      `No bubble is a liquidity provider: this report contains no provider identity data, so no provider is named or implied. ${sizingRule}`,
   };
 
   // ---- Market Activity: aggregates only, no invented breakdown ----
@@ -2365,7 +2392,7 @@ export function deriveBubbleClusters(
         : (hasMarketNode
             ? `First-24h trading is held in this report as one aggregate for the measured pool — total volume and trade count for the window. There is no per-pool or per-wallet breakdown in the report, so no breakdown bubbles are drawn; inventing one would present a guess as a measurement. `
             : ``) +
-          `Each bubble is one recorded aggregate labelled with its figure; completeness and trade count are in the tap detail and the hub summary above. Sizes are not compared across unlike measures.`,
+          `Each bubble is one recorded aggregate labelled with its figure; completeness and trade count are in the tap detail and the hub summary above. Sizes are not compared across unlike measures. ${sizingRule}`,
   };
 
   // ---- Wallet Relationships: verified links only ----
@@ -2475,7 +2502,7 @@ export function deriveBubbleClusters(
       valueKind: "text",
       detail:
         `Creation-transaction signer ${signerNode.address ? short(signerNode.address) : ""}. ${signerNode.confidenceReason} ` +
-        `No holding share is recorded for this wallet, so its bubble is uniform, not sized.`,
+        `No holding share is recorded for this wallet, so its bubble is a square, not sized.`,
       status: "verified",
       sizeValue: null,
       sizeUnit: null,
@@ -2531,7 +2558,7 @@ export function deriveBubbleClusters(
       valueKind: "text",
       detail:
         `${wallet.detail ?? ""} ${wallet.confidenceReason} ` +
-        `No holding share is recorded for this wallet, so its bubble is uniform grey — the owner was established, the identity behind it was not.`,
+        `No holding share is recorded for this wallet, so its bubble is a grey square — the owner was established, the identity behind it was not.`,
       status: "unknown",
       sizeValue: null,
       sizeUnit: null,
@@ -2553,9 +2580,16 @@ export function deriveBubbleClusters(
         : `No verified wallet relationship exists in this report, so no link is drawn. `) +
       (holderNodes.length > 0
         ? `Holder-to-holder transfers were not investigated, so no holder is linked to another and no colour groups holders together: grey holders are unidentified, sized only by their measured share of supply` +
-          `${moreHolders ? `, and only the top holders are drawn (${moreHolders.subject.toLowerCase()})` : ``}. `
+          `${moreHolders ? `, and only the top holders are drawn (${moreHolders.subject.toLowerCase()})` : ``}. ` +
+          `Ranks cover only the holder bubbles shown. ` +
+          (creatorNode !== null &&
+          walletBubbles.some(
+            (bubble) => bubble.label === "Creator" && bubble.sizeValue !== null,
+          )
+            ? `The creator's share is from the largest-accounts snapshot and the holders' shares are from the holder census — different snapshots — so the creator is not ranked against the holders. `
+            : ``)
         : `Holder-to-holder transfers were not investigated, and no holder bubbles are drawn in this report. `) +
-      `A cluster raises a question; it does not establish common control.`,
+      `A cluster raises a question; it does not establish common control. ${sizingRule}`,
   };
 
   // Interactive metadata (rank + claim-level confidence),
@@ -2563,21 +2597,60 @@ export function deriveBubbleClusters(
   // rank only among same-unit sized peers; confidence from the
   // node / measurement edge / risk fact each bubble presents.
   function withBubbleMeta(cluster: BubbleCluster): BubbleCluster {
+    // The creator's share is read from the largest-accounts
+    // snapshot; holder shares are read from the holder census.
+    // Ranking them together would compare across snapshots, so
+    // the creator is excluded from the holder ranking and the
+    // exclusion is disclosed on the bubble itself.
+    const isCreator = (bubble: ClusterBubble) =>
+      cluster.groupId === "wallets" && bubble.label === "Creator";
     const sizedByUnit = new Map<string, ClusterBubble[]>();
     for (const bubble of cluster.bubbles) {
       if (bubble.sizeValue === null || bubble.sizeUnit === null) continue;
+      if (isCreator(bubble)) continue;
       const peers = sizedByUnit.get(bubble.sizeUnit) ?? [];
       peers.push(bubble);
       sizedByUnit.set(bubble.sizeUnit, peers);
     }
-    const rankById = new Map<string, { rank: number; peers: number }>();
+    const rankById = new Map<
+      string,
+      { rank: number; peers: number; tied: boolean }
+    >();
     for (const peers of sizedByUnit.values()) {
       if (peers.length < 2) continue;
-      [...peers]
-        .sort((a, b) => (b.sizeValue ?? 0) - (a.sizeValue ?? 0))
-        .forEach((bubble, index) => {
-          rankById.set(bubble.id, { rank: index + 1, peers: peers.length });
-        });
+      // Competition ranking: equal measured figures share a
+      // rank (1, 2, 2, 4) — never an arbitrary order.
+      for (const bubble of peers) {
+        const value = bubble.sizeValue ?? 0;
+        const rank =
+          1 + peers.filter((peer) => (peer.sizeValue ?? 0) > value).length;
+        const tied = peers.some(
+          (peer) => peer.id !== bubble.id && peer.sizeValue === value,
+        );
+        rankById.set(bubble.id, { rank, peers: peers.length, tied });
+      }
+    }
+    function rankNoteFor(bubble: ClusterBubble): string | null {
+      if (isCreator(bubble) && bubble.sizeValue !== null) {
+        const holdersShown = cluster.bubbles.some(
+          (peer) => peer.label === "Holder" && peer.sizeValue !== null,
+        );
+        return holdersShown
+          ? "Not ranked against the holder bubbles: this share is from the largest-accounts snapshot, theirs from the holder census — different snapshots."
+          : "Not ranked: no holder bubble with a measured share is shown to rank against.";
+      }
+      if (bubble.label === "Holder" && rankById.has(bubble.id)) {
+        return (
+          "Ranking covers only the holder bubbles shown, from the holder census snapshot" +
+          (moreHolders
+            ? ` — ${moreHolders.subject.toLowerCase()}, and they are not in this ranking.`
+            : ".")
+        );
+      }
+      if (rankById.has(bubble.id)) {
+        return "Ranking covers only the bubbles shown in this cluster.";
+      }
+      return null;
     }
     function confidenceFor(
       bubble: ClusterBubble,
@@ -2609,17 +2682,67 @@ export function deriveBubbleClusters(
       }
       return null;
     }
+    // What the confidence word is about. A holder bubble reads
+    // "Unknown" (identity) beside a verified share; without
+    // the subject the two words contradict each other.
+    function confidenceNoteFor(bubble: ClusterBubble): string | null {
+      const confidence = confidenceFor(bubble);
+      if (confidence === null) return null;
+      if (bubble.label === "Holder") {
+        return "Share verified in the holder census; identity unknown.";
+      }
+      if (bubble.id === "bubble:token") {
+        return `Token identity: ${confidence}.`;
+      }
+      if (bubble.id === "bubble:lock") {
+        return lockFact !== null
+          ? `Lock state: ${confidence}.`
+          : "Lock state unresolved — no lock check is recorded in this report.";
+      }
+      if (bubble.id === "bubble:creator-unresolved") {
+        return "Creator identity unresolved.";
+      }
+      if (isCreator(bubble)) {
+        return bubble.sizeValue !== null
+          ? "Creator identity verified; holding share verified in the largest-accounts snapshot."
+          : "Creator identity verified; no holding share is recorded.";
+      }
+      if (bubble.label === "Creation signer") {
+        return "Signer identity verified; no holding share is recorded.";
+      }
+      if (bubble.label === "Boundary liquidity") {
+        return `Boundary liquidity measurement: ${confidence}.`;
+      }
+      if (bubble.label === "Pool vault") {
+        return `Vault role and share of supply: ${confidence} (largest-accounts read).`;
+      }
+      if (bubble.id === "bubble:lp-events") {
+        return `LP-events walk: ${confidence}.`;
+      }
+      if (bubble.id.startsWith("bubble:pool:")) {
+        return "Pool identified only; its liquidity is unmeasured, so no figure is verified.";
+      }
+      if (cluster.groupId === "pools") {
+        return `Boundary liquidity measurement: ${confidence}.`;
+      }
+      if (bubble.label === "First-24h volume") {
+        return `First-24h volume aggregate: ${confidence} (completeness is in the detail above).`;
+      }
+      return `${bubble.label}: ${confidence}.`;
+    }
     return {
       ...cluster,
       bubbles: cluster.bubbles.map((bubble) => ({
         ...bubble,
         rank: rankById.get(bubble.id)?.rank ?? null,
         rankPeers: rankById.get(bubble.id)?.peers ?? 0,
+        rankTied: rankById.get(bubble.id)?.tied ?? false,
+        rankNote: rankNoteFor(bubble),
         confidence: confidenceFor(bubble),
+        confidenceNote: confidenceNoteFor(bubble),
       })),
     };
   }
-
   return {
     pools: withBubbleMeta(poolsCluster),
     liquidity: withBubbleMeta(liquidityCluster),
@@ -2642,30 +2765,214 @@ export function deriveBubbleClusters(
 /* venue is a listing attribute, not a relationship.               */
 /* ------------------------------------------------------------------ */
 
-/** Diameter in px for one bubble. Sized bubbles scale by area
- *  (sqrt of the quantity) against same-unit peers only, over a
- *  wide range so real differences read at a glance; a lone sized
- *  bubble renders large (its measurement is real, it simply has
- *  no peer to compare against — the caption says sizes are not
- *  compared across unlike measures). Unsized bubbles are uniform
- *  and small: 30px for unmeasured pools, 62px for fact/identity
- *  bubbles whose label must stay readable. An unmeasured bubble
- *  is never sized as if known. */
+/** Sizing constants (unscaled px; the layout scales them to
+ *  the stage). The rule, stated in every caption: a sized
+ *  circle's AREA is proportional to its measured figure,
+ *  compared only against same-unit peers in the same cluster
+ *  (diameter = MAX x sqrt(value / max)). Two disclosed
+ *  exceptions keep the visual honest instead of merely
+ *  pretty:
+ *   - Minimum visual size: a figure so small its true area
+ *     would vanish (or a measured zero) renders at
+ *     BUBBLE_MIN_DIAMETER_PX and is marked "min" in the
+ *     bubble and in its detail — its size does not show its
+ *     magnitude.
+ *   - Lone peer: a measured bubble with no same-unit peer in
+ *     its cluster (the boundary dollar figure beside a vault
+ *     share; first-24h volume beside transfer counts) renders
+ *     at the neutral BUBBLE_NEUTRAL_DIAMETER_PX — never the
+ *     maximum — and its size carries no comparison.
+ *  Unsized bubbles are SQUARES, a distinct form that cannot
+ *  be read as a magnitude: small dashed squares for
+ *  unmeasured pools, larger squares for fact/identity
+ *  bubbles whose label must stay readable. An unmeasured
+ *  bubble is never sized as if known. */
+export const BUBBLE_MAX_DIAMETER_PX = 132;
+export const BUBBLE_MIN_DIAMETER_PX = 48;
+export const BUBBLE_NEUTRAL_DIAMETER_PX = 96;
+export const BUBBLE_UNSIZED_FACT_PX = 88;
+export const BUBBLE_UNSIZED_POOL_PX = 34;
+
+function sameUnitPeers(
+  bubble: ClusterBubble,
+  cluster: BubbleCluster,
+): ClusterBubble[] {
+  return cluster.bubbles.filter(
+    (peer) => peer.sizeUnit === bubble.sizeUnit && peer.sizeValue !== null,
+  );
+}
+
+/** True when the bubble's true area-proportional diameter
+ *  falls below the disclosed minimum visual size (including
+ *  a measured zero among positive peers). Such bubbles are
+ *  marked "min"; their size does not show magnitude. */
+export function bubbleAtMinimumSize(
+  bubble: ClusterBubble,
+  cluster: BubbleCluster,
+): boolean {
+  if (bubble.sizeValue === null || bubble.sizeUnit === null) return false;
+  const peers = sameUnitPeers(bubble, cluster);
+  if (peers.length < 2) return false;
+  const max = Math.max(...peers.map((peer) => peer.sizeValue ?? 0));
+  if (max <= 0) return true;
+  return (
+    BUBBLE_MAX_DIAMETER_PX * Math.sqrt(Math.max(bubble.sizeValue, 0) / max) <
+    BUBBLE_MIN_DIAMETER_PX
+  );
+}
+
+/** Diameter in px for one bubble, per the sizing rule above. */
 export function bubbleDiameterPx(
   bubble: ClusterBubble,
   cluster: BubbleCluster,
 ): number {
   if (bubble.sizeValue === null || bubble.sizeUnit === null) {
-    return cluster.groupId === "pools" ? 34 : 66;
+    return cluster.groupId === "pools"
+      ? BUBBLE_UNSIZED_POOL_PX
+      : BUBBLE_UNSIZED_FACT_PX;
   }
-  const peers = cluster.bubbles.filter(
-    (peer) => peer.sizeUnit === bubble.sizeUnit && peer.sizeValue !== null,
-  );
-  if (peers.length < 2) return 118;
+  const peers = sameUnitPeers(bubble, cluster);
+  if (peers.length < 2) return BUBBLE_NEUTRAL_DIAMETER_PX;
   const max = Math.max(...peers.map((peer) => peer.sizeValue ?? 0));
-  if (max <= 0) return 62;
-  const ratio = Math.sqrt(bubble.sizeValue / max);
-  return Math.round(56 + 58 * ratio);
+  if (max <= 0) return BUBBLE_MIN_DIAMETER_PX;
+  const proportional =
+    BUBBLE_MAX_DIAMETER_PX *
+    Math.sqrt(Math.max(bubble.sizeValue, 0) / max);
+  return Math.round(Math.max(BUBBLE_MIN_DIAMETER_PX, proportional));
+}
+
+/** Short in-bubble text. Full label and figure live in the
+ *  detail panel and the accessible name; inside the bubble
+ *  only short words that fit without breaking mid-word.
+ *  `displayValue` is the formatted figure (the component
+ *  formats money). A minimum-size bubble shows "min" instead
+ *  of a figure that would not fit — the marking the caption
+ *  promises. */
+export function bubbleInnerText(
+  bubble: ClusterBubble,
+  cluster: BubbleCluster,
+  diameter: number,
+  displayValue: string | null,
+): { primary: string | null; secondary: string | null } {
+  if (bubbleAtMinimumSize(bubble, cluster)) {
+    return { primary: "min", secondary: null };
+  }
+  if (diameter < 40) {
+    // Unmeasured pool squares: a visible "?" (the accessible
+    // name and detail say "unmeasured" in full).
+    return bubble.sizeValue === null && cluster.groupId === "pools"
+      ? { primary: "?", secondary: null }
+      : { primary: null, secondary: null };
+  }
+  const value = displayValue;
+  switch (bubble.label) {
+    case "Boundary liquidity":
+      return { primary: value, secondary: diameter >= 64 ? "Boundary" : null };
+    case "Pool vault":
+      return {
+        primary: value?.replace(/ of supply$/, "") ?? "Vault",
+        secondary: diameter >= 64 ? "Pool vault" : null,
+      };
+    case "Liquidity lock":
+      return {
+        primary: "Lock",
+        secondary:
+          value === "not recorded" ? "no record" : (value ?? "unknown"),
+      };
+    case "LP-events walk": {
+      const count = value?.match(/^(\d+) LP events$/)?.[1];
+      return count !== undefined
+        ? { primary: count, secondary: "LP events" }
+        : { primary: "LP walk", secondary: null };
+    }
+    case "Creator":
+      return value === "unknown"
+        ? { primary: "Creator", secondary: "unknown" }
+        : { primary: value ?? "Creator", secondary: value ? "Creator" : null };
+    case "Creation signer":
+      return { primary: "Signer", secondary: "creation" };
+    case "Holder":
+      return {
+        primary: value ?? "Holder",
+        secondary: value && diameter >= 64 ? "Holder" : null,
+      };
+    case "Token":
+      return { primary: value ?? "Token", secondary: "Token" };
+    case "First-24h volume":
+      return { primary: value, secondary: diameter >= 64 ? "24h volume" : null };
+    case "Observed transfers": {
+      const count = value?.match(/^(\d+) transfers$/)?.[1];
+      return count !== undefined
+        ? { primary: count, secondary: "transfers" }
+        : { primary: "Transfers", secondary: null };
+    }
+    default: {
+      const tiers = value?.match(/^(\d+) tiers? quoted$/)?.[1];
+      if (tiers !== undefined) {
+        return { primary: `${tiers} tier${tiers === "1" ? "" : "s"}`, secondary: "quoted" };
+      }
+      if (cluster.groupId === "pools" && bubble.sizeValue !== null) {
+        // Measured pool: the figure; the venue is on its chip
+        // above the stage (venue names break mid-word inside
+        // a circle) and in the detail.
+        return { primary: value, secondary: diameter >= 72 ? "measured" : null };
+      }
+      const shortLabel = bubble.label.split(" — ")[0];
+      return {
+        primary: value ?? shortLabel,
+        secondary: value && diameter >= 72 ? shortLabel : null,
+      };
+    }
+  }
+}
+
+/** Empty-selection hint under the stage, derived from what
+ *  the cluster actually holds — an all-unmeasured pools
+ *  cluster must not describe a large measured bubble that
+ *  does not exist. */
+export function bubbleClusterHint(cluster: BubbleCluster): string {
+  if (cluster.groupId === "pools") {
+    const measured = cluster.bubbles.filter(
+      (bubble) => bubble.sizeValue !== null,
+    ).length;
+    const unmeasured = cluster.bubbles.length - measured;
+    if (measured === 0) {
+      return "No pool was measured: every bubble is a small dashed grey square — an identified-only pool with no measured figure.";
+    }
+    if (measured === 1) {
+      return `The circle is the one measured pool, drawn at a neutral size; the ${unmeasured} small dashed grey square${unmeasured === 1 ? " is an" : "s are"} identified-only pool${unmeasured === 1 ? "" : "s"} with no measured figure.`;
+    }
+    return `The ${measured} circles are measured pools, sized by boundary liquidity; the ${unmeasured} small dashed grey square${unmeasured === 1 ? " is an" : "s are"} identified-only pool${unmeasured === 1 ? "" : "s"} with no measured figure.`;
+  }
+  if (
+    cluster.groupId === "wallets" &&
+    cluster.bubbles.some((bubble) => bubble.label === "Holder")
+  ) {
+    return "Holders are sized by measured share and grey because their identities are not established; only the creator and creation signer are linked to the token.";
+  }
+  return "Select a bubble to see its figure, status and what the evidence does and does not establish.";
+}
+
+/** Venue chips for the pools cluster: pool count and the
+ *  exact measured count, so a mixed venue never reads as
+ *  simply "measured". */
+export function bubbleVenueSummaries(
+  cluster: BubbleCluster,
+): { venue: string; count: number; measuredCount: number }[] {
+  if (cluster.groupId !== "pools") return [];
+  const byVenue = new Map<string, ClusterBubble[]>();
+  for (const bubble of cluster.bubbles) {
+    const venue = bubble.subCluster ?? bubble.label;
+    const group = byVenue.get(venue) ?? [];
+    group.push(bubble);
+    byVenue.set(venue, group);
+  }
+  return [...byVenue.entries()].map(([venue, bubbles]) => ({
+    venue,
+    count: bubbles.length,
+    measuredCount: bubbles.filter((bubble) => bubble.sizeValue !== null)
+      .length,
+  }));
 }
 
 export interface BubblePlacement {
@@ -2692,12 +2999,15 @@ export function layoutBubbleCluster(
   cluster: BubbleCluster,
   width: number,
 ): { placements: BubblePlacement[]; height: number } {
+  if (cluster.bubbles.length === 0) {
+    return { placements: [], height: 0 };
+  }
   const stageWidth = Math.max(200, Math.floor(width));
   // The stage is ~246px wide inside the nested cards on a
   // 390px phone and ~560px on desktop; scale diameters with
   // the stage so the cluster fills either without clipping.
   // Hit targets stay >= 44px regardless (see below).
-  const scale = Math.min(1, Math.max(0.7, stageWidth / 340));
+  const scale = Math.min(1, Math.max(0.78, stageWidth / 310));
   const sized = cluster.bubbles.map((bubble, index) => ({
     bubble,
     index,
@@ -2839,11 +3149,23 @@ export interface BubbleDetail {
   bubble: ClusterBubble;
   /** True when the bubble is sized by a real measurement. */
   measured: boolean;
-  /** Plain-words sizing note: what the size means, or why the
-   *  bubble is uniform and explicitly unmeasured/unsized. */
+  /** Plain-words sizing note: what the size means (area-
+   *  proportional, minimum, or neutral), or why the bubble
+   *  is a square and explicitly unmeasured/unsized. */
   sizeNote: string;
+  /** True when drawn at the disclosed minimum visual size. */
+  atMinimumSize: boolean;
   rank: number | null;
   rankPeers: number;
+  /** "Rank 2 of 4 among the 4 holder bubbles shown" — the
+   *  scope is part of the label, never implied to be the
+   *  full census. Null when unranked. */
+  rankLabel: string | null;
+  /** Snapshot / coverage disclosure behind the rank (or its
+   *  absence for the creator). */
+  rankNote: string | null;
+  /** What the confidence word is about. */
+  confidenceNote: string | null;
   /** Real links only — never a holder-to-holder or venue-peer
    *  "connection". */
   connections: { bubbleId: string; label: string; direction: string }[];
@@ -2865,25 +3187,47 @@ export function bubbleDetail(
   );
   if (!bubble) return null;
   const measured = bubble.sizeValue !== null && bubble.sizeUnit !== null;
+  const atMinimumSize = bubbleAtMinimumSize(bubble, cluster);
+  const lonePeer = measured && sameUnitPeers(bubble, cluster).length < 2;
   let sizeNote: string;
-  if (measured) {
+  if (measured && atMinimumSize) {
+    sizeNote =
+      "At the minimum visual size (marked \u201cmin\u201d): the measured figure is so small beside the largest shown that its true area would vanish, so this size does not show its magnitude.";
+  } else if (measured && lonePeer) {
     sizeNote =
       bubble.sizeUnit === "share-pct"
-        ? "Sized by its measured share of supply."
-        : "Sized by its measured dollar figure.";
+        ? "Drawn at a neutral size: no other bubble in this cluster is measured in share of supply, so its size carries no comparison."
+        : "Drawn at a neutral size: no other bubble in this cluster is measured in dollars, so its size carries no comparison.";
+  } else if (measured) {
+    sizeNote =
+      bubble.sizeUnit === "share-pct"
+        ? "Sized by area in proportion to its measured share of supply, compared only with the same-unit bubbles shown."
+        : "Sized by area in proportion to its measured dollar figure, compared only with the same-unit bubbles shown.";
   } else if (bubble.id === "bubble:token") {
     sizeNote =
-      "Not sized: the token is the centre of this cluster, not a holding.";
+      "Not sized (square): the token is the centre of this cluster, not a holding.";
   } else if (cluster.groupId === "pools") {
     sizeNote =
-      "Unmeasured: no liquidity figure exists for this pool, so the bubble is uniform grey and not sized as if known.";
+      "Unmeasured: no liquidity figure exists for this pool, so it is a small dashed grey square, not sized as if known.";
   } else if (bubble.status === "unknown") {
     sizeNote =
-      "Unresolved: no measured figure is recorded for this bubble, so it is drawn at the uniform size, not sized as if known.";
+      "Unresolved: no measured figure is recorded for this bubble, so it is drawn as a square, not sized as if known.";
   } else {
     sizeNote =
-      "Not sized: no holding share or measured figure is recorded for this bubble, so it is drawn at the uniform size.";
+      "Not sized (square): no holding share or measured figure is recorded for this bubble.";
   }
+  const rank = bubble.rank ?? null;
+  const rankPeers = bubble.rankPeers ?? 0;
+  const peerNoun =
+    bubble.label === "Holder"
+      ? "holder"
+      : bubble.sizeUnit === "share-pct"
+        ? "share-of-supply"
+        : "dollar-figure";
+  const rankLabel =
+    rank !== null && rankPeers >= 2
+      ? `${bubble.rankTied ? "Tied rank" : "Rank"} ${rank} of ${rankPeers} among the ${rankPeers} ${peerNoun} bubbles shown`
+      : null;
   const byId = new Map(cluster.bubbles.map((entry) => [entry.id, entry]));
   const connections: BubbleDetail["connections"] = [];
   for (const link of cluster.links) {
@@ -2914,8 +3258,12 @@ export function bubbleDetail(
     bubble,
     measured,
     sizeNote,
-    rank: bubble.rank ?? null,
-    rankPeers: bubble.rankPeers ?? 0,
+    atMinimumSize,
+    rank,
+    rankPeers,
+    rankLabel,
+    rankNote: bubble.rankNote ?? null,
+    confidenceNote: bubble.confidenceNote ?? null,
     connections,
     noConnectionNote,
   };
