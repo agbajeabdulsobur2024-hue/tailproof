@@ -870,11 +870,11 @@ export function RelationshipGraph({
                     )}
                   >
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-relaxed">
-                      <span className="font-semibold text-ink">
+                      <span className="min-w-0 break-all font-semibold text-ink">
                         {from?.label ?? edge.from}
                       </span>
                       <span className="text-muted">→ {edge.label} →</span>
-                      <span className="font-semibold text-ink">
+                      <span className="min-w-0 break-all font-semibold text-ink">
                         {to?.label ?? edge.to}
                       </span>
                       <ClassificationPill
