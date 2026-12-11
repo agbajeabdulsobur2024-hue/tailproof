@@ -111,9 +111,17 @@ def revise_stored_conclusion(store, record: dict, source: str) -> dict | None:
     persists ``record`` (the existing completion save); the
     prior record is saved here. Returns the revision provenance
     dict, or None when there is no prior record to revise
-    against. Never raises — a failure leaves both records as
-    they were and is logged.
+    against, or when ``record`` did not complete. Never raises
+    — a failure leaves both records as they were and is logged.
     """
+    # Only a completed run brings accepted evidence. A
+    # could_not_run (or any non-completed) record may still carry
+    # a report from its incomplete run; it must not revise the
+    # stored conclusion, supersede the prior record, or append
+    # history — the current conclusion reflects the latest
+    # accepted evidence.
+    if not isinstance(record, dict) or record.get("status") != "completed":
+        return None
     try:
         report = record.get("report") if isinstance(record, dict) else None
         if not isinstance(report, dict):

@@ -348,6 +348,36 @@ def test_revise_stored_conclusion_ignores_other_mints_and_failed():
     assert revise_stored_conclusion(store, latest, "direct") is None
 
 
+def test_could_not_run_follow_up_does_not_revise_or_supersede():
+    """A could_not_run follow-up carries an incomplete report; it
+    brings no accepted evidence, so it must not revise the
+    stored conclusion, supersede the prior completed record, or
+    append history — even when its report would change the
+    assessment."""
+    store = MemoryStore()
+    prior = _record(
+        _prior_report(),
+        investigation_id="prior-id",
+        created_at="2026-12-10T09:00:00Z",
+    )
+    store.save_investigation(prior)
+    latest = _record(
+        _latest_report(),
+        investigation_id="could-not-run-id",
+        created_at="2026-12-11T09:00:00Z",
+    )
+    latest["status"] = "could_not_run"
+    store.save_investigation(latest)
+    assert revise_stored_conclusion(store, latest, "direct") is None
+    assert "conclusion_revision" not in latest["report"]
+    assert "conclusion_history" not in latest["report"]
+    stored_prior = store.get_investigation("prior-id")
+    assert "conclusion_superseded_by" not in stored_prior["report"]
+    assert stored_prior["report"]["conclusion"] == (
+        prior["report"]["conclusion"]
+    )
+
+
 # -- API end-to-end (mocked engine, zero provider calls) -----------------
 
 
