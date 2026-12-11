@@ -8737,6 +8737,15 @@ def build_report(
         "disagreements": disagreement_records,
         "executability": executability,
         "executable_liquidity": executable_liquidity,
+        # Manipulation-cost section: not in main at this
+        # integration point, so no figure exists at generation
+        # time and the challenge is excluded with the exclusion
+        # stated. When that section lands, its built dict goes
+        # here (same value serialised into the data dict) so
+        # generation-time and serve-time reviews challenge the
+        # same figures; serve time already passes the full
+        # stored report, manipulation_cost included.
+        "manipulation_cost": None,
     })
     lines.extend(render_adversarial_lines(adversarial_review))
 

@@ -4506,7 +4506,8 @@ export function ReportView({
         state={
           report.adversarial_review ? (
             <Badge variant="muted">
-              {report.adversarial_review.summary.survived} survived
+              {report.adversarial_review.summary.survived}{" "}
+              survived (as scoped; not a safety claim)
               {" · "}
               {report.adversarial_review.summary.did_not_survive}{" "}
               did not

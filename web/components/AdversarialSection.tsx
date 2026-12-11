@@ -29,9 +29,9 @@ const OUTCOME_LABEL: Record<AdversarialChallenge["outcome"], string> = {
 
 const OUTCOME_BADGE_VARIANT: Record<
   AdversarialChallenge["outcome"],
-  "verified" | "warn" | "muted"
+  "warn" | "muted"
 > = {
-  survived: "verified",
+  survived: "muted",
   did_not_survive: "warn",
   not_run: "muted",
 };
@@ -106,6 +106,19 @@ export default function AdversarialSection({
                 </dt>
                 <dd>{challenge.effect_on_conclusion}</dd>
               </div>
+              {challenge.open_items &&
+              challenge.open_items.length > 0 ? (
+                <div>
+                  <dt className="text-xs text-fg-muted">Open</dt>
+                  <dd>
+                    <ul className="list-disc space-y-1 pl-5">
+                      {challenge.open_items.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  </dd>
+                </div>
+              ) : null}
             </dl>
           </li>
         ))}

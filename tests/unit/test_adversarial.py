@@ -271,6 +271,9 @@ def test_high_risk_beside_insufficient_evidence_disclosed():
     report = _report()
     report["verdict"] = "INSUFFICIENT EVIDENCE"
     report["conclusion"]["assessment"] = "High risk"
+    report["conclusion"]["stance"] = (
+        "Avoid this token. The verified findings support "
+        "avoiding it.")
     report["conclusion"]["severity"] = [
         {"finding": "Mint authority present",
          "severity_class": "Material", "evidence_refs": []},
@@ -377,3 +380,326 @@ def test_fresh_report_carries_review_at_generation_time():
     # Markdown and JSON render from the same review dict.
     for challenge in review["challenges"]:
         assert challenge["subject"] in report.markdown
+
+
+# ---------------------------------------------------------------------------
+# Independent-verification defect regressions (11 Dec 2026).
+# Each probe below previously returned a vacuous survival, a
+# did_not_survive for an honest unknown, or a plain retained
+# disposition hiding open unknowns.
+# ---------------------------------------------------------------------------
+
+def test_unresolved_lock_is_unknown_not_disproved():
+    # M1: attempted pool unresolved, Inconclusive, lock listed
+    # as a could-change unknown.
+    report = _report()
+    report["liquidity_lock"]["pools"] = [{
+        "pool": POOL, "status": "unresolved",
+        "error": "RPC timeout",
+    }]
+    report["risk_facts"][0]["classification"] = "UNKNOWN"
+    report["conclusion"]["unresolved"].append(
+        "Liquidity lock status — unknown. Answering this "
+        "could change the assessment.")
+    review = build_adversarial_review(report)
+    lock = _by_id(review)["liquidity_lock"]
+    assert lock["outcome"] == "not_run"
+    assert review["summary"]["did_not_survive"] == 0
+    assert review["conclusion_disposition"] == (
+        "retained_with_open_challenges")
+
+
+def test_locked_plus_unresolved_pool_survives_scoped_with_open():
+    report = _report()
+    report["liquidity_lock"]["pools"].append({
+        "pool": "other", "status": "unresolved"})
+    report["risk_facts"][0]["classification"] = "UNKNOWN"
+    review = build_adversarial_review(report)
+    lock = _by_id(review)["liquidity_lock"]
+    assert lock["outcome"] == "survived"
+    assert lock["open_items"]
+    assert "unresolved" in lock["evidence_in_record"]
+
+
+def test_lock_non_dict_and_unknown_status_never_survive():
+    for pools in ([42], [{"pool": POOL, "status": "unknown"}],
+                  ["x", None]):
+        report = _report()
+        report["liquidity_lock"]["pools"] = pools
+        lock = _by_id(build_adversarial_review(report))[
+            "liquidity_lock"]
+        assert lock["outcome"] == "not_run", pools
+
+
+def test_source_agreement_banana_and_all_unmeasured_not_run():
+    for outcome in ("banana", "one_side_unmeasured",
+                    "both_unmeasured"):
+        report = _report()
+        report["disagreements"] = [{
+            "pair_id": "x", "subject": "X", "outcome": outcome}]
+        challenge = _by_id(build_adversarial_review(report))[
+            "source_agreement"]
+        assert challenge["outcome"] == "not_run", outcome
+
+
+def test_depth_no_estimates_and_unknown_method_never_survive():
+    report = _report()
+    report["executable_liquidity"]["depth_estimates"] = []
+    depth = _by_id(build_adversarial_review(report))[
+        "executable_depth"]
+    assert depth["outcome"] == "not_run"
+
+    report = _report()
+    report["executable_liquidity"]["depth_estimates"] = [{
+        "target_impact_pct": "10", "method": "unknown",
+        "capital_usd": "4774.14", "bracketing_tiers_usd": []}]
+    depth = _by_id(build_adversarial_review(report))[
+        "executable_depth"]
+    assert depth["outcome"] == "did_not_survive"
+
+    report = _report()
+    report["executable_liquidity"]["depth_estimates"] = [{
+        "target_impact_pct": "10", "method": "unknown",
+        "capital_usd": None, "bracketing_tiers_usd": []}]
+    depth = _by_id(build_adversarial_review(report))[
+        "executable_depth"]
+    assert depth["outcome"] == "not_run"
+
+
+def test_price_comparable_without_residual_never_survives():
+    report = _report()
+    report["disagreements"] = [_price_pair(
+        comparable=True, band="below_materiality", residual=None)]
+    price = _by_id(build_adversarial_review(report))["price"]
+    assert price["outcome"] == "not_run"
+
+
+def test_empty_manipulation_cost_section_is_not_run():
+    report = _report()
+    report["manipulation_cost"] = {}
+    review = build_adversarial_review(report)
+    challenge = _by_id(review)["manipulation_cost"]
+    assert challenge["outcome"] == "not_run"
+    assert review["conclusion_disposition"] == (
+        "retained_with_open_challenges")
+
+
+def test_census_negative_shares_and_no_holder_count_fail():
+    report = _report()
+    report["holder_census"].update({
+        "top_10_share_pct": -5, "top_25_share_pct": 0,
+        "top_50_share_pct": 0, "top_100_share_pct": 0,
+        "holder_count": None})
+    challenge = _by_id(build_adversarial_review(report))[
+        "concentration"]
+    assert challenge["outcome"] == "did_not_survive"
+
+
+def test_depth_insane_coverage_never_survives():
+    report = _report()
+    report["executable_liquidity"]["coverage"].update({
+        "pools_measured": 5, "pools_discovered": None})
+    depth = _by_id(build_adversarial_review(report))[
+        "executable_depth"]
+    assert depth["outcome"] == "did_not_survive"
+    assert "5 of None" not in depth["evidence_in_record"]
+
+
+def test_price_materiality_rederived_not_flag_trusted():
+    report = _report()
+    pair = _price_pair(
+        comparable=True, band="below_materiality",
+        residual="9999")
+    pair["price_verification"]["materiality"][
+        "exceeds_materiality"] = False
+    report["disagreements"] = [pair]
+    review = build_adversarial_review(report)
+    assert _by_id(review)["price"]["outcome"] == (
+        "did_not_survive")
+    assert review["conclusion_disposition"] == (
+        "not_retained_as_stated")
+
+
+def test_manipulation_gate_rederived_from_coverage_numbers():
+    report = _report()
+    report["manipulation_cost"] = {
+        "status": "ok",
+        "coverage": {
+            "pools_measured": 1, "pools_discovered": 27,
+            "gate_passed": True, "identity_verified": True},
+        "token_wide": {"status": "stated",
+                       "statement": "Token-wide cost is $4,774."},
+        "cost_estimates": [{
+            "target_impact_pct": "10", "method": "interpolated",
+            "capital_usd": "4774.14",
+            "bracketing_tiers_usd": ["2500", "10000"]}],
+    }
+    challenge = _by_id(build_adversarial_review(report))[
+        "manipulation_cost"]
+    assert challenge["outcome"] == "did_not_survive"
+    assert "80%" in challenge["evidence_in_record"]
+
+
+def test_manipulation_cost_real_shape_survives_scoped():
+    report = _report()
+    report["manipulation_cost"] = {
+        "status": "partial",
+        "coverage": {
+            "pools_measured": 1, "pools_discovered": 27,
+            "gate_passed": False, "identity_verified": True},
+        "token_wide": {"status": "unknown", "statement": None},
+        "cost_estimates": [{
+            "target_impact_pct": "10", "method": "interpolated",
+            "capital_usd": "4774.14",
+            "bracketing_tiers_usd": ["2500", "10000"]}],
+    }
+    challenge = _by_id(build_adversarial_review(report))[
+        "manipulation_cost"]
+    assert challenge["outcome"] == "survived"
+    assert challenge["open_items"]  # unmeasured pools stay open
+
+
+def test_depth_bracket_checks_any_count_and_upper_bound():
+    for brackets in ([], ["2500"], ["2500", "10000", "20000"]):
+        report = _report()
+        report["executable_liquidity"]["depth_estimates"] = [{
+            "target_impact_pct": "10", "method": "interpolated",
+            "capital_usd": "999999",
+            "bracketing_tiers_usd": brackets}]
+        depth = _by_id(build_adversarial_review(report))[
+            "executable_depth"]
+        assert depth["outcome"] == "did_not_survive", brackets
+
+    report = _report()
+    report["executable_liquidity"]["depth_estimates"] = [{
+        "target_impact_pct": "5", "method": "upper_bound",
+        "capital_usd": "999999",
+        "bracketing_tiers_usd": ["500"]}]
+    depth = _by_id(build_adversarial_review(report))[
+        "executable_depth"]
+    assert depth["outcome"] == "did_not_survive"
+
+
+def _all_surviving_report():
+    """A record where every challenge can run and survive with
+    nothing open: full lock coverage, no unknowns, comparable
+    agreeing price, full depth coverage, all sources agree."""
+    report = _report()
+    report["identity"] = {"pools": [{"address": POOL}]}
+    report["conclusion"]["unresolved"] = []
+    report["risk_facts"] = [
+        {"id": "liquidity_lock", "classification": "OBSERVED"},
+        {"id": "deployer_share", "classification": "OBSERVED"},
+    ]
+    report["disagreements"] = [
+        {"pair_id": "token_decimals",
+         "subject": "Token decimals", "outcome": "agree"},
+        _price_pair(comparable=True, band="below_materiality",
+                    residual="-24.42"),
+    ]
+    report["executable_liquidity"]["coverage"].update({
+        "pools_measured": 1, "pools_discovered": 1,
+        "fraction_pct": "100.00", "gate_passed": True})
+    return report
+
+
+def test_plain_retained_only_when_nothing_open():
+    review = build_adversarial_review(_all_surviving_report())
+    assert review["summary"]["not_run"] == 0
+    assert review["conclusion_disposition"] == "retained"
+
+
+def test_could_change_unknown_opens_disposition():
+    report = _all_surviving_report()
+    report["conclusion"]["unresolved"] = [
+        "Deployer's total share of supply — unknown. "
+        "Answering this could change the assessment."]
+    review = build_adversarial_review(report)
+    assert _by_id(review)["assessment"]["outcome"] == "survived"
+    assert review["conclusion_disposition"] == (
+        "retained_with_open_challenges")
+    assert "could change the assessment" in review[
+        "conclusion_disposition_reason"]
+
+
+def test_non_comparable_tier_beside_agreeing_tier_stays_open():
+    report = _all_surviving_report()
+    non_comparable = _price_pair(
+        comparable=False, band="material", residual="900")
+    # Genuine generation: a non-comparable pair is recorded
+    # one_side_unmeasured, never as a disagreement finding.
+    non_comparable["outcome"] = "one_side_unmeasured"
+    report["disagreements"].append(non_comparable)
+    review = build_adversarial_review(report)
+    price = _by_id(review)["price"]
+    assert price["outcome"] == "survived"
+    assert any("900" in item for item in price["open_items"])
+    assert review["conclusion_disposition"] == (
+        "retained_with_open_challenges")
+
+
+def test_unmeasured_source_pair_opens_disposition():
+    report = _all_surviving_report()
+    report["disagreements"].append({
+        "pair_id": "mint_authority",
+        "subject": "Mint authority",
+        "outcome": "one_side_unmeasured"})
+    review = build_adversarial_review(report)
+    assert _by_id(review)["source_agreement"][
+        "outcome"] == "survived"
+    assert review["conclusion_disposition"] == (
+        "retained_with_open_challenges")
+
+
+def test_assessment_label_and_stance_validated():
+    report = _all_surviving_report()
+    report["conclusion"]["assessment"] = "Safe"
+    report["conclusion"]["stance"] = "proceed, safe to trade"
+    assessment = _by_id(build_adversarial_review(report))[
+        "assessment"]
+    assert assessment["outcome"] == "did_not_survive"
+
+    report = _all_surviving_report()
+    report["conclusion"]["stance"] = "proceed with confidence"
+    assessment = _by_id(build_adversarial_review(report))[
+        "assessment"]
+    assert assessment["outcome"] == "did_not_survive"
+
+    report = _all_surviving_report()
+    report["conclusion"]["assessment"] = (
+        "No major risks identified within the checks completed")
+    report["conclusion"]["confidence"] = {"level": "limited"}
+    report["conclusion"]["stance"] = (
+        "No major risks were identified within the checks "
+        "completed. This is not a safety claim: the checks "
+        "completed cover only what they measured.")
+    assessment = _by_id(build_adversarial_review(report))[
+        "assessment"]
+    assert assessment["outcome"] == "did_not_survive"
+
+
+def test_status_not_complete_when_nothing_ran():
+    review = build_adversarial_review({})
+    assert review["summary"]["challenges_run"] == 0
+    assert review["status"] == "not_run"
+
+
+def test_section12_no_unnegated_forbidden_claims():
+    import re
+
+    review = build_adversarial_review(_report())
+    text = "\n".join(render_adversarial_lines(review))
+    forbidden = (
+        "is safe", "safe to trade", "manipulation occurred",
+        "hard to manipulate", "rug-proof", "guaranteed",
+    )
+    negations = (
+        "not ", "never", "no ", "does not", "do not",
+        "nothing", "unknown", "without",
+    )
+    for sentence in re.split(r"[.!?]\s", text):
+        lowered = sentence.lower()
+        for phrase in forbidden:
+            if phrase in lowered:
+                assert any(n in lowered for n in negations), (
+                    phrase, sentence)

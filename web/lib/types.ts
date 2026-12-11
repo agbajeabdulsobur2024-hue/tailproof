@@ -753,6 +753,9 @@ export interface AdversarialChallenge {
   outcome_reason: string;
   effect_on_conclusion: string;
   evidence_refs: string[];
+  /** Unknowns this challenge could not close; any open item
+   * keeps the disposition at retained_with_open_challenges. */
+  open_items?: string[];
 }
 
 export interface AdversarialReview {
