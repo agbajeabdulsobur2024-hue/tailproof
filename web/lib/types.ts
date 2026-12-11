@@ -634,6 +634,80 @@ export interface ExecutabilityResult {
   evidence_refs: string[];
 }
 
+/** Executable exit depth for the measured pool (Ko-Rema slice 1,
+ *  report.py: `executable_liquidity`). Derived deterministically
+ *  from the stored exit tiers; one pool only, never whole-market.
+ *  `token_wide.statement` is always null in this lane: the 80%
+ *  gate (D-3) governs manipulation-cost aggregation elsewhere,
+ *  not liquidity coverage, so no token-wide claim can render.
+ *  Absent on records served before the section existed; the API
+ *  derives it at serve time from the stored tiers. */
+export interface ExecutableLiquidity {
+  status: "ok" | "partial" | "unknown" | string;
+  classification: string;
+  pool: string | null;
+  pool_identity: {
+    address: string | null;
+    dex: string | null;
+    base_asset: string | null;
+    quote_asset: string | null;
+    measurable_candidate: boolean | null;
+  };
+  reserves: {
+    boundary_liquidity_usd: string | null;
+    boundary_classification: string | null;
+    boundary_at_utc: string | null;
+    current_liquidity_usd: string | null;
+    current_observed_at_utc: string | null;
+    current_classification: string | null;
+    status: string;
+    note: string;
+  };
+  what_was_measured: string;
+  how_measured: string;
+  spot_price_usd: string | null;
+  spot_source: string | null;
+  coverage: {
+    pools_measured: number;
+    pools_discovered: number | null;
+    fraction_pct: string | null;
+    gate_pct: string;
+    gate_passed: boolean;
+    token_wide_claim_allowed: boolean;
+    gate_applies_to: string;
+  };
+  scope_statement: string;
+  represents: string;
+  does_not_establish: string;
+  sensitivity: {
+    sell_usd: string;
+    realised_usd: string | null;
+    slippage_pct: string | null;
+    price_impact_pct: string;
+    quoted_at_utc: string | null;
+    wording: string;
+  } | null;
+  depth_estimates: {
+    target_impact_pct: string;
+    method: "interpolated" | "lower_bound" | "upper_bound" | "measured_tier" | "unknown" | string;
+    capital_usd: string | null;
+    bracketing_tiers_usd: string[];
+    quote_times_utc: (string | null)[];
+    wording: string;
+  }[];
+  token_wide: {
+    status: string;
+    statement: string | null;
+    reason: string;
+  };
+  confidence: {
+    per_pool: { level: string; basis: string };
+    market_scope: { level: string; basis: string };
+  };
+  unresolved: string[];
+  evidence_refs: string[];
+}
+
 /** R1 conclusion block (readability programme; founder D1, 10 Dec
  *  2026). The JSON contract — field names are stable. The
  *  assessment is one of the five R1 values, derived by the §7
@@ -868,6 +942,8 @@ export interface CheckReport {
   /** Exit simulation (report.py: `executability`, §B). Absent
    *  on records completed before the exit simulation. */
   executability?: ExecutabilityResult | null;
+  /** Executable exit depth, measured pool (Ko-Rema slice 1). */
+  executable_liquidity?: ExecutableLiquidity | null;
   /** Route 4 risk-relevant facts (report.py: `risk_facts`,
    *  §10). Absent on records completed before Route 4. */
   risk_facts?: RiskFact[] | null;
