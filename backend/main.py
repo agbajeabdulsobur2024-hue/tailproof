@@ -228,6 +228,9 @@ from backend.tools import build_tools
 from tailproof.executable_liquidity import (
     build_executable_liquidity_from_report,
 )
+from tailproof.manipulation_cost import (
+    build_manipulation_cost_from_report,
+)
 from tailproof.report import (
     is_pre_r1_conclusion,
     rederive_conclusion_for_serve,
@@ -1402,6 +1405,37 @@ def create_app(
             except Exception as exc:  # noqa: BLE001 - serve as stored
                 logger.warning(json.dumps({
                     "event": "executable_liquidity_derive_failed",
+                    "investigation_id": investigation_id,
+                    "error": str(exc) or exc.__class__.__name__,
+                }))
+            report = record.get("report") if isinstance(record, dict) else None
+        # Ko-Rema manipulation cost: same serve-time derivation
+        # from the stored tiers, pool list, price-verification
+        # pairs (or the stored CoinGecko request log for the
+        # spot observation time, D-11). Stored record never
+        # rewritten; best-effort like the derivations above.
+        if isinstance(report, dict) and "manipulation_cost" not in report:
+            try:
+                record = {
+                    **record,
+                    "report": {
+                        **report,
+                        "manipulation_cost": (
+                            build_manipulation_cost_from_report(
+                                report,
+                                coingecko_request_records=(
+                                    record.get(
+                                        "coingecko_request_records")
+                                    if isinstance(record, dict)
+                                    else None
+                                ),
+                            )
+                        ),
+                    },
+                }
+            except Exception as exc:  # noqa: BLE001 - serve as stored
+                logger.warning(json.dumps({
+                    "event": "manipulation_cost_derive_failed",
                     "investigation_id": investigation_id,
                     "error": str(exc) or exc.__class__.__name__,
                 }))

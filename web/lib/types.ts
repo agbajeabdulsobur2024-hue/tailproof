@@ -735,6 +735,95 @@ export interface ExecutableLiquidity {
   evidence_refs: string[];
 }
 
+/** Manipulation cost for the measured pool (Ko-Rema lane,
+ *  report.py: `manipulation_cost`). What moving the measured
+ *  pool's price by the material 10% would have cost, from the
+ *  stored tiers (interpolation between tiers, lower bound
+ *  beyond the largest — never extrapolated) and the
+ *  impact-adjusted spot-vs-execution residuals. Scope and
+ *  coverage render before any figure; below the 80% gate
+ *  (D-3) `token_wide.statement` is null and the token-wide
+ *  cost is UNKNOWN. `finding_kind` is vulnerability or
+ *  insufficient evidence — cost alone never demonstrates
+ *  manipulation. Absent on records served before the section
+ *  existed; the API derives it at serve time. */
+export interface ManipulationCost {
+  status: "ok" | "partial" | "unknown" | string;
+  classification: string;
+  finding_kind: "vulnerability" | "insufficient_evidence" | string;
+  demonstrated_manipulation: string;
+  pool: string | null;
+  scope_statement: string;
+  coverage: {
+    pools_measured: number;
+    pools_discovered: number | null;
+    fraction_pct: string | null;
+    gate_pct: string;
+    gate_passed: boolean;
+    identity_verified?: boolean | null;
+    duplicate_pool_identities_removed?: number;
+    token_wide_claim_allowed: boolean;
+    gate_applies_to: string;
+  };
+  reference_price_usd: string | null;
+  reference_source: string | null;
+  material_move_pct: string;
+  midpoint_pct: string;
+  sensitivity: ExecutableLiquidity["sensitivity"];
+  observations: {
+    sell_usd: string;
+    realised_usd: string | null;
+    price_impact_pct: string;
+    quoted_at_utc: string | null;
+    route_uses_measurable_pool: boolean;
+  }[];
+  assumptions: string[];
+  cost_estimates: (ExecutableLiquidity["depth_estimates"][number] & {
+    workings?: string;
+  })[];
+  residuals: {
+    tier_usd: string | number | null;
+    comparable: boolean;
+    observed_gap_bps: string | null;
+    impact_bps: string | null;
+    residual_bps: string | null;
+    band: string;
+    exceeds_materiality: boolean;
+    resolution_status: string | null;
+    spot_observed_at_utc: string | null;
+    quoted_at_utc: string | null;
+    gap_seconds: number | null;
+    equivalence_reasons: string[];
+  }[];
+  residual_interpretation: string;
+  price_verification: {
+    band: string;
+    disputed: boolean;
+    comparable_tiers: number;
+    usable_tiers: number;
+    basis: string;
+  };
+  reserve_check: {
+    boundary_liquidity_usd: string | null;
+    boundary_classification: string | null;
+    boundary_at_utc: string | null;
+    agrees_with_tiers: string;
+    note: string;
+  };
+  excluded_tiers: { sell_usd: string | null; reason: string }[];
+  duplicate_tiers: { sell_usd: string; resolution: string }[];
+  failed_tiers: { sell_usd: string; reason: string }[];
+  token_wide: {
+    status: string;
+    statement: string | null;
+    reason: string | null;
+  };
+  confidence: ExecutableLiquidity["confidence"];
+  unresolved: string[];
+  does_not_establish: string;
+  evidence_refs: string[];
+}
+
 /** R1 conclusion block (readability programme; founder D1, 10 Dec
  *  2026). The JSON contract — field names are stable. The
  *  assessment is one of the five R1 values, derived by the §7
@@ -971,6 +1060,8 @@ export interface CheckReport {
   executability?: ExecutabilityResult | null;
   /** Executable exit depth, measured pool (Ko-Rema slice 1). */
   executable_liquidity?: ExecutableLiquidity | null;
+  /** Manipulation cost, measured pool (Ko-Rema lane). */
+  manipulation_cost?: ManipulationCost | null;
   /** Route 4 risk-relevant facts (report.py: `risk_facts`,
    *  §10). Absent on records completed before Route 4. */
   risk_facts?: RiskFact[] | null;

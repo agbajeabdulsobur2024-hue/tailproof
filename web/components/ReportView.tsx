@@ -3533,6 +3533,7 @@ export function ReportView({
         <ExecutabilitySection
           executability={report.executability}
           executableLiquidity={report.executable_liquidity}
+          manipulationCost={report.manipulation_cost}
           mode={mode}
         />
 

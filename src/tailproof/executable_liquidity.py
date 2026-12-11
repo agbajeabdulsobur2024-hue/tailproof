@@ -67,7 +67,14 @@ def _dec(value: object) -> Decimal | None:
         result = Decimal(str(value))
     except InvalidOperation:
         return None
-    return result if result.is_finite() else None
+    if not result.is_finite():
+        return None
+    # Absurd-magnitude guard (Lane A lesson): a stored figure
+    # beyond 10**18 is a data-quality event, not a measurement;
+    # it must never reach quantize/interpolation and crash.
+    if result != 0 and result.adjusted() > 18:
+        return None
+    return result
 
 
 def _fmt_usd(value: Decimal | None) -> str:
