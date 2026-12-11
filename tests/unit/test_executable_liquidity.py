@@ -69,6 +69,8 @@ def test_demo_record_depth_interpolated_and_lower_bound():
         "fraction_pct": "3.70",
         "gate_pct": "80",
         "gate_passed": False,
+        "identity_verified": None,
+        "duplicate_pool_identities_removed": 0,
         "token_wide_claim_allowed": False,
         "gate_applies_to": (
             "token-wide manipulation-cost aggregation "
@@ -208,7 +210,8 @@ def test_non_monotonic_curve_states_no_estimate():
 
 def test_derive_from_stored_report_dict():
     report = {
-        "identity": {"pools": [{"address": f"p{i}"} for i in range(27)]},
+        "identity": {"pools": [{"address": POOL}]
+                     + [{"address": f"p{i}"} for i in range(26)]},
         "executability": _demo_executability(),
     }
     el = build_executable_liquidity_from_report(report)
@@ -255,3 +258,212 @@ def test_unavailable_reserves_stated_not_zero():
     assert el["reserves"]["status"] == "unavailable"
     assert el["reserves"]["current_liquidity_usd"] is None
     assert any("unavailable/unverified" in u for u in el["unresolved"])
+
+
+def _observation(current):
+    return {
+        "pool": POOL,
+        "boundary_liquidity_usd": "131859.82",
+        "classification": "EXACT",
+        "horizon_iso": "2026-10-28T19:13:28Z",
+        "current_liquidity": current,
+    }
+
+
+def test_reserves_figure_without_timestamp_or_classification_unverified():
+    # Defect 1: a figure alone is not an observation.
+    for current in (
+        {"liquidity_usd": "199279.03", "classification": "OBSERVED"},
+        {"liquidity_usd": "199279.03",
+         "observed_at_utc": "2026-12-10T18:27:58Z"},
+        {"liquidity_usd": "199279.03",
+         "observed_at_utc": "2026-12-10T18:27:58Z",
+         "classification": "UNAVAILABLE"},
+        {"liquidity_usd": "199279.03",
+         "observed_at_utc": "not-a-time",
+         "classification": "OBSERVED"},
+    ):
+        el = build_executable_liquidity(
+            _demo_executability(), pools_discovered=27,
+            observation=_observation(current))
+        assert el["reserves"]["status"] == "unverified"
+        assert "unavailable/unverified" in el["reserves"]["note"]
+        assert any("unavailable/unverified" in u
+                   for u in el["unresolved"])
+        text = "\n".join(render_executable_liquidity_lines(el))
+        assert "None" not in text
+        assert "observed None" not in text
+        assert "UNKNOWN (unavailable/unverified" in text
+        # Depth figures are untouched by the reserves defect.
+        estimates = {e["target_impact_pct"]: e
+                     for e in el["depth_estimates"]}
+        assert estimates["5"]["capital_usd"] == "4774.14"
+
+
+def test_reserves_old_timestamp_discloses_misalignment_no_invented_threshold():
+    el = build_executable_liquidity(
+        _demo_executability(), pools_discovered=27,
+        observation=_observation({
+            "liquidity_usd": "199279.03",
+            "observed_at_utc": "2026-12-09T18:27:58Z",
+            "classification": "OBSERVED",
+        }))
+    # Coherent observation stays observed at its stated time, but
+    # the 24h misalignment with the quotes is disclosed exactly;
+    # no staleness verdict is invented.
+    assert el["reserves"]["status"] == "observed"
+    assert el["reserves"]["alignment_with_quotes"] == (
+        "outside_quote_window")
+    assert el["reserves"]["alignment_delta_seconds"] == -86400
+    assert "86400 second(s) before" in el["reserves"]["note"]
+    assert "no approved" in el["reserves"]["note"]
+    assert any("not simultaneously" in u for u in el["unresolved"])
+    text = "\n".join(render_executable_liquidity_lines(el))
+    assert "None" not in text
+
+
+def test_reserves_aligned_genuine_unchanged():
+    el = build_executable_liquidity(
+        _demo_executability(), pools_discovered=27,
+        observation=_observation({
+            "liquidity_usd": "199279.03",
+            "observed_at_utc": "2026-12-10T18:27:58Z",
+            "classification": "OBSERVED",
+        }))
+    assert el["reserves"]["status"] == "observed"
+    assert el["reserves"]["alignment_with_quotes"] == (
+        "aligned_with_quote_window")
+    assert el["reserves"]["alignment_delta_seconds"] == 0
+    assert not any("not simultaneously" in u for u in el["unresolved"])
+    assert el["status"] == "ok"
+
+
+def test_what_was_measured_reflects_usable_tier_count():
+    # Defect 2 (wording): never a static "three".
+    ex = _demo_executability()
+    ex["tiers"] = ex["tiers"][:2]
+    el = build_executable_liquidity(ex, pools_discovered=27)
+    assert "two usable exit sizes" in el["what_was_measured"]
+    assert "three" not in el["what_was_measured"]
+    ex["tiers"] = ex["tiers"][:1]
+    el = build_executable_liquidity(ex, pools_discovered=27)
+    assert "one usable exit size" in el["what_was_measured"]
+    el = build_executable_liquidity(
+        {"pool": POOL, "tiers": [], "failed_tiers": []},
+        pools_discovered=27)
+    assert "No usable exit size" in el["what_was_measured"]
+
+
+def test_nonmonotonic_curve_partial_and_limited_not_ok_moderate():
+    # Defect 2 (status/confidence): both estimates unknown must
+    # not sit beside status ok / per-pool moderate.
+    ex = _demo_executability()
+    ex["tiers"][1]["price_impact_pct"] = "0.5"
+    el = build_executable_liquidity(ex, pools_discovered=27)
+    assert all(e["method"] == "unknown"
+               for e in el["depth_estimates"])
+    assert el["status"] == "partial"
+    assert el["confidence"]["per_pool"]["level"] == "limited"
+    assert "both depth estimates are unknown" in (
+        el["confidence"]["per_pool"]["basis"])
+    assert "no exit size for a 5% or 10%" in el["what_was_measured"]
+    assert any("rising price-impact curve" in u
+               for u in el["unresolved"])
+
+
+def test_coverage_identity_dedupes_and_requires_measured_pool():
+    # Defect 3: duplicates counted once; genuine 27 unchanged.
+    addresses = [POOL] + [f"p{i}" for i in range(26)] + [POOL, "p0"]
+    el = build_executable_liquidity(
+        _demo_executability(), pools_discovered=len(addresses),
+        discovered_pool_addresses=addresses)
+    assert el["coverage"]["pools_discovered"] == 27
+    assert el["coverage"]["fraction_pct"] == "3.70"
+    assert el["coverage"]["identity_verified"] is True
+    assert el["coverage"]["duplicate_pool_identities_removed"] == 2
+    assert el["confidence"]["market_scope"]["level"] == "limited"
+    assert el["confidence"]["per_pool"]["level"] == "moderate"
+    assert el["status"] == "ok"
+
+
+def test_coverage_malformed_list_without_measured_pool_fails_closed():
+    # Defect 3: a 1-entry list not containing the measured pool
+    # must not yield 1/1 gate_passed or inflated confidence.
+    for addresses in (["SomeOtherPool"], [POOL, None], [POOL, ""],
+                      [123], []):
+        el = build_executable_liquidity(
+            _demo_executability(),
+            pools_discovered=len(addresses),
+            discovered_pool_addresses=addresses)
+        assert el["coverage"]["identity_verified"] is False
+        assert el["coverage"]["fraction_pct"] is None
+        assert el["coverage"]["gate_passed"] is False
+        assert el["confidence"]["market_scope"]["level"] == "limited"
+        assert el["status"] == "partial"
+        assert el["token_wide"]["statement"] is None
+        assert "coverage is unresolved" in el["scope_statement"]
+        text = "\n".join(render_executable_liquidity_lines(el))
+        assert "Coverage: unresolved" in text
+        assert "None" not in text
+    # Same through the stored-report path.
+    report = {
+        "identity": {"pools": [{"address": "SomeOtherPool"}]},
+        "executability": _demo_executability(),
+    }
+    el = build_executable_liquidity_from_report(report)
+    assert el["coverage"]["gate_passed"] is False
+    assert el["coverage"]["fraction_pct"] is None
+
+
+def test_missing_quote_timestamp_unresolved_partial_limited():
+    # Defect 4a: unverified timing is stated and caps confidence.
+    ex = _demo_executability()
+    ex["tiers"][1]["quoted_at_utc"] = None
+    el = build_executable_liquidity(ex, pools_discovered=27)
+    assert el["status"] == "partial"
+    assert el["confidence"]["per_pool"]["level"] == "limited"
+    assert "timing is unverified" in (
+        el["confidence"]["per_pool"]["basis"])
+    assert any("Quote timestamp missing" in u
+               and "$2,500.00" in u for u in el["unresolved"])
+    # Figures still derive from the tiers as observed.
+    estimates = {e["target_impact_pct"]: e
+                 for e in el["depth_estimates"]}
+    assert estimates["5"]["capital_usd"] == "4774.14"
+    text = "\n".join(render_executable_liquidity_lines(el))
+    assert "None" not in text
+
+
+def test_identical_duplicate_tier_deduplicated():
+    # Defect 4b: identical evidence at one size counts once.
+    ex = _demo_executability()
+    ex["tiers"].append(dict(ex["tiers"][1]))
+    el = build_executable_liquidity(ex, pools_discovered=27)
+    assert [t["sell_usd"] for t in el["tiers"]] == [
+        "500", "2500", "10000"]
+    assert len(el["duplicate_tiers"]) == 1
+    assert "identical duplicate" in (
+        el["duplicate_tiers"][0]["resolution"])
+    assert el["status"] == "ok"
+    estimates = {e["target_impact_pct"]: e
+                 for e in el["depth_estimates"]}
+    assert estimates["5"]["capital_usd"] == "4774.14"
+
+
+def test_conflicting_duplicate_tier_invalidates_curve():
+    # Defect 4b: conflicting evidence at one size — no
+    # interpolation across the ambiguous duplicate.
+    ex = _demo_executability()
+    conflicting = dict(ex["tiers"][1])
+    conflicting["price_impact_pct"] = "4.5"
+    ex["tiers"].append(conflicting)
+    el = build_executable_liquidity(ex, pools_discovered=27)
+    assert el["status"] == "partial"
+    assert el["confidence"]["per_pool"]["level"] == "limited"
+    assert all(e["method"] == "unknown"
+               and e["capital_usd"] is None
+               for e in el["depth_estimates"])
+    assert all("ambiguous" in e["wording"]
+               for e in el["depth_estimates"])
+    assert any("ambiguous" in u for u in el["unresolved"])
+    assert el["token_wide"]["statement"] is None

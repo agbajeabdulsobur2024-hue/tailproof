@@ -42,6 +42,7 @@ Method (founder rulings 11 Dec 2026, methodology proposal
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
 # Founder-approved thresholds, subject to V3 validation before
@@ -77,12 +78,37 @@ def _fmt_pct(value: Decimal | None) -> str:
     return "UNKNOWN" if value is None else f"{value:.2f}%"
 
 
-def _usable_tiers(executability: dict) -> tuple[list[dict], list[dict]]:
+def _parse_ts(value: object) -> datetime | None:
+    """Parse an ISO timestamp; naive values are read as UTC.
+
+    Returns None for missing/unparseable values — a timestamp that
+    cannot be read is unverified timing, never assumed current.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(
+            value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _usable_tiers(
+    executability: dict,
+) -> tuple[list[dict], list[dict], list[dict], list[str]]:
     """Tiers that are evidence about the measured pool's depth.
 
-    Returns (usable, excluded). A tier counts only when it quoted,
-    carries a price impact, and its route included the measured
-    pool. Sorted by sell size.
+    Returns (usable, excluded, duplicates, ambiguous_sell_sizes).
+    A tier counts only when it quoted, carries a price impact,
+    and its route included the measured pool. Sorted by sell
+    size. Duplicate sell sizes: identical evidence is
+    deduplicated deterministically (recorded in ``duplicates``);
+    conflicting evidence at one size makes that size ambiguous —
+    the tiers stay listed as observed, but no depth estimate may
+    interpolate across an ambiguous size.
     """
     usable: list[dict] = []
     excluded: list[dict] = []
@@ -122,7 +148,42 @@ def _usable_tiers(executability: dict) -> tuple[list[dict], list[dict]]:
             "_impact": impact,
         })
     usable.sort(key=lambda t: t["_sell"])
-    return usable, excluded
+    duplicates: list[dict] = []
+    ambiguous: list[str] = []
+    deduped: list[dict] = []
+    evidence_fields = (
+        "realised_usd", "expected_output_sol", "slippage_pct",
+        "price_impact_pct", "quoted_at_utc",
+    )
+    for tier in usable:
+        prior = next(
+            (t for t in deduped if t["_sell"] == tier["_sell"]), None)
+        if prior is None:
+            deduped.append(tier)
+            continue
+        if all(prior[f] == tier[f] for f in evidence_fields):
+            duplicates.append({
+                "sell_usd": tier["sell_usd"],
+                "resolution": (
+                    "identical duplicate evidence deduplicated; "
+                    "the size is counted once"
+                ),
+            })
+        else:
+            # Conflicting evidence at one size: keep both tiers
+            # visible, mark the size ambiguous for the curve.
+            deduped.append(tier)
+            if tier["sell_usd"] not in ambiguous:
+                ambiguous.append(tier["sell_usd"])
+            duplicates.append({
+                "sell_usd": tier["sell_usd"],
+                "resolution": (
+                    "conflicting duplicate evidence at this exit "
+                    "size; the size is ambiguous and no depth "
+                    "estimate interpolates across it"
+                ),
+            })
+    return deduped, excluded, duplicates, ambiguous
 
 
 def estimate_capital_for_impact(
@@ -149,6 +210,16 @@ def estimate_capital_for_impact(
     }
     if not tiers:
         return base
+    sells = [t["_sell"] for t in tiers]
+    if any(b <= a for a, b in zip(sells, sells[1:])):
+        base["wording"] = (
+            "Two or more tiers share one exit size with conflicting "
+            "evidence, so that size is ambiguous and no depth "
+            f"estimate is stated for a {target_pct}% move; no "
+            "interpolation crosses an ambiguous duplicate. The "
+            "tier figures themselves stand as observed."
+        )
+        return base
     impacts = [t["_impact"] for t in tiers]
     if any(b <= a for a, b in zip(impacts, impacts[1:])):
         base["wording"] = (
@@ -169,7 +240,8 @@ def estimate_capital_for_impact(
                 "wording": (
                     f"A {_fmt_usd(tier['_sell'])} exit moved this "
                     f"pool's price by {_fmt_pct(target_pct)} at "
-                    f"{tier['quoted_at_utc'] or 'the quote time'} "
+                    f"{tier['quoted_at_utc'] or 'an unrecorded quote time'} "
+                    f"{'(timing unverified) ' if not tier['quoted_at_utc'] else ''}"
                     "(measured tier, OBSERVED)."
                 ),
             }
@@ -240,6 +312,8 @@ def estimate_capital_for_impact(
 def _confidence(
     *, usable_count: int, failed_count: int, excluded_count: int,
     coverage_fraction: Decimal | None,
+    curve_valid: bool = True, timing_verified: bool = True,
+    coverage_identity_verified: bool | None = None,
 ) -> dict:
     """Per-pool and market-scope confidence (D-13).
 
@@ -264,8 +338,29 @@ def _confidence(
         tier_band, tier_text = "limited", "no usable tier quoted"
     order = {"limited": 0, "moderate": 1, "substantial": 2}
     per_pool = min((tier_band, "moderate"), key=lambda b: order[b])
+    # A curve that cannot support a depth estimate (non-rising
+    # impacts or an ambiguous duplicate size), or tiers whose
+    # quote timing is unverified, cannot carry moderate per-pool
+    # confidence in the depth figures (D-13: confidence is in the
+    # evidential basis).
+    caveats = []
+    if not curve_valid:
+        caveats.append(
+            "the tiers do not form a usable rising price-impact "
+            "curve, so both depth estimates are unknown")
+    if not timing_verified:
+        caveats.append(
+            "at least one usable tier has no recorded quote "
+            "timestamp, so its timing is unverified")
+    if caveats:
+        per_pool = "limited"
+        tier_text = tier_text + "; " + "; ".join(caveats)
     if coverage_fraction is None:
         coverage_band, coverage_text = "limited", (
+            "the discovered-pool coverage could not be verified "
+            "(the measured pool is not established in the "
+            "discovered list, or the list is malformed)"
+            if coverage_identity_verified is False else
             "the number of discovered pools was not established"
         )
     elif coverage_fraction >= AGGREGATION_GATE:
@@ -287,7 +382,8 @@ def _confidence(
         "per_pool": {
             "level": per_pool,
             "basis": (
-                f"Tier evidence: {tier_text} ({tier_band}). Price "
+                f"Tier evidence: {tier_text} "
+                f"({per_pool if caveats else tier_band}). Price "
                 "verification is a separate check and is not assessed "
                 "in this section, so per-pool confidence is capped at "
                 "moderate here. Pool coverage does not cap this "
@@ -312,20 +408,26 @@ def build_executable_liquidity(
     executability: dict | None,
     *,
     pools_discovered: int | None,
+    discovered_pool_addresses: list | None = None,
     pool_record: dict | None = None,
     observation: dict | None = None,
 ) -> dict:
     """Executable exit depth for the one measured pool.
 
     ``pools_discovered`` is derived by the caller from the stored
-    identity pool list (never hardcoded). Pools measured here means
-    pools with a measured exit depth — in this build at most the
-    one measured pool, because the exit simulation quotes that
-    pool only.
+    identity pool list (never hardcoded). When the caller also
+    passes ``discovered_pool_addresses`` (the production paths
+    do), coverage is computed over the deduplicated identities
+    and fails closed — no fraction, no gate pass, market-scope
+    confidence limited — unless the measured pool is established
+    in that list and every entry is a usable identity. Pools
+    measured here means pools with a measured exit depth — in
+    this build at most the one measured pool, because the exit
+    simulation quotes that pool only.
     """
     ex = executability if isinstance(executability, dict) else {}
     pool = ex.get("pool")
-    usable, excluded = _usable_tiers(ex)
+    usable, excluded, duplicates, ambiguous = _usable_tiers(ex)
     failed = [
         f for f in (ex.get("failed_tiers") or []) if isinstance(f, dict)
     ]
@@ -337,19 +439,42 @@ def build_executable_liquidity(
         and pools_discovered >= 0
         else None
     )
+    identity_verified: bool | None = None
+    duplicate_identities = 0
+    malformed_identities = 0
+    if discovered_pool_addresses is not None:
+        identities = [
+            a for a in discovered_pool_addresses
+            if isinstance(a, str) and a.strip()
+        ]
+        malformed_identities = (
+            len(discovered_pool_addresses) - len(identities))
+        unique_identities = list(dict.fromkeys(identities))
+        duplicate_identities = len(identities) - len(unique_identities)
+        discovered = len(unique_identities)
+        identity_verified = bool(
+            not malformed_identities
+            and isinstance(pool, str) and pool in unique_identities
+        ) if usable else bool(not malformed_identities)
     fraction = (
         Decimal(pools_measured) / Decimal(discovered)
-        if discovered else None
+        if discovered and identity_verified is not False else None
     )
     gate_passed = bool(
         fraction is not None and fraction >= AGGREGATION_GATE
     )
+    impacts = [t["_impact"] for t in usable]
+    curve_valid = bool(usable) and not ambiguous and all(
+        b > a for a, b in zip(impacts, impacts[1:]))
+    untimed = [
+        t for t in usable if _parse_ts(t["quoted_at_utc"]) is None]
+    timing_verified = not untimed
     estimates = [
         estimate_capital_for_impact(usable, target)
         for target in TARGET_IMPACTS_PCT
     ]
     sensitivity = None
-    if usable:
+    if usable and usable[0]["sell_usd"] not in ambiguous:
         first = usable[0]
         sensitivity = {
             "sell_usd": first["sell_usd"],
@@ -362,7 +487,8 @@ def build_executable_liquidity(
                 f"realised {_fmt_usd(_dec(first['realised_usd']))} "
                 f"and moved this pool's price by "
                 f"{_fmt_pct(first['_impact'])} at "
-                f"{first['quoted_at_utc'] or 'the quote time'} "
+                f"{first['quoted_at_utc'] or 'an unrecorded quote time'} "
+                f"{'(timing unverified) ' if not first['quoted_at_utc'] else ''}"
                 "(OBSERVED Jupiter quote; no swap was executed)."
             ),
         }
@@ -370,7 +496,17 @@ def build_executable_liquidity(
         {k: v for k, v in t.items() if not k.startswith("_")}
         for t in usable
     ]
-    if usable and discovered:
+    if usable and identity_verified is False:
+        scope_statement = (
+            f"The depth figures below are for one pool, `{pool}`. "
+            "That pool is not established in the discovered-pool "
+            "list for this record (or the list is malformed), so "
+            "measurement coverage is unresolved: no coverage "
+            "fraction or gate result is stated, and no token-wide "
+            "statement is made. The pool's own tier figures stand "
+            "as observed."
+        )
+    elif usable and discovered:
         scope_statement = (
             f"The depth figures below are for one pool, `{pool}`, "
             f"the only pool of {discovered} discovered pools with a "
@@ -410,17 +546,71 @@ def build_executable_liquidity(
         "statement": None,
         "reason": (
             "No token-wide or market-wide liquidity figure is "
-            f"stated: exit depth was measured for {pools_measured} "
-            f"of {discovered if discovered is not None else 'an unknown number of'} "
-            "discovered pools, and one pool's depth is not the "
-            "whole market's. The 80% gate (D-3) applies to "
+            "stated: "
+            + (
+                "measurement coverage is unresolved because the "
+                "measured pool is not established in the "
+                "discovered-pool list, and one pool's depth is "
+                "not the whole market's. "
+                if identity_verified is False else
+                f"exit depth was measured for {pools_measured} "
+                f"of {discovered if discovered is not None else 'an unknown number of'} "
+                "discovered pools, and one pool's depth is not "
+                "the whole market's. "
+            )
+            + "The 80% gate (D-3) applies to "
             "token-wide manipulation-cost aggregation in a "
             "separate capability; it does not establish complete "
             "liquidity coverage here."
         ),
     }
     unresolved = []
-    if discovered and discovered > pools_measured:
+    if identity_verified is False:
+        unresolved.append(
+            "Coverage identity is unresolved: the measured pool "
+            "is not established in the discovered-pool list"
+            + (f" ({malformed_identities} malformed entr"
+               f"{'y' if malformed_identities == 1 else 'ies'})"
+               if malformed_identities else "")
+            + ", so no coverage fraction, gate result, or "
+            "market-scope confidence above limited is stated."
+        )
+    if duplicate_identities:
+        unresolved.append(
+            f"The discovered-pool list contained "
+            f"{duplicate_identities} duplicate pool "
+            f"identit{'y' if duplicate_identities == 1 else 'ies'}; "
+            "coverage counts each pool once."
+        )
+    if ambiguous:
+        unresolved.append(
+            "Conflicting duplicate tiers at exit size(s) "
+            + ", ".join(_fmt_usd(_dec(s)) for s in ambiguous)
+            + " make that size ambiguous; no depth estimate "
+            "interpolates across it and both estimates are "
+            "unknown."
+        )
+    elif duplicates:
+        unresolved.append(
+            f"{len(duplicates)} identical duplicate tier(s) were "
+            "deduplicated deterministically; each exit size is "
+            "counted once."
+        )
+    if usable and not curve_valid and not ambiguous:
+        unresolved.append(
+            "The usable tiers do not form a rising price-impact "
+            "curve, so both depth estimates are unknown; the "
+            "tier figures themselves stand as observed."
+        )
+    if untimed:
+        unresolved.append(
+            "Quote timestamp missing or unreadable for usable "
+            "tier(s) at exit size(s) "
+            + ", ".join(_fmt_usd(t["_sell"]) for t in untimed)
+            + "; the timing of those quotes is unverified."
+        )
+    if (discovered and discovered > pools_measured
+            and identity_verified is not False):
         unresolved.append(
             f"Exit depth in the other {discovered - pools_measured} "
             "discovered pools was not measured. Answering this could "
@@ -446,6 +636,94 @@ def build_executable_liquidity(
     obs = observation if isinstance(observation, dict) else {}
     current = obs.get("current_liquidity")
     current = current if isinstance(current, dict) else {}
+    # Reserves are "observed" only as a coherent observation: a
+    # readable figure, a readable observation timestamp, and an
+    # OBSERVED classification. A figure missing any of those is
+    # unavailable/unverified — never presented as observed, and
+    # never as zero. No approved numeric staleness threshold
+    # exists, so none is invented: alignment with the quote
+    # window is disclosed exactly (state + seconds), and a
+    # reserve time outside that window is flagged as not
+    # simultaneous with the quotes without a staleness verdict.
+    reserve_figure = _dec(current.get("liquidity_usd"))
+    reserve_at = _parse_ts(current.get("observed_at_utc"))
+    reserve_coherent = bool(
+        reserve_figure is not None and reserve_figure >= 0
+        and reserve_at is not None
+        and current.get("classification") == "OBSERVED"
+    )
+    quote_times = sorted(
+        ts for ts in (_parse_ts(t["quoted_at_utc"]) for t in usable)
+        if ts is not None
+    )
+    if reserve_at is None or not quote_times:
+        alignment_state = "unknown"
+        alignment_delta = None
+    elif quote_times[0] <= reserve_at <= quote_times[-1]:
+        alignment_state = "aligned_with_quote_window"
+        alignment_delta = 0
+    else:
+        alignment_state = "outside_quote_window"
+        nearest = min(
+            quote_times, key=lambda ts: abs((reserve_at - ts).total_seconds()))
+        alignment_delta = int(
+            (reserve_at - nearest).total_seconds())
+    reserves_status = (
+        "observed" if reserve_coherent
+        else "unverified" if current.get("liquidity_usd") is not None
+        else "unavailable"
+    )
+    if reserves_status == "observed":
+        reserves_note = (
+            "Reserves are what is in the pool's vaults at the "
+            "stated times; executable depth is what an exit of a "
+            "stated size realises. The two are never substituted "
+            "for each other. A reserve figure without a current "
+            "observation time, or classified unavailable, is "
+            "stated as unavailable/unverified, never as zero."
+        )
+        if alignment_state == "outside_quote_window":
+            reserves_note += (
+                " The current-reserve observation at "
+                f"{current.get('observed_at_utc')} is "
+                f"{abs(alignment_delta)} second(s) "
+                f"{'before' if alignment_delta < 0 else 'after'} "
+                "the nearest exit quote, so reserves and depth "
+                "were not observed simultaneously; no approved "
+                "staleness threshold exists, so the age is "
+                "disclosed rather than judged stale or fresh."
+            )
+        elif alignment_state == "unknown" and usable:
+            reserves_note += (
+                " Alignment with the exit quotes could not be "
+                "established because a quote timestamp is "
+                "missing or unreadable."
+            )
+    elif reserves_status == "unverified":
+        missing = []
+        if reserve_figure is None or reserve_figure < 0:
+            missing.append("no readable reserve figure")
+        if reserve_at is None:
+            missing.append("no readable observation timestamp")
+        if current.get("classification") != "OBSERVED":
+            missing.append(
+                "classification is "
+                f"{current.get('classification') or 'missing'}, "
+                "not OBSERVED")
+        reserves_note = (
+            "A current-reserve figure is present in this record "
+            "but is unavailable/unverified as an observation ("
+            + "; ".join(missing)
+            + "), so it is not stated as observed reserves and "
+            "never as zero; the depth figures rest on the "
+            "quoted tiers."
+        )
+    else:
+        reserves_note = (
+            "Current reserves for this pool were not available in "
+            "this record and are stated as unavailable, never as "
+            "zero; the depth figures rest on the quoted tiers."
+        )
     reserves = {
         "boundary_liquidity_usd": obs.get("boundary_liquidity_usd"),
         "boundary_classification": obs.get("classification"),
@@ -453,31 +731,65 @@ def build_executable_liquidity(
         "current_liquidity_usd": current.get("liquidity_usd"),
         "current_observed_at_utc": current.get("observed_at_utc"),
         "current_classification": current.get("classification"),
-        "status": (
-            "observed" if current.get("liquidity_usd") is not None
-            else "unavailable"
-        ),
-        "note": (
-            "Reserves are what is in the pool's vaults at the "
-            "stated times; executable depth is what an exit of a "
-            "stated size realises. The two are never substituted "
-            "for each other. A reserve figure without a current "
-            "observation time, or classified unavailable, is "
-            "stated as unavailable/unverified, never as zero."
-            if current.get("liquidity_usd") is not None else
-            "Current reserves for this pool were not available in "
-            "this record and are stated as unavailable, never as "
-            "zero; the depth figures rest on the quoted tiers."
-        ),
+        "status": reserves_status,
+        "alignment_with_quotes": alignment_state,
+        "alignment_delta_seconds": alignment_delta,
+        "note": reserves_note,
     }
-    if reserves["status"] == "unavailable":
+    if reserves_status != "observed":
         unresolved.append(
             "Current reserves for the measured pool are "
             "unavailable/unverified in this record."
         )
+    elif alignment_state == "outside_quote_window":
+        unresolved.append(
+            "Current reserves were observed "
+            f"{abs(alignment_delta)} second(s) "
+            f"{'before' if alignment_delta < 0 else 'after'} the "
+            "nearest exit quote, not simultaneously with the "
+            "depth quotes; no approved staleness threshold "
+            "exists, so the misalignment is disclosed, not "
+            "judged."
+        )
+    size_words = {1: "one", 2: "two", 3: "three"}
+    usable_count = len(usable)
+    if usable_count == 3 and curve_valid:
+        what_was_measured = (
+            "What an exit realistically realises, and the price "
+            "impact of exiting, at three exit sizes quoted on "
+            "Jupiter (quote only — no swap was executed), plus the "
+            "exit size implied for a 5% and a 10% price move in "
+            "this pool by interpolation between those tiers."
+        )
+    elif usable:
+        what_was_measured = (
+            "What an exit realistically realises, and the price "
+            "impact of exiting, at "
+            f"{size_words.get(usable_count, usable_count)} "
+            f"usable exit size{'s' if usable_count != 1 else ''} "
+            "quoted on Jupiter (quote only — no swap was "
+            "executed)"
+            + (
+                ", plus the exit size implied for a 5% and a 10% "
+                "price move in this pool by interpolation between "
+                "those tiers or as a bound beyond them."
+                if curve_valid else
+                ". The usable tiers do not form a rising "
+                "price-impact curve, so no exit size for a 5% or "
+                "10% price move is stated; both depth estimates "
+                "are unknown."
+            )
+        )
+    else:
+        what_was_measured = (
+            "No usable exit size was quoted for a measured pool, "
+            "so executable exit depth was not measured."
+        )
     return {
         "status": (
             "ok" if usable and not failed and not excluded
+            and curve_valid and timing_verified
+            and identity_verified is not False
             else "partial" if usable
             else "unknown"
         ),
@@ -491,13 +803,7 @@ def build_executable_liquidity(
             "measurable_candidate": pool_rec.get("measurable_candidate"),
         },
         "reserves": reserves,
-        "what_was_measured": (
-            "What an exit realistically realises, and the price "
-            "impact of exiting, at three exit sizes quoted on "
-            "Jupiter (quote only — no swap was executed), plus the "
-            "exit size implied for a 5% and a 10% price move in "
-            "this pool by interpolation between those tiers."
-        ),
+        "what_was_measured": what_was_measured,
         "how_measured": (
             "Each tier exits the token amount that tier size represents "
             "at the CoinGecko spot price into SOL; realised USD "
@@ -517,6 +823,8 @@ def build_executable_liquidity(
             ),
             "gate_pct": "80",
             "gate_passed": gate_passed,
+            "identity_verified": identity_verified,
+            "duplicate_pool_identities_removed": duplicate_identities,
             "token_wide_claim_allowed": False,
             "gate_applies_to": (
                 "token-wide manipulation-cost aggregation "
@@ -533,6 +841,7 @@ def build_executable_liquidity(
         "sensitivity": sensitivity,
         "tiers": tiers_public,
         "excluded_tiers": excluded,
+        "duplicate_tiers": duplicates,
         "failed_tiers": failed,
         "depth_estimates": estimates,
         "token_wide": token_wide,
@@ -541,6 +850,9 @@ def build_executable_liquidity(
             failed_count=len(failed),
             excluded_count=len(excluded),
             coverage_fraction=fraction,
+            curve_valid=curve_valid if usable else True,
+            timing_verified=timing_verified,
+            coverage_identity_verified=identity_verified,
         ),
         "unresolved": unresolved,
         "evidence_refs": list(ex.get("evidence_refs") or []),
@@ -576,6 +888,11 @@ def build_executable_liquidity_from_report(report: dict) -> dict:
     return build_executable_liquidity(
         ex,
         pools_discovered=discovered,
+        discovered_pool_addresses=(
+            [p.get("address") if isinstance(p, dict) else None
+             for p in pools]
+            if isinstance(pools, list) else None
+        ),
         pool_record=pool_record,
         observation=observation,
     )
@@ -596,24 +913,36 @@ def render_executable_liquidity_lines(
     el = executable_liquidity
     coverage = el.get("coverage") or {}
     lines.append(f"- {el.get('scope_statement')}")
-    lines.append(
-        "- Coverage: exit depth measured for "
-        f"{coverage.get('pools_measured')} of "
-        f"{coverage.get('pools_discovered')} discovered pools"
-        + (
-            f" ({coverage.get('fraction_pct')}%)"
-            if coverage.get("fraction_pct") is not None else ""
+    if coverage.get("identity_verified") is False:
+        lines.append(
+            "- Coverage: unresolved — the measured pool is not "
+            "established in the discovered-pool list, so no "
+            "coverage fraction is stated; manipulation-cost "
+            f"aggregation gate {coverage.get('gate_pct')}% — "
+            "not passed."
         )
-        + f"; manipulation-cost aggregation gate {coverage.get('gate_pct')}% — "
-        + ("passed." if coverage.get("gate_passed") else "not passed.")
-    )
+    else:
+        discovered_label = coverage.get("pools_discovered")
+        if discovered_label is None:
+            discovered_label = "an unknown number of"
+        lines.append(
+            "- Coverage: exit depth measured for "
+            f"{coverage.get('pools_measured')} of "
+            f"{discovered_label} discovered pools"
+            + (
+                f" ({coverage.get('fraction_pct')}%)"
+                if coverage.get("fraction_pct") is not None else ""
+            )
+            + f"; manipulation-cost aggregation gate {coverage.get('gate_pct')}% — "
+            + ("passed." if coverage.get("gate_passed") else "not passed.")
+        )
     identity = el.get("pool_identity") or {}
     lines.append(
         "- Pool: "
-        f"`{identity.get('address')}`"
+        f"`{identity.get('address') or 'UNKNOWN'}`"
         + (f" ({identity.get('dex')})" if identity.get("dex") else "")
-        + f"; base asset `{identity.get('base_asset')}`; "
-        f"quote asset `{identity.get('quote_asset')}`."
+        + f"; base asset `{identity.get('base_asset') or 'UNKNOWN'}`; "
+        f"quote asset `{identity.get('quote_asset') or 'UNKNOWN'}`."
     )
     reserves = el.get("reserves") or {}
     lines.append(
@@ -621,17 +950,23 @@ def render_executable_liquidity_lines(
         + (
             f"{_fmt_usd(_dec(reserves.get('current_liquidity_usd')))} "
             f"observed {reserves.get('current_observed_at_utc')}"
-            if reserves.get("current_liquidity_usd") is not None
+            if reserves.get("status") == "observed"
+            and reserves.get("current_observed_at_utc")
             else "UNKNOWN (unavailable/unverified in this record)"
         )
         + "; boundary "
         + (
-            f"{_fmt_usd(_dec(reserves.get('boundary_liquidity_usd')))} "
-            f"({reserves.get('boundary_classification')})"
+            f"{_fmt_usd(_dec(reserves.get('boundary_liquidity_usd')))}"
+            + (
+                f" ({reserves.get('boundary_classification')})"
+                if reserves.get("boundary_classification") else ""
+            )
             if reserves.get("boundary_liquidity_usd") is not None
+            and reserves.get("boundary_classification")
+            not in (None, "UNAVAILABLE", "unavailable")
             else "UNKNOWN"
         )
-        + f". {reserves.get('note')}"
+        + f". {reserves.get('note') or ''}"
     )
     lines.append(f"- What was measured: {el.get('what_was_measured')}")
     lines.append(f"- How: {el.get('how_measured')}")

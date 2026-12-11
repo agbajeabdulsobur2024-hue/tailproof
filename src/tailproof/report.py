@@ -7205,6 +7205,8 @@ def build_report(
     executable_liquidity = build_executable_liquidity(
         executability,
         pools_discovered=len(resolution.pools),
+        discovered_pool_addresses=[
+            pool.address for pool in resolution.pools],
         pool_record=next(
             (pool.to_dict() for pool in resolution.pools
              if pool.address == _el_pool),

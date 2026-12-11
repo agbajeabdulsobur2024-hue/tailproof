@@ -661,6 +661,8 @@ export interface ExecutableLiquidity {
     current_observed_at_utc: string | null;
     current_classification: string | null;
     status: string;
+    alignment_with_quotes?: string;
+    alignment_delta_seconds?: number | null;
     note: string;
   };
   what_was_measured: string;
@@ -673,6 +675,8 @@ export interface ExecutableLiquidity {
     fraction_pct: string | null;
     gate_pct: string;
     gate_passed: boolean;
+    identity_verified?: boolean | null;
+    duplicate_pool_identities_removed?: number;
     token_wide_claim_allowed: boolean;
     gate_applies_to: string;
   };
@@ -704,6 +708,7 @@ export interface ExecutableLiquidity {
     per_pool: { level: string; basis: string };
     market_scope: { level: string; basis: string };
   };
+  duplicate_tiers?: { sell_usd: string; resolution: string }[];
   unresolved: string[];
   evidence_refs: string[];
 }

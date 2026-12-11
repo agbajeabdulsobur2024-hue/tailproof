@@ -100,8 +100,9 @@ function ExecutableLiquidityBlock({
         {depth.scope_statement}
       </p>
       <p className="mt-2 text-sm leading-relaxed text-fg-muted">
-        Coverage: exit depth measured for {coverage.pools_measured} of{" "}
-        {coverage.pools_discovered ?? "Unknown"} discovered pools
+        {coverage.identity_verified === false
+          ? "Coverage: unresolved — the measured pool is not established in the discovered-pool list, so no coverage fraction is stated"
+          : `Coverage: exit depth measured for ${coverage.pools_measured} of ${coverage.pools_discovered ?? "Unknown"} discovered pools`}
         {coverage.fraction_pct !== null
           ? ` (${Number(coverage.fraction_pct).toFixed(2)}%)`
           : ""}
@@ -118,12 +119,16 @@ function ExecutableLiquidityBlock({
         ; base asset {depth.pool_identity.base_asset ?? "Unknown"};
         quote asset {depth.pool_identity.quote_asset ?? "Unknown"}.
         Reserves beside depth: current{" "}
-        {depth.reserves.current_liquidity_usd !== null
-          ? `${formatUsd(depth.reserves.current_liquidity_usd)} observed ${depth.reserves.current_observed_at_utc ?? "Unknown"}`
+        {depth.reserves.status === "observed" &&
+        depth.reserves.current_liquidity_usd !== null &&
+        depth.reserves.current_observed_at_utc
+          ? `${formatUsd(depth.reserves.current_liquidity_usd)} observed ${depth.reserves.current_observed_at_utc}`
           : "Unknown (unavailable/unverified in this record)"}
         ; boundary{" "}
-        {depth.reserves.boundary_liquidity_usd !== null
-          ? `${formatUsd(depth.reserves.boundary_liquidity_usd)} (${depth.reserves.boundary_classification ?? "unclassified"})`
+        {depth.reserves.boundary_liquidity_usd !== null &&
+        depth.reserves.boundary_classification &&
+        depth.reserves.boundary_classification !== "UNAVAILABLE"
+          ? `${formatUsd(depth.reserves.boundary_liquidity_usd)} (${depth.reserves.boundary_classification})`
           : "Unknown"}
         . {depth.reserves.note}
       </p>

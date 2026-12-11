@@ -52,8 +52,8 @@ def test_stored_record_gains_depth_at_serve_time(tmp_path):
             "verdict": "INSUFFICIENT EVIDENCE",
             "conclusion": {"assessment": "Inconclusive",
                            "direction": "not_established"},
-            "identity": {"pools": [{"address": f"p{i}"}
-                                   for i in range(27)]},
+            "identity": {"pools": [{"address": POOL}]
+                         + [{"address": f"p{i}"} for i in range(26)]},
             "executability": {
                 "pool": POOL, "status": "ok",
                 "spot_price_usd": "0.00307", "spot_source": "coingecko",
