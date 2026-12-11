@@ -18,6 +18,7 @@
  * this is data the reader checks often, so it renders statically.
  */
 import { Badge } from "@/components/ui/badge";
+import { AudienceLead, useAudienceMode } from "@/components/AudienceMode";
 import type {
   ExecutabilityResult,
   ExecutableLiquidity,
@@ -205,9 +206,7 @@ function ManipulationCostBlock({
   const coverage = cost.coverage;
   return (
     <div className="mt-4 border-t border-line pt-3">
-      <h4 className="mb-1 text-sm font-semibold tracking-tight text-fg">
-        Manipulation cost (measured pool)
-      </h4>
+      <AudienceLead surface="manipulation-cost" className="mb-2" />
       <p className="text-sm leading-relaxed text-fg-muted">
         {cost.scope_statement}
       </p>
@@ -327,11 +326,18 @@ export function ExecutabilitySection({
   manipulationCost?: ManipulationCost | null;
   mode: WorkspaceMode;
 }) {
+  const { mode: audience } = useAudienceMode();
   return (
     <div>
       <h3 className="mb-1 text-sm font-semibold tracking-tight text-fg">
-        Exit simulation
+        {audience === "beginner" ? "Could you actually sell?" : "Exit simulation"}
       </h3>
+      {audience === "beginner" ? (
+        <p className="mb-2 text-sm leading-relaxed text-fg-muted">
+          A test quote only — nothing was bought or sold. It shows
+          roughly what a sale of each size would have returned.
+        </p>
+      ) : null}
       {!executability ? (
         <p className="text-sm leading-relaxed text-fg-muted">
           Exit simulation: <Badge variant="muted">UNKNOWN</Badge> — no

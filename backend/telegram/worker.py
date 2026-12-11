@@ -98,6 +98,7 @@ HELP_TEXT = (
     "    (metric: price, liquidity, volume, trades; or new_pool)\n"
     "/watch — list your watches\n"
     "/alerts — recent detected changes\n"
+    "/mode beginner|professional — plain words first, or full detail first (this chat only; Telegram cannot read your web choice)\n"
     "/link <code> — link this chat to your Tailproof account\n"
     "/unlink — remove the account link\n"
     "/help — this message\n\n"
@@ -279,8 +280,12 @@ class BackendClient:
         *,
         mint: str | None = None,
         investigation_id: str | None = None,
+        audience_mode: str = "beginner",
     ) -> dict:
-        payload: dict = {"session_id": session_id, "message": message}
+        payload: dict = {
+            "session_id": session_id, "message": message,
+            "audience_mode": audience_mode,
+        }
         if mint is not None:
             payload["mint"] = mint
         if investigation_id is not None:
@@ -770,6 +775,8 @@ class TelegramWorker:
             self._handle_alerts(chat_id)
         elif command == "link":
             self._handle_link(chat_id, chat_type, arg)
+        elif command == "mode":
+            self._handle_mode(chat_id, chat_type, arg)
         elif command == "unlink":
             self._handle_unlink(chat_id, chat_type)
         else:
@@ -1358,7 +1365,12 @@ class TelegramWorker:
                     ),
                 ),
                 fallback_messages=format_investigation_summary(
-                    record, self._frontend_origin
+                    record, self._frontend_origin,
+                    audience_mode=(
+                        "professional"
+                        if session.get("audience_mode") == "professional"
+                        else "beginner"
+                    ),
                 ),
             )
             return
@@ -1377,7 +1389,14 @@ class TelegramWorker:
             return
         self._send_many(
             chat_id,
-            format_investigation_summary(record, self._frontend_origin),
+            format_investigation_summary(
+                record, self._frontend_origin,
+                audience_mode=(
+                    "professional"
+                    if session.get("audience_mode") == "professional"
+                    else "beginner"
+                ),
+            ),
         )
 
     def _resolve_linked_channel(self, chat_id: int) -> dict | None:
@@ -1537,6 +1556,61 @@ class TelegramWorker:
                 return
         self._send_many(chat_id, messages)
 
+    def _chat_audience_mode(self, chat_id: int, chat_type: str) -> str:
+        """This chat's Beginner/Professional choice, stored on its
+        session. Telegram cannot read the web preference, so the
+        two are separate by design and stated as such."""
+        try:
+            session = get_or_create_session(
+                self._store, chat_id, chat_type=chat_type
+            )
+        except Exception:  # noqa: BLE001 - default Beginner
+            return "beginner"
+        return (
+            "professional"
+            if session.get("audience_mode") == "professional"
+            else "beginner"
+        )
+
+    def _handle_mode(
+        self, chat_id: int, chat_type: str, arg: str
+    ) -> None:
+        choice = arg.strip().lower()
+        session = get_or_create_session(
+            self._store, chat_id, chat_type=chat_type
+        )
+        if choice in ("beginner", "professional"):
+            session["audience_mode"] = choice
+            self._store.save_session(session)
+            self._send(
+                chat_id,
+                (
+                    "Beginner mode for this chat: plain words, the "
+                    "gist first, blind spots and next step up front. "
+                    "Full detail still follows — same figures."
+                    if choice == "beginner"
+                    else "Professional mode for this chat: full "
+                    "detail, figures and classifications first. "
+                    "Same evidence as Beginner."
+                )
+                + "\n\nTelegram cannot read your web "
+                "Beginner/Professional choice, so this choice is "
+                "for this chat only.",
+            )
+            return
+        current = (
+            "professional"
+            if session.get("audience_mode") == "professional"
+            else "beginner"
+        )
+        self._send(
+            chat_id,
+            f"This chat is in {current} mode. Send /mode beginner "
+            "for plain words and the gist first, or /mode "
+            "professional for full detail first. Telegram cannot "
+            "read your web choice, so this chat has its own.",
+        )
+
     def _handle_evidence(self, chat_id: int, chat_type: str) -> None:
         session = get_or_create_session(
             self._store, chat_id, chat_type=chat_type
@@ -1567,7 +1641,14 @@ class TelegramWorker:
             return
         self._send_many(
             chat_id,
-            format_evidence_links(record, self._frontend_origin),
+            format_evidence_links(
+                record, self._frontend_origin,
+                audience_mode=(
+                    "professional"
+                    if session.get("audience_mode") == "professional"
+                    else "beginner"
+                ),
+            ),
         )
 
     def _handle_followup(self, chat_id: int, chat_type: str, text: str) -> None:
@@ -1578,6 +1659,11 @@ class TelegramWorker:
             result = self._backend.assistant(
                 session["session_id"], text,
                 investigation_id=session.get("current_investigation_id"),
+                audience_mode=(
+                    "professional"
+                    if session.get("audience_mode") == "professional"
+                    else "beginner"
+                ),
             )
         except BackendError:
             self._send(
@@ -1587,7 +1673,17 @@ class TelegramWorker:
             )
             return
         reply = result.get("reply") or "I couldn't produce an answer."
-        self._send_many(chat_id, format_assistant_reply(str(reply)))
+        self._send_many(
+            chat_id,
+            format_assistant_reply(
+                str(reply),
+                audience_mode=(
+                    "professional"
+                    if session.get("audience_mode") == "professional"
+                    else "beginner"
+                ),
+            ),
+        )
 
     # -- polling loop ---------------------------------------------------------
 

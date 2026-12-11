@@ -342,6 +342,10 @@ class AssistantRequest(BaseModel):
     # backend supersedes the old assistant entry instead of
     # appending a duplicate user entry (D7 §5).
     retry: bool = False
+    # Product-wide presentation mode (founder, 11 Dec 2026):
+    # wording only — beginner gist-first plain words, professional
+    # full detail. Never changes evidence or figures.
+    audience_mode: str = "beginner"
     # D-INT-2 (async turns): when true the turn is created as a
     # WS1 task and this request returns 202 immediately with the
     # turn stub; the answer is polled at
@@ -1757,6 +1761,7 @@ def create_app(
             return route_assistant_turn(
                 store, tools, session, body.message.strip(),
                 mint, investigation_id, retry=body.retry,
+                audience_mode=body.audience_mode,
                 comparison_context=comparison_context,
                 task_service=task_service,
                 runtime=agent_runtime,

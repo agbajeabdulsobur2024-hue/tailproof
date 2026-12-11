@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { AudienceLead } from "@/components/AudienceMode";
 import { checkLoginAvailable, fetchAuthMe } from "@/lib/auth";
 import {
   getAuthSessionId,
@@ -125,6 +126,7 @@ function SignInContent({ authParam }: { authParam: string | null }) {
         <h1 className="text-[28px] font-extrabold leading-[1.15] tracking-[-0.01em] text-fg">
           Sign in
         </h1>
+        <AudienceLead surface="signin" className="mt-3" headingClassName="sr-only" />
 
         {authParam === "error" && (
           <p className="mt-4 rounded-xl border border-line bg-surface px-4 py-3.5 text-sm leading-relaxed text-fg-muted">

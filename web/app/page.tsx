@@ -6,6 +6,7 @@ import {
 } from "@/lib/constants";
 import { AuthReturnNotice } from "@/components/AuthReturnNotice";
 import { MintForm } from "@/components/MintForm";
+import { AudienceKpiLabel, AudienceLead, ModeDetail } from "@/components/AudienceMode";
 import { RecentInvestigations } from "@/components/RecentInvestigations";
 import { SystemStatus } from "@/components/SystemStatus";
 import { TourLauncher } from "@/components/TourMount";
@@ -54,7 +55,7 @@ async function SeededJobConclusion() {
   return (
     <div className="mt-4">
       <div className="flex flex-wrap items-center gap-2">
-        <EyebrowLabel>Conclusion</EyebrowLabel>
+        <EyebrowLabel><AudienceKpiLabel label="Conclusion" /></EyebrowLabel>
         <ClassificationPill label={conclusion.assessment} tone="partial" />
       </div>
       <p className="mt-2 text-base font-semibold leading-snug text-ink">
@@ -171,11 +172,7 @@ export default function Home() {
           <br />
           <span className="text-accent">before you trust it.</span>
         </h1>
-        <p className="mt-4 max-w-[34em] text-sm leading-[1.6] text-muted">
-          Paste a Solana token mint. Tailproof shows what it found,
-          what it only identified, and what it does not know. Every
-          claim comes with its evidence.
-        </p>
+        <AudienceLead surface="home" className="mt-4 max-w-[34em]" headingClassName="sr-only" />
 
         <div className="mt-4 flex items-center gap-2.5 rounded-[var(--radius-control)] border border-chip-partial-border bg-chip-partial-bg px-3.5 py-2 text-xs text-chip-partial-text">
           <p className="leading-relaxed">
@@ -192,7 +189,7 @@ export default function Home() {
         </div>
 
         <SurfaceCard id="tour-mint" className="mt-[34px]">
-          <EyebrowLabel>Start — Paste a mint</EyebrowLabel>
+          <EyebrowLabel><AudienceKpiLabel label="Start — Paste a mint" /></EyebrowLabel>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <EyebrowLabel>Chain</EyebrowLabel>
             <Button variant="surface" size="sm" aria-pressed="true">
@@ -252,7 +249,7 @@ export default function Home() {
           </Suspense>
           <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 lg:grid-cols-4">
             <div>
-              <EyebrowLabel>Identity</EyebrowLabel>
+              <EyebrowLabel><AudienceKpiLabel label="Identity" /></EyebrowLabel>
               <p className="tabular-data mt-1 text-[22px] font-semibold leading-[1.2] text-ink">
                 MEDIUM
               </p>
@@ -263,7 +260,7 @@ export default function Home() {
               />
             </div>
             <div>
-              <EyebrowLabel>Boundary Liquidity</EyebrowLabel>
+              <EyebrowLabel><AudienceKpiLabel label="Boundary Liquidity" /></EyebrowLabel>
               <p className="tabular-data mt-1 text-[22px] font-semibold leading-[1.2] text-ink">
                 $131,859.82
               </p>
@@ -274,7 +271,7 @@ export default function Home() {
               />
             </div>
             <div>
-              <EyebrowLabel>First-24h Volume</EyebrowLabel>
+              <EyebrowLabel><AudienceKpiLabel label="First-24h Volume" /></EyebrowLabel>
               <p className="tabular-data mt-1 text-[22px] font-semibold leading-[1.2] text-ink">
                 $903,181.48
               </p>
@@ -285,7 +282,7 @@ export default function Home() {
               />
             </div>
             <div>
-              <EyebrowLabel>Pool Coverage</EyebrowLabel>
+              <EyebrowLabel><AudienceKpiLabel label="Pool Coverage" /></EyebrowLabel>
               <p className="tabular-data mt-1 text-[22px] font-semibold leading-[1.2] text-ink">
                 1 / 27 pools
               </p>
@@ -297,7 +294,7 @@ export default function Home() {
             </div>
           </div>
           <hr className="mt-5 border-border" />
-          <EyebrowLabel className="mt-4">Verdict</EyebrowLabel>
+          <EyebrowLabel className="mt-4"><AudienceKpiLabel label="Verdict" /></EyebrowLabel>
           <p
             id="tour-verdict"
             className="mt-1 text-base font-semibold leading-snug text-ink sm:text-lg"
@@ -305,7 +302,7 @@ export default function Home() {
             Checks run as described below; no risk conclusion is drawn.
           </p>
           <hr className="mt-4 border-border" />
-          <EyebrowLabel className="mt-4">Reason</EyebrowLabel>
+          <EyebrowLabel className="mt-4"><AudienceKpiLabel label="Reason" /></EyebrowLabel>
           <p className="mt-1 text-sm leading-relaxed text-muted">
             Every liquidity measurement in this check classified EXACT
             under the current rules, and the identity is resolved. That
@@ -455,6 +452,8 @@ export default function Home() {
         <h2 className="mt-3 text-lg font-semibold leading-[1.35] tracking-[-0.015em] text-ink">
           Honest coverage, stated up front.
         </h2>
+        <AudienceLead surface="classifications" className="mt-3" headingClassName="sr-only" />
+        <ModeDetail beginnerSummary="Show the full capability table — same facts">
         <div className="overflow-x-auto">
         <table className="mt-4 w-full border-y border-border text-sm">
           <caption className="sr-only">
@@ -530,6 +529,7 @@ export default function Home() {
           </tbody>
         </table>
         </div>
+        </ModeDetail>
         <p className="mt-3 text-sm leading-relaxed text-muted">
           Not shown anywhere, by design: exchange flows, Smart Money
           labels, PnL, risk scores, a safety conclusion. Current price,

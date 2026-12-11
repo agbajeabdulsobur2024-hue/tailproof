@@ -206,6 +206,8 @@ export async function sendAssistantMessage(body: {
    *  the old assistant entry instead of appending a duplicate user
    *  entry. Silently ignored on a backend without D7. */
   retry?: boolean;
+  /** Product-wide presentation mode: wording only, never evidence. */
+  audience_mode?: "beginner" | "professional";
 }): Promise<AssistantResponse> {
   const res = await fetch("/api/assistant", {
     method: "POST",

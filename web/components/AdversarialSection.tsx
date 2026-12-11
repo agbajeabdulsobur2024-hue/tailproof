@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui/badge";
+import { AudienceLead } from "@/components/AudienceMode";
 import type {
   AdversarialChallenge,
   AdversarialReview,
@@ -59,6 +60,7 @@ export default function AdversarialSection({
   }
   return (
     <div>
+      <AudienceLead surface="adversarial" className="mb-3" />
       <p className="text-sm leading-relaxed text-fg-muted">
         {review.does_not_establish}
       </p>

@@ -133,10 +133,10 @@ import { cn } from "@/lib/utils";
    glossary definitions and "so what" lines derived from this
    report. It explains the SAME findings; it never changes them. */
 import {
-  AUDIENCE_MODE_STORAGE_KEY,
+  audienceCopy,
   deriveGist,
-  parseAudienceMode,
-  type AudienceMode,
+  kpiLabel,
+  sectionPlainCopy,
   findingLabelDefinitions,
   hasHolderCensus,
   hasOwnerScan,
@@ -151,6 +151,11 @@ import {
   soWhatForVerdict,
   splitSummaryParagraphs,
 } from "@/lib/plainLanguage";
+import {
+  AudienceModeToggle,
+  ModeDetail,
+  useAudienceMode,
+} from "@/components/AudienceMode";
 
 export type WorkspaceMode = "understand" | "verify";
 
@@ -270,10 +275,14 @@ function SpineSection({
   walkthrough?: "identify" | "explore" | "interpret" | "verify";
   children: React.ReactNode;
 }) {
+  const { mode: audience } = useAudienceMode();
+  const plain = audience === "beginner" ? sectionPlainCopy(id) : null;
+  const shownTitle = plain?.title ?? title;
   return (
     <section
       id={id}
-      aria-label={title}
+      aria-label={shownTitle}
+      data-audience-mode={audience}
       data-walkthrough={walkthrough}
       className="min-w-0 scroll-mt-24 border-t border-line-strong pt-5"
     >
@@ -284,8 +293,13 @@ function SpineSection({
             {letter} —
           </span>
           <span className="text-sm font-semibold tracking-tight">
-            {title}
+            {shownTitle}
           </span>
+          {plain ? (
+            <span className="text-xs font-normal text-fg-muted">
+              ({title})
+            </span>
+          ) : null}
           {state}
         </h2>
       </div>
@@ -294,7 +308,11 @@ function SpineSection({
           {question}
         </p>
       ) : null}
-      {description ? (
+      {plain ? (
+        <p className="pt-2 text-sm leading-relaxed text-muted">
+          {plain.lead}
+        </p>
+      ) : description ? (
         <p className="pt-2 text-xs leading-relaxed text-fg-muted">
           {description}
         </p>
@@ -304,7 +322,12 @@ function SpineSection({
           {soWhat}
         </p>
       ) : null}
-      <div className="space-y-6 pt-4">{children}</div>
+      <div className="space-y-6 pt-4">
+        {/* Beginner: gist lead above, full detail deferred behind
+            one disclosure. Professional: detail open. Identical
+            children — same figures and classifications. */}
+        <ModeDetail>{children}</ModeDetail>
+      </div>
     </section>
   );
 }
@@ -1091,39 +1114,12 @@ export function ReportHeader({
   /* Hooks first (before the null return): the copy-summary state
      and the share URL/summary memos. */
   const [summaryCopied, setSummaryCopied] = useState(false);
-  /* Beginner / Professional (founder, 11 Dec 2026): Beginner is
-     the default — plain words, the gist first, blind spots, next
-     step. Professional opens the full detail (same evidence,
-     classifications, figures, methodology). The preference is
-     remembered in localStorage only — no account, no backend. */
-  const storedAudience = useSyncExternalStore(
-    (onChange) => {
-      window.addEventListener("storage", onChange);
-      return () => window.removeEventListener("storage", onChange);
-    },
-    () => {
-      try {
-        return parseAudienceMode(
-          window.localStorage.getItem(AUDIENCE_MODE_STORAGE_KEY),
-        );
-      } catch {
-        return "beginner" as AudienceMode;
-      }
-    },
-    () => "beginner" as AudienceMode,
-  );
-  const [audienceOverride, setAudienceOverride] =
-    useState<AudienceMode | null>(null);
-  const audience = audienceOverride ?? storedAudience;
-  const setAudience = (next: AudienceMode) => {
-    setAudienceOverride(next);
-    try {
-      window.localStorage.setItem(AUDIENCE_MODE_STORAGE_KEY, next);
-      document.documentElement.setAttribute("data-audience", next);
-    } catch {
-      // Storage unavailable: the toggle still works for this visit.
-    }
-  };
+  /* Product-wide Beginner/Professional (founder, 11 Dec 2026):
+     the shared mode from AudienceModeProvider — the same
+     preference the shell bar, Settings and every other surface
+     read. Beginner gist first; Professional full detail; same
+     evidence and figures either way. */
+  const { mode: audience } = useAudienceMode();
   const url = useMemo(
     () =>
       typeof window === "undefined"
@@ -1419,40 +1415,16 @@ export function ReportHeader({
                 tone="partial"
               />
             </div>
+            {audience === "beginner" ? (
+              <p className="text-sm leading-relaxed text-muted">
+                {audienceCopy("classifications", audience).lead}
+              </p>
+            ) : null}
             {/* Beginner / Professional toggle: obvious on phone and
                 desktop, Beginner by default, remembered locally.
                 Both modes show the same evidence and conclusion;
                 neither shows a score or a safe/scam tag. */}
-            <div
-              role="group"
-              aria-label="Beginner or Professional"
-              className="grid w-full grid-cols-2 border border-line-strong sm:inline-grid sm:w-auto"
-            >
-              {(
-                [
-                  { id: "beginner", label: "Beginner" },
-                  { id: "professional", label: "Professional" },
-                ] as const
-              ).map((option) => {
-                const active = audience === option.id;
-                return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setAudience(option.id)}
-                    className={cn(
-                      "min-h-12 touch-manipulation px-4 py-2 text-sm font-semibold select-none transition-colors duration-150 ease-out-strong active:scale-[0.98]",
-                      active
-                        ? "bg-accent text-accent-ink"
-                        : "text-fg-muted hover:text-fg",
-                    )}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
+            <AudienceModeToggle showHint />
             {audience === "beginner" && gist && (
               <div id="gist" className="space-y-2.5 sm:space-y-3">
                 <p className="text-xl sm:text-2xl font-bold text-ink leading-snug">
@@ -1740,7 +1712,7 @@ export function ReportHeader({
           className="grid grid-cols-1 sm:grid-cols-2 @[960px]:grid-cols-4 items-start gap-3 max-sm:order-3"
         >
           <SurfaceCard>
-            <EyebrowLabel>Identity</EyebrowLabel>
+            <EyebrowLabel>{kpiLabel("Identity", audience)}</EyebrowLabel>
             <div className="text-lg font-semibold text-ink mt-1">
               {confidence ?? "Unknown"}
             </div>
@@ -1763,7 +1735,7 @@ export function ReportHeader({
             </p>
           </SurfaceCard>
           <SurfaceCard>
-            <EyebrowLabel>Boundary Liquidity</EyebrowLabel>
+            <EyebrowLabel>{kpiLabel("Boundary Liquidity", audience)}</EyebrowLabel>
             <div className="tabular-data text-xl font-semibold text-ink mt-1">
               {liquidity?.boundary_liquidity_usd != null
                 ? formatBoundaryLiquidity(
@@ -1801,7 +1773,7 @@ export function ReportHeader({
             </p>
           </SurfaceCard>
           <SurfaceCard>
-            <EyebrowLabel>First-24h Volume</EyebrowLabel>
+            <EyebrowLabel>{kpiLabel("First-24h Volume", audience)}</EyebrowLabel>
             <div className="tabular-data text-xl font-semibold text-ink mt-1">
               {market?.volume_usd != null
                 ? formatUsd(market.volume_usd)
@@ -1831,7 +1803,7 @@ export function ReportHeader({
             )}
           </SurfaceCard>
           <SurfaceCard>
-            <EyebrowLabel>Pool Coverage</EyebrowLabel>
+            <EyebrowLabel>{kpiLabel("Pool Coverage", audience)}</EyebrowLabel>
             <div className="tabular-data text-xl font-semibold text-ink mt-1">
               {measuredCount} / {pools.length} pools
             </div>
@@ -1887,12 +1859,12 @@ export function ReportHeader({
           id="verdict"
           className="border-l-4 border-l-accent space-y-4 max-sm:order-2"
         >
-          <EyebrowLabel>Verdict</EyebrowLabel>
+          <EyebrowLabel>{kpiLabel("Verdict", audience)}</EyebrowLabel>
           <p className="text-base sm:text-lg font-semibold text-ink leading-snug">
             {report.verdict}
           </p>
           <hr className="border-border" />
-          <EyebrowLabel>Reason</EyebrowLabel>
+          <EyebrowLabel>{kpiLabel("Reason", audience)}</EyebrowLabel>
           <p className="text-sm leading-relaxed text-muted">
             <ReasonWithPills text={report.verdict_reason} />
           </p>
@@ -1918,7 +1890,7 @@ export function ReportHeader({
             Verdict 2, KPI grid 3). */}
         {nextSteps.length > 0 && (
           <SurfaceCard id="next-steps" className="space-y-4 max-sm:order-4">
-            <EyebrowLabel>What should happen next</EyebrowLabel>
+            <EyebrowLabel>{audienceCopy("next-steps", audience).heading}</EyebrowLabel>
             <ol className="list-decimal space-y-3 pl-5">
               {nextSteps.map(({ step, blocker }) => (
                 <li

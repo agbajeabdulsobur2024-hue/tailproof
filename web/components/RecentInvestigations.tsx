@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AudienceLead } from "@/components/AudienceMode";
 import { Badge } from "@/components/ui/badge";
 import type { InvestigationSummary } from "@/lib/types";
 import { INSUFFICIENT_EVIDENCE } from "@/lib/types";
@@ -47,10 +48,9 @@ export function RecentInvestigations({
   const hasItems = !unavailable && items !== null && items.length > 0;
   return (
     <section id="recent" aria-label="Recent investigations" className="scroll-mt-20">
+      <AudienceLead surface="recent" className="mb-3" headingClassName="text-sm" />
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 className="text-sm font-semibold text-fg">
-          Recent investigations
-        </h2>
+        <h2 className="sr-only">Recent investigations</h2>
         <span className="text-xs text-fg-faint">
           Historical findings — not current market conditions
         </span>

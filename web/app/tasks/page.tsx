@@ -1,4 +1,5 @@
 import { TaskListView } from "@/components/TaskListView";
+import { AudienceLead } from "@/components/AudienceMode";
 
 /**
  * Agent tasks (spec §3.1 Investigations / §3.2 parts 2 and 9): the
@@ -14,12 +15,7 @@ export default function TasksPage() {
         <h1 className="text-2xl font-semibold tracking-tight text-fg sm:text-3xl">
           Agent tasks
         </h1>
-        <p className="mt-4 max-w-2xl text-base leading-relaxed text-fg-muted">
-          Every investigation the agent runs is a durable task — with
-          an objective, a state, progress, a result and an action
-          history. Open one to see what the agent did, what it found,
-          and what is still unknown.
-        </p>
+        <AudienceLead surface="tasks" className="mt-4 max-w-2xl" headingClassName="sr-only" />
       </section>
       <TaskListView />
     </div>

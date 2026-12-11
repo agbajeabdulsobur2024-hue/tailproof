@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { EvidenceSearchView } from "@/components/EvidenceSearchView";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetchRecentServer } from "@/lib/api";
+import { AudienceLead } from "@/components/AudienceMode";
 
 /**
  * Evidence (spec §3.1): search stored evidence by token, mint,
@@ -32,12 +33,7 @@ export default function EvidencePage() {
         <h1 className="text-2xl font-semibold tracking-tight text-fg sm:text-3xl">
           Evidence
         </h1>
-        <p className="mt-4 max-w-2xl text-base leading-relaxed text-fg-muted">
-          Every finding carries its evidence: transaction signatures,
-          pool addresses, and stored files with sha256 hashes. Search
-          the stored investigations — or open one and read its
-          evidence index.
-        </p>
+        <AudienceLead surface="evidence-search" className="mt-4 max-w-2xl" headingClassName="sr-only" />
       </section>
       <Suspense
         fallback={

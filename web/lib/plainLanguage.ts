@@ -1391,3 +1391,184 @@ export function deriveGist(report: CheckReport | null): ConclusionGist | null {
 export function wordCount(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
 }
+
+/* ------------------------------------------------------------------ */
+/* Product-wide audience mode (founder, 11 Dec 2026 ~22:27 WAT).     */
+/* Beginner/Professional is a presentation mode for the WHOLE        */
+/* product, not only the investigation conclusion: every surface     */
+/* leads with the gist in plain words for Beginner (jargon          */
+/* explained or deferred behind "full detail"), and shows the full   */
+/* detail, figures, classifications and methodology for              */
+/* Professional. Same evidence, same conclusion, same figures in     */
+/* both modes; no score and no safe/scam tag in either. This         */
+/* registry is the one place surface wording lives, so a surface     */
+/* cannot drift into its own dialect.                                */
+/* ------------------------------------------------------------------ */
+
+export const AUDIENCE_MODE_EVENT = "tailproof:audience-mode";
+
+export type AudienceSurface =
+  | "home" | "investigation" | "evidence-map" | "evidence-index"
+  | "unknowns" | "adversarial" | "manipulation-cost"
+  | "price-verification" | "next-steps" | "monitoring" | "settings"
+  | "history" | "assistant" | "compare" | "evidence-search"
+  | "tasks" | "recent" | "classifications" | "detail-panel"
+  | "pending" | "signin" | "judge" | "footer" | "telegram";
+
+export interface AudienceCopy { heading: string; lead: string; }
+
+const SURFACE_COPY: Record<AudienceSurface, Record<AudienceMode, AudienceCopy>> = {
+  home: {
+    beginner: { heading: "Check a token before you trust it", lead: "Paste a token address. Tailproof shows what the checks found, what they could not prove, and where the blind spots are — in plain words first. No score, and no fake safe or scam tag." },
+    professional: { heading: "Evidence-backed Solana token investigations", lead: "Mint-first investigations: identity, pools, boundary liquidity, market activity, holder distribution and on-chain evidence — classifications, coverage and unknowns shown beside every conclusion. No universal safety score." },
+  },
+  investigation: {
+    beginner: { heading: "The gist first", lead: "Plain words first: what was found, what we still cannot see, and what to do next. The full detail is below every section — same figures, nothing hidden." },
+    professional: { heading: "Conclusion and full detail", lead: "Assessment, stance, confidence, severity findings, coverage and methodology in full. The same evidence and figures the Beginner gist summarises." },
+  },
+  "evidence-map": {
+    beginner: { heading: "The picture in one view", lead: "Each box is one thing Tailproof checked. Tap a box to see the proof behind it. Boxes marked unknown are blind spots, not passes." },
+    professional: { heading: "Investigation map", lead: "Evidence nodes by area with measured, identified-only and unknown states. Select a node for the underlying record." },
+  },
+  "evidence-index": {
+    beginner: { heading: "The proof", lead: "Every record behind the findings, so you can check it yourself. If a check has no record here, it was not retrieved — that is a blind spot." },
+    professional: { heading: "Evidence index", lead: "Stored evidence entries with identifiers, sources and observation times, linked to the findings they support." },
+  },
+  unknowns: {
+    beginner: { heading: "Blind spots — what we still cannot see", lead: "These are the things this check could not prove. A blind spot is not a pass. Read these before deciding." },
+    professional: { heading: "What this investigation could not establish", lead: "Every UNKNOWN the report states, deduplicated, with the reason and what was tried for each item." },
+  },
+  adversarial: {
+    beginner: { heading: "We tried to prove ourselves wrong", lead: "Each serious finding was challenged: what proof would overturn it, and whether that proof exists here. Surviving a challenge never means safe." },
+    professional: { heading: "Adversarial review", lead: "For each material finding: the evidence that would overturn it, whether it exists in this record, and why the conclusion was retained or not." },
+  },
+  "manipulation-cost": {
+    beginner: { heading: "What it would cost to move the price", lead: "An estimate for the one measured pool only: roughly what it would cost to push its price by the stated amount. A low cost means the price is easy to push — it does not prove anyone did." },
+    professional: { heading: "Manipulation cost (measured pool)", lead: "Pool-level 10% material-movement cost estimate for the measured pool only, with observations, calculations, assumptions and coverage stated. No token-wide aggregation below the 80% gate; low cost is economic vulnerability, not proof of manipulation." },
+  },
+  "price-verification": {
+    beginner: { heading: "Do the prices agree?", lead: "Where two sources report a price, both are shown. If they disagree, Tailproof says so plainly instead of picking one quietly." },
+    professional: { heading: "Price verification", lead: "Comparable price observations with gap and impact in basis points, materiality band and thresholds, timing gap, resolution status and confidence." },
+  },
+  "next-steps": {
+    beginner: { heading: "What to do next", lead: "The next step in plain words, and what is blocking it if something is." },
+    professional: { heading: "What should happen next", lead: "Recorded next steps with blockers, as derived from the investigation record." },
+  },
+  monitoring: {
+    beginner: { heading: "Watch a token for changes", lead: "Tell Tailproof what change matters to you. It watches and tells you when that change happens — it does not trade for you." },
+    professional: { heading: "Monitoring", lead: "Deterministic watch conditions over stored investigations, with alert records and delivery state. Alerts fire on conditions, never on a model judgement." },
+  },
+  settings: {
+    beginner: { heading: "Your settings", lead: "Choose how Tailproof explains things everywhere: plain words first, or full detail first. You can change this at any time; the evidence never changes." },
+    professional: { heading: "Settings", lead: "Account, presentation mode and preferences. Beginner/Professional changes presentation only — evidence, classifications and figures are identical." },
+  },
+  history: {
+    beginner: { heading: "Checks you ran before", lead: "Your earlier token checks, newest first. Open one to see its gist and blind spots again." },
+    professional: { heading: "History", lead: "Previous investigations with assessment, verdict and coverage as recorded." },
+  },
+  assistant: {
+    beginner: { heading: "Ask in plain words", lead: "Ask about this token. Answers lead with the gist in plain words, name the blind spots, and never invent a figure." },
+    professional: { heading: "Assistant", lead: "Report-grounded answers with classifications, figures, evidence references and methodology. Unknowns are stated as UNKNOWN." },
+  },
+  compare: {
+    beginner: { heading: "Compare two tokens side by side", lead: "The same checks for both tokens, in plain words first. A gap on either side is a blind spot, not a pass." },
+    professional: { heading: "Comparisons", lead: "Side-by-side stored reports with comparability, coverage and classification differences stated explicitly." },
+  },
+  "evidence-search": {
+    beginner: { heading: "Find the proof", lead: "Search the records Tailproof stored. Each result links back to the check it came from." },
+    professional: { heading: "Evidence search", lead: "Search stored evidence entries by identifier, source and investigation." },
+  },
+  tasks: {
+    beginner: { heading: "Work Tailproof is doing for you", lead: "Each job in plain words: what it is doing, whether it finished, and what it found." },
+    professional: { heading: "Agent tasks", lead: "Durable task records with state, progress, attempts and linked investigations." },
+  },
+  recent: {
+    beginner: { heading: "Recent checks", lead: "The latest tokens checked. Open one for its gist, blind spots and next step." },
+    professional: { heading: "Recent investigations", lead: "Latest completed investigations with assessment and coverage." },
+  },
+  classifications: {
+    beginner: { heading: "What the labels mean", lead: "Labels say how strong the proof is, not whether a token is safe. Verified means checked directly; observed means seen in the data; inferred means worked out; unknown means we could not prove it." },
+    professional: { heading: "Classifications", lead: "VERIFIED / OBSERVED / INFERRED / UNKNOWN, applied per finding with the evidence reference that supports each label." },
+  },
+  "detail-panel": {
+    beginner: { heading: "The detail behind this", lead: "The record itself, in plain words first. The exact figures and identifiers are below — the same ones Professional shows." },
+    professional: { heading: "Detail", lead: "Full record: figures, identifiers, sources, observation times and classification." },
+  },
+  pending: {
+    beginner: { heading: "Your check is running", lead: "Tailproof is gathering the proof now. When it finishes you will see the gist first, then the blind spots." },
+    professional: { heading: "Investigation in progress", lead: "Retrieval and analysis are running; the completed report will carry classifications, coverage and unknowns." },
+  },
+  signin: {
+    beginner: { heading: "Sign in", lead: "Signing in keeps your checks and watches together. Your Beginner or Professional choice is remembered on this device either way." },
+    professional: { heading: "Sign in", lead: "Authenticated access to your investigations, monitoring and assistant history. Presentation mode is a device preference." },
+  },
+  judge: {
+    beginner: { heading: "How Tailproof reaches its answer", lead: "The same checks, the same proof, explained plainly: what was found, what could not be proved, and why no score is given." },
+    professional: { heading: "Methodology", lead: "Assessment and verdict kept apart, severity classes, coverage gates and adversarial review — the full method behind every conclusion." },
+  },
+  footer: {
+    beginner: { heading: "Tailproof", lead: "Understand what was found. See why it matters. Check the proof yourself. Blind spots are shown, not hidden." },
+    professional: { heading: "Tailproof", lead: "Evidence-backed Solana token intelligence: mint-first investigations, narrative reports, evidence beside conclusions — and the gaps and unknowns shown, not hidden." },
+  },
+  telegram: {
+    beginner: { heading: "The gist", lead: "Plain words first, blind spots and next step, then the full detail. Telegram cannot read your web Beginner/Professional choice, so this chat has its own: send /mode beginner or /mode professional." },
+    professional: { heading: "Full detail", lead: "Assessment, stance, confidence, coverage and classifications in full. Telegram cannot read your web Beginner/Professional choice, so this chat has its own: send /mode beginner or /mode professional." },
+  },
+};
+
+export function audienceCopy(surface: AudienceSurface, mode: AudienceMode): AudienceCopy {
+  return SURFACE_COPY[surface][mode];
+}
+
+export const AUDIENCE_SURFACES = Object.keys(SURFACE_COPY) as AudienceSurface[];
+
+/** Plain lead for each investigation spine section (Beginner).
+ *  Professional keeps the section's own description/methodology. */
+const SECTION_PLAIN: Record<string, { title: string; lead: string }> = {
+  "overview-section": { title: "What this token is", lead: "The short answer: what this token is, what was found, and what is still unknown." },
+  liquidity: { title: "Money in the trading pools", lead: "How much money was measured in one pool, and which pools were only found, not measured. Unmeasured pools are blind spots." },
+  trading: { title: "Buying and selling", lead: "How much trading was counted in the pool's first day, and how complete that count is." },
+  holders: { title: "Who holds it", lead: "Who holds the tokens and how much the biggest holders own between them. If a few wallets hold most of it, they can move the price." },
+  relationships: { title: "Wallets linked by transfers", lead: "Whether wallets sent tokens to each other. A transfer alone does not prove the wallets belong to the same person." },
+  evidence: { title: "The proof", lead: "Every record behind the findings above, each with a link you can check yourself." },
+  "risk-facts": { title: "Facts that bear on risk", lead: "The risk facts in plain words, what each one means, and what it does not prove. Passing these checks does not prove a token is risk-free." },
+  "source-disagreements": { title: "Do the sources agree?", lead: "Where two sources report the same fact, both values are shown. A disagreement stays unknown — it is never settled quietly." },
+  "adversarial-review": { title: "We tried to prove ourselves wrong", lead: "Each serious finding was challenged. Surviving a challenge never means safe." },
+};
+
+export function sectionPlainCopy(id: string): { title: string; lead: string } | null {
+  return SECTION_PLAIN[id] ?? null;
+}
+
+/** KPI card labels by mode — same figures, plainer names. */
+export function kpiLabel(label: string, mode: AudienceMode): string {
+  if (mode === "professional") return label;
+  const plain: Record<string, string> = {
+    Identity: "Is it the real token?",
+    "Boundary Liquidity": "Money in one pool",
+    "First-24h Volume": "Trading in the first day",
+    "Pool Coverage": "Pools we could measure",
+    Verdict: "Is the proof enough?",
+    Reason: "Why",
+    Conclusion: "The gist",
+  };
+  return plain[label] ?? label;
+}
+
+/** Classification words explained for Beginner; the label itself is
+ *  never reworded in either mode. */
+export function classificationPlain(label: string): string | null {
+  const key = label.trim().toUpperCase();
+  const map: Record<string, string> = {
+    VERIFIED: "Checked directly against the source.",
+    OBSERVED: "Seen in the data Tailproof retrieved.",
+    INFERRED: "Worked out from other facts — not seen directly.",
+    UNKNOWN: "Could not be proved. A blind spot, not a pass.",
+    MATERIAL: "Serious enough to change the conclusion.",
+    SIGNIFICANT: "Important, and part of the conclusion.",
+    NOTING: "Worth knowing; does not drive the conclusion.",
+    PARTIAL: "Only part of the picture was measured.",
+    COMPLETE: "The full stated scope was measured.",
+  };
+  return map[key] ?? null;
+}

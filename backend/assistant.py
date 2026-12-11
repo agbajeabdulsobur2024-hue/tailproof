@@ -2665,9 +2665,33 @@ def _short_circuit_reply(
 
 # -- main handler ------------------------------------------------------------
 
+AUDIENCE_PRESENTATION = {
+    "beginner": (
+        "Presentation mode: Beginner. Lead with the gist in plain, "
+        "simple words; explain or defer jargon; put blind spots "
+        "(what cannot be proved) and the next step up front; keep "
+        "it short. Same evidence, figures and classifications as "
+        "Professional — wording only. No score, no safe/scam tag."
+    ),
+    "professional": (
+        "Presentation mode: Professional. Give the full detail: "
+        "figures, classifications, coverage and methodology. Same "
+        "evidence as Beginner — wording only. No score, no "
+        "safe/scam tag."
+    ),
+}
+
+
+def parse_audience_mode(value) -> str:
+    """Beginner is the default; only an explicit professional
+    choice selects Professional (mirrors the web preference)."""
+    return "professional" if value == "professional" else "beginner"
+
+
 def handle_assistant(store, tools, session, message, mint, investigation_id,
                      retry: bool = False, staleness_note: str | None = None,
-                     comparison_context: tuple[str, str] | None = None):
+                     comparison_context: tuple[str, str] | None = None,
+                     audience_mode: str = "beginner"):
     """Handle one assistant turn. Returns the API response dict.
 
     ``session`` is the stored session record (already resolved by
@@ -2989,6 +3013,12 @@ def handle_assistant(store, tools, session, message, mint, investigation_id,
                 "names a token, call investigate_token first."
             )
         messages = [{"role": "system", "content": _SYSTEM_PROMPT}]
+        messages.append({
+            "role": "system",
+            "content": AUDIENCE_PRESENTATION[
+                parse_audience_mode(audience_mode)
+            ],
+        })
         messages.append(
             {
                 "role": "system",

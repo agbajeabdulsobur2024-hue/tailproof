@@ -19,6 +19,7 @@ import {
 } from "@/lib/persistence";
 import type { AssistantTurn } from "@/lib/types";
 import { shortAddress } from "@/lib/format";
+import { AudienceLead } from "@/components/AudienceMode";
 
 const POLL_MS = 2500;
 
@@ -334,6 +335,7 @@ export function PendingInvestigationPage() {
             <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
               Starting the investigation
             </h1>
+            <AudienceLead surface="pending" className="mt-2" headingClassName="sr-only" />
             {mint && (
               <p className="mt-1 font-mono text-xs text-fg-faint break-all">
                 {mint}

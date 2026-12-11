@@ -20,6 +20,8 @@
 
 import { ExternalLink } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { AudienceLead, useAudienceMode } from "@/components/AudienceMode";
+import { classificationPlain } from "@/lib/plainLanguage";
 import { CopyButton } from "@/components/CopyButton";
 import { EvidenceExplorer } from "@/components/EvidenceExplorer";
 import { EvidenceFreshness } from "@/components/FreshnessLabel";
@@ -360,6 +362,7 @@ export function EvidenceIndex({
   investigationId?: string;
   onSelectRef: (ref: EvidenceRefId) => void;
 }) {
+  const { mode: audience } = useAudienceMode();
   const refs = buildEvidenceRefs(report);
   const conclusionSupport = conclusionSupportByRef(report);
   /* Price history is present when the engine retrieved at least one
@@ -378,6 +381,7 @@ export function EvidenceIndex({
   const hasCensus = hasHolderCensus(report);
   return (
     <div className="space-y-6">
+      <AudienceLead surface="evidence-index" />
       <p className="text-sm leading-relaxed text-fg-muted">
         The index gathers the same evidence attached to every finding
         above. It adds no finding and no conclusion. Each ref resolves
@@ -411,6 +415,12 @@ export function EvidenceIndex({
               <Badge variant={ref.classificationVariant}>
                 {ref.classification}
               </Badge>
+              {audience === "beginner" &&
+              classificationPlain(ref.classification) ? (
+                <span className="text-xs text-fg-muted">
+                  {classificationPlain(ref.classification)}
+                </span>
+              ) : null}
               {ref.coverage ? (
                 <Badge variant={ref.coverageVariant ?? "muted"}>
                   {ref.coverage}

@@ -194,6 +194,12 @@ describe("Beginner/Professional toggle — default and persistence", () => {
     new URL("../components/ReportView.tsx", import.meta.url),
     "utf-8",
   );
+  // Product-wide mode (11 Dec 2026): the toggle/preference moved to
+  // the shared AudienceMode component used by every surface.
+  const modeSource = readFileSync(
+    new URL("../components/AudienceMode.tsx", import.meta.url),
+    "utf-8",
+  );
 
   it("Beginner is the default; only an explicit Professional choice persists", () => {
     assert.equal(parseAudienceMode(null), "beginner");
@@ -201,18 +207,19 @@ describe("Beginner/Professional toggle — default and persistence", () => {
     assert.equal(parseAudienceMode("professional"), "professional");
     assert.equal(parseAudienceMode("anything-else"), "beginner");
     assert.equal(AUDIENCE_MODE_STORAGE_KEY, "tailproof_audience_mode");
-    assert.ok(source.includes('() => "beginner" as AudienceMode'));
+    assert.ok(modeSource.includes('() => "beginner" as AudienceMode'));
   });
 
   it("preference is localStorage only — no account or backend call", () => {
-    assert.ok(source.includes("window.localStorage.getItem(AUDIENCE_MODE_STORAGE_KEY)"));
-    assert.ok(source.includes("window.localStorage.setItem(AUDIENCE_MODE_STORAGE_KEY, next)"));
+    assert.ok(modeSource.includes("window.localStorage.getItem(AUDIENCE_MODE_STORAGE_KEY)"));
+    assert.ok(modeSource.includes("window.localStorage.setItem(AUDIENCE_MODE_STORAGE_KEY, next)"));
   });
 
   it("toggle is labelled Beginner/Professional and gist precedes full detail", () => {
-    assert.ok(source.includes('aria-label="Beginner or Professional"'));
-    assert.ok(source.includes('label: "Beginner"'));
-    assert.ok(source.includes('label: "Professional"'));
+    assert.ok(modeSource.includes('aria-label="Beginner or Professional"'));
+    assert.ok(modeSource.includes('label: "Beginner"'));
+    assert.ok(modeSource.includes('label: "Professional"'));
+    assert.ok(source.includes("<AudienceModeToggle"));
     const gistAt = source.indexOf('id="gist"');
     const detailAt = source.indexOf("Full detail — same evidence");
     const summaryAt = source.indexOf("splitSummaryParagraphs(report.conclusion.summary)");

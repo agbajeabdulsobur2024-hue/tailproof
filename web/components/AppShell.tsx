@@ -7,6 +7,12 @@ import { AppNav } from "@/components/AppNav";
 import { TourMount } from "@/components/TourMount";
 import { FeatureWalkthroughProvider } from "@/components/Walkthrough";
 import { fetchAuthMe } from "@/lib/auth";
+import {
+  AudienceModeBar,
+  AudienceModeProvider,
+  useAudienceMode,
+} from "@/components/AudienceMode";
+import { audienceCopy } from "@/lib/plainLanguage";
 import { AUTH_SESSION_KEY, getAuthSessionId } from "@/lib/persistence";
 
 /**
@@ -246,6 +252,8 @@ function FooterContent({ pathname }: { pathname: string }) {
   // current across same-tab sign-out (see above); pathname
   // changes re-check too.
   const signedIn = useSignedIn(pathname);
+  const { mode } = useAudienceMode();
+  const footerCopy = audienceCopy("footer", mode);
   return (
     <footer className="border-t border-border">
       <div className="mx-auto w-full max-w-[1180px] px-5 py-10 sm:px-10">
@@ -255,13 +263,12 @@ function FooterContent({ pathname }: { pathname: string }) {
               Tailproof<span className="text-accent">.</span>
             </p>
             <p className="mt-3 text-sm leading-[1.6] text-muted">
-              Understand what was found. See why it matters. Verify the
-              evidence yourself.
+              {footerCopy.lead}
             </p>
             <p className="mt-2 text-sm leading-[1.6] text-muted">
-              Evidence-backed Solana token intelligence: mint-first
-              investigations, narrative reports, evidence beside
-              conclusions — and the gaps and unknowns shown, not hidden.
+              {mode === "beginner"
+                ? "No score. No safe or scam tag. What we cannot see is shown as a blind spot, never hidden."
+                : "No trade execution. No universal safety score. No Signal A claim."}
             </p>
           </div>
           <div className="flex gap-12 sm:gap-16">
@@ -358,6 +365,7 @@ function ShellFooterFallback() {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
+    <AudienceModeProvider>
     <FeatureWalkthroughProvider>
       {/* Shell ground is the spec page ground (#FFFFFF). The old
           `bg-surface` here rendered white under the old tokens;
@@ -367,6 +375,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Suspense fallback={<AppNavFallback />}>
           <AppNav />
         </Suspense>
+
+        {/* Product-wide Beginner/Professional (founder, 11 Dec
+            2026): the toggle sits above the content it changes on
+            every route — home, investigation, monitoring, settings,
+            history, assistant — obvious on phone and desktop. */}
+        <AudienceModeBar />
 
         {/* Content — the prototype's 1180px measure, 40px gutters on
             desktop, 20px on mobile. */}
@@ -386,5 +400,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </Suspense>
       </div>
     </FeatureWalkthroughProvider>
+    </AudienceModeProvider>
   );
 }
