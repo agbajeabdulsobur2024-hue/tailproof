@@ -393,6 +393,12 @@ export interface HolderCensus {
   distinct_owners_all?: number | null;
   total_share_of_supply_pct?: number | null;
   top_10_share_pct?: number | null;
+  /** Top-10 concentration over non-vault holders only (founder
+   * ruling 11 Dec 2026): labelled pool vaults stay labelled in
+   * the census but are excluded from this figure. */
+  top_10_non_vault_share_pct?: number | null;
+  pool_vault_share_pct?: number | null;
+  labelled_pool_vault_owner_count?: number | null;
   top_25_share_pct?: number | null;
   top_50_share_pct?: number | null;
   top_100_share_pct?: number | null;

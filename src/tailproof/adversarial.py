@@ -585,14 +585,86 @@ def _concentration_challenge(report: dict) -> dict:
             "the completed census records no positive holder "
             "count, so its distribution has no stated basis"
         )
-    top10 = shares[0]
-    finding = (
-        f"Top-10 holders hold {top10:.2f}% of supply across "
-        f"{holder_count} holders (completed census, "
-        f"observed {census.get('observed_at_utc') or 'time not recorded'})."
-        if top10 is not None
-        else "A concentration finding is stated from the census."
+    # Vault-excluded figure (founder ruling 11 Dec 2026): the
+    # concentration finding challenged here is the top-10
+    # non-vault holders' share, derived from the census
+    # distribution with labelled pool vaults (including a
+    # discovered pool's own vault, any quote asset) excluded
+    # and their share stated. The census top-10/25/50/100
+    # shares above remain the census distribution, vaults
+    # labelled and visible. A record with no distribution
+    # falls back to its stored top-10 figure, stated as stored.
+    pool_addresses = set()
+    identity = _dict(report.get("identity"))
+    for pool in (
+        list(identity.get("pools") or [])
+        + list(_dict(report.get("owner_scan")).get("pools") or [])
+        + list(report.get("solana_pools") or [])
+    ):
+        if isinstance(pool, dict) and pool.get("address"):
+            pool_addresses.add(pool["address"])
+    distribution = [
+        entry for entry in census.get("distribution") or []
+        if isinstance(entry, dict)
+        and _dec(entry.get("share_of_supply_pct")) is not None
+    ]
+    def _is_vault(entry):
+        return bool(entry.get("is_pool_vault")) or (
+            entry.get("owner") in pool_addresses
+        )
+    vault_entries = [e for e in distribution if _is_vault(e)]
+    non_vault_entries = [
+        e for e in distribution if not _is_vault(e)
+    ]
+    covers_all = len(distribution) < 100 or (
+        holder_count is not None
+        and holder_count <= len(distribution)
     )
+    if distribution and (len(non_vault_entries) >= 10 or covers_all):
+        supply_raw = census.get("supply_raw")
+        def _pct(entries):
+            if (
+                isinstance(supply_raw, int)
+                and supply_raw > 0
+                and all(
+                    isinstance(e.get("amount_raw"), int)
+                    for e in entries
+                )
+            ):
+                return Decimal(
+                    sum(e["amount_raw"] for e in entries)
+                ) / Decimal(supply_raw) * 100
+            return sum(
+                (_dec(e["share_of_supply_pct"]) for e in entries),
+                Decimal("0"),
+            )
+        top10 = _pct(non_vault_entries[:10])
+        vault_pct = _pct(vault_entries)
+        finding = (
+            f"Top-10 non-vault holders hold {top10:.2f}% of "
+            f"supply across {holder_count} holders (completed "
+            "census, observed "
+            f"{census.get('observed_at_utc') or 'time not recorded'}). "
+            "Labelled pool vaults are excluded from this figure"
+            + (
+                f"; labelled pool vaults in the census "
+                f"distribution hold {vault_pct:.2f}% of supply "
+                f"across {len(vault_entries)} vault owner(s) and "
+                "remain labelled in the census."
+                if vault_entries
+                else "; no labelled pool vault appears in the "
+                "census distribution."
+            )
+        )
+    else:
+        top10 = shares[0]
+        finding = (
+            f"Top-10 holders hold {top10:.2f}% of supply across "
+            f"{holder_count} holders (completed census, "
+            f"observed {census.get('observed_at_utc') or 'time not recorded'})."
+            if top10 is not None
+            else "A concentration finding is stated from the census."
+        )
     deployer = _risk_fact(report, "deployer_share")
     concentration_open = (
         [

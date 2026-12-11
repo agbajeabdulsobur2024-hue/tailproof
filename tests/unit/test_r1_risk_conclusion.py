@@ -426,8 +426,11 @@ def test_fresh_job_record_is_inconclusive_row5_not_established():
     assert len(significant) == 1
     assert significant[0]["finding"] == (
         "Outflow-only flow among top traders (2 of 10 traders, "
-        "$24,050.10 combined outflow)"
+        "$24,050.10 combined outflow; the source states no time "
+        "window for these totals)"
     )
+    # X2: the no-time-window limitation surfaces in the summary.
+    assert "no time window" in conclusion["summary"]
     assert len(conclusion["reassuring"]) == 3
     assert conclusion["coverage"] == {
         "pools_measured": 1,

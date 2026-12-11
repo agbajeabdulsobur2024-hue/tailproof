@@ -235,7 +235,9 @@ from tailproof.manipulation_cost import (
 from tailproof.report import (
     is_pre_r1_conclusion,
     rederive_conclusion_for_serve,
+    serve_time_concentration_view,
     stored_conclusion_lock_contradicted,
+    stored_conclusion_superseded,
 )
 from tailproof.service import validate_mint_address
 
@@ -1365,10 +1367,28 @@ def create_app(
         # from is still served as stored, without a conclusion
         # (or with its stored conclusion, for the pre-R1 case).
         report = record.get("report") if isinstance(record, dict) else None
+        # Vault concentration (founder ruling 11 Dec 2026): the
+        # served census/largest-accounts view carries current
+        # pool-vault labelling (any quote asset) and the
+        # vault-excluded top-10 figure. Copy-on-write; the
+        # stored record is never rewritten.
+        if isinstance(report, dict):
+            try:
+                viewed = serve_time_concentration_view(report)
+                if viewed is not report:
+                    record = {**record, "report": viewed}
+                    report = viewed
+            except Exception as exc:  # noqa: BLE001 - serve as stored
+                logger.warning(json.dumps({
+                    "event": "concentration_view_failed",
+                    "investigation_id": investigation_id,
+                    "error": str(exc) or exc.__class__.__name__,
+                }))
         if isinstance(report, dict) and (
             "conclusion" not in report
             or is_pre_r1_conclusion(report.get("conclusion"))
             or stored_conclusion_lock_contradicted(report)
+            or stored_conclusion_superseded(report)
         ):
             try:
                 record = {
@@ -1379,6 +1399,31 @@ def create_app(
                     },
                 }
                 report = record["report"]
+                # The adversarial review challenges the conclusion
+                # actually served: when the conclusion was
+                # re-derived, a stored review challenging the old
+                # concentration figure is re-derived too, from
+                # the served report, by the same builder.
+                if "adversarial_review" in report:
+                    try:
+                        record = {
+                            **record,
+                            "report": {
+                                **report,
+                                "adversarial_review": (
+                                    build_adversarial_review(report)
+                                ),
+                            },
+                        }
+                        report = record["report"]
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning(json.dumps({
+                            "event": "adversarial_rederive_failed",
+                            "investigation_id": investigation_id,
+                            "error": (
+                                str(exc) or exc.__class__.__name__
+                            ),
+                        }))
             except Exception as exc:  # noqa: BLE001 - serve as stored
                 logger.warning(json.dumps({
                     "event": "conclusion_derive_failed",
