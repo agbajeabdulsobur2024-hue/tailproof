@@ -471,6 +471,17 @@ class CoinGeckoClient:
         self.accounting = accounting or RequestAccounting(accounting_path)
         self.max_retries = max_retries
         self.backoff_base_s = backoff_base_s
+        # Attempts made through THIS client instance (criterion-10
+        # accounting fix, 11 Dec 2026): incremented once per live
+        # HTTP attempt in _request, retries and failures included,
+        # exactly matching the per-request records this client
+        # writes. The shared accounting file's total_calls is a
+        # different figure — every writer on that path (a
+        # concurrent investigation, a live /key read) moves it —
+        # so a run's own spend must be read from this counter (or
+        # from its attributed records), never from a before/after
+        # delta of the shared total.
+        self.calls_made = 0
         self._sleep_enabled = sleep
         self._last_request_at = 0.0
         # Per-request attribution (WS7 GAP 52): the task /
@@ -532,6 +543,7 @@ class CoinGeckoClient:
         endpoint = path.split("?")[0]
         last_error: CoinGeckoError | None = None
         for attempt in range(self.max_retries + 1):
+            self.calls_made += 1
             self._rate_limit_wait()
             try:
                 status, headers, body = self.transport.request(method, path)

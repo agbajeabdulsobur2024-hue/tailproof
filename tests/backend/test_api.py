@@ -198,7 +198,9 @@ def test_health_reports_live_coingecko_usage_only_when_opted_in(
     body = resp.json()
     assert body["status"] == "ok"
     assert body["version"] == "0.1.0"
-    assert body["coingecko"] == {"used": 4723, "limit": 500000}
+    assert body["coingecko"] == {
+        "status": "live", "used": 4723, "limit": 500000,
+    }
     # D-30 reporting intact on the opt-in path too.
     assert body["store"] == "memory"
     assert body["database"] == {"status": "not_configured"}
