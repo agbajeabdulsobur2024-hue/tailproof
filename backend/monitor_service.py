@@ -885,6 +885,38 @@ class MonitorService:
             "summary": result.get("summary") or "",
             "unknowns": list(result.get("unknowns") or []),
         }
+        # R5: carry the follow-up investigation's L1 conclusion so
+        # the alert can lead with it. Read from the stored
+        # follow-up record; derived with the same builder the API
+        # uses when the record predates the conclusion. Any failure
+        # drops the conclusion — the alert renders without one,
+        # never a fallback.
+        follow_up_id = event.get("investigation_id")
+        if follow_up_id:
+            try:
+                follow_up = self.store.get_investigation(follow_up_id)
+                follow_up_report = (
+                    follow_up.get("report")
+                    if isinstance(follow_up, dict)
+                    else None
+                )
+                if isinstance(follow_up_report, dict):
+                    follow_up_conclusion = follow_up_report.get(
+                        "conclusion"
+                    )
+                    if not isinstance(follow_up_conclusion, dict):
+                        from tailproof.report import (
+                            conclusion_from_report_data,
+                        )
+
+                        follow_up_conclusion = (
+                            conclusion_from_report_data(follow_up_report)
+                        )
+                    investigation_result["conclusion"] = (
+                        follow_up_conclusion
+                    )
+            except Exception:  # noqa: BLE001 - alert without conclusion
+                pass
         if outcome.outcome == "failed":
             error = outcome.error or {}
             investigation_result["summary"] = (

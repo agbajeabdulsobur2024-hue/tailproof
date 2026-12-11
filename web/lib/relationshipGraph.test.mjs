@@ -1,0 +1,1112 @@
+/**
+ * Unit tests for the relationship graph derivation
+ * (web/lib/relationshipGraph.ts — readability programme, Phase 2, R2)
+ * and a render smoke test for the two R2 components.
+ *
+ * Run: node --test web/lib/relationshipGraph.test.mjs
+ *
+ * The derivation itself is plain TypeScript, imported directly
+ * (Node 24 type stripping). The components are `.tsx`, so the
+ * render tests transpile them with the repo's own TypeScript
+ * (already a devDependency), rewriting `@/` imports to paths
+ * Node can resolve — the same pattern as
+ * web/lib/investigationMap.test.mjs. Transpiled files and stubs
+ * are deleted afterwards; they are never committed.
+ *
+ * The fixture is the seeded JOB record (web/lib/job-fixture.json):
+ * $131,859.82 EXACT in PumpSwap HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8,
+ * horizon 2026-10-28T19:13:28Z; first-24h volume $53,796.66 PARTIAL
+ * lower bound (999 trades, 10 pages); 17 pools, 1 measured; identity
+ * MEDIUM resolver-only; mint
+ * 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump.
+ *
+ * The "fresh-like" variant grafts fields copied VERBATIM from the
+ * real fresh JOB record aedc562242ae468c94a22eb3a7025667 (generated
+ * 2026-12-10T14:00:13Z, read live from the public API — a stored
+ * record, zero CoinGecko spend): creator, transfer trace,
+ * largest accounts, holder census, owner scan, exit simulation,
+ * risk facts, disagreements, findings, pool creations, candidate
+ * discovery, originality, and the complete market row. The pools
+ * stay the seeded 17 (the variant tests the wallet / activity /
+ * originality branches, not the 27-pool count — the full fresh
+ * record's 27 pools, 26 transfers and 100-owner census were
+ * exercised in a probe against the live stored record). Two
+ * branch fixtures are synthetic and marked as such (an
+ * unestablished transfer counterparty; a failed exit
+ * simulation) — they prove the unresolved paths, not a finding.
+ */
+import { describe, it, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync, rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import ts from "typescript";
+import {
+  deriveRelationshipGraph,
+  deriveReportTimeline,
+  deriveCrossInvestigationTimeline,
+} from "./relationshipGraph.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const GRAPH_COMPONENT = join(here, "..", "components", "RelationshipGraph.tsx");
+const TIMELINE_COMPONENT = join(
+  here,
+  "..",
+  "components",
+  "CrossInvestigationTimeline.tsx",
+);
+const TRANSPILED_GRAPH = join(here, ".relationship-graph.transpiled.mjs");
+const TRANSPILED_TIMELINE = join(here, ".cross-timeline.transpiled.mjs");
+const STUB = join(here, ".relationship-graph-telemetry-stub.mjs");
+const LINK_STUB = join(here, ".relationship-graph-link-stub.mjs");
+
+after(() => {
+  rmSync(TRANSPILED_GRAPH, { force: true });
+  rmSync(TRANSPILED_TIMELINE, { force: true });
+  rmSync(STUB, { force: true });
+  rmSync(LINK_STUB, { force: true });
+});
+
+function jobReport() {
+  const fixture = JSON.parse(
+    readFileSync(join(here, "job-fixture.json"), "utf8"),
+  );
+  return structuredClone(fixture.report);
+}
+
+const CREATOR = "BjRpXg6AFH2MKF6GH8iT7aTSC21UNuaJhEtCc96FeHuo";
+const SIGNER = "2q8oHP1aLA7ss9wS9VJLkc4s2D8soReb7gG8KvLMXEBz";
+const MEASURED_POOL = "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8";
+const BONDING_CURVE = "GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ";
+const CREATION_SIG =
+  "eijpZFAXyeMJvgVoJGBv8x3jcb9h2gRAeZRmPb4CcLiFgN5nsfFNaEeNqedLkXAKmFwAJrHXf9snN8NBFmqCQY7";
+const MIGRATION_SIG =
+  "4M31S4Bbe2z3WavmY1RTiYyPXRmAxN4UJZYH4UYj5MHeSELWVtHLkfRzTCeNaqxBY6kgEGTmLnrALGgfrSwFGMLw";
+const BOUNDARY_TX =
+  "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp";
+
+/** Fresh-like variant: seeded pools + the real fresh record's
+ *  relationship fields (see the header). */
+function freshLikeReport() {
+  const report = jobReport();
+  report.generated_at_utc = "2026-12-10T14:00:13Z";
+  report.liquidity_observations = [
+    {
+      pool: MEASURED_POOL,
+      token_mint: report.mint,
+      horizon_iso: "2026-10-28T19:13:28Z",
+      boundary_tx_hash: BOUNDARY_TX,
+      boundary_liquidity_usd: "131859.8152311924669298374029",
+      side_gap_pct: "1.450401192055322914918573072",
+      data_quality: "ok",
+      classification: "EXACT",
+      classification_reasons: [],
+      classification_version: "2026-12-03.3",
+      limitation:
+        "Boundary-trade balance: liquidity seconds before T. The intervening vault walk over (boundary, T] is complete: 584 rows examined, 0 LP events, 0 unknown events.",
+      walk_complete: true,
+      deposit_detection_verified: true,
+      boundary_verified_onchain_last: true,
+      lp_event_count: 0,
+      unknown_event_count: 0,
+      error: null,
+      evidence_refs: [
+        `boundary tx ${BOUNDARY_TX}`,
+        `pool ${MEASURED_POOL}`,
+      ],
+      boundary_slot: 462590452,
+      boundary_block_time: 1793214808,
+      sol_vault: "DdMN1AS238XbjwWwX32AymdVtPwMRR9ELCtkRbj5N39D",
+      token_vault: "58wMRxQsqXFpvDNw7sFru43U8StJD4P5jHh8d18AR7Ww",
+      current_liquidity: {
+        pool: MEASURED_POOL,
+        classification: "OBSERVED",
+        sol_vault: "DdMN1AS238XbjwWwX32AymdVtPwMRR9ELCtkRbj5N39D",
+        token_vault: "58wMRxQsqXFpvDNw7sFru43U8StJD4P5jHh8d18AR7Ww",
+        liquidity_usd: "207821.6543978188190770813574",
+        observed_at_utc: "2026-12-10T14:00:11Z",
+      },
+    },
+  ];
+  report.market = [
+    {
+      pool: MEASURED_POOL,
+      token_mint: report.mint,
+      from_iso: "2026-10-27T19:13",
+      to_iso: "2026-10-28T19:13:28Z",
+      trade_count: 16910,
+      volume_usd: "903181.4792070998999720388575",
+      volume_complete: true,
+      volume_data_quality: "ok",
+      pages_fetched: 172,
+      current_price_usd: "0.0033060001826952890891673825114347793975971740783314220894374656",
+      current_fdv_usd: "3194119.16480644",
+      current_reserve_in_usd: "207021.8195",
+      current_as_of: "CURRENT (pool state at check time, not history)",
+      ohlcv_status: "OHLCV available: 25 hourly candles from GeckoTerminal",
+      reserve_warning: null,
+      error: null,
+      skipped_missing_volume: 0,
+    },
+  ];
+  report.creator = {
+    status: "complete",
+    mint: report.mint,
+    creator: CREATOR,
+    creation_signature: CREATION_SIG,
+    creation_slot: 462184814,
+    creation_block_time: "2026-10-27T19:13:28Z",
+    token_name: "DogWifJob",
+    token_symbol: "JOB",
+    confirmations: ["fee_payer_and_signer", "creator_argument", "first_purchase"],
+    walk_complete: true,
+    observed_at_utc: "2026-12-10T13:58:57Z",
+    error: null,
+    holding: {
+      source: "largest_accounts",
+      balance_raw: 10159706835745,
+      token_account: "3wsX8xVfii8jSduCpGsvjcEb6WZ1PShKneSycV2VcUt2",
+      observed_at_utc: "2026-12-10T13:58:57Z",
+    },
+  };
+  report.transfer_trace = {
+    status: "complete",
+    mint: report.mint,
+    observed_at_utc: "2026-12-10T13:59:17Z",
+    targets: [
+      {
+        wallet: CREATOR,
+        role: "creator",
+        status: "complete",
+        transfers_found: 2,
+        window_complete: true,
+      },
+      {
+        wallet: SIGNER,
+        role: "creation_transaction_signer",
+        status: "complete",
+        transfers_found: 24,
+        window_complete: true,
+      },
+    ],
+    transfers: [
+      // Verbatim from the fresh record aedc5622 (transfer 1 of 26).
+      {
+        signature:
+          "3bhtv98GfMPJqdCiFuwHZ68LBLfqBseqR9QxxUn6X4zgxm3Ce1aUgsebu8xUQBCn7L1qTpN43LFzUuzBMBsy9ZzZ",
+        instruction_index: "6.1",
+        instruction_type: "transferChecked",
+        amount_raw: 60648069933,
+        source_token_account: "58wMRxQsqXFpvDNw7sFru43U8StJD4P5jHh8d18AR7Ww",
+        source_owner: MEASURED_POOL,
+        source_owner_established: true,
+        destination_token_account: "3wsX8xVfii8jSduCpGsvjcEb6WZ1PShKneSycV2VcUt2",
+        destination_owner: CREATOR,
+        destination_owner_established: true,
+        traced: { [CREATOR]: "in" },
+      },
+      // Verbatim from the fresh record aedc5622 (transfer 2 of 26).
+      {
+        signature:
+          "AyfXAsNNfmgoTABaZi2t7wDu7roymFdVSWQoSuJuA3iyFzmuKYMnoi831YFrZRWnDfCTcfWbi83ECEtd18bjEYX",
+        instruction_index: "5.0",
+        instruction_type: "transferChecked",
+        amount_raw: 3638762574600,
+        source_token_account: "2Ndgr9sNMQkWCLqhxaXGz534PzKNxMHfAXgL9dNeJsgx",
+        source_owner: SIGNER,
+        source_owner_established: true,
+        destination_token_account: "58wMRxQsqXFpvDNw7sFru43U8StJD4P5jHh8d18AR7Ww",
+        destination_owner: MEASURED_POOL,
+        destination_owner_established: true,
+        traced: { [SIGNER]: "out" },
+      },
+      // Synthetic branch fixture (marked): one transfer whose
+      // counterparty owner was NOT established — proves the
+      // unresolved path, not a finding.
+      {
+        signature: "SyntheticUnestablished11111111111111111111111111",
+        instruction_index: "0",
+        instruction_type: "transfer",
+        amount_raw: 1,
+        source_token_account: "SignerTokenAccount11111111111111111111",
+        source_owner: SIGNER,
+        source_owner_established: true,
+        destination_token_account: "UnknownTokenAccount1111111111111111111",
+        destination_owner: null,
+        destination_owner_established: false,
+        traced: { [SIGNER]: "out" },
+      },
+    ],
+    transfer_count: 26,
+    wallets_traced: 2,
+    creation_signature: CREATION_SIG,
+    derivation:
+      "trace targets derived from the creation transaction: the creator wallet plus 1 other signer(s) of the creation transaction",
+    error: null,
+  };
+  report.largest_accounts = {
+    observed_at_utc: "2026-12-10T13:58:57Z",
+    source: "Solana RPC `getTokenLargestAccounts`",
+    accounts_returned: 20,
+    total_share_of_supply_pct: 15.0143,
+    supply_known: true,
+    accounts: [
+      {
+        address: "58wMRxQsqXFpvDNw7sFru43U8StJD4P5jHh8d18AR7Ww",
+        amount_raw: 31363999496220,
+        share_of_supply_pct: 3.2212,
+        is_pool_vault: true,
+        vault_label: `pool vault of the measured pool \`${MEASURED_POOL}\``,
+      },
+      {
+        address: "3wsX8xVfii8jSduCpGsvjcEb6WZ1PShKneSycV2VcUt2",
+        amount_raw: 10159706835745,
+        share_of_supply_pct: 1.043,
+        is_pool_vault: false,
+        vault_label: null,
+      },
+    ],
+  };
+  report.holder_census = {
+    status: "complete",
+    mint: report.mint,
+    observed_at_utc: "2026-12-10T13:59:17Z",
+    source: "Helius DAS `getTokenAccounts`",
+    holder_count: 2858,
+    account_count: 10441,
+    top_10_share_pct: 10.2467,
+    distribution: [
+      {
+        owner: MEASURED_POOL,
+        amount_raw: 31363999496220,
+        share_of_supply_pct: 3.2193,
+        is_pool_vault: true,
+        vault_label: `pool vault of the measured pool \`${MEASURED_POOL}\``,
+      },
+      {
+        owner: CREATOR,
+        amount_raw: 10159706835745,
+        share_of_supply_pct: 1.043,
+        is_pool_vault: false,
+        vault_label: null,
+      },
+      {
+        owner: "52xusPktoLA1HpgDYqoGfX2i8GG37",
+        amount_raw: 1,
+        share_of_supply_pct: 1.0123,
+        is_pool_vault: false,
+        vault_label: null,
+      },
+      {
+        owner: "481TtQGmm2JuAXhNG3N7HC8Hd5pkJ",
+        amount_raw: 1,
+        share_of_supply_pct: 1.0095,
+        is_pool_vault: false,
+        vault_label: null,
+      },
+      {
+        owner: "7hsrgfQ3ZjK17PraRJdpEyMqKdFpJ",
+        amount_raw: 1,
+        share_of_supply_pct: 0.8357,
+        is_pool_vault: false,
+        vault_label: null,
+      },
+      {
+        owner: "GZz672TJTMDdX6VYwJb9i6TfxdEg2",
+        amount_raw: 1,
+        share_of_supply_pct: 0.7978,
+        is_pool_vault: false,
+        vault_label: null,
+      },
+    ],
+    error: null,
+  };
+  report.owner_scan = {
+    status: "complete",
+    mint: report.mint,
+    observed_at_utc: "2026-12-10T13:58:57Z",
+    source: "Solana RPC",
+    pools: [
+      {
+        address: MEASURED_POOL,
+        dex: "pumpswap",
+        lp_mint: "5dgT8286qy4nRPqKid6DFZuoD8zWbbwJUdnhxWWNend5",
+        in_provider_lists: true,
+        vault_balances_verified: true,
+      },
+    ],
+    pool_count: 1,
+    on_chain_only_count: 0,
+    owners_scanned: 10431,
+    error: null,
+  };
+  report.executability = {
+    mint: report.mint,
+    pool: MEASURED_POOL,
+    status: "ok",
+    classification: "OBSERVED",
+    spot_price_usd: "0.0033060001826952890891673825114347793975971740783314220894374656",
+    spot_source: "Jupiter",
+    sol_price_usd: "60.320863698534614439812379643695291388965949888",
+    decimals: 6,
+    tiers: [
+      {
+        sell_usd: "500",
+        token_amount_raw: "1",
+        token_amount_ui: "1",
+        out_amount_sol: "1",
+        realised_usd: "500",
+        slippage_pct: "0",
+        jupiter_price_usd: "0.003306",
+        gap_bps: "0",
+        price_impact_pct: null,
+        price_impact_raw: null,
+        route_pool_addresses: [MEASURED_POOL],
+        route_uses_measurable_pool: true,
+        jupiter_swap_usd_value: "500",
+        quoted_at_utc: "2026-12-10T14:00:13Z",
+        endpoint: "Jupiter Swap API v1 quote",
+      },
+    ],
+    failed_tiers: [],
+    reason: null,
+    evidence_refs: [],
+  };
+  report.risk_facts = [
+    {
+      id: "mint_authority",
+      subject: "Mint authority",
+      classification: "VERIFIED",
+      value: "disabled (none)",
+      evidence: "Solana RPC `getAccountInfo` (mint account)",
+      observed_at_utc: "2026-12-10T14:00:13Z",
+      means: "No one can mint new tokens.",
+      does_not_establish: "It does not establish anything about the token's market.",
+    },
+    {
+      id: "creator_holding",
+      subject: "Creator current holding",
+      classification: "OBSERVED",
+      value: "10159706.835745 JOB in the creator's token account, 1.04% of supply, #2 largest account",
+      address: CREATOR,
+      evidence: "Solana RPC `getTokenLargestAccounts` for this mint",
+      observed_at_utc: "2026-12-10T14:00:13Z",
+      means: "The creator holds 1.04% of the supply in this wallet.",
+      does_not_establish: "This is not the creator's total holding.",
+    },
+    {
+      id: "liquidity_lock",
+      subject: "Liquidity lock status",
+      classification: "UNKNOWN",
+      value: "UNKNOWN",
+      evidence: "None — no liquidity-lock check runs in this check.",
+      observed_at_utc: "2026-12-10T14:00:13Z",
+      means: "Nothing is established about whether the measured pool's LP tokens are burned or locked.",
+      does_not_establish: "Absence of a lock fact is not evidence of a lock, and not evidence that no lock exists.",
+    },
+  ];
+  report.disagreements = [
+    {
+      pair_id: "token_decimals",
+      subject: "Token decimals",
+      outcome: "agree",
+      classification: "VERIFIED",
+      sources: [
+        {
+          source: "CoinGecko `get_token` (on-chain token endpoint)",
+          measured: true,
+          value: "6",
+          value_text: "6",
+          observed_at_utc: "2026-12-10T14:00:13Z",
+        },
+        {
+          source: "Solana RPC `getAccountInfo` (mint account)",
+          measured: true,
+          value: "6",
+          value_text: "6",
+          observed_at_utc: "2026-12-10T14:00:13Z",
+        },
+      ],
+      note: "",
+    },
+    {
+      pair_id: "pool_coverage",
+      subject: "Pool coverage",
+      outcome: "one_side_unmeasured",
+      classification: null,
+      sources: [
+        {
+          source: "Market overview (identified pools)",
+          measured: true,
+          value: ["a", "b"],
+          value_text: "17 pool(s)",
+          observed_at_utc: "2026-12-10T14:00:13Z",
+        },
+        {
+          source: "Liquidity observations (Route C measurements)",
+          measured: true,
+          value: [MEASURED_POOL],
+          value_text: "1 pool(s)",
+          observed_at_utc: "2026-12-10T14:00:13Z",
+        },
+      ],
+      note: "1 of 17 identified pool(s) have a liquidity observation.",
+    },
+  ];
+  report.findings = [
+    {
+      label: "VERIFIED",
+      subject: `boundary liquidity for ${MEASURED_POOL}`,
+      text: "Boundary liquidity $131,859.82 (EXACT).",
+      evidence_refs: [`boundary tx ${BOUNDARY_TX}`],
+      limitation: null,
+    },
+    {
+      label: "UNKNOWN",
+      subject: "whether this mint is the original token or a copycat",
+      text: "Originality cannot be established from the checked candidates.",
+      evidence_refs: [],
+      limitation: "Candidate search incomplete.",
+    },
+  ];
+  report.pool_creations = {
+    status: "partial",
+    pool_count: 9,
+    attested_count: 6,
+    observed_at_utc: "2026-12-10T13:58:57Z",
+    pools: {
+      [BONDING_CURVE]: {
+        pool: BONDING_CURVE,
+        dex: "pump-fun",
+        status: "complete",
+        creation_block_time: "2026-10-27T19:13:28Z",
+        creation_slot: 462184814,
+        creation_signature: CREATION_SIG,
+        verification_method: "creator_record_bonding_curve",
+        evidence:
+          "the bonding-curve pool was created by the mint creation transaction itself",
+        error: null,
+        migration: {
+          slot: 462184814,
+          signature: MIGRATION_SIG,
+          source_pool: BONDING_CURVE,
+          destination_pool: MEASURED_POOL,
+          evidence_ref: `creation transaction ${MIGRATION_SIG}`,
+        },
+        walk_complete: true,
+      },
+      [MEASURED_POOL]: {
+        pool: MEASURED_POOL,
+        dex: "pumpswap",
+        status: "complete",
+        creation_block_time: "2026-10-27T19:13:28Z",
+        creation_slot: 462184814,
+        creation_signature: MIGRATION_SIG,
+        verification_method: "instruction_create_pool",
+        evidence: "oldest transaction contains a PumpSwap create_pool instruction for this pool",
+        error: null,
+        migration: null,
+        walk_complete: true,
+      },
+      "2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM": {
+        pool: "2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        dex: "manifest",
+        status: "unattested",
+        creation_block_time: null,
+        creation_slot: null,
+        creation_signature: null,
+        verification_method: null,
+        evidence: null,
+        error:
+          "Manifest market accounts are not program-derived addresses: all three JOB Manifest pools are on the ed25519 curve, so first appearance is not creation evidence.",
+        migration: null,
+        walk_complete: false,
+      },
+    },
+  };
+  report.candidate_discovery = {
+    error:
+      "candidate discovery incomplete: CoinGecko search incomplete: 30 page(s) fetched; the search hit the 30-page cap with a full last page; the candidate set is incomplete and no earlier-mint claim can be made from it; Jupiter name/symbol search returned 20 results — the 20-result default cap, so further matches may exist that Jupiter did not return",
+    candidate_count: 65,
+  };
+  report.originality = {
+    status: "complete",
+    is_earliest: true,
+    earliest_mint: report.mint,
+    earlier_mint: null,
+    candidate_count: 65,
+    complete: true,
+    error: null,
+  };
+  report.conclusion = {
+    assessment: "Inconclusive",
+    summary: "The evidence is insufficient.",
+    stance: "insufficient information to make a reliable assessment",
+    confidence: { level: "limited", basis: "coverage" },
+    meaning: {
+      established: [],
+      not_established: [],
+      why_caution: "Coverage is limited.",
+    },
+    reasons: [],
+  };
+  return report;
+}
+
+describe("deriveRelationshipGraph — seeded JOB record", () => {
+  it("maps the token with MEDIUM identity as inferred, never verified", () => {
+    const data = deriveRelationshipGraph(jobReport());
+    const token = data.nodes.find((node) => node.id === "token");
+    assert.ok(token);
+    assert.equal(token.label, "DogWifJob");
+    assert.equal(token.address, "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump");
+    // MEDIUM is the resolver-only cap: inferred, not verified.
+    assert.equal(token.confidence, "inferred");
+    assert.match(token.confidenceReason, /Resolver-only/);
+    assert.equal(data.token.confidence, "MEDIUM");
+  });
+
+  it("maps 1 measured pool, 5 unmeasured groups, 6 venues, 1 activity node", () => {
+    const data = deriveRelationshipGraph(jobReport());
+    assert.equal(data.nodes.length, 14);
+    const pools = data.nodes.filter((node) => node.kind === "pool");
+    assert.equal(pools.length, 1);
+    assert.equal(pools[0].address, MEASURED_POOL);
+    // Seeded record predates pool-creation attestation: the
+    // measured pool is inferred, not verified.
+    assert.equal(pools[0].confidence, "inferred");
+    const groups = data.nodes.filter((node) => node.kind === "pool-group");
+    assert.equal(groups.length, 5);
+    assert.equal(
+      groups.flatMap((group) => group.memberAddresses ?? []).length,
+      16,
+    );
+    const pumpFun = groups.find((group) => group.id === "pool-group:pump-fun");
+    assert.equal(pumpFun.memberAddresses.length, 9);
+    assert.equal(
+      data.nodes.filter((node) => node.kind === "venue").length,
+      6,
+    );
+    assert.equal(
+      data.nodes.filter((node) => node.kind === "activity").length,
+      1,
+    );
+  });
+
+  it("labels the measured edge verified with the boundary transaction as evidence", () => {
+    const data = deriveRelationshipGraph(jobReport());
+    const edge = data.edges.find(
+      (item) => item.id === `edge:measured:${MEASURED_POOL}`,
+    );
+    assert.ok(edge);
+    assert.equal(edge.label, "boundary liquidity measured");
+    assert.equal(edge.confidence, "verified");
+    assert.equal(edge.evidenceTx, BOUNDARY_TX);
+    assert.equal(edge.evidenceAccount, MEASURED_POOL);
+    assert.match(edge.reason, /EXACT/);
+    assert.match(edge.detail, /2026-10-28T19:13:28Z/);
+  });
+
+  it("has one venue edge per (source, venue) — no duplicated lines", () => {
+    const data = deriveRelationshipGraph(jobReport());
+    // 13 edges: 1 measured + 5 unmeasured-group + 6 venue + 1 market.
+    assert.equal(data.edges.length, 13);
+    const venueEdges = data.edges.filter((edge) => edge.label === "listed on");
+    assert.equal(venueEdges.length, 6);
+    const keys = new Set(venueEdges.map((edge) => `${edge.from}→${edge.to}`));
+    assert.equal(keys.size, venueEdges.length);
+  });
+
+  it("every edge endpoint is a real node and every edge carries a reason", () => {
+    const data = deriveRelationshipGraph(jobReport());
+    const ids = new Set(data.nodes.map((node) => node.id));
+    for (const edge of data.edges) {
+      assert.ok(ids.has(edge.from), `edge ${edge.id} from is a node`);
+      assert.ok(ids.has(edge.to), `edge ${edge.id} to is a node`);
+      assert.ok(edge.reason.length > 0, `edge ${edge.id} has a reason`);
+      assert.ok(
+        ["verified", "inferred", "unverified", "unresolved"].includes(
+          edge.confidence,
+        ),
+      );
+    }
+  });
+
+  it("shows the partial market window as inferred, never complete", () => {
+    const data = deriveRelationshipGraph(jobReport());
+    const market = data.nodes.find((node) => node.id === "activity:market");
+    assert.ok(market);
+    assert.equal(market.confidence, "inferred");
+    assert.match(market.confidenceReason, /lower bound/);
+    const edge = data.edges.find((item) => item.id === "edge:market");
+    assert.equal(edge.confidence, "inferred");
+    assert.equal(edge.detail, "999 trades");
+  });
+
+  it("lists unresolved items with reasons — creator and LP identities included", () => {
+    const data = deriveRelationshipGraph(jobReport());
+    assert.equal(data.unresolved.length, 7);
+    const kinds = data.unresolved.map((item) => item.kind);
+    assert.ok(kinds.includes("creator"));
+    assert.ok(kinds.includes("liquidity-providers"));
+    const creator = data.unresolved.find((item) => item.kind === "creator");
+    assert.match(creator.reason, /No creator record/);
+    const lp = data.unresolved.find(
+      (item) => item.kind === "liquidity-providers",
+    );
+    assert.match(lp.reason, /no liquidity-provider identity data/);
+  });
+
+  it("carries no mockup placeholder figure, address or label", () => {
+    const data = deriveRelationshipGraph(jobReport());
+    const rendered = JSON.stringify(data);
+    assert.ok(!rendered.includes("325,720.23"), "no invented volume");
+    assert.ok(!rendered.includes("0x7f3e"), "no Ethereum-style address");
+    assert.ok(!rendered.includes("Liquidity Providers"));
+    assert.ok(!rendered.includes("Verified"));
+    assert.ok(!rendered.includes("HIGH RISK"));
+    assert.ok(!rendered.includes("safe"));
+  });
+
+  it("builds the single-report timeline from dated events only", () => {
+    const timeline = deriveReportTimeline(jobReport());
+    // 17 first-listed pools + horizon + market-window + generated.
+    assert.equal(timeline.length, 20);
+    const keys = timeline.map((event) => event.key);
+    assert.ok(keys.includes("horizon"));
+    assert.ok(keys.includes("market-window"));
+    assert.ok(keys.includes("generated"));
+    assert.ok(!keys.includes("token-created"));
+    // No attestation on the seeded record: pools are "listed",
+    // never "created".
+    assert.ok(keys.every((key) => !key.startsWith("pool-created:")));
+    assert.equal(timeline[0].iso, "2026-10-27T19:13:28Z");
+    assert.equal(
+      timeline[timeline.length - 1].iso,
+      "2026-12-03T11:06:37Z",
+    );
+  });
+
+  it("no measurement: no measured pool, no market node, no horizon event", () => {
+    const report = jobReport();
+    report.liquidity_observations = [];
+    report.market = [];
+    const data = deriveRelationshipGraph(report);
+    assert.equal(
+      data.nodes.filter((node) => node.kind === "pool").length,
+      0,
+    );
+    assert.equal(
+      data.nodes.filter((node) => node.kind === "activity").length,
+      0,
+    );
+    assert.ok(
+      !deriveReportTimeline(report).some(
+        (event) => event.key === "horizon",
+      ),
+    );
+  });
+});
+
+describe("deriveRelationshipGraph — fresh-like variant (real fresh-record fields)", () => {
+  it("maps the creator as verified with confirmations and a holding edge", () => {
+    const data = deriveRelationshipGraph(freshLikeReport());
+    const creator = data.nodes.find(
+      (node) => node.id === `wallet:${CREATOR}`,
+    );
+    assert.ok(creator);
+    assert.equal(creator.confidence, "verified");
+    assert.match(creator.confidenceReason, /fee_payer_and_signer/);
+    const createdBy = data.edges.find(
+      (edge) => edge.id === `edge:creator:${CREATOR}`,
+    );
+    assert.equal(createdBy.confidence, "verified");
+    assert.equal(createdBy.evidenceTx, CREATION_SIG);
+    assert.match(createdBy.detail, /2026-10-27T19:13:28Z/);
+    const holding = data.edges.find(
+      (edge) => edge.id === `edge:creator-holding:${CREATOR}`,
+    );
+    assert.ok(holding);
+    assert.equal(holding.label, "holds");
+    assert.equal(holding.detail, "1.043% of supply");
+  });
+
+  it("maps the bonding-curve migration as a verified edge with the migration transaction", () => {
+    const data = deriveRelationshipGraph(freshLikeReport());
+    const migration = data.edges.find(
+      (edge) => edge.id === `edge:migration:${BONDING_CURVE}:${MEASURED_POOL}`,
+    );
+    assert.ok(migration);
+    assert.equal(migration.label, "migrated to");
+    assert.equal(migration.confidence, "verified");
+    assert.equal(migration.evidenceTx, MIGRATION_SIG);
+    // The measured pool is verified here: its creation is attested.
+    const pool = data.nodes.find(
+      (node) => node.id === `pool:${MEASURED_POOL}`,
+    );
+    assert.equal(pool.confidence, "verified");
+    // And its venue edge is verified too.
+    const venue = data.edges.find(
+      (edge) => edge.id === `edge:venue:pool:${MEASURED_POOL}:pumpswap`,
+    );
+    assert.equal(venue.confidence, "verified");
+  });
+
+  it("maps the vault from the largest accounts onto the measured pool", () => {
+    const data = deriveRelationshipGraph(freshLikeReport());
+    const vault = data.nodes.find(
+      (node) => node.id === "vault:58wMRxQsqXFpvDNw7sFru43U8StJD4P5jHh8d18AR7Ww",
+    );
+    assert.ok(vault);
+    assert.equal(vault.confidence, "verified");
+    assert.match(vault.label, /pool vault of the measured pool/);
+    const edge = data.edges.find(
+      (item) =>
+        item.id ===
+        "edge:vault:58wMRxQsqXFpvDNw7sFru43U8StJD4P5jHh8d18AR7Ww",
+    );
+    assert.equal(edge.from, `pool:${MEASURED_POOL}`);
+    assert.equal(edge.label, "vault holds reserves");
+  });
+
+  it("maps observed transfers as transfers only, never as relationships", () => {
+    const data = deriveRelationshipGraph(freshLikeReport());
+    const transfers = data.edges.filter(
+      (edge) => edge.label === "observed transfer",
+    );
+    // Pool → creator (1) and signer → pool (1). The synthetic
+    // unestablished transfer draws no edge.
+    assert.equal(transfers.length, 2);
+    for (const edge of transfers) {
+      assert.equal(edge.confidence, "verified");
+      assert.match(
+        edge.reason,
+        /does not establish a relationship, common control, or coordination/,
+      );
+    }
+    const signerToPool = transfers.find(
+      (edge) => edge.from === `wallet:${SIGNER}`,
+    );
+    assert.equal(signerToPool.to, `pool:${MEASURED_POOL}`);
+    const poolToCreator = transfers.find(
+      (edge) => edge.to === `wallet:${CREATOR}`,
+    );
+    assert.equal(poolToCreator.from, `pool:${MEASURED_POOL}`);
+    // The signer node itself is a verified traced wallet.
+    const signer = data.nodes.find(
+      (node) => node.id === `wallet:${SIGNER}`,
+    );
+    assert.equal(signer.confidence, "verified");
+    assert.match(signer.label, /Creation-transaction signer/);
+  });
+
+  it("shows the unestablished counterparty as unresolved, with no edge", () => {
+    const data = deriveRelationshipGraph(freshLikeReport());
+    const item = data.unresolved.find(
+      (entry) => entry.kind === "counterparty",
+    );
+    assert.ok(item);
+    assert.match(item.reason, /owner was not established/);
+    assert.ok(
+      !JSON.stringify(data.edges).includes("UnknownTokenAccount"),
+      "no edge to an unestablished counterparty",
+    );
+  });
+
+  it("maps the pool's own census share as a pool edge, not a wallet", () => {
+    const data = deriveRelationshipGraph(freshLikeReport());
+    const edge = data.edges.find(
+      (item) => item.id === `edge:pool-holds:${MEASURED_POOL}`,
+    );
+    assert.ok(edge);
+    assert.equal(edge.from, `pool:${MEASURED_POOL}`);
+    assert.equal(edge.detail, "3.2193% of supply at 2026-12-10T13:59:17Z");
+    // Top holders are wallet nodes (creator excluded — it has
+    // its own holding edge).
+    const holders = data.nodes.filter((node) =>
+      node.label.startsWith("Holder —"),
+    );
+    assert.equal(holders.length, 4);
+    assert.ok(
+      !holders.some((node) => node.address === CREATOR),
+      "creator is not duplicated as a holder node",
+    );
+  });
+
+  it("maps the complete market window and exit quotes as verified", () => {
+    const data = deriveRelationshipGraph(freshLikeReport());
+    const market = data.nodes.find((node) => node.id === "activity:market");
+    assert.equal(market.confidence, "verified");
+    const marketEdge = data.edges.find((item) => item.id === "edge:market");
+    assert.equal(marketEdge.detail, "16,910 trades");
+    const exit = data.nodes.find((node) => node.id === "activity:exit");
+    assert.ok(exit);
+    assert.match(exit.detail, /1 exit tier/);
+    const exitEdge = data.edges.find((item) => item.id === "edge:exit");
+    assert.equal(exitEdge.from, `pool:${MEASURED_POOL}`);
+  });
+
+  it("labels originality inferred with the incomplete-search caveat, and unresolved", () => {
+    const data = deriveRelationshipGraph(freshLikeReport());
+    const edge = data.edges.find(
+      (item) => item.id === "edge:originality",
+    );
+    assert.ok(edge);
+    assert.equal(edge.label, "earliest mint among candidates checked");
+    assert.equal(edge.confidence, "inferred");
+    assert.match(edge.reason, /page cap/);
+    assert.match(edge.reason, /UNKNOWN/);
+    const item = data.unresolved.find(
+      (entry) => entry.kind === "originality",
+    );
+    assert.ok(item);
+    assert.equal(item.subject, "Whether an earlier mint exists");
+  });
+
+  it("shows unattested Manifest pool creation as unresolved with the verbatim error", () => {
+    const data = deriveRelationshipGraph(freshLikeReport());
+    const item = data.unresolved.find(
+      (entry) => entry.kind === "pool-creation",
+    );
+    assert.ok(item);
+    assert.match(item.subject, /2G7kr5/);
+    assert.match(item.reason, /not program-derived addresses/);
+    // The manifest venue edge is unresolved for the same reason.
+    const venue = data.edges.find(
+      (edge) => edge.id === "edge:venue:pool-group:manifest:manifest",
+    );
+    assert.equal(venue.confidence, "unresolved");
+  });
+
+  it("passes risk facts and disagreements through with their own classifications", () => {
+    const data = deriveRelationshipGraph(freshLikeReport());
+    assert.equal(data.riskFacts.length, 3);
+    assert.deepEqual(
+      data.riskFacts.map((fact) => fact.classification),
+      ["VERIFIED", "OBSERVED", "UNKNOWN"],
+    );
+    assert.equal(data.disagreements.length, 2);
+    assert.deepEqual(
+      data.disagreements.map((record) => record.outcome),
+      ["agree", "one_side_unmeasured"],
+    );
+  });
+
+  it("builds the timeline with attested creations, census and generation", () => {
+    const timeline = deriveReportTimeline(freshLikeReport());
+    const created = timeline.find((event) => event.key === "token-created");
+    assert.equal(created.iso, "2026-10-27T19:13:28Z");
+    const poolCreated = timeline.filter((event) =>
+      event.key.startsWith("pool-created:"),
+    );
+    assert.equal(poolCreated.length, 2);
+    const census = timeline.find((event) => event.key === "census");
+    assert.match(census.detail, /2,858 holders/);
+    assert.equal(timeline[timeline.length - 1].key, "generated");
+  });
+
+  it("incomplete creator: no 'created by' edge, unresolved with the status", () => {
+    const report = freshLikeReport();
+    report.creator = { status: "incomplete", mint: report.mint };
+    const data = deriveRelationshipGraph(report);
+    // No creator node: the wallet may still appear as a census
+    // holder (its holding is observed), but never as the creator.
+    assert.equal(
+      data.nodes.filter((node) => node.label.startsWith("Creator —")).length,
+      0,
+    );
+    assert.equal(
+      data.edges.filter((edge) => edge.label === "created by").length,
+      0,
+    );
+    const item = data.unresolved.find((entry) => entry.kind === "creator");
+    assert.match(item.reason, /incomplete/);
+  });
+
+  it("failed exit simulation: no exit node, unresolved with the reason", () => {
+    const report = freshLikeReport();
+    report.executability = {
+      mint: report.mint,
+      pool: MEASURED_POOL,
+      status: "unknown",
+      classification: "UNKNOWN",
+      tiers: [],
+      failed_tiers: [{ sell_usd: "500", reason: "Synthetic branch fixture: quote failed" }],
+      reason: "Synthetic branch fixture: quote failed",
+      evidence_refs: [],
+    };
+    const data = deriveRelationshipGraph(report);
+    assert.equal(
+      data.nodes.filter((node) => node.id === "activity:exit").length,
+      0,
+    );
+    const item = data.unresolved.find((entry) => entry.kind === "exit");
+    assert.match(item.reason, /quote failed/);
+  });
+});
+
+describe("deriveCrossInvestigationTimeline — seeded + fresh-like", () => {
+  it("orders runs oldest first with per-run summaries that never carry figures forward", () => {
+    const cross = deriveCrossInvestigationTimeline([
+      {
+        investigationId: "aedc562242ae468c94a22eb3a7025667",
+        report: freshLikeReport(),
+      },
+      {
+        investigationId: "aa440eb7c9ec487884b20011717af3f9",
+        report: jobReport(),
+      },
+    ]);
+    assert.equal(cross.runs.length, 2);
+    assert.equal(
+      cross.runs[0].investigationId,
+      "aa440eb7c9ec487884b20011717af3f9",
+    );
+    assert.equal(cross.runs[0].poolsDiscovered, 17);
+    assert.equal(cross.runs[0].poolsMeasured, 1);
+    // Seeded run never measured holders — null, not zero.
+    assert.equal(cross.runs[0].holders, null);
+    assert.equal(cross.runs[0].volumeComplete, false);
+    assert.equal(cross.runs[0].tradeCount, 999);
+    assert.equal(cross.runs[1].holders, 2858);
+    assert.equal(cross.runs[1].volumeComplete, true);
+    assert.equal(cross.runs[1].tradeCount, 16910);
+    assert.equal(cross.runs[1].assessment, "Inconclusive");
+    // Seeded record predates the conclusion object.
+    assert.equal(cross.runs[0].assessment, null);
+  });
+
+  it("merges events with run labels, in time order", () => {
+    const cross = deriveCrossInvestigationTimeline([
+      {
+        investigationId: "aa440eb7c9ec487884b20011717af3f9",
+        report: jobReport(),
+      },
+      {
+        investigationId: "aedc562242ae468c94a22eb3a7025667",
+        report: freshLikeReport(),
+      },
+    ]);
+    assert.equal(
+      cross.events.length,
+      deriveReportTimeline(jobReport()).length +
+        deriveReportTimeline(freshLikeReport()).length,
+    );
+    const labels = new Set(cross.events.map((event) => event.runLabel));
+    assert.deepEqual([...labels].sort(), ["First run", "Latest run"]);
+    const isos = cross.events.map((event) => event.iso);
+    assert.deepEqual(isos, [...isos].sort());
+    assert.equal(cross.events[0].runId, "aa440eb7c9ec487884b20011717af3f9");
+  });
+
+  it("a single run labels itself 'This run'", () => {
+    const cross = deriveCrossInvestigationTimeline([
+      {
+        investigationId: "aa440eb7c9ec487884b20011717af3f9",
+        report: jobReport(),
+      },
+    ]);
+    assert.equal(cross.runs.length, 1);
+    assert.ok(cross.events.every((event) => event.runLabel === "This run"));
+  });
+});
+
+async function loadComponents() {
+  const source = readFileSync(GRAPH_COMPONENT, "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.ReactJSX,
+    },
+  });
+  const rewritten = outputText
+    .replaceAll(`from "@/lib/relationshipGraph"`, `from "./relationshipGraph.ts"`)
+    .replaceAll(`from "@/lib/format"`, `from "./format.ts"`)
+    .replaceAll(`from "@/lib/utils"`, `from "./utils.ts"`)
+    .replaceAll(
+      `from "@/components/ui/telemetry"`,
+      `from "./.relationship-graph-telemetry-stub.mjs"`,
+    );
+  writeFileSync(
+    STUB,
+    "export function EyebrowLabel({ children }) { return children; }\nexport function SurfaceCard({ children }) { return children; }\nexport function ClassificationPill({ label }) { return label; }\n",
+  );
+  writeFileSync(TRANSPILED_GRAPH, rewritten);
+  const graphModule = await import(TRANSPILED_GRAPH);
+
+  const timelineSource = readFileSync(TIMELINE_COMPONENT, "utf8");
+  const timelineTranspiled = ts.transpileModule(timelineSource, {
+    compilerOptions: {
+      module: ts.ModuleKind.ESNext,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.ReactJSX,
+    },
+  });
+  const timelineRewritten = timelineTranspiled.outputText
+    .replaceAll(`from "@/lib/relationshipGraph"`, `from "./relationshipGraph.ts"`)
+    .replaceAll(`from "@/lib/format"`, `from "./format.ts"`)
+    .replaceAll(
+      `from "@/components/ui/telemetry"`,
+      `from "./.relationship-graph-telemetry-stub.mjs"`,
+    )
+    .replaceAll(
+      `from "next/link"`,
+      `from "./.relationship-graph-link-stub.mjs"`,
+    );
+  writeFileSync(
+    LINK_STUB,
+    "import React from 'react';\nexport default function Link({ href, children, ...props }) { return React.createElement('a', { href, ...props }, children); }\n",
+  );
+  writeFileSync(TRANSPILED_TIMELINE, timelineRewritten);
+  const timelineModule = await import(TRANSPILED_TIMELINE);
+  return { ...graphModule, ...timelineModule };
+}
+
+describe("rendering — RelationshipGraph and CrossInvestigationTimeline", () => {
+  it("renders the graph header, relationship labels and the unresolved list", async () => {
+    const { RelationshipGraph } = await loadComponents();
+    const React = (await import("react")).default;
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const html = renderToStaticMarkup(
+      React.createElement(RelationshipGraph, { report: jobReport() }),
+    );
+    assert.ok(html.includes("How the investigation connects"));
+    assert.ok(html.includes("boundary liquidity measured"));
+    assert.ok(html.includes("identified only — never measured"));
+    assert.ok(html.includes("Unresolved — 7"));
+    assert.ok(html.includes("Liquidity-provider identities"));
+    assert.ok(html.includes("All relationships — 13"));
+    // No risk tier, no safety score, no recommendation copy.
+    assert.ok(!html.includes("HIGH RISK"));
+    assert.ok(!html.includes("safety score"));
+  });
+
+  it("renders the cross-investigation timeline with run comparison and no carried-forward figures", async () => {
+    const { CrossInvestigationTimeline } = await loadComponents();
+    const React = (await import("react")).default;
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const html = renderToStaticMarkup(
+      React.createElement(CrossInvestigationTimeline, {
+        runs: [
+          {
+            investigationId: "aa440eb7c9ec487884b20011717af3f9",
+            report: jobReport(),
+          },
+          {
+            investigationId: "aedc562242ae468c94a22eb3a7025667",
+            report: freshLikeReport(),
+          },
+        ],
+      }),
+    );
+    assert.ok(html.includes("What changed between runs"));
+    assert.ok(html.includes("First run"));
+    assert.ok(html.includes("Latest run"));
+    assert.ok(html.includes("2,858 holders"));
+    assert.ok(html.includes("holders not measured in this run"));
+    assert.ok(html.includes("$903,181.48"));
+    assert.ok(html.includes("$53,796.66"));
+    assert.ok(html.includes("Timeline across runs"));
+  });
+});

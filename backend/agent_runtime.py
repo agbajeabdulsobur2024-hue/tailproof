@@ -34,6 +34,7 @@ seam is this module plus :mod:`backend.agent_service` (see
 from __future__ import annotations
 
 import json
+import logging
 import time
 from dataclasses import dataclass
 
@@ -55,6 +56,8 @@ from backend.agent_policy import PolicyRejection, PolicyValidator
 from backend.task_service import LeaseLostError
 
 ATTRIBUTION = "Powered by CoinGecko (https://www.coingecko.com)"
+
+logger = logging.getLogger("tailproof.backend")
 
 _MAX_PLANNER_REJECTIONS = 2
 
@@ -100,6 +103,57 @@ class RunOutcome:
     # unpriced await polls the run also made.
     await_tool_calls: int = 0
     await_actions: int = 0
+
+
+def link_investigation_to_task(store, investigation_id: str,
+                               task_id: str,
+                               objective_request: str | None) -> bool:
+    """F4 (readability programme, Phase 2): link a task-started
+    investigation back to its agent task and persist the
+    objective on the investigation record, so a stored report
+    page can link to the agent task that produced it and show
+    what the agent understood.
+
+    No migration: investigation records are a JSONB ``data``
+    dict (``backend/store.py``), so ``task_id`` / ``objective``
+    are plain new keys on the record. Only the verbatim
+    objective request is stored (``StructuredObjective.request``)
+    — never a paraphrase, never an invented objective; a blank
+    request stores no objective. First writer wins: a record
+    that already carries a task id is left untouched, so a
+    resumed run can never re-attribute an investigation to a
+    different task. Best-effort: returns False (and logs) when
+    the record is missing or the save fails — a linking failure
+    never fails the task.
+    """
+    try:
+        record = store.get_investigation(investigation_id)
+    except Exception as exc:  # noqa: BLE001 - linking is advisory
+        logger.warning(json.dumps({
+            "event": "investigation_link_read_failed",
+            "investigation_id": investigation_id,
+            "task_id": task_id,
+            "error": str(exc) or exc.__class__.__name__,
+        }))
+        return False
+    if not isinstance(record, dict):
+        return False
+    if record.get("task_id"):
+        return False
+    record["task_id"] = task_id
+    if isinstance(objective_request, str) and objective_request.strip():
+        record["objective"] = objective_request
+    try:
+        store.save_investigation(record)
+    except Exception as exc:  # noqa: BLE001 - linking is advisory
+        logger.warning(json.dumps({
+            "event": "investigation_link_save_failed",
+            "investigation_id": investigation_id,
+            "task_id": task_id,
+            "error": str(exc) or exc.__class__.__name__,
+        }))
+        return False
+    return True
 
 
 class AgentRuntime:
@@ -310,6 +364,33 @@ class AgentRuntime:
                     task_id, worker_id, action, tracker, step,
                 )
                 state.record_observation(envelope)
+                # F4 (readability programme, Phase 2): the moment
+                # this task's investigation reaches a terminal
+                # state, link it back to the task and persist the
+                # objective on the investigation record. The stamp
+                # is best-effort (link_investigation_to_task never
+                # raises) and idempotent — a resumed run
+                # re-stamping the same task is a no-op. It is
+                # deliberately NOT stamped when investigate_token
+                # first returns: the record is still running then,
+                # and a stamp read at that point would consume a
+                # store read mid-poll (the await phase counts
+                # reads). _finish_evaluation / _finish_failed
+                # repeat the call as a backstop for runs that end
+                # while the investigation is still running, or
+                # resume from a pre-F4 checkpoint.
+                if (
+                    action.get("tool_name") == "await_investigation"
+                    and (envelope.get("data") or {}).get("status")
+                    in ("completed", "failed")
+                    and state.investigation_id
+                ):
+                    link_investigation_to_task(
+                        self.service.store,
+                        state.investigation_id,
+                        task_id,
+                        objective.request,
+                    )
                 # A5 (master closure, 6 Dec 2026): only a SUCCEEDED
                 # action is completed. A failed envelope used to be
                 # marked completed too, so the deterministic planner
@@ -1005,6 +1086,18 @@ class AgentRuntime:
 
     def _finish_evaluation(self, task_id, worker_id, state, objective,
                            tracker, evaluation) -> RunOutcome:
+        # F4 backstop (see the run loop): a run resumed from a
+        # pre-F4 checkpoint, or one that ends while its
+        # investigation is still running, never reaches the
+        # await-terminal stamp — stamp the link here before the
+        # task closes. No-op when already linked.
+        if state.investigation_id:
+            link_investigation_to_task(
+                self.service.store,
+                state.investigation_id,
+                task_id,
+                objective.request,
+            )
         if evaluation.decision == "complete":
             self._move_to_evaluating(task_id, worker_id)
             result = self._compose_result(
@@ -1080,6 +1173,18 @@ class AgentRuntime:
     def _finish_failed(self, task_id, worker_id, state, objective,
                        tracker, kind: str, message: str,
                        evaluation=None) -> RunOutcome:
+        # F4 backstop (see the run loop): a run that fails after
+        # its investigation started — e.g. repeated plan
+        # rejections — never reaches _finish_evaluation, so the
+        # link is stamped here instead. No-op when already
+        # linked or when no investigation exists.
+        if state.investigation_id:
+            link_investigation_to_task(
+                self.service.store,
+                state.investigation_id,
+                task_id,
+                objective.request,
+            )
         result = self._compose_result(
             task_id, "failed", evaluation, state, objective, tracker
         ) if evaluation is not None else None

@@ -40,8 +40,10 @@
  *      trading beyond the page cap, no price series, holder
  *      distribution, largest accounts, on-chain mint facts, wallet
  *      relationships, buy/sell split, individual trades, holder
- *      seniority, migration relationship, whether the token is safe
- *      or risky, and whether the investigation ran to completion.
+ *      seniority, migration relationship (only while none is
+ *      attested — an attested link is established, not unknown),
+ *      whether the token is safe or risky, and whether the
+ *      investigation ran to completion.
  * The verdict rule and "no signal is validated" are scope statements,
  * not unknowns, and are NOT counted. LaunchLab lineage is folded
  * into the originality item, whose body already states it.
@@ -53,6 +55,10 @@
  * item only when no usable current read is stored.
  */
 import { formatGeneratedAt, shortAddress } from "./format";
+import {
+  attestedMigrationLinks,
+  lineageSentence,
+} from "./launchpad";
 import {
   hasHolderCensus,
   hasLargestAccounts,
@@ -155,19 +161,21 @@ export function collectUnknowns(investigation: Investigation): UnknownItem[] {
 
   // Originality: UNKNOWN on every record. The body is the §A
   // finding's own wording (ReportView), so the panel never
-  // paraphrases it; LaunchLab lineage rides inside it.
+  // paraphrases it; LaunchLab lineage rides inside it — derived
+  // from the report's own evidence (F3), never hardcoded.
   const creatorWallet = creatorComplete
     ? shortAddress(creatorComplete.creator ?? "", 8, 8)
     : null;
   const creatorSignature = creatorComplete
     ? shortAddress(creatorComplete.creation_signature ?? "", 8, 8)
     : null;
+  const lineage = lineageSentence(report.identity);
   push(
     "originality",
     "Whether this mint is the original token or a copycat",
     creatorComplete
-      ? `Whether this mint is the original token or a copycat is UNKNOWN. The token's creator is identified: ${creatorWallet} (creation transaction ${creatorSignature}, slot ${creatorComplete.creation_slot ?? "UNKNOWN"}, block time ${creatorComplete.creation_block_time ?? "UNKNOWN"}); see §10. LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.`
-      : "Whether this mint is the original token or a copycat is UNKNOWN. Deployer and creator are not established by this investigation — both are UNKNOWN — and LaunchLab lineage is UNKNOWN. No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.",
+      ? `Whether this mint is the original token or a copycat is UNKNOWN. The token's creator is identified: ${creatorWallet} (creation transaction ${creatorSignature}, slot ${creatorComplete.creation_slot ?? "UNKNOWN"}, block time ${creatorComplete.creation_block_time ?? "UNKNOWN"}); see §10. ${lineage} No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.`
+      : `Whether this mint is the original token or a copycat is UNKNOWN. Deployer and creator are not established by this investigation — both are UNKNOWN — and ${lineage} No originality claim is made. Confidence is capped because the pools have no creation signature of their own, so originality cannot be verified from the available evidence.`,
     creatorComplete
       ? `Creator record: creation transaction ${creatorSignature} walked (${creatorComplete.pages_walked ?? "an unrecorded number of"} pages); observed ${formatGeneratedAt(creatorComplete.observed_at_utc ?? report.generated_at_utc)}.`
       : `No creator record is stored in this report — deployer and creator were not established; report generated ${formatGeneratedAt(report.generated_at_utc)}.`,
@@ -433,13 +441,19 @@ export function collectUnknowns(investigation: Investigation): UnknownItem[] {
     SECTION_C,
   );
 
-  push(
-    "migration-relationship",
-    "Migration relationship",
-    `No migration relationship is asserted for ${symbol} — none has been verified.`,
-    "No migration check is recorded in this report.",
-    SECTION_B,
-  );
+  // F3: a migration relationship is unknown only while none is
+  // attested. When the report carries an attested link, the
+  // relationship is established (shown in the Overview) and is not
+  // an unknown.
+  if (attestedMigrationLinks(report.identity).length === 0) {
+    push(
+      "migration-relationship",
+      "Migration relationship",
+      `No migration relationship is asserted for ${symbol} — none has been verified.`,
+      "No migration check is recorded in this report.",
+      SECTION_B,
+    );
+  }
 
   push(
     "safe-or-risky",

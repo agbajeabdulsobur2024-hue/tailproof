@@ -62,9 +62,21 @@ export interface IdentitySection {
   pools: DiscoveredPool[];
   launchpad_hint: Record<string, unknown> | null;
   launchpad_note: string | null;
+  /** Attested migration links (F3). Absent on records that predate
+   *  the backend fix — never invented, never backfilled. */
+  migration_links?: MigrationLink[] | null;
   token_lookup_error: string | null;
   pools_error: string | null;
   pools_complete: boolean;
+}
+
+/** One attested Pump.fun migration link, as serialised in the report JSON. */
+export interface MigrationLink {
+  source_pool: string;
+  destination_pool: string;
+  slot: number | null;
+  signature: string | null;
+  evidence_ref: string | null;
 }
 
 /** One hourly OHLCV candle from the report data
@@ -681,6 +693,74 @@ export interface ReportConclusion {
   lean?: ReportConclusionLean | null;
 }
 
+/** One pool's attested creation record (report.py:
+ *  `pool_creations.pools[address]`). `status` is "complete" when
+ *  the creation was attested on-chain (oldest-signature match or
+ *  a creation instruction); "unattested" when first appearance
+ *  is not creation evidence (e.g. Manifest market accounts are
+ *  not program-derived addresses). `migration` is present only
+ *  when the pool was created by a migration from another pool —
+ *  the source pool, destination pool and the migration
+ *  transaction. Absent on records completed before pool
+ *  creations were recorded. */
+export interface PoolCreationRecord {
+  pool: string;
+  dex: string | null;
+  status: "complete" | "unattested" | string;
+  creation_block_time: string | null;
+  creation_slot: number | null;
+  creation_signature: string | null;
+  verification_method: string | null;
+  evidence: string | null;
+  error: string | null;
+  migration: {
+    slot: number | null;
+    signature: string | null;
+    source_pool: string | null;
+    destination_pool: string | null;
+    evidence_ref: string | null;
+  } | null;
+  walk_complete?: boolean | null;
+}
+
+/** Pool-creation attestation for the report (report.py:
+ *  `pool_creations`). `pools` is keyed by pool address. Absent
+ *  on records completed before the attestation. */
+export interface PoolCreations {
+  status: string;
+  pool_count?: number | null;
+  attested_count?: number | null;
+  pools: Record<string, PoolCreationRecord>;
+  observed_at_utc?: string | null;
+  error?: string | null;
+}
+
+/** Same-name / same-symbol candidate discovery (report.py:
+ *  `candidate_discovery`). `error` carries the incompleteness
+ *  reason when the search hit a page cap — the candidate set is
+ *  then incomplete and no earlier-mint claim can be made from
+ *  it. Absent on records completed before candidate discovery. */
+export interface CandidateDiscovery {
+  status?: string | null;
+  candidate_count?: number | null;
+  error: string | null;
+}
+
+/** Originality outcome (report.py: `originality`). `is_earliest`
+ *  is the engine's verdict among the candidates checked; it is
+ *  not a proof that no earlier mint exists when
+ *  `candidate_discovery.error` records an incomplete search.
+ *  Absent on records completed before originality. */
+export interface OriginalityRecord {
+  status: string;
+  is_earliest?: boolean | null;
+  earliest_mint?: string | null;
+  earlier_mint?: string | null;
+  candidate_count?: number | null;
+  complete?: boolean | null;
+  error?: string | null;
+}
+
 /** The engine's JSON report (src/tailproof/report.py::build_report). */
 export interface CheckReport {
   mint: string;
@@ -734,6 +814,16 @@ export interface CheckReport {
   /** Deployer/creator record (report.py: `creator`, §10).
    *  Absent on records completed before the creator fact. */
   creator?: CreatorRecord | null;
+  /** Pool-creation attestation (report.py: `pool_creations`).
+   *  Absent on records completed before the attestation. */
+  pool_creations?: PoolCreations | null;
+  /** Same-name / same-symbol candidate discovery (report.py:
+   *  `candidate_discovery`). Absent on records completed before
+   *  candidate discovery. */
+  candidate_discovery?: CandidateDiscovery | null;
+  /** Originality outcome (report.py: `originality`). Absent on
+   *  records completed before originality. */
+  originality?: OriginalityRecord | null;
   solana_pools?: unknown;
   sections: string[];
   identity: IdentitySection;
@@ -752,6 +842,17 @@ export interface Investigation extends InvestigationSummary {
    *  (claims, coverage matrix, completion status, action trace).
    *  Absent on records completed before WS6 attached it. */
   classification?: ReportClassification | null;
+  /** F4 (readability programme, Phase 2): the agent task that
+   *  produced this investigation, when one did — written by the
+   *  runtime when the investigation reaches a terminal state
+   *  (with finish-path backstops). Absent on direct engine
+   *  checks and on records completed before F4; absence is
+   *  honest, never backfilled. */
+  task_id?: string | null;
+  /** F4: the objective as the agent understood it (the task's
+   *  objective request, verbatim), when the producing task had
+   *  one. Absent on direct engine checks and pre-F4 records. */
+  objective?: string | null;
 }
 
 /** WS6: WS3 report-level classification (backend/agent_classification.py).
@@ -953,6 +1054,9 @@ export interface MonitorEvent {
   subscription_id: string;
   mint: string;
   event_type: string;
+  /** R5 (M1): plain-language description, derived at serve time by
+   *  describe_event — the same wording the alert pipeline uses. */
+  description?: string | null;
   scope: string | null;
   rule: string | null;
   baseline_value: string | null;

@@ -199,8 +199,8 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     term: "LaunchLab lineage",
-    plain: "Whether the token was launched through LaunchLab (Pump.fun's launch platform) or came from somewhere else.",
-    source: "§A row 'LaunchLab lineage — Unknown'",
+    plain: "Whether the token was launched through Raydium LaunchLab or came from somewhere else — a Pump.fun launch is a different launchpad, not a LaunchLab launch.",
+    source: "§A row 'LaunchLab lineage'",
   },
   {
     term: "Decimals",

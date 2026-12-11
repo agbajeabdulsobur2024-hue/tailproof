@@ -41,7 +41,10 @@ from decimal import Decimal
 from .executability import render_executability_lines
 from .identity.lineage import Confidence
 from .identity.owner_scan import OWNER_SCAN_COVERAGE
-from .identity.resolve import TokenResolution
+from .identity.resolve import (
+    LAUNCHLAB_NOT_APPLICABLE_PUMPFUN,
+    TokenResolution,
+)
 from .identity.underused_evidence import (
     UNDERUSED_EVIDENCE_DISCLAIMER,
     build_underused_evidence_facts,
@@ -4701,13 +4704,18 @@ def build_report(
             "verified wrong for JOB, never lineage proof): "
             + _launchpad_hint_prose(resolution.launchpad_hint)
         )
-    lines.append(f"- LaunchLab lineage: {resolution.launchpad_note}")
+    # The lineage note carries the founder's decided wording (F3):
+    # for a Pump.fun-launched token it reads "not applicable" (see
+    # resolve.launchpad_note_for_pools); the note is rendered
+    # verbatim so the §1 line never re-words it.
+    lines.append(f"- {resolution.launchpad_note}")
     # Attested pump.fun migration links (Slice 1): a bonding-curve
     # pool whose creation transaction also contains a pump.fun
     # `migrate` instruction naming the PumpSwap pool. This is a
-    # pump.fun migration, not a LaunchLab graduation — the
-    # "LaunchLab lineage" line above is unchanged (the label is a
-    # founder decision; see the Gap 3 implementation report).
+    # pump.fun migration, not a LaunchLab graduation — it is shown
+    # as its own line, separately from the lineage line above, per
+    # founder decision 2(b); the same links travel in the JSON
+    # (`identity.migration_links`) so the frontend can show them.
     for pool in resolution.record.pools:
         if pool.migration is not None and pool.migration.is_attested():
             lines.append(
@@ -6295,10 +6303,18 @@ def build_report(
             "limitations below."
         )
     lines.append("")
-    lines.append(
-        "- LaunchLab lineage is UNKNOWN (see §1). No destination pool "
-        "is asserted or ruled out."
-    )
+    # F3: the standing lineage line follows the note — a
+    # Pump.fun-launched token is "not applicable", anything else
+    # keeps the honest UNKNOWN.
+    if LAUNCHLAB_NOT_APPLICABLE_PUMPFUN in (resolution.launchpad_note or ""):
+        lines.append(
+            "- LaunchLab lineage: not applicable — launched on Pump.fun (see §1)."
+        )
+    else:
+        lines.append(
+            "- LaunchLab lineage is UNKNOWN (see §1). No destination pool "
+            "is asserted or ruled out."
+        )
     lines.append(
         "- The pool list is provider-bounded: an incomplete search is "
         "not proof no other pools exist, and pools outside the D-19 "
@@ -6369,12 +6385,33 @@ def build_report(
             "market summary and Route C measurement). Blocker: "
             "CoinGecko was unavailable in this check (see §7)."
         )
-    if "UNKNOWN" in (resolution.launchpad_note or ""):
-        next_steps.append(
-            "- Establish an attested migration link (slot + signature) "
-            "for the LaunchLab lineage, or confirm none exists. "
-            "Blocker: no attested-link source exists in the current check."
-        )
+    # F3: the migration-link step fires only when no attested link
+    # exists in this check — a fresh run that attests the link in §1
+    # must not also ask for it in §9. The wording names the actual
+    # lineage question: the Pump.fun migration for a Pump.fun-launched
+    # token, the LaunchLab lineage when the origin is unknown. Any
+    # other note value (e.g. a test fixture with no open gap) adds
+    # no step.
+    attested_links = [
+        p
+        for p in resolution.record.pools
+        if p.migration is not None and p.migration.is_attested()
+    ]
+    if not attested_links:
+        if LAUNCHLAB_NOT_APPLICABLE_PUMPFUN in (
+            resolution.launchpad_note or ""
+        ):
+            next_steps.append(
+                "- Establish an attested Pump.fun migration link (slot + signature) "
+                "for this token's migration to its trading pool, or confirm none exists. "
+                "Blocker: no attested migration link was established in this check."
+            )
+        elif "UNKNOWN" in (resolution.launchpad_note or ""):
+            next_steps.append(
+                "- Establish an attested migration link (slot + signature) "
+                "for the LaunchLab lineage, or confirm none exists. "
+                "Blocker: no attested-link source exists in the current check."
+            )
     unmeasured_n = len(resolution.pools) - len(
         [o for o in observations if o.error is None]
     )

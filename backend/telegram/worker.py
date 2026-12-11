@@ -65,7 +65,9 @@ from backend.telegram.budget import (
     check_user_rate,
     gate_investigation_kind,
 )
+from backend.monitoring import describe_event
 from backend.telegram.formatter import (
+    describe_condition,
     format_alert,
     format_assistant_reply,
     format_channel_publication,
@@ -967,8 +969,9 @@ class TelegramWorker:
             f"{mint} — I'll flag it when {condition_text}.\n\n"
             f"Subscription: {record.get('subscription_id')}\n"
             f"State: {state} (baseline: {baseline})\n"
-            "Checks run hourly. /watch lists your watches; "
-            "/alerts shows recent changes.",
+            "Checks run hourly. When it fires, I'll send an alert "
+            "here and start a follow-up investigation. /watch lists "
+            "your watches; /alerts shows recent changes.",
         )
 
     def _handle_watch(self, chat_id: int) -> None:
@@ -1001,13 +1004,12 @@ class TelegramWorker:
             return
         lines = ["Your watches:", ""]
         for record in records:
-            conditions = ", ".join(
-                f"{c.get('type')}"
-                + (
-                    f" {c.get('threshold_pct'):g}%"
-                    if c.get("threshold_pct") is not None else ""
-                )
+            # R5: plain-English condition labels (describe_condition)
+            # instead of the raw backend type names.
+            conditions = "; ".join(
+                describe_condition(c)
                 for c in (record.get("conditions") or [])
+                if isinstance(c, dict)
             )
             lines.append(
                 f"- {record.get('mint')} — {record.get('state')} "
@@ -1061,14 +1063,12 @@ class TelegramWorker:
             return
         lines = ["Recent detected changes:", ""]
         for event in events:
-            lines.append(
-                f"- {event.get('mint')} "
-                f"{event.get('event_type')}: "
-                f"{event.get('baseline_value')} → "
-                f"{event.get('current_value')} "
-                f"({event.get('delta_pct')}%) "
-                f"at {event.get('detected_at')}"
-            )
+            # R5: the plain-language line (describe_event) instead
+            # of the hand-rolled raw values — the same wording the
+            # alert pipeline and the web event list use.
+            mint = event.get("mint")
+            prefix = f"{mint}: " if mint else ""
+            lines.append(f"- {prefix}{describe_event(event)}")
             if event.get("investigation_id"):
                 lines.append(
                     "  Follow-up investigation: "
@@ -1267,6 +1267,13 @@ class TelegramWorker:
                     verdict=record.get("verdict") or "INSUFFICIENT EVIDENCE",
                     frontend_origin=self._frontend_origin,
                     investigation_id=investigation_id,
+                    # R5: the group notice carries the conclusion
+                    # assessment when the record has one.
+                    conclusion=(
+                        record["report"].get("conclusion")
+                        if isinstance(record.get("report"), dict)
+                        else None
+                    ),
                 ),
                 fallback_messages=format_investigation_summary(
                     record, self._frontend_origin
