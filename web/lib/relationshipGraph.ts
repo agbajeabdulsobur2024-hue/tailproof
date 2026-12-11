@@ -1490,6 +1490,25 @@ function hubStatusFromConfidence(
   }
 }
 
+/** The recorded lock state phrase ("Locked", "Unlocked") from the
+ *  lock fact's value, or null when no lock state is recorded —
+ *  the fact is absent or UNKNOWN — or when the value's leading
+ *  phrase is too long to be a state rather than a sentence. One
+ *  signal for the hub summary, the expansion intro, the bubble
+ *  and the text row, so none of them can call a recorded lock
+ *  "not determined" (or an unrecorded one determined). A lock
+ *  fact is OBSERVED when the check determined a pool, so
+ *  "recorded" here does not mean VERIFIED. */
+function lockStatePhrase(lockFact: RiskFact | null): string | null {
+  if (lockFact === null || lockFact.classification === "UNKNOWN") {
+    return null;
+  }
+  const phrase = lockFact.value
+    .split(/\s+[—–-]\s+|:\s+/)[0]
+    .trim();
+  return phrase.length > 0 && phrase.length <= 24 ? phrase : null;
+}
+
 export function deriveHubGroups(
   data: RelationshipGraphData,
   conclusion: ReportConclusion | null | undefined,
@@ -1697,6 +1716,23 @@ export function deriveHubGroups(
     facts: [],
     address: null,
   });
+  // The intro follows the record's actual lock state, on the
+  // same signal as the hub summary ("lock recorded"), the bubble
+  // ("Locked") and the lock row: a recorded lock fact is
+  // determined wording even though only a VERIFIED classification
+  // earns the group's verified status, and "not determined" is
+  // said only when the fact is absent or UNKNOWN. The state
+  // phrase itself is named only for a single-pool value — a
+  // multi-pool value ("Locked — pool …; Unresolved — pool …")
+  // must not be summarised by its first pool's state.
+  const lockRecorded =
+    lockFact !== null && lockFact.classification !== "UNKNOWN";
+  const lockState =
+    lockFact !== null &&
+    lockFact.classification !== "UNKNOWN" &&
+    !lockFact.value.includes("; ")
+      ? lockStatePhrase(lockFact)
+      : null;
   const liquidityGroup: HubGroup = {
     id: "liquidity",
     label: "Liquidity Evidence",
@@ -1705,7 +1741,9 @@ export function deriveHubGroups(
       liquidityStatus === "verified"
         ? "Boundary liquidity was measured and the lock status is determined."
         : liquidityStatus === "partial"
-          ? "Boundary liquidity was measured, but the lock status is not determined and no provider identities exist."
+          ? lockRecorded
+            ? `Boundary liquidity was measured and the lock status is recorded${lockState !== null ? ` as ${lockState}` : ""}, but no provider identities exist.`
+            : "Boundary liquidity was measured, but the lock status is not determined and no provider identities exist."
           : "No pool was measured, so no liquidity evidence exists.",
     summary:
       poolsMeasured > 0
@@ -1771,11 +1809,13 @@ export function deriveHubGroups(
     label: "Market Activity",
     status: marketStatus,
     statusReason:
-      marketStatus === "verified"
-        ? "First-24h trading was read complete."
-        : marketStatus === "partial"
-          ? "First-24h trading was read only in part — a lower bound, not the full window."
-          : "No market activity was recorded in this report.",
+      marketNode === null && activityNodes.length > 0
+        ? "No first-24h trading row was recorded in this report; the activity below is what was recorded."
+        : marketStatus === "verified"
+          ? "First-24h trading was read complete."
+          : marketStatus === "partial"
+            ? "First-24h trading was read only in part — a lower bound, not the full window."
+            : "No market activity was recorded in this report.",
     summary: marketSummary,
     boundaryUsd: null,
     lockWord: null,
@@ -1831,7 +1871,9 @@ export function deriveHubGroups(
     status: walletsStatus,
     statusReason:
       walletsStatus === "verified"
-        ? "Creator and creation signer are established, and the holder census read top holders with every transfer counterparty established."
+        ? signerNode !== null
+          ? "Creator and creation signer are established, and the holder census read top holders with every transfer counterparty established."
+          : "Creator is established, and the holder census read top holders with every transfer counterparty established."
         : walletsStatus === "partial"
           ? "Some wallet relationships are established, but not all of them — see what is still open."
           : "No wallet relationship was established in this report.",
@@ -2172,13 +2214,9 @@ export function deriveBubbleClusters(
   }
   const lockDetermined = lockFact?.classification === "VERIFIED";
   // A recorded lock state ("Locked — all LP tokens burned") is
-  // surfaced in the bubble itself, not only on tap: the leading
-  // state phrase of the fact's value, when it is short enough to
-  // be a state rather than a sentence.
-  const lockState =
-    lockFact !== null && lockFact.classification !== "UNKNOWN"
-      ? lockFact.value.split(/\s+[—–-]\s+|:\s+/)[0].trim()
-      : null;
+  // surfaced in the bubble itself, not only on tap — the same
+  // lock-state signal the hub intro and summary use.
+  const lockState = lockStatePhrase(lockFact);
   liquidityBubbles.push({
     id: "bubble:lock",
     label: "Liquidity lock",
@@ -2187,7 +2225,7 @@ export function deriveBubbleClusters(
         ? "not recorded"
         : lockFact.classification === "UNKNOWN"
           ? "unknown"
-          : lockState !== null && lockState.length > 0 && lockState.length <= 24
+          : lockState !== null
             ? lockState
             : lockDetermined
               ? "determined"
