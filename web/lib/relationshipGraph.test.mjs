@@ -1791,6 +1791,39 @@ describe("deriveBubbleClusters — bubble-cluster visual (11 Dec 2026)", () => {
     assert.match(volume.detail, /999 trades/);
   });
 
+  it("recorded lock: state in the bubble, no dashed-bubble caption claim", () => {
+    // c703e259 shape: the lock check ran and recorded OBSERVED
+    // "Locked — all LP tokens burned".
+    const report = freshLikeReport();
+    const lockFact = report.risk_facts.find(
+      (fact) => fact.subject === "Liquidity lock status",
+    );
+    lockFact.classification = "OBSERVED";
+    lockFact.value = "Locked — all LP tokens burned (LP supply 0)";
+    const liquidity = clustersOf(report).liquidity;
+    const lock = liquidity.bubbles.find(
+      (bubble) => bubble.label === "Liquidity lock",
+    );
+    // The state reads at a glance, not only on tap; OBSERVED is
+    // partial, never verified.
+    assert.equal(lock.valueLabel, "Locked");
+    assert.equal(lock.status, "partial");
+    assert.equal(lock.dashed, false);
+    assert.match(lock.detail, /all LP tokens burned/);
+    // No dashed bubble exists, so the caption must not claim one.
+    assert.ok(!liquidity.bubbles.some((bubble) => bubble.dashed));
+    assert.ok(!liquidity.caption.includes("dashed grey bubble"));
+    // Caption accuracy on the other two flagged overstatements:
+    // market completeness is not in the bubble, and the seeded
+    // wallets caption must not describe holders that are not drawn.
+    const market = clustersOf(freshLikeReport()).market;
+    assert.match(market.caption, /completeness and trade count are in the tap detail/);
+    assert.ok(!market.caption.includes("labelled with its figure and completeness"));
+    const seededWallets = clustersOf(jobReport()).wallets;
+    assert.ok(!seededWallets.caption.includes("grey holders"));
+    assert.match(seededWallets.caption, /no holder bubbles are drawn/);
+  });
+
   it("never sizes an unknown bubble and never links holders, on either record", () => {
     for (const report of [jobReport(), freshLikeReport()]) {
       const clusters = clustersOf(report);

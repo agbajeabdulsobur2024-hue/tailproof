@@ -2171,17 +2171,27 @@ export function deriveBubbleClusters(
     });
   }
   const lockDetermined = lockFact?.classification === "VERIFIED";
+  // A recorded lock state ("Locked — all LP tokens burned") is
+  // surfaced in the bubble itself, not only on tap: the leading
+  // state phrase of the fact's value, when it is short enough to
+  // be a state rather than a sentence.
+  const lockState =
+    lockFact !== null && lockFact.classification !== "UNKNOWN"
+      ? lockFact.value.split(/\s+[—–-]\s+|:\s+/)[0].trim()
+      : null;
   liquidityBubbles.push({
     id: "bubble:lock",
     label: "Liquidity lock",
     valueLabel:
       lockFact === null
         ? "not recorded"
-        : lockDetermined
-          ? "determined"
-          : lockFact.classification === "UNKNOWN"
-            ? "unknown"
-            : "recorded",
+        : lockFact.classification === "UNKNOWN"
+          ? "unknown"
+          : lockState !== null && lockState.length > 0 && lockState.length <= 24
+            ? lockState
+            : lockDetermined
+              ? "determined"
+              : "recorded",
     valueKind: "text",
     detail:
       lockFact !== null
@@ -2205,7 +2215,10 @@ export function deriveBubbleClusters(
     links: [],
     caption:
       `Established liquidity facts only; each figure is in its bubble, and sizes are not compared across unlike measures. ` +
-      `The dashed grey bubble is unresolved. No bubble is a liquidity provider: this report contains no provider identity data, so no provider is named or implied.`,
+      (liquidityBubbles.some((bubble) => bubble.dashed)
+        ? `The dashed grey bubble is unresolved. `
+        : ``) +
+      `No bubble is a liquidity provider: this report contains no provider identity data, so no provider is named or implied.`,
   };
 
   // ---- Market Activity: aggregates only, no invented breakdown ----
@@ -2300,7 +2313,7 @@ export function deriveBubbleClusters(
         : (hasMarketNode
             ? `First-24h trading is held in this report as one aggregate for the measured pool — total volume and trade count for the window. There is no per-pool or per-wallet breakdown in the report, so no breakdown bubbles are drawn; inventing one would present a guess as a measurement. `
             : ``) +
-          `Each bubble is one recorded aggregate, labelled with its figure and completeness. Sizes are not compared across unlike measures.`,
+          `Each bubble is one recorded aggregate labelled with its figure; completeness and trade count are in the tap detail and the hub summary above. Sizes are not compared across unlike measures.`,
   };
 
   // ---- Wallet Relationships: verified links only ----
@@ -2486,8 +2499,10 @@ export function deriveBubbleClusters(
       (walletLinks.length > 0
         ? `Links show only relationships Tailproof verified — the creator created the token, and the creation signer signed its creation transaction. `
         : `No verified wallet relationship exists in this report, so no link is drawn. `) +
-      `Holder-to-holder transfers were not investigated, so no holder is linked to another and no colour groups holders together: grey holders are unidentified, sized only by their measured share of supply` +
-      `${moreHolders ? `, and only the top holders are drawn (${moreHolders.subject.toLowerCase()})` : ``}. ` +
+      (holderNodes.length > 0
+        ? `Holder-to-holder transfers were not investigated, so no holder is linked to another and no colour groups holders together: grey holders are unidentified, sized only by their measured share of supply` +
+          `${moreHolders ? `, and only the top holders are drawn (${moreHolders.subject.toLowerCase()})` : ``}. `
+        : `Holder-to-holder transfers were not investigated, and no holder bubbles are drawn in this report. `) +
       `A cluster raises a question; it does not establish common control.`,
   };
 
