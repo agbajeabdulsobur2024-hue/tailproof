@@ -227,6 +227,7 @@ from backend.tools import build_tools
 from tailproof.report import (
     is_pre_r1_conclusion,
     rederive_conclusion_for_serve,
+    stored_conclusion_lock_contradicted,
 )
 from tailproof.service import validate_mint_address
 
@@ -1314,16 +1315,17 @@ def create_app(
         # write); the frozen judge fixture route below is untouched.
         # The re-derivation consults the report's liquidity-lock
         # record, so a lock-determined record never re-serves the
-        # lock-unknown phrase — and an R1-shaped stored conclusion
-        # that still contradicts the lock record is left for the
-        # R4 contradiction correction, which owns that case.
-        # Best-effort: a record too malformed to derive from is
-        # still served as stored, without a conclusion (or with
-        # its stored conclusion, for the pre-R1 case).
+        # lock-unknown phrase — including an R1-shaped stored
+        # conclusion that still contradicts the lock record (R4):
+        # the same view-correcting re-derivation serves both
+        # cases. Best-effort: a record too malformed to derive
+        # from is still served as stored, without a conclusion
+        # (or with its stored conclusion, for the pre-R1 case).
         report = record.get("report") if isinstance(record, dict) else None
         if isinstance(report, dict) and (
             "conclusion" not in report
             or is_pre_r1_conclusion(report.get("conclusion"))
+            or stored_conclusion_lock_contradicted(report)
         ):
             try:
                 record = {
