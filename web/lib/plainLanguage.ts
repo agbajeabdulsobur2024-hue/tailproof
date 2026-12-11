@@ -682,7 +682,7 @@ export function soWhatForFinding(
 /* line (§A) and the unknowns-list line (§A).                         */
 /* ------------------------------------------------------------------ */
 
-export type SectionLetter = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H";
+export type SectionLetter = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I";
 
 /** The "so what" line for one report section (plan §3.4). */
 export function soWhatForSection(
@@ -764,6 +764,8 @@ export function soWhatForSection(
       return "So what: each fact here carries its evidence and its limit. Read the fact and its evidence — the section does not add a conclusion of its own.";
     case "H":
       return "So what: where the sources disagree, this report does not pick a winner — the claim stays unknown until a further check settles it.";
+    case "I":
+      return "So what: each finding was challenged with the evidence in this record. Surviving a challenge does not mean the token is safe, and a challenge that could not be run stays open — it is not quietly assumed away.";
   }
 }
 

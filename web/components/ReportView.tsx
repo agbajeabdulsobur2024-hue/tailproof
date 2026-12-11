@@ -77,6 +77,7 @@ import {
   EvidenceIndex,
   type EvidenceRefId,
 } from "@/components/EvidenceIndex";
+import AdversarialSection from "@/components/AdversarialSection";
 import DisagreementSection from "@/components/DisagreementSection";
 import { ExecutabilitySection } from "@/components/ExecutabilitySection";
 import { InvestigationMap } from "@/components/InvestigationMap";
@@ -4488,6 +4489,37 @@ export function ReportView({
           disagreements={report.disagreements}
           mode={mode}
         />
+      </SpineSection>
+
+      {/* I — Adversarial review (report §12): each material
+          finding challenged with the evidence in the record.
+          Surviving never means safe; not-run challenges stay
+          open; a failed challenge is recorded and revision
+          goes through R6, never an edit here. */}
+      <SpineSection
+        id="adversarial-review"
+        letter="I"
+        title="Adversarial review"
+        question="Would the findings survive an attempt to disprove them?"
+        description="For each material finding: what evidence would overturn it, whether that evidence exists in this record, and why the conclusion was retained or not."
+        soWhat={soWhatForSection("I", report)}
+        state={
+          report.adversarial_review ? (
+            <Badge variant="muted">
+              {report.adversarial_review.summary.survived}{" "}
+              survived (as scoped; not a safety claim)
+              {" · "}
+              {report.adversarial_review.summary.did_not_survive}{" "}
+              did not
+              {" · "}
+              {report.adversarial_review.summary.not_run} not run
+            </Badge>
+          ) : (
+            <Badge variant="muted">Not recorded</Badge>
+          )
+        }
+      >
+        <AdversarialSection review={report.adversarial_review} />
       </SpineSection>
     </div>
   );

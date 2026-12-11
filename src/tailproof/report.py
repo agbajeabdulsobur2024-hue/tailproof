@@ -10,6 +10,10 @@ each with its value, evidence, observation time and
 classification, plus a plain-language line saying what it means
 and what it does not establish. Facts only — this section draws
 no risk conclusion and adds no score, tier, or verdict.
+11. Source disagreements. 12. Adversarial review (Ko-Rema): each
+material finding challenged with the evidence in the record;
+surviving a challenge never means safe, and the review never
+edits the conclusion (revision is R6 on new evidence).
 
 Verdict rules (frozen: no signal is validated):
 
@@ -53,6 +57,10 @@ from .identity.resolve import (
 from .identity.underused_evidence import (
     UNDERUSED_EVIDENCE_DISCLAIMER,
     build_underused_evidence_facts,
+)
+from .adversarial import (
+    build_adversarial_review,
+    render_adversarial_lines,
 )
 from .disagreement import (
     detect_disagreements,
@@ -8671,6 +8679,76 @@ def build_report(
     )
     lines.extend(disagreement_lines)
 
+    # R1 conclusion (readability programme, founder D1):
+    # computed from the same values the data dict below serialises
+    # (verdict, verdict_reason, identity, market, observations,
+    # census/scan/trace, degraded mode, errors, plus the §10 risk
+    # facts, §11 disagreements, creator and originality the R1
+    # builder reads) — the verdict above is untouched; this only
+    # assesses what the engine already established.
+    conclusion = conclusion_from_report_data({
+        "verdict": verdict,
+        "verdict_reason": verdict_reason,
+        "identity": resolution.to_dict(),
+        "market": [s.to_dict() for s in market_summaries],
+        "liquidity_observations": [o.to_dict() for o in observations],
+        "holder_census": census,
+        "largest_accounts": largest,
+        "owner_scan": scan,
+        "transfer_trace": trace,
+        "degraded_mode": degraded_mode,
+        "coingecko_coverage": coingecko_coverage,
+        "errors": errors,
+        # R1 inputs — existing report fields only, passed through
+        # so the stored-dict builder and build_report derive the
+        # same conclusion from the same data. The normalized lock
+        # record is included so the build-time conclusion and the
+        # stored-dict derivation agree on whether the lock status
+        # is determined.
+        "liquidity_lock": lock,
+        "solana_mint": solana_mint,
+        "underused_evidence": {
+            "token_extensions": token_extensions,
+            "top_trader_flow": top_trader_flow,
+            "dev_holding": dev_holding,
+            "wash_tape": wash_tape,
+        },
+        "risk_facts": risk_facts,
+        "disagreements": disagreement_records,
+        "creator": creator,
+        "originality": originality,
+    })
+
+    # 12. Adversarial review (Ko-Rema bounded first slice) —
+    # each material finding challenged with the evidence in this
+    # record before the report is served. Built from the same
+    # values the data dict below serialises, so the Markdown,
+    # the JSON record and the serve-time derivation for stored
+    # records cannot disagree. Report-only: it never edits the
+    # conclusion; a failed challenge is recorded and revision
+    # goes through R6 on a follow-up investigation.
+    adversarial_review = build_adversarial_review({
+        "verdict": verdict,
+        "conclusion": conclusion,
+        "identity": resolution.to_dict(),
+        "liquidity_lock": lock,
+        "holder_census": census,
+        "risk_facts": risk_facts,
+        "disagreements": disagreement_records,
+        "executability": executability,
+        "executable_liquidity": executable_liquidity,
+        # Manipulation-cost section: not in main at this
+        # integration point, so no figure exists at generation
+        # time and the challenge is excluded with the exclusion
+        # stated. When that section lands, its built dict goes
+        # here (same value serialised into the data dict) so
+        # generation-time and serve-time reviews challenge the
+        # same figures; serve time already passes the full
+        # stored report, manipulation_cost included.
+        "manipulation_cost": None,
+    })
+    lines.extend(render_adversarial_lines(adversarial_review))
+
     # Attribution footer (founder decision 3, FD-2026-12-04-05):
     # "Powered by CoinGecko" with a link wherever CoinGecko-derived
     # market data is presented, and Solana evidence distinguished
@@ -8733,46 +8811,6 @@ def build_report(
         )
     lines.append("")
 
-    # R1 conclusion (readability programme, founder D1):
-    # computed from the same values the data dict below serialises
-    # (verdict, verdict_reason, identity, market, observations,
-    # census/scan/trace, degraded mode, errors, plus the §10 risk
-    # facts, §11 disagreements, creator and originality the R1
-    # builder reads) — the verdict above is untouched; this only
-    # assesses what the engine already established.
-    conclusion = conclusion_from_report_data({
-        "verdict": verdict,
-        "verdict_reason": verdict_reason,
-        "identity": resolution.to_dict(),
-        "market": [s.to_dict() for s in market_summaries],
-        "liquidity_observations": [o.to_dict() for o in observations],
-        "holder_census": census,
-        "largest_accounts": largest,
-        "owner_scan": scan,
-        "transfer_trace": trace,
-        "degraded_mode": degraded_mode,
-        "coingecko_coverage": coingecko_coverage,
-        "errors": errors,
-        # R1 inputs — existing report fields only, passed through
-        # so the stored-dict builder and build_report derive the
-        # same conclusion from the same data. The normalized lock
-        # record is included so the build-time conclusion and the
-        # stored-dict derivation agree on whether the lock status
-        # is determined.
-        "liquidity_lock": lock,
-        "solana_mint": solana_mint,
-        "underused_evidence": {
-            "token_extensions": token_extensions,
-            "top_trader_flow": top_trader_flow,
-            "dev_holding": dev_holding,
-            "wash_tape": wash_tape,
-        },
-        "risk_facts": risk_facts,
-        "disagreements": disagreement_records,
-        "creator": creator,
-        "originality": originality,
-    })
-
     markdown = "\n".join(lines)
     data = {
         "mint": mint,
@@ -8829,6 +8867,7 @@ def build_report(
             "9. Suggested next investigations",
             "10. Risk-relevant facts",
             "11. Source disagreements",
+            "12. Adversarial review",
         ],
         "identity": resolution.to_dict(),
         "market": [s.to_dict() for s in market_summaries],
@@ -8851,6 +8890,7 @@ def build_report(
         ),
         "risk_facts": risk_facts,
         "disagreements": disagreement_records,
+        "adversarial_review": adversarial_review,
         "errors": errors,
         "evidence_entries": evidence_entries,
     }
