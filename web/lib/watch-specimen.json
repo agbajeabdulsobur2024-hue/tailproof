@@ -29,7 +29,7 @@
       "Alert if price changes by at least 10% from the baseline recorded when the rule starts.",
       "Checks run every hour on their own, at most 168 checks, stopping 2026-12-10T07:50:43Z (UTC) or sooner if you pause or cancel.",
       "Every check is logged as fired or skipped, with the reason, the measured values and the Solana slot and measured pool liquidity behind it.",
-      "When a check fires, Tailproof re-investigates the token itself \u2014 holder concentration, creator and mint authority, executable liquidity, all Solana-verified \u2014 and alerts you with the updated conclusion, evidence and blind spots, here in the app. Not merely a threshold-crossed ping.",
+      "When a check fires, Tailproof re-investigates the token itself \u2014 holder concentration, creator and mint authority, executable liquidity, all Solana-verified \u2014 and alerts you with the updated conclusion, evidence and blind spots, here in the app and on Telegram if your account is linked. Not merely a threshold-crossed ping.",
       "It will never buy, sell, swap or block a trade.",
       "It will never give a safety score or a safe/scam verdict.",
       "It will never act on a value it could not measure: a failed check is logged as a gap, never as no change."
@@ -522,7 +522,7 @@
         "liquidity observation missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV"
       ],
       "event_ids": [
-        "82015f3ac0c6469ab879ee0c043c8211"
+        "2ea244adc29a46729f48f286a5bfe129"
       ],
       "source_file": "evidence/judge/job-fixture-aa440eb7-2026-12-03.json"
     }
@@ -533,8 +533,7 @@
     "why": "Only 1 of the 27 pools discovered for this token was measured, so the liquidity figure covers one pool, not the token's total liquidity. Identity confidence is capped at MEDIUM because the pools have no creation signature of their own, so the token's identity is not fully attested. With those questions open, the available evidence cannot support a reliable overall assessment.",
     "evidence_refs": [
       "identity.pools: 27 discovered",
-      "liquidity_observations: 1 measured",
-      "identity.confidence: MEDIUM"
+      "liquidity_observations: 1 measured"
     ],
     "also_withheld": [
       "full attestation of the token's identity",

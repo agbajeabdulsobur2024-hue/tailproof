@@ -525,10 +525,19 @@ export async function createWatchRule(
   mint: string,
   ruleText: string,
   apiKey?: string | null,
+  opts: {
+    idempotencyKey?: string;
+    previewExpiresAt?: string;
+  } = {},
 ): Promise<MonitorSubscription> {
   return publicJson<MonitorSubscription>("/api/watch-rules", apiKey, {
     method: "POST",
-    body: JSON.stringify({ mint, rule_text: ruleText }),
+    body: JSON.stringify({
+      mint,
+      rule_text: ruleText,
+      idempotency_key: opts.idempotencyKey,
+      preview_expires_at: opts.previewExpiresAt,
+    }),
   });
 }
 
