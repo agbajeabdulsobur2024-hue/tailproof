@@ -123,7 +123,13 @@ function cadenceLabel(seconds: number): string {
   );
 }
 
-function stateBadge(state: string) {
+function stateBadge(state: string, baselineStatus?: string | null) {
+  if (baselineStatus === "collecting")
+    return (
+      <Badge className="border-accent/40 text-accent">
+        Collecting baseline
+      </Badge>
+    );
   if (state === "active")
     return <Badge className="border-ok/40 text-ok">Active</Badge>;
   if (state === "paused")
@@ -904,7 +910,7 @@ export function MonitorView() {
                   >
                     {shortAddress(sub.mint, 8, 8)}
                   </a>
-                  {stateBadge(sub.state)}
+                  {stateBadge(sub.state, sub.baseline_status)}
                   <span className="text-xs text-fg-faint">
                     {cadenceLabel(sub.cadence_seconds)}
                     {sub.baseline_status
