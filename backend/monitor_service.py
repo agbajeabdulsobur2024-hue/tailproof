@@ -769,12 +769,39 @@ class MonitorService:
             finished = self._finish_observation_task(
                 task_id, worker_id, result)
             return {**result, "task_state": finished["state"]}
-        collected = self.collector.collect(subscription)
+        try:
+            collected = self.collector.collect(subscription)
+        except Exception as exc:  # collector failure, not a crash
+            # Never leave the rule stuck collecting: record the
+            # baseline as missing so resume re-attempts it.
+            subscription["baseline_status"] = "missing"
+            subscription["baseline_missing"] = ["collector_error"]
+            subscription["state"] = "paused"
+            subscription["pause_reason"] = "baseline_unavailable"
+            subscription["updated_at"] = self._now()
+            self.store.save_monitor_subscription(subscription)
+            result = {
+                "outcome": "baseline_failed",
+                "reason": f"collector failed: {exc}"[:300],
+                "subscription_id": subscription_id,
+            }
+            finished = self._finish_observation_task(
+                task_id, worker_id, result)
+            return {**result, "task_state": finished["state"]}
         observation = collected["observation"]
         observation["subscription_id"] = subscription_id
         observation["owner"] = subscription["owner"]
         self.store.save_monitor_observation(observation)
         summary = baseline_summary(observation)
+        # The owner may have paused (or cancelled) while the
+        # baseline was collecting; re-read so their decision is
+        # never overridden by activation.
+        fresh = self.get_subscription(subscription_id)
+        owner_paused = (
+            fresh["state"] == "paused"
+            and fresh.get("pause_reason") not in (
+                None, "baseline_collecting"))
+        subscription = fresh
         subscription["baseline_observation_id"] = (
             observation["observation_id"])
         subscription["baseline_status"] = summary["status"]
@@ -785,6 +812,19 @@ class MonitorService:
             subscription["state"] = "paused"
             subscription["pause_reason"] = "baseline_unavailable"
             outcome_name = "baseline_failed"
+        elif fresh["state"] in ("cancelled", "expired"):
+            subscription["last_successful_at"] = (
+                observation["observed_at"])
+            outcome_name = "baseline_collected"
+        elif owner_paused:
+            # Baseline lands, rule stays paused with the owner's
+            # reason; activation and next slot wait for resume.
+            subscription["state"] = "paused"
+            subscription["pause_reason"] = (
+                fresh.get("pause_reason") or "paused by owner")
+            subscription["last_successful_at"] = (
+                observation["observed_at"])
+            outcome_name = "baseline_collected"
         else:
             subscription["state"] = "active"
             subscription["pause_reason"] = None

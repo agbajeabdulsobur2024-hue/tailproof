@@ -289,3 +289,101 @@ def test_watch_rule_telegram_wiring_idempotency_and_expiry():
         "Alert me if the price moves 10%, check every hour "
         "for 7 days")
     assert "telegram_chat_id" not in other["notify_channels"]
+
+
+def _watch_service(collector, clock):
+    from backend.monitor_service import MonitorService
+    from backend.store import MemoryStore
+    from backend.task_service import TaskService
+
+    store = MemoryStore()
+    service = MonitorService(
+        store, TaskService(store, now_fn=lambda: clock["now"]),
+        collector=collector, now_fn=lambda: clock["now"])
+    return store, service
+
+
+def _sol_collector(clock, prices=("1.0",)):
+    from backend.monitoring import extract_observation
+
+    mint = "So11111111111111111111111111111111111111112"
+    pool = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVZRdeMZZ"
+    remaining = iter(prices)
+
+    class Collector:
+        def collect(self, subscription):
+            price = next(remaining)
+            report = {
+                "mint": mint,
+                "identity": {"name": "Wrapped SOL", "symbol": "SOL",
+                             "pools": [{"address": pool}]},
+                "market": [{"pool": pool,
+                            "current_price_usd": price,
+                            "volume_usd": "1000", "trade_count": 42,
+                            "volume_complete": True,
+                            "from_iso": "2026-12-01T00:00",
+                            "to_iso": "2026-12-02T00:00:00Z"}],
+                "liquidity_observations": [{
+                    "pool": pool, "boundary_liquidity_usd": "500",
+                    "classification": "EXACT", "evidence_refs": []}],
+            }
+            return {"status": "collected", "observation":
+                    extract_observation(
+                        report,
+                        subscription_id=subscription["subscription_id"],
+                        owner=subscription["owner"],
+                        observed_at=clock["now"])}
+
+    return mint, Collector()
+
+
+def test_pause_during_collecting_not_overridden_by_baseline():
+    clock = {"now": "2026-12-13T00:00:00Z"}
+    mint, collector = _sol_collector(clock)
+    _store, service = _watch_service(collector, clock)
+    record = service.create_watch_rule(
+        "web:test", mint,
+        "Alert me if the price moves 10%, check every hour for 1 days")
+    assert record["baseline_status"] == "collecting"
+    paused = service.pause_subscription(record["subscription_id"])
+    assert paused["pause_reason"] == "paused by owner"
+    outcome = service.run_next_observation("w1")
+    assert outcome["outcome"] == "baseline_collected"
+    record = service.get_subscription(record["subscription_id"])
+    # Baseline landed, but the owner's pause stands.
+    assert record["baseline_status"] == "complete"
+    assert record["state"] == "paused"
+    assert record["pause_reason"] == "paused by owner"
+    # Resume is what activates and schedules the next slot.
+    resumed = service.resume_subscription(record["subscription_id"])
+    assert resumed["state"] == "active"
+    assert resumed["next_observation_at"] is not None
+
+
+def test_collector_exception_baseline_missing_then_resume_retries():
+    clock = {"now": "2026-12-13T00:00:00Z"}
+    mint, good = _sol_collector(clock)
+    calls = {"n": 0}
+
+    class Flaky:
+        def collect(self, subscription):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("upstream exploded")
+            return good.collect(subscription)
+
+    _store, service = _watch_service(Flaky(), clock)
+    record = service.create_watch_rule(
+        "web:test", mint,
+        "Alert me if the price moves 10%, check every hour for 1 days")
+    assert record["baseline_status"] == "collecting"
+    outcome = service.run_next_observation("w1")
+    assert outcome["outcome"] == "baseline_failed"
+    record = service.get_subscription(record["subscription_id"])
+    assert record["baseline_status"] == "missing"
+    assert record["state"] == "paused"
+    assert record["pause_reason"] == "baseline_unavailable"
+    # Resume re-attempts collection and activates on success.
+    resumed = service.resume_subscription(record["subscription_id"])
+    assert resumed["baseline_status"] == "complete"
+    assert resumed["state"] == "active"
