@@ -21,6 +21,8 @@ import type {
   MonitorEvent,
   MonitorObservation,
   MonitorSubscription,
+  WatchCheckLogEntry,
+  WatchRulePreview,
   TaskProgress,
   TranscriptResponse,
 } from "./types";
@@ -485,6 +487,59 @@ export interface CreateSubscriptionBody {
   conditions: { type: string; threshold_pct?: number }[];
   cadence_seconds?: number;
   cooldown_seconds?: number;
+}
+
+/** Autonomous watch rules (13 Dec 2026): plain words → strict
+ *  preview → confirm. Preview creates nothing; create starts the
+ *  bounded autonomous checks on the existing monitoring engine. */
+export async function previewWatchRule(
+  ruleText: string,
+  apiKey?: string | null,
+): Promise<WatchRulePreview> {
+  // A 422 here carries the backend's deliberate plain-language
+  // refusal (unsupported words are refused, never guessed) — the
+  // user must see why, so this call reads that detail verbatim.
+  const res = await fetch("/api/watch-rules/preview", {
+    cache: "no-store",
+    method: "POST",
+    headers: publicHeaders(apiKey),
+    body: JSON.stringify({ rule_text: ruleText }),
+  });
+  if (!res.ok) {
+    if (res.status === 422) {
+      try {
+        const body = (await res.json()) as { detail?: unknown };
+        if (typeof body.detail === "string" && body.detail.trim()) {
+          throw new Error(body.detail);
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message) throw err;
+      }
+    }
+    throw await parseError(res);
+  }
+  return unwrapEnvelope<WatchRulePreview>(await res.json());
+}
+
+export async function createWatchRule(
+  mint: string,
+  ruleText: string,
+  apiKey?: string | null,
+): Promise<MonitorSubscription> {
+  return publicJson<MonitorSubscription>("/api/watch-rules", apiKey, {
+    method: "POST",
+    body: JSON.stringify({ mint, rule_text: ruleText }),
+  });
+}
+
+export async function fetchCheckLog(
+  subscriptionId: string,
+  apiKey?: string | null,
+): Promise<WatchCheckLogEntry[]> {
+  return publicJson<WatchCheckLogEntry[]>(
+    `/api/subscriptions/${encodeURIComponent(subscriptionId)}/check-log`,
+    apiKey,
+  );
 }
 
 export async function createSubscription(

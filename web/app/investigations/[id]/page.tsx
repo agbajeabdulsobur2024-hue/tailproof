@@ -27,6 +27,10 @@ export async function generateMetadata({
       report?: {
         identity?: { name?: string | null; symbol?: string | null };
         verdict?: string | null;
+        conclusion?: {
+          assessment?: string | null;
+          meaning?: { not_established?: string[] } | null;
+        } | null;
       } | null;
     };
     const name = inv.report?.identity?.name ?? "Unknown token";
@@ -34,10 +38,20 @@ export async function generateMetadata({
       ? ` / ${inv.report.identity.symbol}`
       : "";
     const verdict = inv.report?.verdict;
+    const assessment = inv.report?.conclusion?.assessment;
+    const blindSpot =
+      inv.report?.conclusion?.meaning?.not_established?.[0];
     const title = `Tailproof — ${name}${symbol}`;
-    const description = verdict
-      ? `Investigation of ${name}${symbol}: ${verdict}.`
-      : `Evidence-backed investigation of ${name}${symbol}.`;
+    // Conclusion gist + main blind spot, no price hype: a shared
+    // link must not look blank or untrusted, and must not sell.
+    const gist = assessment
+      ? `Conclusion: ${assessment}.`
+      : verdict
+        ? `Investigation of ${name}${symbol}: ${verdict}`
+        : `Evidence-backed investigation of ${name}${symbol}.`;
+    const description = blindSpot
+      ? `${gist} Main blind spot: ${blindSpot}. No safety score.`
+      : `${gist} Evidence and blind spots shown — no safety score.`;
     return {
       title,
       description,

@@ -8,6 +8,9 @@ import { Badge } from "@/components/ui/badge";
 import {
   cancelSubscription,
   createSubscriptionReconciled,
+  createWatchRule,
+  fetchCheckLog,
+  previewWatchRule,
   fetchInvestigation,
   fetchSubscriptionObservations,
   isAuthDeniedError,
@@ -22,6 +25,8 @@ import type {
   MonitorEvent,
   MonitorObservation,
   MonitorSubscription,
+  WatchCheckLogEntry,
+  WatchRulePreview,
 } from "@/lib/types";
 import {
   formatInt,
@@ -221,6 +226,12 @@ export function MonitorView() {
   const [formError, setFormError] = useState<string | null>(null);
   const [formNotice, setFormNotice] = useState<string | null>(null);
   const [formBusy, setFormBusy] = useState(false);
+  const [ruleText, setRuleText] = useState(
+    "Alert me if the price moves 10% from the baseline, check every hour for 7 days",
+  );
+  const [rulePreview, setRulePreview] = useState<WatchRulePreview | null>(null);
+  const [ruleBusy, setRuleBusy] = useState(false);
+  const [checkLog, setCheckLog] = useState<WatchCheckLogEntry[]>([]);
   const nextConditionId = useRef(2);
 
   const load = useCallback(async () => {
@@ -262,13 +273,17 @@ export function MonitorView() {
     setSelectedId(subscriptionId);
     setObservationsLoading(true);
     try {
-      setObservations(
-        await fetchSubscriptionObservations(subscriptionId, null, {
+      const [obs, log] = await Promise.all([
+        fetchSubscriptionObservations(subscriptionId, null, {
           limit: 10,
         }),
-      );
+        fetchCheckLog(subscriptionId).catch(() => []),
+      ]);
+      setObservations(obs);
+      setCheckLog(log);
     } catch {
       setObservations([]);
+      setCheckLog([]);
     } finally {
       setObservationsLoading(false);
     }
@@ -291,6 +306,63 @@ export function MonitorView() {
       // state — no invented state change.
     } finally {
       setActionBusy(null);
+    }
+  }
+
+  async function previewRule() {
+    setFormError(null);
+    setFormNotice(null);
+    setRuleBusy(true);
+    try {
+      setRulePreview(await previewWatchRule(ruleText.trim()));
+    } catch (err) {
+      setRulePreview(null);
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : "That rule could not be previewed. Try again.",
+      );
+    } finally {
+      setRuleBusy(false);
+    }
+  }
+
+  async function confirmRule() {
+    const mintProblem = validateMint(mint);
+    if (mintProblem) {
+      setFormError(mintProblem);
+      return;
+    }
+    setFormError(null);
+    setFormNotice(null);
+    setRuleBusy(true);
+    try {
+      const created = await createWatchRule(mint.trim(), ruleText.trim());
+      setSubscriptions((subs) => [
+        created,
+        ...subs.filter(
+          (s) => s.subscription_id !== created.subscription_id,
+        ),
+      ]);
+      setFormNotice(
+        `Watching on its own: ${shortAddress(created.mint, 8, 8)} — every check will be logged fired or skipped. Pause or cancel any time below.`,
+      );
+      setRulePreview(null);
+    } catch (err) {
+      setFormError(
+        isStoreUnavailableError(err)
+          ? err.message
+          : err instanceof Error && err.message.includes("guess")
+            ? err.message
+            : "That watch rule couldn't be started. Check the subscriptions below before trying again — it may already exist.",
+      );
+      try {
+        setSubscriptions(await listSubscriptions());
+      } catch {
+        // Keep the last known list; the message still stands.
+      }
+    } finally {
+      setRuleBusy(false);
     }
   }
 
@@ -478,6 +550,101 @@ export function MonitorView() {
         <h2 className="font-mono text-label uppercase tracking-widest text-fg-muted">
           Watch a token
         </h2>
+          {formError && (
+            <p role="alert" className="mt-3 text-sm text-danger">
+              {formError}
+            </p>
+          )}
+          {formNotice && (
+            <p role="status" className="mt-3 text-sm text-ok">
+              {formNotice}
+            </p>
+          )}
+        <div className="mt-4 space-y-3 border border-line-strong p-4">
+          <h3 className="text-base font-semibold text-fg">
+            You leave, the token changes — set a watch rule in plain words
+          </h3>
+          <p className="text-sm leading-relaxed text-fg-muted">
+            An investigation goes stale the moment you close it.
+            Write the rule, preview exactly what Tailproof will
+            check, then confirm. It checks on its own, logs every
+            check as fired or skipped, and alerts you here in the
+            app. It never buys,
+            sells, swaps, blocks, or gives a safety score.
+          </p>
+          <div>
+            <label
+              htmlFor="watch-rule-mint"
+              className="mb-1.5 block text-sm font-medium text-fg"
+            >
+              Token mint
+            </label>
+            <Input
+              id="watch-rule-mint"
+              value={mint}
+              onChange={(e) => setMint(e.target.value)}
+              placeholder="Solana token mint address"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="watch-rule-text"
+              className="mb-1.5 block text-sm font-medium text-fg"
+            >
+              Your rule
+            </label>
+            <textarea
+              id="watch-rule-text"
+              value={ruleText}
+              onChange={(e) => {
+                setRuleText(e.target.value);
+                setRulePreview(null);
+              }}
+              rows={2}
+              className="w-full border border-line-strong bg-surface px-3 py-2 text-sm text-fg focus-visible:border-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+            />
+            <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+              Supported: price, liquidity, volume or trades moving
+              by a percent; a new pool; a pool disappearing. Check
+              every 15 minutes to weekly, for up to 30 days.
+              Anything else is refused, never guessed.
+            </p>
+          </div>
+          {rulePreview && (
+            <div className="border border-line p-3" aria-live="polite">
+              <p className="text-xs font-semibold tracking-wide uppercase">
+                Strict preview — nothing runs until you confirm
+              </p>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-fg-muted">
+                {rulePreview.preview_lines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="flex flex-wrap gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={ruleBusy || !ruleText.trim()}
+              onClick={() => void previewRule()}
+            >
+              {ruleBusy ? "Working…" : "Preview the strict rule"}
+            </Button>
+            <Button
+              type="button"
+              disabled={ruleBusy || !rulePreview}
+              onClick={() => void confirmRule()}
+            >
+              Confirm — start watching on its own
+            </Button>
+          </div>
+        </div>
+        <p className="mt-6 text-sm font-medium text-fg">
+          Or set the conditions yourself:
+        </p>
         <form onSubmit={submitCreate} className="mt-4 space-y-4">
           <div>
             <label
@@ -687,16 +854,6 @@ export function MonitorView() {
               </select>
             </div>
           </div>
-          {formError && (
-            <p role="alert" className="text-sm text-danger">
-              {formError}
-            </p>
-          )}
-          {formNotice && (
-            <p role="status" className="text-sm text-ok">
-              {formNotice}
-            </p>
-          )}
           <Button type="submit" disabled={formBusy}>
             {formBusy ? "Creating…" : "Start watching"}
           </Button>
@@ -825,6 +982,56 @@ export function MonitorView() {
             a detection input. Each observation is one check at one
             time — a change is an event, listed below.
           </p>
+          {checkLog.length > 0 && (
+            <div className="mt-3">
+              <h3 className="text-sm font-semibold text-fg">
+                Check log — fired, skipped, or gap
+              </h3>
+              <ol className="mt-2 divide-y divide-line border-y border-line">
+                {checkLog.map((entry, index) => (
+                  <li
+                    key={`${entry.observation_id ?? index}`}
+                    className="py-3"
+                  >
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                      <Badge
+                        className={
+                          entry.status === "fired"
+                            ? "border-ok/40 text-ok"
+                            : entry.status === "gap"
+                              ? "border-accent/40 text-accent"
+                              : "border-line-strong text-fg-muted"
+                        }
+                      >
+                        {entry.status}
+                      </Badge>
+                      <span>{formatUtcShort(entry.checked_at)}</span>
+                    </p>
+                    <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+                      {entry.reason}
+                    </p>
+                    {Object.values(entry.solana_evidence ?? {}).map(
+                      (sol, i) =>
+                        sol.solana_slot || sol.measured_liquidity_usd ? (
+                          <p
+                            key={i}
+                            className="mt-1 text-xs leading-relaxed text-fg-faint"
+                          >
+                            Solana-verified
+                            {sol.solana_slot
+                              ? ` · slot ${sol.solana_slot}`
+                              : ""}
+                            {sol.measured_liquidity_usd
+                              ? ` · measured pool liquidity ${formatUsd(sol.measured_liquidity_usd)}${sol.measured_liquidity_classification ? ` (${sol.measured_liquidity_classification})` : ""}`
+                              : ""}
+                          </p>
+                        ) : null,
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
           {observationsLoading ? (
             <p className="mt-3 border-y border-line py-4 text-sm text-fg-muted">
               Loading observations…

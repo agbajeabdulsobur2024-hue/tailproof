@@ -1292,6 +1292,42 @@ export interface TaskProgress {
 }
 
 /** WS6: a monitoring subscription (WS5 record). */
+export interface WatchRulePreview {
+  version: string;
+  rule_text: string;
+  conditions: { type: string; threshold_pct?: number }[];
+  cadence_seconds: number;
+  cadence_label: string;
+  duration_days: number;
+  expires_at: string;
+  max_checks: number;
+  checks: string[];
+  never_does: string[];
+  preview_lines: string[];
+}
+
+export interface WatchCheckLogEntry {
+  checked_at: string | null;
+  status: "baseline" | "fired" | "skipped" | "gap";
+  reason: string;
+  observation_id: string | null;
+  investigation_id: string | null;
+  evidence_values: Record<string, Record<string, string | number | null>>;
+  solana_evidence?: Record<
+    string,
+    {
+      solana_slot: number | null;
+      boundary_slot: number | null;
+      measured_liquidity_usd: string | null;
+      measured_liquidity_classification: string | null;
+      measured_at_utc: string | null;
+      boundary_tx_hash: string | null;
+    }
+  >;
+  gaps: string[];
+  event_ids: (string | null)[];
+}
+
 export interface MonitorSubscription {
   subscription_id: string;
   owner: string;
@@ -1303,6 +1339,10 @@ export interface MonitorSubscription {
   cooldown_seconds: number;
   state: string;
   baseline_status: string | null;
+  watch_rule?: WatchRulePreview | null;
+  max_checks?: number | null;
+  checks_done?: number | null;
+  expires_at?: string | null;
   created_at: string | null;
   updated_at: string | null;
 }

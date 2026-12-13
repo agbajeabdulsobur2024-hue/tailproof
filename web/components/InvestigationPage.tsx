@@ -6,6 +6,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowLeft, Loader2, MessageSquareText, X } from "lucide-react";
 import Link from "next/link";
 import { AssistantPanel } from "@/components/AssistantPanel";
+import { InvestigationTrustPanel } from "@/components/AutonomySpecimen";
 import { AgentTaskProgress } from "@/components/AgentTaskProgress";
 import { DetailPanel, type WorkspaceSelection } from "@/components/DetailPanel";
 import { InvestigationWorkspace } from "@/components/InvestigationWorkspace";
@@ -1034,6 +1035,11 @@ function InvestigationPageInner({
                   onSelectEvidence={selectEvidence}
                   onSelectRecord={selectRecord}
                 />
+              )}
+              {inv.status === "completed" && (
+                <div className="mt-12">
+                  <InvestigationTrustPanel investigation={inv} />
+                </div>
               )}
               {/* Time comparison (Insight 06): what changed since
                   the first memo for this mint — the first completed

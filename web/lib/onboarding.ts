@@ -105,7 +105,7 @@ export const ONBOARDING_TOUR_STEPS: readonly OnboardingTourStep[] = [
   {
     id: "mode-toggle",
     title: "Switch Beginner / Professional here",
-    body: "This toggle sits in the bar above the content on every page, and again in Settings. Switch any time: the words change, the evidence and figures do not. Your choice is remembered on this device.",
+    body: "This toggle sits in the bar above the content on every page, and again in Settings. Switch any time: the words change, the evidence and figures do not. Your choice is remembered on this device. And when you leave, a watch rule in plain words keeps Tailproof checking on its own.",
     anchors: ["[data-audience-bar] [data-audience-toggle]"],
   },
 ];
