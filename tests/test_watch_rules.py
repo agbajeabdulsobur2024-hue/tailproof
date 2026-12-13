@@ -25,7 +25,7 @@ def test_price_rule_preview_is_strict_and_bounded():
     joined = " ".join(preview["preview_lines"])
     assert "never buy, sell, swap or block" in joined
     assert "never give a safety score" in joined
-    assert "fired or skipped" in joined
+    assert "fired, skipped or gap" in joined
 
 
 def test_multi_condition_and_daily_cadence():

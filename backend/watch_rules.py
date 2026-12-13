@@ -228,7 +228,7 @@ def parse_watch_rule(text: str, *, now: str | None = None,
             f"Checks run {cadence_label} on their own, at most "
             f"{max_checks} checks, stopping {expires_at} (UTC) "
             "or sooner if you pause or cancel.",
-            "Every check is logged as fired or skipped, with the "
+            "Every check is logged as fired, skipped or gap, with the "
             "reason, the measured values and the Solana slot and "
             "measured pool liquidity behind it.",
             "When a check fires, Tailproof re-investigates the "

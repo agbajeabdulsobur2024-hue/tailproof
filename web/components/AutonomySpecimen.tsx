@@ -310,7 +310,7 @@ export function AutonomySpecimen() {
               </p>
               <p className="mt-1 text-sm leading-relaxed text-fg-muted">
                 {entry.status === "fired" && mode === "beginner"
-                  ? "Price had moved more than 10% from the baseline, so the rule fired in this replay. On a live rule, this firing would re-investigate the token and alert you with the updated conclusion."
+                  ? "Price had moved more than 10% from the baseline, so the rule fired in this replay. On a live rule, this firing would re-investigate the token and alert you here in the app and on Telegram if your account is linked, with the updated conclusion."
                   : entry.reason}
               </p>
               {mode === "professional" && (
@@ -335,8 +335,9 @@ export function AutonomySpecimen() {
         and one fired. On a live rule, a firing re-investigates
         the token itself, holder
         concentration, creator and mint authority and executable
-        liquidity re-checked on Solana, then alerts with the
-        updated conclusion and blind spots. That log — fired,
+        liquidity re-checked on Solana, then alerts you here in
+        the app and on Telegram if your account is linked, with
+        the updated conclusion and blind spots. That log — fired,
         skipped, or gap, with measured values and Solana slot and
         measured pool liquidity on live checks — is what a
         signed-in watch rule keeps. It never buys, sells, swaps,

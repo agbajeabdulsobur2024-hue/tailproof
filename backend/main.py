@@ -2230,7 +2230,7 @@ def create_app(
         return envelope(record, {
             "coverage": (
                 "Autonomous watch rule owned by the authenticated "
-                "tenant: bounded checks, fired/skipped log, no "
+                "tenant: bounded checks, fired/skipped/gap log, no "
                 "buying, selling, swap, blocking or safety score."
             ),
         })

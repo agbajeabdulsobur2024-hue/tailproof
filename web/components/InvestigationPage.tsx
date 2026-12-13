@@ -1041,6 +1041,35 @@ function InvestigationPageInner({
                   <InvestigationTrustPanel investigation={inv} />
                 </div>
               )}
+              {inv.status === "completed" && inv.mint && (
+                <section
+                  aria-label="Watch this token"
+                  className="mt-12 border border-line p-4 md:p-5"
+                >
+                  <h2 className="text-base font-semibold">
+                    Keep watching this token
+                  </h2>
+                  <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+                    This investigation goes stale the moment you
+                    close it. Write a watch rule in plain words,
+                    confirm the strict preview, and Tailproof
+                    checks on its own — every check logged fired,
+                    skipped or gap — and alerts you in the app
+                    and on Telegram if your account is linked. It
+                    never trades for you. Sign-in is needed to
+                    create a rule; nothing is created until you
+                    preview and confirm it.
+                  </p>
+                  <p className="mt-3">
+                    <Link
+                      href={`/monitoring?mint=${encodeURIComponent(inv.mint)}`}
+                      className="inline-flex min-h-11 items-center border border-line-strong px-4 py-2 text-sm font-semibold transition-[background-color,transform] duration-150 ease-out-strong motion-reduce:active:scale-100 active:scale-[0.98]"
+                    >
+                      Watch this token
+                    </Link>
+                  </p>
+                </section>
+              )}
               {/* Time comparison (Insight 06): what changed since
                   the first memo for this mint — the first completed
                   run next to the latest one, below the report.

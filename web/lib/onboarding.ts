@@ -99,13 +99,13 @@ export const ONBOARDING_TOUR_STEPS: readonly OnboardingTourStep[] = [
   {
     id: "monitoring",
     title: "Keep watching after the check",
-    body: "Monitoring watches a token for changes — liquidity, price, volume, new pools — on the web and in Telegram, and tells you what changed.",
+    body: "Write a watch rule in plain words and confirm the strict preview of exactly what Tailproof will check. It then checks on its own, logs every check fired, skipped or gap, and alerts you in the app and on Telegram if your account is linked. It never trades for you.",
     anchors: ["#tour-monitoring"],
   },
   {
     id: "mode-toggle",
     title: "Switch Beginner / Professional here",
-    body: "This toggle sits in the bar above the content on every page, and again in Settings. Switch any time: the words change, the evidence and figures do not. Your choice is remembered on this device. And when you leave, a watch rule in plain words keeps Tailproof checking on its own.",
+    body: "This toggle sits in the bar above the content on every page, and again in Settings. Switch any time: the words change, the evidence and figures do not. Your choice is remembered on this device.",
     anchors: ["[data-audience-bar] [data-audience-toggle]"],
   },
 ];

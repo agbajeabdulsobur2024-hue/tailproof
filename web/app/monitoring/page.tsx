@@ -8,7 +8,12 @@ import { MonitorView } from "@/components/MonitorView";
  * signed out, it renders the honest gated state instead of data
  * — never a failure, never fake data.
  */
-export default function MonitoringPage() {
+export default async function MonitoringPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ mint?: string }>;
+}) {
+  const { mint } = await searchParams;
   return (
     <div className="space-y-6">
       <section aria-label="Monitoring">
@@ -23,7 +28,7 @@ export default function MonitoringPage() {
           its evidence.
         </p>
       </section>
-      <MonitorView />
+      <MonitorView initialMint={mint ?? null} />
     </div>
   );
 }

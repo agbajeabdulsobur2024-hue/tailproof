@@ -208,7 +208,11 @@ interface ConditionRow {
 
 type LoadState = "loading" | "gated" | "ready" | "error";
 
-export function MonitorView() {
+export function MonitorView({
+  initialMint,
+}: {
+  initialMint?: string | null;
+} = {}) {
   const { mode: audience } = useAudienceMode();
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
@@ -221,7 +225,11 @@ export function MonitorView() {
   const [observationsLoading, setObservationsLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
 
-  const [mint, setMint] = useState("");
+  // Prefilled only from a validated ?mint= link (investigation
+  // page watch entry); an invalid value prefills nothing.
+  const [mint, setMint] = useState(
+    initialMint && !validateMint(initialMint) ? initialMint : "",
+  );
   const [pool, setPool] = useState("");
   const [objective, setObjective] = useState("");
   const [conditions, setConditions] = useState<ConditionRow[]>([
@@ -370,8 +378,8 @@ export function MonitorView() {
       ]);
       setFormNotice(
         created.baseline_status === "collecting"
-          ? `Baseline collecting for ${shortAddress(created.mint, 8, 8)} — the watch activates on its own when it lands, then every check is logged fired or skipped.`
-          : `Watching on its own: ${shortAddress(created.mint, 8, 8)} — every check will be logged fired or skipped. Pause or cancel any time below.`,
+          ? `Baseline collecting for ${shortAddress(created.mint, 8, 8)} — the watch activates on its own when it lands, then every check is logged fired, skipped or gap.`
+          : `Watching on its own: ${shortAddress(created.mint, 8, 8)} — every check will be logged fired, skipped or gap. Pause or cancel any time below.`,
       );
       setRulePreview(null);
     } catch (err) {
@@ -537,6 +545,15 @@ export function MonitorView() {
           anything set up in Telegram under your account shows here
           once you are signed in.
         </p>
+        {mint && (
+          <p className="text-sm leading-relaxed text-fg-muted">
+            You arrived to watch{" "}
+            <span className="font-mono text-xs break-all">{mint}</span>.
+            Nothing has been created. After signing in, paste that
+            mint into the watch-rule form and confirm the strict
+            preview before anything runs.
+          </p>
+        )}
         <p className="text-sm leading-relaxed text-fg-muted">
           What monitoring does: watch a token for changes — boundary
           liquidity, price, first-24h volume, trade count, new pools —
@@ -594,7 +611,7 @@ export function MonitorView() {
             An investigation goes stale the moment you close it.
             Write the rule, preview exactly what Tailproof will
             check, then confirm. It checks on its own, logs every
-            check as fired or skipped, and alerts you here in the
+            check as fired, skipped or gap, and alerts you here in the
             app and on Telegram if your account is linked. It
             never buys,
             sells, swaps, blocks, or gives a safety score.

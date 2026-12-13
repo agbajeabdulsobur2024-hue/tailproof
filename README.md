@@ -43,7 +43,7 @@ always available.*
 
 <img src="docs/screenshots/autonomy-watch-specimen.png" width="380" alt="Autonomous watching recorded specimen — plain-words rule, strict preview confirmed before anything runs, baseline and skipped check logged">
 
-*Autonomous watching, top of the recorded specimen on the judge path: plain-words rule, strict preview, check log. Recorded replay of stored 3 Dec JOB observations — not live data, no alert went out in the replay. Full fired/skipped log, withheld claim and evidence receipt are on the judge path.*
+*Autonomous watching, top of the recorded specimen on the judge path: plain-words rule, strict preview, check log. Recorded replay of stored 3 Dec JOB observations — not live data, no alert went out in the replay. Full fired/skipped/gap log, withheld claim and evidence receipt are on the judge path.*
 
 ![JOB in Beginner mode — cannot call JOB safe or risky yet, 1 of 27 pools measured, blind spots and next step](docs/screenshots/job-beginner.png)
 
@@ -69,7 +69,7 @@ Screens captured 11–13 Dec 2026 from the live app, genuine stored records — 
    OBSERVED / INFERRED / UNKNOWN, with its sources and limits next
    to the numbers they limit. Blind spots are named, never hidden.
 4. **Argue with itself.** Tailproof attacks its own findings before serving a conclusion, and says so when a challenge lands. Claims it cannot support are shown struck through, with why they were withheld and what evidence would change that. Survival never means safe.
-5. **Keep watching.** Write a watch rule in plain words; Tailproof shows the strict preview of exactly what it will check, how often, when it stops, and what it will never do. You confirm, then it checks on its own and logs every check — fired or skipped, with the reason and evidence values.
+5. **Keep watching.** Write a watch rule in plain words; Tailproof shows the strict preview of exactly what it will check, how often, when it stops, and what it will never do. You confirm, then it checks on its own and logs every check — fired, skipped or gap, with the reason and evidence values.
 6. **Speak your level.** Beginner gets the gist in plain words;
    Professional gets every figure and source. The choice is
    product-wide and switchable any time. Neither mode hides danger.
@@ -81,9 +81,9 @@ gist first. That feedback is why Beginner is the default.
 
 ## It keeps watching on its own
 
-You leave. The token changes. Nobody is watching — and the investigation goes stale the moment you close it. So Tailproof keeps watching after you leave, within bounds you set. Write the rule in plain words; before anything runs, the strict preview states what it will check, how often, the cap and expiry, and what it will never do: no buying, selling, swapping or blocking, no safety score. Pause, resume or cancel any time; it also stops itself at the cap or the previewed expiry, which is stored exactly as previewed. Creating a rule returns at once with the baseline collecting; the watch activates on its own when the baseline lands, and stays honestly paused if it cannot be collected.
+You leave. The token changes. Nobody is watching — and the investigation goes stale the moment you close it. So Tailproof keeps watching after you leave, within bounds you set. Write the rule in plain words; before anything runs, the strict preview states what it will check, how often, the cap and expiry, and what it will never do: no buying, selling, swapping or blocking, no safety score. Pause, resume or cancel any time; it also stops itself at the cap or the previewed expiry, which is stored exactly as previewed. Creating a rule returns at once with the baseline collecting; the watch activates on its own when the baseline lands, and stays honestly paused if it cannot be collected. Retrying the same create returns the existing rule, never a duplicate.
 
-Every check is logged, fired or skipped, with the reason, the measured values, and the Solana slot and measured pool liquidity where measured — absent shown as absent, never filled in. A skipped check is shown, not hidden. When a rule fires, Tailproof re-investigates the token itself — holder concentration, creator and mint authority, executable liquidity re-checked on Solana — then alerts you here in the app and on Telegram if your account is linked, with the updated conclusion, evidence and blind spots. Numbers could be edited after the fact, so each figure traces to a stored evidence file with a sha256 receipt you can verify. Shared investigations preview the conclusion gist and main blind spot, not price hype.
+Every check is logged, fired, skipped or gap, with the reason, the measured values, and the Solana slot and measured pool liquidity where measured — absent shown as absent, never filled in. A skipped check is shown, not hidden. When a rule fires, Tailproof re-investigates the token itself — holder concentration, creator and mint authority, executable liquidity re-checked on Solana — then alerts you here in the app and on Telegram if your account is linked, with the updated conclusion, evidence and blind spots. Numbers could be edited after the fact, so each figure traces to a stored evidence file with a sha256 receipt you can verify. Shared investigations preview the conclusion gist and main blind spot, not price hype.
 
 The judge path shows this as a recorded specimen, no account needed: a replay of stored 3 Dec JOB observations, minutes apart, labelled recorded. No alert went out in the replay; on a live rule, that firing would re-investigate and alert. Signed-in users create their own rules.
 
@@ -188,7 +188,7 @@ Built during the hackathon: the investigation engine (CoinGecko
 identity/pools/market data checked against Solana on-chain
 evidence), the AI investigator with number validation, adversarial
 self-challenge, executable-liquidity and manipulation-cost
-reporting, monitoring, autonomous watch rules with a fired/skipped evidence log, withheld-claim and evidence-receipt surfaces, share previews, the interactive bubble map, product-wide Beginner/Professional mode, and first-open onboarding whose tour names the watching. Full dated build log:
+reporting, monitoring, autonomous watch rules with a fired/skipped/gap evidence log, withheld-claim and evidence-receipt surfaces, share previews, the interactive bubble map, product-wide Beginner/Professional mode, and first-open onboarding whose tour names the watching. Full dated build log:
 [docs/BUILD-LOG.md](docs/BUILD-LOG.md).
 
 ## Go deeper
