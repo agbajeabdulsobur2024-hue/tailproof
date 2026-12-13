@@ -175,3 +175,108 @@ def test_watch_rule_service_cap_and_log():
     assert result["enqueued"] == []
     assert service.get_subscription(
         record["subscription_id"])["state"] == "expired"
+
+
+def test_preview_expiry_carried_through_exactly():
+    preview = parse_watch_rule(
+        "Alert me if the price moves 10%, check every hour "
+        "for 7 days", now=NOW,
+        expires_at="2026-12-20T21:59:00Z")
+    assert preview["expires_at"] == "2026-12-20T21:59:00Z"
+    assert "2026-12-20T21:59:00Z" in " ".join(
+        preview["preview_lines"])
+    # Extending beyond the previewed duration is refused.
+    with pytest.raises(MonitoringValidationError):
+        parse_watch_rule(
+            "Alert me if the price moves 10%, check every hour "
+            "for 7 days", now=NOW,
+            expires_at="2027-01-20T22:00:00Z")
+
+
+def test_withheld_refs_from_matching_row_only():
+    report = {"conclusion": {
+        "meaning": {
+            "not_established": [
+                "liquidity in the other 26 discovered pools"],
+            "why_caution": "caution"},
+        "reasons": [
+            {"title": "Identity confidence capped",
+             "detail": "identity not attested",
+             "evidence_refs": ["identity.confidence: MEDIUM"]},
+            {"title": "26 of 27 discovered pools unmeasured",
+             "detail": "liquidity covers one pool",
+             "evidence_refs": ["identity.pools: 27 discovered"]},
+        ]}}
+    withheld = withheld_claim(report)
+    assert withheld["evidence_refs"] == [
+        "identity.pools: 27 discovered"]
+
+
+def test_watch_rule_telegram_wiring_idempotency_and_expiry():
+    from backend.identity import new_identity_link
+    from backend.monitoring import extract_observation
+    from backend.monitor_service import MonitorService
+    from backend.store import MemoryStore
+    from backend.task_service import TaskService
+
+    mint = "So11111111111111111111111111111111111111112"
+    pool = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVZRdeMZZ"
+    clock = {"now": "2026-12-13T00:00:00Z"}
+
+    def report():
+        return {
+            "mint": mint,
+            "identity": {"name": "Wrapped SOL", "symbol": "SOL",
+                         "pools": [{"address": pool}]},
+            "market": [{"pool": pool, "current_price_usd": "1.0",
+                        "volume_usd": "1000", "trade_count": 42,
+                        "volume_complete": True,
+                        "from_iso": "2026-12-01T00:00",
+                        "to_iso": "2026-12-02T00:00:00Z"}],
+            "liquidity_observations": [{
+                "pool": pool, "boundary_liquidity_usd": "500",
+                "classification": "EXACT", "evidence_refs": []}],
+        }
+
+    class Collector:
+        def collect(self, subscription):
+            return {"status": "collected", "observation":
+                    extract_observation(
+                        report(),
+                        subscription_id=subscription["subscription_id"],
+                        owner=subscription["owner"],
+                        observed_at=clock["now"])}
+
+    store = MemoryStore()
+    store.save_identity_link(new_identity_link(424242, "web:test"))
+    service = MonitorService(
+        store, TaskService(store, now_fn=lambda: clock["now"]),
+        collector=Collector(), now_fn=lambda: clock["now"])
+    record = service.create_watch_rule(
+        "web:test", mint,
+        "Alert me if the price moves 10%, check every hour "
+        "for 7 days",
+        idempotency_key="confirm-1",
+        preview_expires_at="2026-12-19T23:59:00Z")
+    # Telegram wired from the linked account.
+    assert record["notify_channels"]["telegram_chat_id"] == 424242
+    # Stored expiry equals previewed expiry exactly.
+    assert record["expires_at"] == "2026-12-19T23:59:00Z"
+    assert record["watch_rule"]["expires_at"] == (
+        "2026-12-19T23:59:00Z")
+    # Refresh-retry with the same key: same rule, no duplicate.
+    again = service.create_watch_rule(
+        "web:test", mint,
+        "Alert me if the price moves 10%, check every hour "
+        "for 7 days",
+        idempotency_key="confirm-1",
+        preview_expires_at="2026-12-19T23:59:00Z")
+    assert again["subscription_id"] == record["subscription_id"]
+    assert len(store.list_monitor_subscriptions(
+        owner="web:test")) == 1
+    # Unlinked owner gets no Telegram channel.
+    other = service.create_watch_rule(
+        "web:other", mint,
+        "Alert me if the price moves 10%, check every hour "
+        "for 7 days")
+    assert "telegram_chat_id" not in other["notify_channels"]

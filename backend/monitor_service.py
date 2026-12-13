@@ -378,6 +378,8 @@ class MonitorService:
         self, owner: str, mint: str, rule_text: str, *,
         pool: str | None = None,
         notify_channels: dict | None = None,
+        idempotency_key: str | None = None,
+        preview_expires_at: str | None = None,
     ) -> dict:
         """Create an autonomous watch rule from plain words.
 
@@ -390,14 +392,59 @@ class MonitorService:
         """
         from backend.watch_rules import parse_watch_rule
 
-        preview = parse_watch_rule(rule_text, now=self._now())
+        if idempotency_key is not None and (
+                not isinstance(idempotency_key, str)
+                or not idempotency_key.strip()):
+            raise MonitoringValidationError(
+                "idempotency_key must be a non-empty string "
+                "when given")
+        if idempotency_key:
+            # Refresh-retry safety: same owner + key returns the
+            # rule already created, never a duplicate.
+            for existing in self.store.list_monitor_subscriptions(
+                    owner=owner, limit=10000):
+                if (existing.get("watch_rule") or {}).get(
+                        "idempotency_key") == idempotency_key:
+                    return existing
+        channels = dict(notify_channels or {})
+        if channels.get("telegram_chat_id") is None:
+            # Wire Telegram from the linked account: identity
+            # links map chat -> tenant; reverse-lookup by owner.
+            # Most recently updated link wins when several chats
+            # are linked. No link, no Telegram channel — copy
+            # stays conditional.
+            chat_id = None
+            if owner.startswith("telegram:"):
+                try:
+                    chat_id = int(owner.split(":", 1)[1])
+                except ValueError:
+                    chat_id = None
+            else:
+                list_links = getattr(
+                    self.store, "list_identity_links", None)
+                if list_links is not None:
+                    links = list_links(tenant_id=owner) or []
+                    links = [l for l in links
+                             if isinstance(l.get("chat_id"), int)]
+                    if links:
+                        links.sort(key=lambda l: (
+                            l.get("updated_at") or "",
+                            l.get("created_at") or ""))
+                        chat_id = links[-1]["chat_id"]
+            if chat_id is not None:
+                channels["telegram_chat_id"] = chat_id
+        preview = parse_watch_rule(
+            rule_text, now=self._now(),
+            expires_at=preview_expires_at)
+        if idempotency_key:
+            preview["idempotency_key"] = idempotency_key
         record = self.create_subscription(
             owner, mint,
             pool=pool,
             objective=preview["rule_text"],
             conditions=preview["conditions"],
             cadence_seconds=preview["cadence_seconds"],
-            notify_channels=notify_channels,
+            notify_channels=channels or None,
             expires_at=preview["expires_at"],
         )
         record["watch_rule"] = preview

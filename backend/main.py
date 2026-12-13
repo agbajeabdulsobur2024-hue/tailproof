@@ -383,6 +383,8 @@ class WatchRuleRequest(BaseModel):
     rule_text: str
     pool: str | None = None
     notify_channels: dict | None = None
+    idempotency_key: str | None = None
+    preview_expires_at: str | None = None
 
 
 class SubscriptionCreateRequest(BaseModel):
@@ -2216,6 +2218,8 @@ def create_app(
                 public_services, principal, body.mint,
                 body.rule_text, pool=body.pool,
                 notify_channels=body.notify_channels,
+                idempotency_key=body.idempotency_key,
+                preview_expires_at=body.preview_expires_at,
             )
         except AuthError as exc:
             raise HTTPException(status_code=exc.status, detail=str(exc))

@@ -123,7 +123,8 @@ def _duration_days(text: str) -> int:
     return days
 
 
-def parse_watch_rule(text: str, *, now: str | None = None) -> dict:
+def parse_watch_rule(text: str, *, now: str | None = None,
+                     expires_at: str | None = None) -> dict:
     """Parse plain words into a strict watch-rule preview.
 
     Returns the preview dict (also stored on the subscription as
@@ -172,8 +173,28 @@ def parse_watch_rule(text: str, *, now: str | None = None) -> dict:
         datetime.fromisoformat(now.replace("Z", "+00:00"))
         if now else datetime.now(timezone.utc)
     )
-    expires_at = (moment + timedelta(days=days)).strftime(
-        "%Y-%m-%dT%H:%M:%SZ")
+    if expires_at is not None:
+        # Confirm carries the previewed expiry through exactly,
+        # so stored expiry equals previewed expiry. It may not
+        # extend beyond the previewed duration or sit in the past.
+        try:
+            expiry_moment = datetime.fromisoformat(
+                expires_at.replace("Z", "+00:00"))
+        except (ValueError, AttributeError):
+            raise MonitoringValidationError(
+                "Preview expiry is not a valid timestamp; "
+                "preview the rule again.")
+        if expiry_moment.tzinfo is None:
+            expiry_moment = expiry_moment.replace(tzinfo=timezone.utc)
+        if not moment < expiry_moment <= moment + timedelta(days=days):
+            raise MonitoringValidationError(
+                "Preview expiry is outside the previewed duration; "
+                "preview the rule again.")
+        expires_at = expiry_moment.astimezone(
+            timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    else:
+        expires_at = (moment + timedelta(days=days)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ")
     checks = []
     for condition in conditions:
         label = _METRIC_LABEL[condition["type"]]
@@ -215,7 +236,8 @@ def parse_watch_rule(text: str, *, now: str | None = None) -> dict:
             "mint authority, executable liquidity, all "
             "Solana-verified — and alerts you with the updated "
             "conclusion, evidence and blind spots, here in the "
-            "app. Not merely a "
+            "app and on Telegram if your account is linked. "
+            "Not merely a "
             "threshold-crossed ping.",
             *NEVER_DOES,
         ],
@@ -329,12 +351,29 @@ def withheld_claim(report: dict | None) -> dict | None:
     if not items:
         return None
     claim = items[0].strip()
-    refs: list[str] = []
+    # Refs from the matching reason row only: the row whose
+    # title/detail shares the most significant words (numbers
+    # included) with the withheld claim. No match, no refs —
+    # never every reason's refs presented as this claim's.
+    stop = {"the", "a", "an", "of", "in", "or", "is", "this",
+            "that", "whether", "full"}
+    claim_words = {
+        w for w in re.findall(r"[a-z0-9]+", claim.lower())
+        if w not in stop}
+    best, best_score = None, 0
     for reason in conclusion.get("reasons") or []:
-        if isinstance(reason, dict):
-            refs.extend(
-                r for r in reason.get("evidence_refs") or []
-                if isinstance(r, str))
+        if not isinstance(reason, dict):
+            continue
+        row_words = set(re.findall(
+            r"[a-z0-9]+",
+            f"{reason.get('title') or ''} "
+            f"{reason.get('detail') or ''}".lower()))
+        score = len(claim_words & row_words)
+        if score > best_score:
+            best, best_score = reason, score
+    refs = [
+        r for r in (best or {}).get("evidence_refs") or []
+        if isinstance(r, str)] if best_score else []
     return {
         "withheld": claim,
         "would_change": (
