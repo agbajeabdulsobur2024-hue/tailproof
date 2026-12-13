@@ -289,6 +289,7 @@ class MonitorService:
         notify_channels: dict | None = None,
         expires_at: str | None = None,
         baseline_observation: dict | None = None,
+        async_baseline: bool = False,
     ) -> dict:
         """Create a subscription and establish its baseline (§10.3).
 
@@ -338,6 +339,42 @@ class MonitorService:
             expires_at=expires_at,
             now=self._now(),
         )
+        if async_baseline and baseline_observation is None:
+            # Honest async baseline: persist first with status
+            # collecting, enqueue baseline collection on the
+            # existing worker queue, return fast. The rule only
+            # activates when the baseline lands; a missing
+            # baseline leaves it paused, reason recorded.
+            if self.collector is None:
+                raise MonitoringValidationError(
+                    "no observation collector configured: cannot "
+                    "establish a baseline"
+                )
+            record["state"] = "paused"
+            record["baseline_status"] = "collecting"
+            record["baseline_missing"] = []
+            record["pause_reason"] = "baseline_collecting"
+            record["updated_at"] = self._now()
+            self.store.save_monitor_subscription(record)
+            self.tasks.create_task(
+                "Monitor baseline for token "
+                f"{record['mint']} (subscription "
+                f"{record['subscription_id']}): collect the "
+                "baseline observation, then activate the watch.",
+                record["owner"],
+                {
+                    "kind": "monitor_observation",
+                    "baseline": True,
+                    "mint": record["mint"],
+                    "subscription_id": record["subscription_id"],
+                },
+                source="monitor",
+                idempotency_key=(
+                    "monitor-baseline:"
+                    f"{record['subscription_id']}"
+                ),
+            )
+            return record
         if baseline_observation is not None:
             observation = dict(baseline_observation)
             observation["subscription_id"] = record["subscription_id"]
@@ -446,6 +483,7 @@ class MonitorService:
             cadence_seconds=preview["cadence_seconds"],
             notify_channels=channels or None,
             expires_at=preview["expires_at"],
+            async_baseline=True,
         )
         record["watch_rule"] = preview
         record["max_checks"] = preview["max_checks"]
@@ -493,6 +531,11 @@ class MonitorService:
         if record["state"] != "paused":
             raise MonitoringValidationError(
                 f"cannot resume a {record['state']} subscription"
+            )
+        if record.get("baseline_status") == "collecting":
+            raise MonitoringValidationError(
+                "baseline is still collecting; the watch "
+                "activates on its own when it lands"
             )
         if record.get("baseline_status") == "missing":
             if self.collector is None:
@@ -685,6 +728,83 @@ class MonitorService:
         self._move_to_evaluating(task_id)
         return self.tasks.complete_task(task_id, worker_id, result)
 
+    def _process_baseline_task(
+        self, task: dict, worker_id: str, subscription: dict,
+    ) -> dict:
+        """Collect a watch rule's baseline asynchronously.
+
+        Queued at create; status collecting until this runs.
+        Complete/partial baseline activates the rule; missing
+        leaves it paused with baseline_unavailable (resume
+        re-attempts). Cancelled/expired/already-baselined rules
+        are skipped, never collected.
+        """
+        task_id = task["task_id"]
+        subscription_id = subscription["subscription_id"]
+        if (
+            subscription["state"] in ("cancelled", "expired")
+            or subscription.get("baseline_observation_id")
+        ):
+            result = {
+                "outcome": "skipped",
+                "reason": (
+                    f"subscription is {subscription['state']} or "
+                    "already has a baseline; no baseline collected"
+                ),
+                "subscription_id": subscription_id,
+            }
+            finished = self._finish_observation_task(
+                task_id, worker_id, result)
+            return {**result, "task_state": finished["state"]}
+        if self.collector is None:
+            subscription["baseline_status"] = "missing"
+            subscription["pause_reason"] = "baseline_unavailable"
+            subscription["updated_at"] = self._now()
+            self.store.save_monitor_subscription(subscription)
+            result = {
+                "outcome": "baseline_failed",
+                "reason": "no observation collector configured",
+                "subscription_id": subscription_id,
+            }
+            finished = self._finish_observation_task(
+                task_id, worker_id, result)
+            return {**result, "task_state": finished["state"]}
+        collected = self.collector.collect(subscription)
+        observation = collected["observation"]
+        observation["subscription_id"] = subscription_id
+        observation["owner"] = subscription["owner"]
+        self.store.save_monitor_observation(observation)
+        summary = baseline_summary(observation)
+        subscription["baseline_observation_id"] = (
+            observation["observation_id"])
+        subscription["baseline_status"] = summary["status"]
+        subscription["baseline_missing"] = summary["missing"]
+        subscription["last_attempted_at"] = (
+            observation["observed_at"])
+        if summary["status"] == "missing":
+            subscription["state"] = "paused"
+            subscription["pause_reason"] = "baseline_unavailable"
+            outcome_name = "baseline_failed"
+        else:
+            subscription["state"] = "active"
+            subscription["pause_reason"] = None
+            subscription["last_successful_at"] = (
+                observation["observed_at"])
+            subscription["next_observation_at"] = self._add_seconds(
+                self._now(), subscription["cadence_seconds"])
+            outcome_name = "baseline_collected"
+        subscription["updated_at"] = self._now()
+        self.store.save_monitor_subscription(subscription)
+        result = {
+            "outcome": outcome_name,
+            "subscription_id": subscription_id,
+            "observation_id": observation["observation_id"],
+            "baseline_status": summary["status"],
+        }
+        finished = self._finish_observation_task(
+            task_id, worker_id, result)
+        return {**result, "task_state": finished["state"]}
+
     def _process_observation_task(
         self, task: dict, worker_id: str,
     ) -> dict:
@@ -709,6 +829,9 @@ class MonitorService:
                 "reason": "subscription_missing",
                 "task_state": failed["state"],
             }
+        if subject.get("baseline"):
+            return self._process_baseline_task(
+                task, worker_id, subscription)
         if subscription["state"] != "active":
             # E44: pause/cancel prevents future scheduled work —
             # an already-enqueued observation for a paused or

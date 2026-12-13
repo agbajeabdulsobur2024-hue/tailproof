@@ -363,7 +363,9 @@ export function MonitorView() {
         ),
       ]);
       setFormNotice(
-        `Watching on its own: ${shortAddress(created.mint, 8, 8)} — every check will be logged fired or skipped. Pause or cancel any time below.`,
+        created.baseline_status === "collecting"
+          ? `Baseline collecting for ${shortAddress(created.mint, 8, 8)} — the watch activates on its own when it lands, then every check is logged fired or skipped.`
+          : `Watching on its own: ${shortAddress(created.mint, 8, 8)} — every check will be logged fired or skipped. Pause or cancel any time below.`,
       );
       setRulePreview(null);
     } catch (err) {

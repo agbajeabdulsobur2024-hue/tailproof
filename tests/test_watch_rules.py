@@ -153,6 +153,15 @@ def test_watch_rule_service_cap_and_log():
     record = service.create_watch_rule(
         "web:test", mint,
         "Alert me if the price moves 10%, check every hour for 1 days")
+    # Async baseline: create returns fast, status collecting,
+    # then the worker collects and activates the rule.
+    assert record["baseline_status"] == "collecting"
+    assert record["state"] == "paused"
+    outcome = service.run_next_observation("w1")
+    assert outcome["outcome"] == "baseline_collected"
+    record = service.get_subscription(record["subscription_id"])
+    assert record["state"] == "active"
+    assert record["baseline_status"] == "complete"
     assert record["max_checks"] == 24
     assert record["watch_rule"]["conditions"][0]["type"] == "price_change_pct"
     # Force a tiny cap to prove enforcement, then run two checks.
