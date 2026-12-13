@@ -571,7 +571,9 @@ def create_watch_rule_op(services: PublicServices,
                          principal: Principal | None,
                          mint: str, rule_text: str, *,
                          pool: str | None = None,
-                         notify_channels: dict | None = None) -> dict:
+                         notify_channels: dict | None = None,
+                         idempotency_key: str | None = None,
+                         preview_expires_at: str | None = None) -> dict:
     """Create a confirmed autonomous watch rule for the caller."""
     principal = _require_tenant(principal)
     monitor = _require_monitor(services)
@@ -582,6 +584,8 @@ def create_watch_rule_op(services: PublicServices,
         return monitor.create_watch_rule(
             principal.tenant_id, mint, rule_text,
             pool=pool, notify_channels=notify_channels,
+            idempotency_key=idempotency_key,
+            preview_expires_at=preview_expires_at,
         )
     except MonitoringValidationError as exc:
         raise PublicError(str(exc), status=422)

@@ -230,6 +230,9 @@ export function MonitorView() {
     "Alert me if the price moves 10% from the baseline, check every hour for 7 days",
   );
   const [rulePreview, setRulePreview] = useState<WatchRulePreview | null>(null);
+  // One stable key per confirm attempt: a refresh-retry of the
+  // same confirmation returns the same rule, never a duplicate.
+  const confirmKeyRef = useRef<string | null>(null);
   const [ruleBusy, setRuleBusy] = useState(false);
   const [checkLog, setCheckLog] = useState<WatchCheckLogEntry[]>([]);
   const nextConditionId = useRef(2);
@@ -314,6 +317,7 @@ export function MonitorView() {
     setFormNotice(null);
     setRuleBusy(true);
     try {
+      confirmKeyRef.current = null;
       setRulePreview(await previewWatchRule(ruleText.trim()));
     } catch (err) {
       setRulePreview(null);
@@ -337,7 +341,21 @@ export function MonitorView() {
     setFormNotice(null);
     setRuleBusy(true);
     try {
-      const created = await createWatchRule(mint.trim(), ruleText.trim());
+      if (!confirmKeyRef.current) {
+        confirmKeyRef.current =
+          globalThis.crypto?.randomUUID?.() ??
+          `watch-${Date.now()}-${Math.random()}`;
+      }
+      const created = await createWatchRule(
+        mint.trim(),
+        ruleText.trim(),
+        null,
+        {
+          idempotencyKey: confirmKeyRef.current,
+          previewExpiresAt: rulePreview?.expires_at,
+        },
+      );
+      confirmKeyRef.current = null;
       setSubscriptions((subs) => [
         created,
         ...subs.filter(
@@ -345,7 +363,9 @@ export function MonitorView() {
         ),
       ]);
       setFormNotice(
-        `Watching on its own: ${shortAddress(created.mint, 8, 8)} — every check will be logged fired or skipped. Pause or cancel any time below.`,
+        created.baseline_status === "collecting"
+          ? `Baseline collecting for ${shortAddress(created.mint, 8, 8)} — the watch activates on its own when it lands, then every check is logged fired or skipped.`
+          : `Watching on its own: ${shortAddress(created.mint, 8, 8)} — every check will be logged fired or skipped. Pause or cancel any time below.`,
       );
       setRulePreview(null);
     } catch (err) {
@@ -569,7 +589,8 @@ export function MonitorView() {
             Write the rule, preview exactly what Tailproof will
             check, then confirm. It checks on its own, logs every
             check as fired or skipped, and alerts you here in the
-            app. It never buys,
+            app and on Telegram if your account is linked. It
+            never buys,
             sells, swaps, blocks, or gives a safety score.
           </p>
           <div>
