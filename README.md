@@ -24,8 +24,8 @@ Built for the CoinGecko × Superteam Long Tail hackathon, AI Agents
 track. Market data is powered by CoinGecko.
 Powered by CoinGecko (https://www.coingecko.com).
 
-> Current build when this README was restructured (12 Dec 2026):
-> `c171a4e` on `main` (PR #53). This restructure lands on top of it;
+> Current build (13 Dec 2026): `deab29f` on `main` (PR #55,
+> autonomous watch rules). This README edit lands on top of it;
 > `/health` always names the exact deployed commit.
 
 ## See it
@@ -40,10 +40,9 @@ Same evidence, same conclusion either way.
 *First open: the typing welcome, with "Skip — take me straight in"
 always available.*
 
-![Onboarding mode choice — Beginner recommended or Professional](docs/screenshots/onboarding-mode-choice.png)
+<img src="docs/screenshots/autonomy-watch-specimen.png" width="380" alt="Autonomous watching recorded specimen — plain-words rule, strict preview confirmed before anything runs, baseline and skipped check logged">
 
-*Choose Beginner (plain words, gist first) or Professional (full
-detail first), then take the six-step tour or skip it.*
+*Autonomous watching, top of the recorded specimen on the judge path: plain-words rule, strict preview, check log. Recorded replay of stored 3 Dec JOB observations — not live data, no alert went out in the replay. Full fired/skipped log, withheld claim and evidence receipt are on the judge path.*
 
 ![JOB in Beginner mode — cannot call JOB safe or risky yet, 1 of 27 pools measured, blind spots and next step](docs/screenshots/job-beginner.png)
 
@@ -56,10 +55,7 @@ detail first), then take the six-step tour or skip it.*
 27 pools discovered, 1 measured; $131,859.82 EXACT in the measured
 pool; identity MEDIUM.*
 
-Screens captured 11 Dec 2026 from the live app, genuine stored
-records shown from storage — not live market data, no mockup
-figures. More screens (CASH High risk beside INSUFFICIENT EVIDENCE,
-interactive bubble map): [docs/PRODUCT-DETAIL.md](docs/PRODUCT-DETAIL.md).
+Screens captured 11–13 Dec 2026 from the live app, genuine stored records — not live market data, no mockup figures. More screens (onboarding mode choice, CASH High risk, bubble map): [docs/PRODUCT-DETAIL.md](docs/PRODUCT-DETAIL.md).
 
 ## What it does
 
@@ -71,12 +67,8 @@ interactive bubble map): [docs/PRODUCT-DETAIL.md](docs/PRODUCT-DETAIL.md).
 3. **Show the evidence.** Every finding is classified VERIFIED /
    OBSERVED / INFERRED / UNKNOWN, with its sources and limits next
    to the numbers they limit. Blind spots are named, never hidden.
-4. **Argue with itself.** Before serving a conclusion, Tailproof
-   attacks its own findings. When a challenge lands, the report
-   says so. Survival never means safe.
-5. **Keep watching.** Monitoring subscriptions re-check tokens on a
-   schedule and alert you in the app and on Telegram when something
-   crosses your threshold — with what changed and why it matters.
+4. **Argue with itself.** Tailproof attacks its own findings before serving a conclusion, and says so when a challenge lands. Claims it cannot support are shown struck through, with why they were withheld and what evidence would change that. Survival never means safe.
+5. **Keep watching.** Write a watch rule in plain words; Tailproof shows the strict preview of exactly what it will check, how often, when it stops, and what it will never do. You confirm, then it checks on its own and logs every check — fired or skipped, with the reason and evidence values.
 6. **Speak your level.** Beginner gets the gist in plain words;
    Professional gets every figure and source. The choice is
    product-wide and switchable any time. Neither mode hides danger.
@@ -85,6 +77,14 @@ A first-time reader put it plainly: other checkers "throw fake safe
 or scam tags" while Tailproof shows "wetin the data really prove
 and where blind spots dey" — and asked for simpler words and the
 gist first. That feedback is why Beginner is the default.
+
+## It keeps watching on its own
+
+You leave. The token changes. Nobody is watching — and the investigation goes stale the moment you close it. So Tailproof keeps watching after you leave, within bounds you set. Write the rule in plain words; before anything runs, the strict preview states what it will check, how often, the cap and expiry, and what it will never do: no buying, selling, swapping or blocking, no safety score. Pause, resume or cancel any time; it also stops itself at the cap or expiry.
+
+Every check is logged, fired or skipped, with the reason, the measured values, and the Solana slot and measured pool liquidity where measured — absent shown as absent, never filled in. A skipped check is shown, not hidden. When a rule fires, Tailproof re-investigates the token itself — holder concentration, creator and mint authority, executable liquidity re-checked on Solana — then alerts you in the app with the updated conclusion, evidence and blind spots. Numbers could be edited after the fact, so each figure traces to a stored evidence file with a sha256 receipt you can verify. Shared investigations preview the conclusion gist and main blind spot, not price hype.
+
+The judge path shows this as a recorded specimen, no account needed: a replay of stored 3 Dec JOB observations, minutes apart, labelled recorded. No alert went out in the replay; on a live rule, that firing would re-investigate and alert. Signed-in users create their own rules.
 
 ## How CoinGecko API is used
 
@@ -117,6 +117,7 @@ Solana is the independent check on the market data:
 - **Capture** — a `logsSubscribe` filter records PumpSwap
   `create_pool` events (PumpSwap-only; the asymmetry is stated
   wherever capture is described).
+- **Autonomous checks** — each watch-rule log entry carries the Solana slot and measured pool liquidity where measured, absent shown absent. A firing re-checks holder concentration, creator and mint authority, and executable liquidity on-chain.
 
 Where on-chain measurement is incomplete, Tailproof says UNKNOWN
 instead of estimating. Detail: [docs/PRODUCT-DETAIL.md](docs/PRODUCT-DETAIL.md).
@@ -175,6 +176,8 @@ Deployment detail: [docs/ARCHITECTURE-DETAIL.md](docs/ARCHITECTURE-DETAIL.md).
   [docs/BUILD-LOG.md](docs/BUILD-LOG.md).
 - **No safety score, ever.** Signal A is UNVALIDATED; its
   experiment verdict is INCONCLUSIVE.
+- **Watching is scheduled, not real-time.** Rules check at the previewed interval and alert in the app only; a rule can only watch what Tailproof can measure, so partial pool coverage limits it exactly as it limits investigations.
+- **The judge specimen is recorded.** It proves the mechanism and log format from stored observations; not live market data, not a promise about any token.
 
 ## What was built from 1 Dec onwards
 
@@ -184,9 +187,7 @@ Built during the hackathon: the investigation engine (CoinGecko
 identity/pools/market data checked against Solana on-chain
 evidence), the AI investigator with number validation, adversarial
 self-challenge, executable-liquidity and manipulation-cost
-reporting, monitoring with Telegram alerts, the interactive bubble
-map, product-wide Beginner/Professional mode, and first-open
-onboarding with a guided tour. Full dated build log:
+reporting, monitoring, autonomous watch rules with a fired/skipped evidence log, withheld-claim and evidence-receipt surfaces, share previews, the interactive bubble map, product-wide Beginner/Professional mode, and first-open onboarding whose tour names the watching. Full dated build log:
 [docs/BUILD-LOG.md](docs/BUILD-LOG.md).
 
 ## Go deeper
