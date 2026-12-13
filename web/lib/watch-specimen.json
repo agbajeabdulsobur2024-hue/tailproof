@@ -28,7 +28,7 @@
     "preview_lines": [
       "Alert if price changes by at least 10% from the baseline recorded when the rule starts.",
       "Checks run every hour on their own, at most 168 checks, stopping 2026-12-10T07:50:43Z (UTC) or sooner if you pause or cancel.",
-      "Every check is logged as fired, skipped or gap, with the reason, the measured values and the Solana slot and measured pool liquidity behind it.",
+      "Every check is logged as fired, skipped or gap, with the reason and measured values; on live checks, the Solana slot and measured pool liquidity are recorded where measured. In this recorded replay those two values were not recorded and stay absent.",
       "When a check fires, Tailproof re-investigates the token itself \u2014 holder concentration, creator and mint authority, executable liquidity, all Solana-verified \u2014 and alerts you with the updated conclusion, evidence and blind spots, here in the app and on Telegram if your account is linked. Not merely a threshold-crossed ping.",
       "It will never buy, sell, swap or block a trade.",
       "It will never give a safety score or a safe/scam verdict.",

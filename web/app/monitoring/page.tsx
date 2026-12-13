@@ -21,11 +21,11 @@ export default async function MonitoringPage({
           Monitoring
         </h1>
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-fg-muted">
-          Watch a token for changes — boundary liquidity, price,
-          first-24h volume, trade count, new pools — checked hourly by
-          default. An event fires only when a change crosses the
-          threshold you set, and every event names its baseline and
-          its evidence.
+          You leave. The token changes. Write a watch rule in plain
+          words, confirm the strict preview, and Tailproof checks on
+          its own — every check logged fired, skipped or gap. Creating
+          a rule needs sign-in; the recorded specimen on the judge page
+          needs no account. It alerts you; it never trades for you.
         </p>
       </section>
       <MonitorView initialMint={mint ?? null} />

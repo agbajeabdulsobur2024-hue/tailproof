@@ -120,8 +120,9 @@ export function EvidenceReceipt({
     "idle" | "checking" | "done" | "failed"
   >("idle");
   const [verifyNote, setVerifyNote] = useState<string | null>(null);
+  const [fileStatus, setFileStatus] = useState<Record<string, string>>({});
   if (entries.length === 0) return null;
-  const shown = mode === "professional" ? entries : entries.slice(0, 3);
+  const shown = entries;
 
   async function verify() {
     if (!investigationId) return;
@@ -137,10 +138,13 @@ export function EvidenceReceipt({
       const mismatched = citations.filter(
         (c) => c.status === "hash_mismatch",
       ).length;
+      setFileStatus(
+        Object.fromEntries(citations.map((c) => [c.filename, c.status])),
+      );
       setVerifyNote(
         mismatched > 0
-          ? `${resolved} of ${citations.length} stored payloads resolve; ${mismatched} hash mismatch — treat those figures as unverified.`
-          : `${resolved} of ${citations.length} stored payloads resolve against their recorded sha256. The rest are reported missing, never hidden.`,
+          ? `${resolved} of ${citations.length} stored files still match their fingerprints; ${mismatched} changed — treat those figures as unverified. This checks internal consistency, not independent proof the original data was correct.`
+          : `${resolved} of ${citations.length} stored files still match their fingerprints. Missing files are named, never hidden. This checks internal consistency, not independent proof the original data was correct.`,
       );
       setVerifyState("done");
     } catch {
@@ -155,8 +159,8 @@ export function EvidenceReceipt({
     <div>
       <p className="text-sm leading-relaxed text-fg-muted">
         {mode === "beginner"
-          ? "Numbers could be edited or invented after the fact. Every figure here traces to a stored evidence file with a fingerprint (sha256), so you can check it has not changed."
-          : "Stored evidence payloads with recorded sha256. Verify re-resolves each citation against the stored bytes, so an edited or invented figure would show as a mismatch."}
+          ? `All ${entries.length} stored evidence files are shown, each with a fingerprint. Verify checks they have not changed since storage — internal consistency, not independent proof the original data was correct.`
+          : `All ${entries.length} stored evidence files with recorded sha256. Verify re-checks each stored file against its fingerprint; that is internal consistency, not independent proof of the original data.`}
       </p>
       <ol className="mt-3">
         {shown.map((entry, index) => (
@@ -165,6 +169,21 @@ export function EvidenceReceipt({
             className="border-t border-line py-2 first:border-t-0"
           >
             <p className="font-mono text-xs break-all">{entry.filename}</p>
+            {typeof entry.size_bytes === "number" && entry.size_bytes <= 2 && (
+              <p className="text-xs text-fg-muted">
+                Empty page — no records on this page; kept in the count
+                so the receipt stays complete.
+              </p>
+            )}
+            {fileStatus[entry.filename] && (
+              <p className="text-xs font-semibold">
+                {fileStatus[entry.filename] === "resolved"
+                  ? "Matches its fingerprint"
+                  : fileStatus[entry.filename] === "hash_mismatch"
+                    ? "Changed — fingerprint mismatch"
+                    : "Missing from storage"}
+              </p>
+            )}
             <p className="font-mono text-xs break-all text-faint">
               sha256 {entry.sha256}
               {entry.timestamp_utc
@@ -174,11 +193,7 @@ export function EvidenceReceipt({
           </li>
         ))}
       </ol>
-      {mode === "beginner" && entries.length > shown.length && (
-        <p className="mt-1 text-xs text-faint">
-          {entries.length - shown.length} more in Professional mode.
-        </p>
-      )}
+
       {investigationId && (
         <p className="mt-3">
           <button
@@ -222,8 +237,8 @@ export function InvestigationTrustPanel({
       </h2>
       <p className="mt-2 text-sm leading-relaxed text-fg-muted">
         An AI can sound confident about anything. Here is what this
-        one refused to claim, and the stored evidence behind every
-        number, so neither has to be taken on trust.
+        one refused to claim, and the stored evidence files behind
+        the figures that cite them, so neither has to be taken on trust.
       </p>
       {withheld && (
         <div className="mt-3">
@@ -335,7 +350,7 @@ export function AutonomySpecimen() {
         and one fired. On a live rule, a firing re-investigates
         the token itself, holder
         concentration, creator and mint authority and executable
-        liquidity re-checked on Solana, then alerts you here in
+        liquidity re-checked on Solana, then alerts you in
         the app and on Telegram if your account is linked, with
         the updated conclusion and blind spots. That log — fired,
         skipped, or gap, with measured values and Solana slot and
@@ -345,6 +360,15 @@ export function AutonomySpecimen() {
       </p>
       {specimen.withheld && (
         <div className="mt-5 border-t border-line pt-4">
+          <p className="mb-2 text-sm leading-relaxed text-fg-muted">
+            Counts below are from the stored JOB demo record of
+            10 December 2026: 27 pools were found then and 1 was
+            measured, leaving 26 unmeasured. A fresh check can find
+            more pools, so its unmeasured count can differ.
+            Missing-data entries in a report count missing fields
+            across pools, not unmeasured pools, so that count will
+            not match either unmeasured-pool number.
+          </p>
           <WithheldLine
             withheld={specimen.withheld.withheld}
             why={specimen.withheld.why}
@@ -358,7 +382,10 @@ export function AutonomySpecimen() {
         <p className="mt-1 text-sm leading-relaxed text-fg-muted">
           This receipt is from the recorded JOB demo
           investigation of 10 December 2026, not from the
-          3 December replay checks above.
+          3 December replay checks above. In that record the Solana
+          slot and measured pool liquidity for replay checks were not
+          recorded, so they are shown as absent — live checks record
+          them where measured.
         </p>
         <div className="mt-2">
           <EvidenceReceipt

@@ -63,8 +63,8 @@ export function ShareInvestigation({
               </Dialog.Title>
               <Dialog.Description className="mt-1 text-sm leading-relaxed text-muted">
                 Share the report as a link, or as a plain-text summary
-                for a chat or feed. The summary carries the verdict,
-                its reason, the classifications, and the coverage
+                for a chat or feed. The summary carries the conclusion,
+                why, the main blind spot, coverage limits and the report link
                 caveats — it never claims a token is safe.
               </Dialog.Description>
             </div>

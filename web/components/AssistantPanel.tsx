@@ -1375,7 +1375,7 @@ export function AssistantPanel({
       </div>
 
       <div
-        className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto py-4 pr-1"
+        className="min-h-0 min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto py-4 pr-1"
         aria-live="polite"
       >
         {transcriptTruncated && messages.length > 0 && (
@@ -1501,7 +1501,7 @@ export function AssistantPanel({
                 <summary className="cursor-pointer text-xs text-fg-muted hover:text-fg">
                   Evidence refs ({m.evidenceRefs.length})
                 </summary>
-                <ul className="mt-1.5 space-y-1 font-mono text-xs text-fg-muted">
+                <ul className="mt-1.5 space-y-1 font-mono text-xs break-all text-fg-muted">
                   {m.evidenceRefs.map((r, i) => (
                     <li key={i}>
                       <EvidenceRefLine text={r} />

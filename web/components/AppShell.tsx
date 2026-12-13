@@ -57,7 +57,6 @@ import { AUTH_SESSION_KEY, getAuthSessionId } from "@/lib/persistence";
  *  from the footer's "More" group — not from the primary nav. */
 const MORE_ITEMS = [
   { href: "/tasks", label: "Agent tasks" },
-  { href: "/monitoring", label: "Monitoring" },
   { href: "/evidence", label: "Evidence search" },
   { href: "/settings", label: "Settings" },
 ] as const;
@@ -65,8 +64,8 @@ const MORE_ITEMS = [
 /** Primary product pages: real routes that ship in the build. */
 const PRODUCT_ITEMS = [
   { href: "/", label: "Overview" },
-  { href: "/investigations", label: "Investigations" },
-  { href: "/history", label: "History" },
+  { href: "/monitoring", label: "Watching" },
+  { href: "/history", label: "Investigations" },
   { href: "/compare", label: "Compare" },
 ] as const;
 
@@ -269,7 +268,7 @@ function FooterContent({ pathname }: { pathname: string }) {
             <p className="mt-2 text-sm leading-[1.6] text-muted">
               {mode === "beginner"
                 ? "No score. No safe or scam tag. What we cannot see is shown as a blind spot, never hidden."
-                : "No trade execution. No universal safety score. No Signal A claim."}
+                : "It never trades for you and never gives a safety score."}
             </p>
           </div>
           <div className="flex gap-12 sm:gap-16">
@@ -283,8 +282,7 @@ function FooterContent({ pathname }: { pathname: string }) {
         </div>
         <div className="mt-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-border pt-5">
           <p className="text-xs leading-relaxed text-faint">
-            No trade execution. No universal safety score. No Signal A
-            claim.
+            It never trades for you. No safety score.
           </p>
           <p className="flex items-center gap-4 text-xs text-faint">
             {/* CoinGecko attribution (founder decision 3,
@@ -311,7 +309,7 @@ function FooterContent({ pathname }: { pathname: string }) {
                 Sign in
               </Link>
             )}
-            <span>Rules 2026-12-03.3</span>
+            <span>Evidence first, blind spots shown</span>
           </p>
         </div>
       </div>

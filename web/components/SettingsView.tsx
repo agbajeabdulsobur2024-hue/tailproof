@@ -369,11 +369,11 @@ export function SettingsView() {
           Monitoring &amp; notifications
         </h2>
         <p className="mt-3 text-sm leading-relaxed text-fg-muted">
-          Alerts arrive in Telegram and in-app on the Monitoring page.
+          Alerts arrive in the app on the Watching page, and on Telegram if your account is linked.
           When a watched change fires, the alert names what changed,
           its baseline, and the follow-up investigation. Open the
           linked investigation and read its conclusion first — the
-          alert alone is not a risk verdict. Web notification
+          alert alone is not a risk conclusion. Web notification
           preferences aren&apos;t stored yet — there
           is no backend preferences store — so there is nothing to
           configure here. {signedIn
@@ -437,7 +437,7 @@ export function SettingsView() {
         <p className="mt-3 text-sm leading-relaxed text-fg-muted">
           {counts.total === 0
             ? "Nothing stored in this browser by Tailproof yet."
-            : `${counts.total} item${counts.total === 1 ? "" : "s"} stored in this browser (assistant sessions and transcripts, walkthrough and welcome seen-state, your optional name).`}
+            : `${counts.total} item${counts.total === 1 ? "" : "s"} stored in this browser (assistant sessions and transcripts, whether you have seen the guides, your optional name).`}
           {" "}Stored investigations live on the backend and are not
           touched by this. Clearing removes the local copies only —
           assistant conversations fall back to the server-stored
@@ -465,8 +465,7 @@ export function SettingsView() {
         </h2>
         <p className="mt-3 text-sm leading-relaxed text-fg-muted">
           Tailproof — evidence-led token investigation. No trade
-          execution. No universal safety score. No Signal A claim.
-          Rules 2026-12-03.3.{" "}
+          execution and no safety score.{" "}
           <Link href="/#about" className="text-accent underline-offset-4 hover:underline">
             How to read a Tailproof report →
           </Link>

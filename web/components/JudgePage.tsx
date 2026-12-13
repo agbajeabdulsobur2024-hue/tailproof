@@ -218,20 +218,36 @@ export function JudgePage() {
           />
         </p>
         <h1 className="mt-[22px] text-[28px] font-bold leading-[1.2] tracking-[-0.025em] text-ink">
-          Run Tailproof
+          Tailproof investigates.
           <br />
-          <span className="text-accent">in 60–90 seconds on a warm run.</span>
+          <span className="text-accent">Then it keeps watching.</span>
         </h1>
         <AudienceLead surface="judge" className="mt-4 max-w-[34em]" headingClassName="sr-only" />
         <p className="mt-2 max-w-[34em] text-sm leading-[1.6] text-muted">
-          Two ways in. Live runs a fresh JOB investigation on the
-          deployed app and shows the classifications table when it
-          lands. The frozen replay shows the same table from the
-          demo JOB record — no network calls at all. The 60–90
-          second target is for a warm run with checkpoints already
-          present; a cold first run after a deploy can take longer.
+          Start with the recorded watching specimen below — no
+          account needed. JOB is the demo token because its evidence
+          is genuinely incomplete: one pool measured, the rest
+          unknown, so the refusal is visible. The decision this
+          supports is whether the evidence is strong enough to act,
+          not a safe/scam call. CoinGecko supplies token, pool and
+          trading data; Solana checks measured pool money, holders
+          and authority on-chain. Creating your own watch rule and
+          receiving alerts needs sign-in. A live investigation can
+          take a few minutes; the frozen replay is instant.
+        </p>
+        <p className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold">
+          <a href="https://www.coingecko.com" target="_blank" rel="noreferrer" className="text-accent underline-offset-4 hover:underline">Powered by CoinGecko</a>
+          <a href="https://solana.com" target="_blank" rel="noreferrer" className="text-accent underline-offset-4 hover:underline">Solana</a>
+          <a href="https://github.com/agbajeabdulsobur2024-hue/tailproof" target="_blank" rel="noreferrer" className="text-accent underline-offset-4 hover:underline">GitHub repo</a>
+          <a href="https://www.youtube.com/watch?v=v-v_xagB9zI" target="_blank" rel="noreferrer" className="text-accent underline-offset-4 hover:underline">Demo video</a>
+          <a href="https://t.me/tailproof_bot" target="_blank" rel="noreferrer" className="text-accent underline-offset-4 hover:underline">Telegram</a>
         </p>
 
+      </section>
+
+      <AutonomySpecimen />
+
+      <section aria-label="Live or frozen JOB investigation" className="border-b border-border pb-8 md:pb-10">
         {demo ? (
           <div className="mt-4 rounded-[var(--radius-control)] border border-chip-partial-border bg-chip-partial-bg px-3.5 py-2 text-xs leading-relaxed text-chip-partial-text">
             <p>
@@ -259,13 +275,15 @@ export function JudgePage() {
           <SurfaceCard className="mt-[34px]">
             <EyebrowLabel>Live — fresh JOB investigation</EyebrowLabel>
             <p className="mt-3 text-sm leading-relaxed text-muted">
-              Runs JOB (
+              Why JOB: a real long-tail token with partial pool
+              coverage, so measured, identified and unknown stay visibly
+              separate. Runs JOB (
               <span className="font-mono text-xs">
                 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump
               </span>
-              ) through the agent runtime — the same path as pasting
-              the mint on the home page. Target: 60–90 seconds from
-              button to report on a warm run.
+              ) through the same path as pasting the mint on the home
+              page. It can take a few minutes; the specimen and frozen
+              replay below need no waiting and no account.
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <Button
@@ -292,18 +310,15 @@ export function JudgePage() {
               </p>
             )}
             <p className="mt-3 text-xs leading-relaxed text-faint">
-              No account. No wallet connection. No API key. What you
-              should see: the conclusion first — what the evidence
-              establishes, what remains unknown, and why caution is
-              warranted — then the report&apos;s classifications table —
-              Boundary liquidity VERIFIED ($131,859.82 EXACT), Trading
-              activity OBSERVED (16,910 trades / $903,181.48, window
-              complete), Pool set OBSERVED, Token identity VERIFIED
-              (MEDIUM), original vs copycat UNKNOWN. A fresh live run
-              finds more pools than the demo record&apos;s 27 — pool
-              count grows as new pools appear; the figures will differ
-              from the frozen replay, and the classifications are what
-              to check.
+              No account, wallet or API key for this check. What you
+              should see: the conclusion first, then the evidence.
+              In the stored 10 December 2026 demo record, boundary
+              liquidity was $131,859.82 in the one measured pool,
+              trading was 16,910 trades / $903,181.48, identity was
+              checked with medium confidence, and original versus
+              copycat stayed unknown. That record found 27 pools; a
+              fresh live run can find more — 30 were found on
+              13 December — so counts and figures can differ.
             </p>
             <p className="mt-3 text-sm">
               <Link
@@ -317,7 +332,6 @@ export function JudgePage() {
         )}
       </section>
 
-      <AutonomySpecimen />
 
       {demo && (
         <section
@@ -339,7 +353,7 @@ export function JudgePage() {
                 report={FIXTURE_INVESTIGATION.report}
                 selection={selection}
                 mode={mode}
-                tokenLabel="JOB · Identity MEDIUM"
+                tokenLabel="JOB · identity checked, medium confidence"
                 onClose={closeSelection}
                 onSelectEvidence={selectEvidence}
                 onBackToSection={backToSection}

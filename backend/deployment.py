@@ -188,4 +188,8 @@ def build_deployment_info(
         "llm_provider": config.llm_provider or None,
         "coingecko_key_configured": bool(config.coingecko_key_configured),
         "telegram_configured": bool(config.telegram_bot_token_configured),
+        "telegram_configured_scope": (
+            "telegram bot token present in this API service environment; "
+            "the bot runs as a separate worker"
+        ),
     }

@@ -16,23 +16,31 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Tailproof — On-Chain Forensic Investigation",
-  description: "Verifiable liquidity, volume, and pool coverage telemetry.",
+  metadataBase: new URL(
+    "https://accomplished-optimism-production-d09a7522.up.railway.app",
+  ),
+  title: "Tailproof — Solana token investigation agent",
+  description: "Investigates Solana tokens, shows evidence and blind spots, and keeps watching after you leave. No safety score.",
+  alternates: { canonical: "/" },
+  robots: { index: true, follow: true },
   // Share-link previews (Phase E share-link feature): a shared
   // investigation URL renders this card. Per-investigation titles
   // are set by generateMetadata on the investigation route; this
   // is the fallback for the home page and any unresolvable id.
   openGraph: {
-    title: "Tailproof — Solana token intelligence",
+    title: "Tailproof — investigates, then keeps watching",
     description:
-      "Evidence-backed Solana token investigations: identity, pools, market activity, liquidity, and on-chain evidence — with the sources shown, not just the conclusions.",
+      "Evidence and blind spots instead of a safety score. Plain-words watch rules, strict preview, every check logged fired, skipped or gap.",
     type: "website",
+    url: "/",
+    images: [{ url: "/icon.svg", alt: "Tailproof" }],
   },
   twitter: {
     card: "summary",
-    title: "Tailproof — Solana token intelligence",
+    title: "Tailproof — investigates, then keeps watching",
     description:
-      "Evidence-backed Solana token investigations: identity, pools, market activity, liquidity, and on-chain evidence — with the sources shown, not just the conclusions.",
+      "Evidence and blind spots instead of a safety score. Plain-words watch rules, strict preview, every check logged fired, skipped or gap.",
+    images: ["/icon.svg"],
   },
 };
 

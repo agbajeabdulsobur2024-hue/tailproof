@@ -79,8 +79,8 @@ const HOME_TOUR_STEPS: SpotlightStep[] = [
   },
   {
     id: "verdict",
-    title: "Read the verdict first",
-    body: "Every investigation ends with a short verdict in plain words: what was found, what was only identified, and what is not known. Tailproof never says a token is safe or risky — that call is yours.",
+    title: "Read the conclusion first",
+    body: "Every investigation ends with a short conclusion in plain words: what was found, what was only identified, and what is not known. Tailproof never says a token is safe or risky — that call is yours.",
     anchors: ["#tour-verdict"],
   },
   {

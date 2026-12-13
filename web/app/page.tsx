@@ -27,6 +27,7 @@ import {
   listComparisonsServer,
 } from "@/lib/api";
 import { formatUtcShort, shortAddress } from "@/lib/format";
+import { deriveGist } from "@/lib/plainLanguage";
 import type { Comparison } from "@/lib/types";
 
 async function RecentSection() {
@@ -56,15 +57,25 @@ async function SeededJobConclusion() {
   );
   const conclusion = investigation?.report?.conclusion ?? null;
   if (!conclusion) return null;
+  const gist = deriveGist(investigation?.report ?? null);
   return (
     <div className="mt-4">
       <div className="flex flex-wrap items-center gap-2">
         <EyebrowLabel><AudienceKpiLabel label="Conclusion" /></EyebrowLabel>
         <ClassificationPill label={conclusion.assessment} tone="partial" />
       </div>
-      <p className="mt-2 text-base font-semibold leading-snug text-ink">
-        {conclusion.summary}
-      </p>
+      {gist ? (
+        <div className="mt-2 space-y-1 text-base leading-snug text-ink">
+          <p className="font-semibold">{gist.headline}</p>
+          <p className="text-sm text-muted">{gist.blindSpots}</p>
+          <p className="text-sm text-muted">{gist.nextStep}</p>
+        </div>
+      ) : null}
+      <ModeDetail beginnerSummary="Show the full conclusion — same truth">
+        <p className="mt-2 text-base font-semibold leading-snug text-ink">
+          {conclusion.summary}
+        </p>
+      </ModeDetail>
     </div>
   );
 }
@@ -180,6 +191,10 @@ export default function Home() {
           <span className="text-accent">before you trust it.</span>
         </h1>
         <AudienceLead surface="home" className="mt-4 max-w-[34em]" headingClassName="sr-only" />
+        <p className="mt-4 flex flex-wrap gap-3 text-sm font-semibold">
+          <Link href="/monitoring" className="text-accent underline-offset-4 hover:underline">Watch a token — plain-words rule, strict preview →</Link>
+          <Link href="/judge" className="text-accent underline-offset-4 hover:underline">See the recorded watching specimen, no account →</Link>
+        </p>
 
         <div className="mt-4 flex items-center gap-2.5 rounded-[var(--radius-control)] border border-chip-partial-border bg-chip-partial-bg px-3.5 py-2 text-xs text-chip-partial-text">
           <p className="leading-relaxed">
@@ -291,7 +306,7 @@ export default function Home() {
             <div>
               <EyebrowLabel><AudienceKpiLabel label="Pool Coverage" /></EyebrowLabel>
               <p className="tabular-data mt-1 text-[22px] font-semibold leading-[1.2] text-ink">
-                1 / 27 pools
+                1 / 27 pools in the 10 Dec 2026 demo record
               </p>
               <ClassificationPill
                 label="16,910 TRADES"
@@ -311,11 +326,9 @@ export default function Home() {
           <hr className="mt-4 border-border" />
           <EyebrowLabel className="mt-4"><AudienceKpiLabel label="Reason" /></EyebrowLabel>
           <p className="mt-1 text-sm leading-relaxed text-muted">
-            Every liquidity measurement in this check classified EXACT
-            under the current rules, and the identity is resolved. That
-            states what was checked — it is not a safety claim, a
-            numeric score, or a Signal A outcome (no signal is
-            validated).
+            The measured pool figure passed every check, and the token
+            identity was checked with medium confidence. That states
+            what was checked — it is not a safety claim or a score.
           </p>
           <hr className="mt-5 border-border" />
           <div id="tour-blind-spots" className="mt-4 scroll-mt-24">
@@ -324,23 +337,17 @@ export default function Home() {
               <ClassificationPill label="UNKNOWN" tone="neutral" />
             </p>
             <p className="mt-1 text-sm leading-relaxed text-muted">
-              Whether this mint is the original token or a copycat is
-              UNKNOWN. The token&apos;s creator is identified:
-              BjRpXg6A…c96FeHuo (creation transaction
-              eijpZFAX…BFmqCQY7, slot 462184814, block time
-              2026-10-27T19:13:28Z); see §10. LaunchLab lineage is
-              UNKNOWN. No originality claim is made. Confidence is
-              capped because the pools have no creation signature of
-              their own, so originality cannot be verified from the
-              available evidence.
+              We still cannot prove whether this is the original JOB
+              or a copy, so Tailproof makes no originality claim. The
+              creator wallet was identified; the full record is in the
+              report below.
             </p>
           </div>
           <p className="mt-4 text-xs leading-relaxed text-faint">
-            Market observations (identity, pools, trading): CoinGecko,
-            cached from the stored report. Boundary liquidity:
-            verified on-chain (E4). The two sources are kept apart — a
-            CoinGecko figure is never presented as on-chain evidence,
-            and cached data is never presented as live.
+            CoinGecko supplied the stored identity, pool and trading
+            data. Solana checked the measured pool money on-chain.
+            The sources stay separate, and stored data is never
+            presented as live.
           </p>
           <p className="mt-3 text-sm">
             <Link
@@ -485,13 +492,13 @@ export default function Home() {
                 capability: "Pool identification",
                 status: { label: "Supported", tone: "exact" as const },
                 source:
-                  "CoinGecko — provider-bounded; cross-checked against GeckoTerminal",
+                  "CoinGecko found the pools; GeckoTerminal cross-checks them. A search can miss pools.",
               },
               {
                 capability: "Boundary liquidity (one pool)",
                 status: { label: "Partial", tone: "partial" as const },
                 source:
-                  "On-chain measurement (Route C); current figure for the same pool",
+                  "Solana on-chain measurement of that one pool",
               },
               {
                 capability: "First-24h trading volume",
@@ -538,10 +545,11 @@ export default function Home() {
         </div>
         </ModeDetail>
         <p className="mt-3 text-sm leading-relaxed text-muted">
-          Not shown anywhere, by design: exchange flows, Smart Money
-          labels, PnL, risk scores, a safety conclusion. Current price,
-          FDV and reserve are not shown either. Reserve is verified
-          unreliable. It is never liquidity.
+          Not shown in an investigation report, by design: exchange
+          flows, Smart Money labels, PnL, risk scores or a safety
+          conclusion. The report does not present a live price as a
+          finding; watch rules can still alert on measured price
+          changes. Pool reserve is unreliable and is never liquidity.
         </p>
       </section>
 
@@ -597,17 +605,18 @@ export default function Home() {
                   Web
                 </p>
                 <p className="mt-1 text-sm leading-[1.6] text-muted">
-                  Watch a token for changes: boundary liquidity, price,
-                  first-24h volume, trade count, new pools. Web
-                  monitoring needs sign-in, which arrives with the
-                  Auth0 login.
+                  Write a watch rule in plain words, confirm the strict
+                  preview, and Tailproof checks on its own — every check
+                  logged fired, skipped or gap. Creating your own rule
+                  needs sign-in. It alerts you; it never trades for you.
+                  No account? See the recorded specimen on the judge page.
                 </p>
               </div>
               <Link
                 href="/monitoring"
                 className="shrink-0 text-sm font-medium text-accent underline-offset-4 hover:underline"
               >
-                Open web monitoring →
+                Open Watching →
               </Link>
             </li>
             <li className="flex flex-col gap-1 pt-4 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6">
@@ -616,7 +625,9 @@ export default function Home() {
                   Telegram
                 </p>
                 <p className="mt-1 text-sm leading-[1.6] text-muted">
-                  It works today in Telegram (
+                  Plain-words rules are created on the web for now;
+                  alerts can also arrive in Telegram if your account is
+                  linked. Manual watches work in Telegram (
                   <a
                     href="https://t.me/tailproof_bot"
                     target="_blank"
@@ -634,7 +645,7 @@ export default function Home() {
                 rel="noreferrer"
                 className="shrink-0 text-sm font-medium text-accent underline-offset-4 hover:underline"
               >
-                Open Telegram monitoring →
+                Open Telegram →
               </a>
             </li>
           </ul>
@@ -698,13 +709,13 @@ export default function Home() {
               unknown, never zero.
             </li>
             <li>
-              Every finding carries its evidence: transaction signatures,
-              pool addresses, and stored files with sha256 hashes. If a
-              hash does not match, the evidence does not support the
-              finding.
+              Stored evidence files carry fingerprints. Verify checks
+              those files have not changed since they were stored; it
+              is an internal consistency check, not independent proof
+              that the original data was correct.
             </li>
             <li>
-              No signal is validated. Nothing here is a safety claim.
+              Nothing here is a safety claim.
               Absence of suspicious activity is not evidence a token is
               safe. No numeric score is ever shown.
             </li>

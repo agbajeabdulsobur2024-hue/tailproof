@@ -38,7 +38,7 @@ import {
   validateMint,
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { AudienceLead, useAudienceMode } from "@/components/AudienceMode";
+import { AudienceLead, ModeDetail, useAudienceMode } from "@/components/AudienceMode";
 
 /**
  * Monitoring (spec §3.1): subscriptions, observations and events on
@@ -476,7 +476,7 @@ export function MonitorView({
         ),
       ]);
       setFormNotice(
-        `Watching ${shortAddress(created.mint, 8, 8)} — subscription ${created.subscription_id}.`,
+        `Watching ${shortAddress(created.mint, 8, 8)}.`,
       );
       setMint("");
       setPool("");
@@ -530,8 +530,12 @@ export function MonitorView({
           <Link href="/signin" className="text-accent underline-offset-4 hover:underline">
             Sign in
           </Link>{" "}
-          to see and manage your subscriptions here. Monitoring also
-          works in Telegram: open{" "}
+          to create and manage your own plain-words watch rules here.
+          No account yet?{" "}
+          <Link href="/judge" className="text-accent underline-offset-4 hover:underline">
+            See the recorded watching specimen
+          </Link>
+          . Manual watches also work in Telegram: open{" "}
           <a
             href="https://t.me/tailproof_bot"
             target="_blank"
@@ -555,11 +559,12 @@ export function MonitorView({
           </p>
         )}
         <p className="text-sm leading-relaxed text-fg-muted">
-          What monitoring does: watch a token for changes — boundary
-          liquidity, price, first-24h volume, trade count, new pools —
-          checked hourly by default. An event fires only when a change
-          crosses the threshold you set, and every event names its
-          baseline and its evidence.
+          What watching does: you write the rule in plain words and
+          confirm the strict preview of exactly what will be checked,
+          how often, when it stops, and what Tailproof will never do.
+          It then checks on its own, logs every check fired, skipped
+          or gap, re-investigates before alerting you in the app and
+          on Telegram if linked, and never trades for you.
         </p>
         <p>
           <Link href="/settings" className="text-sm text-accent underline-offset-4 hover:underline">
@@ -611,7 +616,7 @@ export function MonitorView({
             An investigation goes stale the moment you close it.
             Write the rule, preview exactly what Tailproof will
             check, then confirm. It checks on its own, logs every
-            check as fired, skipped or gap, and alerts you here in the
+            check as fired, skipped or gap, and alerts you in the
             app and on Telegram if your account is linked. It
             never buys,
             sells, swaps, blocks, or gives a safety score.
@@ -686,8 +691,9 @@ export function MonitorView({
             </Button>
           </div>
         </div>
+        <ModeDetail beginnerSummary="Advanced: set the conditions yourself instead">
         <p className="mt-6 text-sm font-medium text-fg">
-          Or set the conditions yourself:
+          Or set the conditions yourself — the token mint above is reused:
         </p>
         <form onSubmit={submitCreate} className="mt-4 space-y-4">
           <div>
@@ -902,6 +908,7 @@ export function MonitorView({
             {formBusy ? "Creating…" : "Start watching"}
           </Button>
         </form>
+        </ModeDetail>
       </section>
 
       <section aria-label="Subscriptions">
@@ -930,9 +937,15 @@ export function MonitorView({
                   {stateBadge(sub.state, sub.baseline_status)}
                   <span className="text-xs text-fg-faint">
                     {cadenceLabel(sub.cadence_seconds)}
-                    {sub.baseline_status
-                      ? ` · baseline ${sub.baseline_status}`
-                      : ""}
+                    {sub.baseline_status === "partial"
+                      ? " · starting point recorded from the pools that could be measured; the rest stays unknown"
+                      : sub.baseline_status === "collecting"
+                        ? " · collecting the starting point"
+                        : sub.baseline_status === "missing"
+                          ? " · starting point could not be collected"
+                          : sub.baseline_status
+                            ? ` · starting point ${sub.baseline_status}`
+                            : ""}
                     {sub.created_at
                       ? ` · since ${formatUtcShort(sub.created_at)}`
                       : ""}
@@ -941,9 +954,11 @@ export function MonitorView({
                 {sub.objective && (
                   <p className="mt-1 text-sm text-fg-muted">{sub.objective}</p>
                 )}
-                <p className="mt-1 font-mono text-xs text-fg-faint">
-                  Subscription {sub.subscription_id}
-                </p>
+                {audience === "professional" && (
+                  <p className="mt-1 font-mono text-xs text-fg-faint">
+                    Watch ID {sub.subscription_id}
+                  </p>
+                )}
                 <ul className="mt-1.5 space-y-0.5 text-sm text-fg-muted">
                   {sub.conditions.map((c, i) => (
                     <li key={i}>

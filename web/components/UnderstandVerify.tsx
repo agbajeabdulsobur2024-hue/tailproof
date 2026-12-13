@@ -200,8 +200,8 @@ export function ModeNote({ className }: { className?: string }) {
   return (
     <div className={className}>
       <p className="text-xs leading-relaxed text-fg-muted">
-        Evidence adds detail. It never changes a finding, a classification,
-        or the verdict.
+        Evidence adds detail. It never changes a finding, how sure
+        Tailproof is, or the conclusion.
       </p>
       {mode === "verify" ? (
         <p className="mt-1 text-xs leading-relaxed text-fg-muted">

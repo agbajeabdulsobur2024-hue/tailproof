@@ -1220,6 +1220,12 @@ export function FeatureWalkthroughProvider({
   const active = queue[0] ?? null;
 
   const request = useCallback((feature: string) => {
+    try {
+      if (window.localStorage.getItem("tailproof.onboarding.v1") === null)
+        return;
+    } catch {
+      /* storage unavailable: do not block the feature card */
+    }
     if (readSeen(FEATURE_WALKTHROUGH_KEY_PREFIX + feature)) return;
     setQueue((current) =>
       current.includes(feature) ? current : [...current, feature],

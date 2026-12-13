@@ -47,7 +47,7 @@ export async function generateMetadata({
     const gist = assessment
       ? `Conclusion: ${assessment}.`
       : verdict
-        ? `Investigation of ${name}${symbol}: ${verdict}`
+        ? `Investigation of ${name}${symbol}: evidence and blind spots shown.`
         : `Evidence-backed investigation of ${name}${symbol}.`;
     const description = blindSpot
       ? `${gist} Main blind spot: ${blindSpot}. No safety score.`

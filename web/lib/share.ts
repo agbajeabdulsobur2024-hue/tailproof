@@ -25,7 +25,7 @@ import {
 export const SHARE_SUMMARY_MAX_CHARS = 1000;
 
 const NO_SAFETY_CLAIM =
-  "No signal is validated. Nothing here is a safety claim, and absence of suspicious activity is not evidence a token is safe.";
+  "Nothing here is a safety claim, and absence of suspicious activity is not evidence a token is safe.";
 
 function valueOrUnknown(value: string | null | undefined): string {
   return value === null || value === undefined || value === ""
@@ -64,7 +64,7 @@ export function buildShareSummary(
       ? `${formatBoundaryLiquidity(
           liquidity.boundary_liquidity_usd,
           liquidity.classification,
-        )} (${valueOrUnknown(liquidity.classification)})`
+        )} in the measured pool`
       : "Unknown";
   const volumeText =
     market?.volume_usd != null
@@ -104,12 +104,15 @@ export function buildShareSummary(
   const fixedLines = [
     `Tailproof investigation — ${name}${symbol}`,
     `Mint: ${shortAddress(investigation.mint, 8, 8)}`,
-    `Verdict: ${verdict}`,
-    `Identity: ${valueOrUnknown(identity?.confidence)} · Pools: ${formatInt(pools.length)} (${measurable} measurable) · Boundary liquidity: ${liquidityText} · 24h volume: ${volumeText} · Trades: ${tradesText}`,
+    `Conclusion: ${report?.conclusion?.assessment ?? "evidence and blind spots shown — no safety score"}`,
+    `Identity checked with ${String(identity?.confidence ?? "unknown").toLowerCase()} confidence · Pools found: ${formatInt(pools.length)} (${measurable} measured) · Measured pool money: ${liquidityText} · First-24h volume: ${volumeText} · Trades: ${tradesText}`,
+    ...(report?.conclusion?.meaning?.not_established?.[0]
+      ? [`Main blind spot: ${report.conclusion.meaning.not_established[0]}.`]
+      : []),
+    `Full report: ${url}`,
     `Checked ${generated} — figures are as of that check, not live.`,
     ...(caveats.length > 0 ? [`Coverage: ${caveats.join(" ")}`] : []),
     NO_SAFETY_CLAIM,
-    url,
   ];
   const fixedChars = fixedLines.join("\n").length + 1; // +1 for the reason line break
   const reasonBudget = SHARE_SUMMARY_MAX_CHARS - fixedChars - "Reason: ".length;
@@ -124,7 +127,7 @@ export function buildShareSummary(
     fixedLines[0],
     fixedLines[1],
     fixedLines[2],
-    `Reason: ${fittedReason}`,
+    `Why: ${fittedReason}`,
     ...fixedLines.slice(3),
   ].join("\n");
 }

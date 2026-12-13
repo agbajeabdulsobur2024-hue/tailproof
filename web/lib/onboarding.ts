@@ -34,9 +34,9 @@ export const ONBOARDING_PHASES: readonly OnboardingPhase[] = [
 /** Plain-words intro, typed by the agent. No fake safe/scam tag. */
 export const ONBOARDING_INTRO_LINES: readonly string[] = [
   "Hello. I am Tailproof.",
-  "I investigate Solana tokens and show you the evidence I find.",
-  "I also show my blind spots — what I could not see — so you can judge for yourself.",
-  "I never stamp a token “safe” or “scam”. That call stays yours.",
+  "I investigate Solana tokens: CoinGecko finds the token and pools, Solana checks the evidence on-chain.",
+  "I show my blind spots and an evidence receipt you can verify, so you can judge for yourself.",
+  "After you leave, I can keep watching in plain words and alert you. I never trade for you, and I never stamp a token “safe” or “scam”.",
 ];
 
 export const RECOMMENDED_MODE: AudienceMode = "beginner";
