@@ -80,9 +80,9 @@ gist first. That feedback is why Beginner is the default.
 
 ## It keeps watching on its own
 
-You leave. The token changes. Nobody is watching — and the investigation goes stale the moment you close it. So Tailproof keeps watching after you leave, within bounds you set. Write the rule in plain words; before anything runs, the strict preview states what it will check, how often, the cap and expiry, and what it will never do: no buying, selling, swapping or blocking, no safety score. Pause, resume or cancel any time; it also stops itself at the cap or expiry.
+You leave. The token changes. Nobody is watching — and the investigation goes stale the moment you close it. So Tailproof keeps watching after you leave, within bounds you set. Write the rule in plain words; before anything runs, the strict preview states what it will check, how often, the cap and expiry, and what it will never do: no buying, selling, swapping or blocking, no safety score. Pause, resume or cancel any time; it also stops itself at the cap or the previewed expiry, which is stored exactly as previewed. Creating a rule returns at once with the baseline collecting; the watch activates on its own when the baseline lands, and stays honestly paused if it cannot be collected.
 
-Every check is logged, fired or skipped, with the reason, the measured values, and the Solana slot and measured pool liquidity where measured — absent shown as absent, never filled in. A skipped check is shown, not hidden. When a rule fires, Tailproof re-investigates the token itself — holder concentration, creator and mint authority, executable liquidity re-checked on Solana — then alerts you in the app with the updated conclusion, evidence and blind spots. Numbers could be edited after the fact, so each figure traces to a stored evidence file with a sha256 receipt you can verify. Shared investigations preview the conclusion gist and main blind spot, not price hype.
+Every check is logged, fired or skipped, with the reason, the measured values, and the Solana slot and measured pool liquidity where measured — absent shown as absent, never filled in. A skipped check is shown, not hidden. When a rule fires, Tailproof re-investigates the token itself — holder concentration, creator and mint authority, executable liquidity re-checked on Solana — then alerts you here in the app and on Telegram if your account is linked, with the updated conclusion, evidence and blind spots. Numbers could be edited after the fact, so each figure traces to a stored evidence file with a sha256 receipt you can verify. Shared investigations preview the conclusion gist and main blind spot, not price hype.
 
 The judge path shows this as a recorded specimen, no account needed: a replay of stored 3 Dec JOB observations, minutes apart, labelled recorded. No alert went out in the replay; on a live rule, that firing would re-investigate and alert. Signed-in users create their own rules.
 
@@ -176,7 +176,7 @@ Deployment detail: [docs/ARCHITECTURE-DETAIL.md](docs/ARCHITECTURE-DETAIL.md).
   [docs/BUILD-LOG.md](docs/BUILD-LOG.md).
 - **No safety score, ever.** Signal A is UNVALIDATED; its
   experiment verdict is INCONCLUSIVE.
-- **Watching is scheduled, not real-time.** Rules check at the previewed interval and alert in the app only; a rule can only watch what Tailproof can measure, so partial pool coverage limits it exactly as it limits investigations.
+- **Watching is scheduled, not real-time.** Rules check at the previewed interval and alert in the app, and on Telegram only if your account is linked; the baseline collects in the background after creation, so a rule activates when it lands, not instantly. A rule can only watch what Tailproof can measure, so partial pool coverage limits it exactly as it limits investigations.
 - **The judge specimen is recorded.** It proves the mechanism and log format from stored observations; not live market data, not a promise about any token.
 
 ## What was built from 1 Dec onwards
