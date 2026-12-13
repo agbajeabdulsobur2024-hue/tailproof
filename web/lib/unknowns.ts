@@ -458,7 +458,7 @@ export function collectUnknowns(investigation: Investigation): UnknownItem[] {
   push(
     "safe-or-risky",
     `Whether ${symbol} is safe or risky`,
-    `Whether ${symbol} is safe or risky — that conclusion is not drawn. This report contains no numeric score, no Signal A outcome, and no risk tier.`,
+    `Whether ${symbol} is safe or risky — that conclusion is not drawn. This report contains no numeric score, no outcome from Signal A (the unproven volume-to-liquidity research experiment), and no risk tier.`,
     `Verdict for this check: “${report.verdict}” — a summary of the checks run, not a safety claim.`,
     SECTION_A,
   );

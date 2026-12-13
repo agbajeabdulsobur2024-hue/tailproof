@@ -1008,10 +1008,6 @@ export function WalkthroughCard() {
             >
               Skip walkthrough
             </button>
-            <p className="mt-1 text-center text-[11px] leading-relaxed text-faint">
-              Skipping counts as seen. No dimming, no glow ring: the
-              page stays at full brightness.
-            </p>
           </div>
         </div>
       </div>

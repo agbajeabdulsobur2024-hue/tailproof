@@ -294,10 +294,12 @@ export function AutonomySpecimen() {
         <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-fg-muted">
           {(mode === "professional"
             ? preview.preview_lines
-            : [
-                ...preview.preview_lines.slice(0, 3),
-                ...preview.preview_lines.slice(-3),
-              ]
+            : preview.preview_lines.filter(
+                (line, index, lines) =>
+                  index < 3 ||
+                  index >= lines.length - 3 ||
+                  line.includes("Telegram"),
+              )
           ).map((line) => (
             <li key={line}>{line}</li>
           ))}

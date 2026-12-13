@@ -230,8 +230,9 @@ export function JudgePage() {
           unknown, so the refusal is visible. The decision this
           supports is whether the evidence is strong enough to act,
           not a safe/scam call. CoinGecko supplies token, pool and
-          trading data; Solana checks measured pool money, holders
-          and authority on-chain. Creating your own watch rule and
+          trading data; Solana checks measured pool money and
+          authority on-chain, and Helius DAS supplies the holder
+          census. Creating your own watch rule and
           receiving alerts needs sign-in. A live investigation can
           take a few minutes; the frozen replay is instant.
         </p>
