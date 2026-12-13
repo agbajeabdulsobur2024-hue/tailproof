@@ -23,7 +23,12 @@ describe("formatPriceUsd", () => {
 
   it("sub-cent price keeps its precision, never $0.00", () => {
     assert.equal(formatPriceUsd("0.0031"), "$0.0031");
-    assert.equal(formatPriceUsd(0.00012345), "$0.00012345");
+    // Live JOB alert price: 4 significant figures, not 70 decimals.
+    assert.equal(
+      formatPriceUsd("0.0017062261701911858296990616521663219989241318426636695537071299"),
+      "$0.001706",
+    );
+    assert.equal(formatPriceUsd(0.00012345), "$0.0001235");
   });
 
   it("tiny price uses exponential notation", () => {
@@ -31,7 +36,7 @@ describe("formatPriceUsd", () => {
   });
 
   it("dollar-and-up price trims to 4 decimals", () => {
-    assert.equal(formatPriceUsd("12.345678"), "$12.3457");
+    assert.equal(formatPriceUsd("12.345678"), "$12.35");
     assert.equal(formatPriceUsd(0), "$0");
   });
 });

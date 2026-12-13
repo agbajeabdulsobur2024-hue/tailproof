@@ -470,17 +470,17 @@ export function collectUnknowns(investigation: Investigation): UnknownItem[] {
   if (completion && completion.status === "unknown") {
     push(
       "completion",
-      "Whether this investigation ran to completion",
-      `Whether this investigation ran to completion was not established.${completion.reason ? ` ${completion.reason}` : ""}`,
-      "No evaluator record was supplied with this report.",
+      "Whether every check finished",
+      "This report does not say whether every check finished, so Tailproof does not claim it did.",
+      completion.reason || "This report does not say whether every check finished, so Tailproof does not claim it did.",
       SECTION_A,
     );
   } else if (!completion) {
     push(
       "completion",
-      "Whether this investigation ran to completion",
-      "Whether this investigation ran to completion was not established — no classification record is attached to this report.",
-      `No classification record exists in this report; ${generated}.`,
+      "Whether every check finished",
+      "This report does not say whether every check finished, so Tailproof does not claim it did.",
+      `No completion record is attached to this report; ${generated}.`,
       SECTION_A,
     );
   }

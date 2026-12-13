@@ -22,9 +22,10 @@ export function formatUsd(value: string | number | null | undefined): string {
 /**
  * Token price in USD. Sub-cent prices are the norm for long-tail
  * tokens, so formatUsd's 2-decimal currency rendering would show
- * "$0.00" for a real price — a missing-data lookalike. Mirrors
- * ReportView's observed-price precision: up to 8 decimals below
- * $1, 4 above, exponential below $0.0001. Missing stays Unknown.
+ * "$0.00" for a real price — a missing-data lookalike. Four
+ * significant figures: enough to read a move, never the stored
+ * decimal's full precision. Exponential below $0.0001. Missing
+ * stays Unknown.
  */
 export function formatPriceUsd(
   value: string | number | null | undefined,
@@ -35,7 +36,7 @@ export function formatPriceUsd(
   if (n === 0) return "$0";
   if (Math.abs(n) < 0.0001) return `$${n.toExponential(2)}`;
   return `$${n.toLocaleString("en-US", {
-    maximumFractionDigits: Math.abs(n) < 1 ? 8 : 4,
+    maximumSignificantDigits: 4,
   })}`;
 }
 

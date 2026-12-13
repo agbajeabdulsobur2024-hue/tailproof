@@ -25,6 +25,7 @@ from datetime import datetime, timedelta, timezone
 
 from backend.monitoring import (
     DEFAULT_CADENCE_SECONDS,
+    describe_event,
     MAX_CADENCE_SECONDS,
     MIN_CADENCE_SECONDS,
     MonitoringValidationError,
@@ -292,11 +293,9 @@ def check_log(subscription: dict, observations: list[dict],
             )
         elif fired:
             status = "fired"
-            reason = "; ".join(
-                f"{e.get('event_type')} crossed the rule "
-                f"({e.get('baseline_value')} → "
-                f"{e.get('current_value')} {e.get('units') or ''})"
-                .strip()
+            reason = " ".join(
+                describe_event(e)
+                + " This crossed your watch rule."
                 for e in fired
             )
         else:

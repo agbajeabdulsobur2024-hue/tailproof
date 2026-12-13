@@ -280,7 +280,7 @@ function freshLike() {
     completion: {
       status: "unknown",
       reason:
-        "No evaluator record was supplied with this report; completion was not established.",
+        "This report does not say whether every check finished, so Tailproof does not claim it did.",
     },
     claims: [
       {

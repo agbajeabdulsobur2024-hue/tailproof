@@ -94,7 +94,7 @@ function demoJobRecord() {
       completion: {
         status: "unknown",
         reason:
-          "No evaluator record was supplied with this report; completion was not established.",
+          "This report does not say whether every check finished, so Tailproof does not claim it did.",
       },
       claims: [],
       coverage: [
@@ -201,7 +201,7 @@ describe("agentStripFromInvestigation — demo JOB record", () => {
     assert.equal(model.completionStatus, "unknown");
     assert.equal(
       model.completionReason,
-      "No evaluator record was supplied with this report; completion was not established.",
+      "This report does not say whether every check finished, so Tailproof does not claim it did.",
     );
     assert.equal(model.engine.startedAt, "2026-12-10T18:27:12Z");
     assert.equal(model.engine.durationS, 47.5);

@@ -326,11 +326,11 @@ def test_format_alert_leads_with_follow_up_conclusion():
     text = format_alert(alert, ORIGIN)
     assert len(text) <= MAX_TELEGRAM_MESSAGE
     assert (
-        "Follow-up conclusion: Inconclusive — insufficient "
+        "What Tailproof found next: Inconclusive — insufficient "
         "information to make a reliable assessment" in text
     )
     # The conclusion leads: it appears before the detail body.
-    assert text.index("Follow-up conclusion") < text.index("62%")
+    assert text.index("What Tailproof found next") < text.index("62%")
     assert "Verified liquidity withdrawal" in text
 
 

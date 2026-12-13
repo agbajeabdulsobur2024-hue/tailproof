@@ -194,10 +194,25 @@ function FollowUpConclusion({ investigationId }: { investigationId: string }) {
   if (conclusion === "loading" || conclusion === null) return null;
   return (
     <p className="mt-1 text-sm text-fg-muted">
-      Follow-up conclusion: {conclusion.assessment}
+      What Tailproof found next: {conclusion.assessment}
       {conclusion.stance ? ` — ${conclusion.stance}` : ""}
     </p>
   );
+}
+
+/** Event values rounded for reading, by unit. Stored values and
+ *  firing maths are untouched; this is display only. */
+function formatEventValue(
+  value: string,
+  units: string | null | undefined,
+): string {
+  if (units === "USD per token") return `${formatPriceUsd(value)} per token`;
+  if (units === "USD") return formatUsd(value);
+  if (units === "trades") return `${formatInt(Number(value))} trades`;
+  const n = Number(value);
+  return Number.isFinite(n)
+    ? n.toLocaleString("en-US", { maximumSignificantDigits: 4 })
+    : value;
 }
 
 interface ConditionRow {
@@ -1215,15 +1230,14 @@ export function MonitorView({
                 ) : null}
                 <p className="mt-1 text-sm leading-relaxed text-muted">
                   {evt.baseline_value != null
-                    ? `Baseline ${evt.baseline_value}`
+                    ? `Baseline ${formatEventValue(evt.baseline_value, evt.units)}`
                     : ""}
                   {evt.current_value != null
-                    ? ` → current ${evt.current_value}`
+                    ? ` → current ${formatEventValue(evt.current_value, evt.units)}`
                     : ""}
                   {evt.delta_pct != null
-                    ? ` (${evt.delta_pct}%${evt.units ? ` ${evt.units}` : ""})`
+                    ? ` (${evt.delta_pct >= 0 ? "+" : ""}${evt.delta_pct.toFixed(2)}%)`
                     : ""}
-                  {evt.rule ? ` · rule ${evt.rule}` : ""}
                 </p>
                 {evt.investigation_id && (
                   <FollowUpConclusion

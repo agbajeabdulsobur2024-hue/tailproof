@@ -802,7 +802,7 @@ def format_alert(
         assessment = follow_up.get("assessment")
         stance = follow_up.get("stance")
         if isinstance(assessment, str) and assessment.strip():
-            follow_line = f"Follow-up conclusion: {assessment.strip()}"
+            follow_line = f"What Tailproof found next: {assessment.strip()}"
             if isinstance(stance, str) and stance.strip():
                 follow_line += f" — {stance.strip()}"
             lines.extend(["", follow_line])
@@ -817,6 +817,16 @@ def format_alert(
             + web_report_url(frontend_origin, str(investigation_id))
         )
     evidence = alert_record.get("evidence") or []
+    if isinstance(evidence, list):
+        # IDs already named in the detail body are not repeated.
+        evidence = [
+            item for item in evidence
+            if not (
+                isinstance(item, dict)
+                and item.get("url")
+                and str(item["url"]) in str(detail)
+            )
+        ]
     if isinstance(evidence, list) and evidence:
         lines.append("")
         lines.append("Evidence:")
@@ -832,7 +842,7 @@ def format_alert(
     lines.extend(
         [
             "",
-            "This alert fired on a deterministic condition. "
+            "Tailproof alerts you. It never trades for you. "
             "Ask me to explain it, or run /investigate <mint> "
             "for a fresh report.",
         ]
