@@ -30,38 +30,23 @@ function statusPill(inv: InvestigationSummary) {
   return <ClassificationPill label="Completed" tone="exact" />;
 }
 
-/**
- * Verdict badge. Only a completed investigation has a verdict to
- * show — running/failed rows carry their status pill only.
- * Insufficient evidence is a partial finding (tone "partial", the
- * same mapping ReportView uses for PARTIAL); "checks run" draws no
- * risk conclusion, so it stays neutral rather than claiming an
- * exact or verified result.
- */
-function verdictPill(inv: InvestigationSummary) {
-  if (inv.status !== "completed") return null;
-  if (!inv.verdict)
-    return <ClassificationPill label="No verdict" tone="neutral" />;
+/** Plain conclusion shown on each row. No safe or scam call. */
+function conclusionLabel(inv: InvestigationSummary): string {
+  if (inv.status === "running") return "Still checking";
+  if (inv.status === "failed") return "Check did not finish";
+  if (!inv.verdict) return "No conclusion recorded";
   if (inv.verdict === INSUFFICIENT_EVIDENCE)
-    return (
-      <ClassificationPill label="Insufficient evidence" tone="partial" />
-    );
-  // Full verdict wording on desktop; the short form on phones, where
-  // the row is already tall and the full verdict appears in the
-  // reason line below (R-13, same as RecentInvestigations).
+    return "Not enough evidence to judge";
+  return "Checks finished — no risk call";
+}
+
+function conclusionPill(inv: InvestigationSummary) {
+  if (inv.status !== "completed") return null;
   return (
-    <>
-      <ClassificationPill
-        label="Checks run"
-        tone="neutral"
-        className="sm:hidden"
-      />
-      <ClassificationPill
-        label="Checks run — no risk conclusion"
-        tone="neutral"
-        className="hidden sm:inline-flex"
-      />
-    </>
+    <ClassificationPill
+      label={conclusionLabel(inv)}
+      tone={inv.verdict === INSUFFICIENT_EVIDENCE ? "partial" : "neutral"}
+    />
   );
 }
 
@@ -105,33 +90,16 @@ function MetricCell({
 }
 
 /**
- * History list (Screen E, UI brief §6): search + incremental
- * loading over the investigations the list endpoint returns
- * (max 100, newest first). Search is client-side over mint, verdict
- * and verdict reason — the backend offers no search parameter, so
- * none is pretended. A row reopens the investigation; the assistant
- * transcript for it is restored from this browser only.
+ * History list: search + incremental loading, newest first.
+ * Repeated checks of the same token are grouped under the latest
+ * check so hourly re-runs do not read as a test log; earlier checks
+ * stay one tap away and remain selectable for comparison. While
+ * searching, rows show flat so every match is visible.
  *
- * Row shape follows the home monitor (RecentInvestigations): same
- * verdict badges, same mint shortening, same duration. One
- * deliberate difference: the verdict reason stays visible at all
- * sizes here — this page is the findings index, and search matches
- * on reason text, so hiding the matched text on desktop would hide
- * why a row matched.
- *
- * Spec §6.3 (Investigations): the row is a filterable index with
- * tabular-data columns for Liquidity, Volume, Pools Measured,
- * Timestamp, and ClassificationPill status badges. The list
- * endpoint's InvestigationSummary carries NO liquidity, volume, or
- * pools-measured fields (only mint, status, verdict, duration,
- * timestamp), so those three columns render honestly as "Unknown"
- * — no figure is invented, and a missing figure is never presented
- * as a number. Duration and Timestamp render the fields that do
- * exist; a null duration or timestamp likewise reads "Unknown".
- *
- * Compare picker: each completed row carries a checkbox (outside
- * the row link, so picking never navigates). Two picked rows enable
- * "Compare selected", which goes to /compare?a=<id>&b=<id>.
+ * The list carries token, status, conclusion, duration and date.
+ * Liquidity, volume and pools measured live in the full report;
+ * this list says so plainly instead of printing Unknown columns.
+ * Unknown here would mean not shown, never zero.
  */
 export function HistoryList({ items }: { items: InvestigationSummary[] }) {
   const router = useRouter();
@@ -167,12 +135,88 @@ export function HistoryList({ items }: { items: InvestigationSummary[] }) {
     q === ""
       ? items
       : items.filter((inv) =>
-          [inv.mint, inv.verdict ?? "", inv.verdict_reason ?? "", inv.status]
+          [inv.mint, inv.verdict ?? "", conclusionLabel(inv), inv.verdict_reason ?? "", inv.status]
             .join(" ")
             .toLowerCase()
             .includes(q),
         );
-  const shown = filtered.slice(0, visible);
+  const groups: InvestigationSummary[][] = [];
+  const groupIndex = new Map<string, number>();
+  for (const inv of filtered) {
+    const at = groupIndex.get(inv.mint);
+    if (at === undefined) {
+      groupIndex.set(inv.mint, groups.length);
+      groups.push([inv]);
+    } else {
+      groups[at].push(inv);
+    }
+  }
+  const shownGroups = q === "" ? groups.slice(0, visible) : groups;
+  const shown = q === "" ? shownGroups.flat() : filtered.slice(0, visible);
+
+  const renderRow = (inv: InvestigationSummary) => {
+    const isSelected = selected.includes(inv.investigation_id);
+    const selectable = inv.status === "completed";
+    return (
+      <li key={inv.investigation_id} className="flex items-start gap-2">
+        <button
+          type="button"
+          aria-pressed={isSelected}
+          aria-label={
+            selectable
+              ? `Select ${shortAddress(inv.mint, 8, 8)} for comparison`
+              : `Cannot compare ${shortAddress(inv.mint, 8, 8)} — only completed investigations can be compared`
+          }
+          title={
+            selectable
+              ? "Select for comparison"
+              : "Only completed investigations can be compared"
+          }
+          disabled={!selectable}
+          onClick={() => toggleSelect(inv.investigation_id)}
+          className="mt-3.5 flex size-5 shrink-0 touch-manipulation items-center justify-center border border-line-strong text-transparent transition-colors hover:border-accent disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line-strong aria-pressed:border-accent aria-pressed:bg-accent/15 aria-pressed:text-accent"
+        >
+          <Check className="size-3.5" aria-hidden />
+        </button>
+        <Link
+          href={`/investigations/${inv.investigation_id}`}
+          className="group flex min-w-0 flex-1 flex-col gap-2 py-3 transition-colors hover:bg-surface-2/50 sm:px-2"
+        >
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="tabular-data min-w-0 break-all font-mono text-sm group-hover:underline group-hover:underline-offset-4">
+              {shortAddress(inv.mint, 8, 8)}
+            </span>
+            {statusPill(inv)}
+            {conclusionPill(inv)}
+            <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs text-fg-muted">
+              {inv.status === "running" ? "Continue" : "Open report"}
+              <ArrowRight className="size-3.5" aria-hidden />
+            </span>
+          </span>
+          <span className="text-sm text-fg-muted">
+            {conclusionLabel(inv)}
+            {inv.verdict_reason ? ` — ${inv.verdict_reason}` : ""}
+          </span>
+          <span className="grid grid-cols-2 gap-x-4 gap-y-3">
+            <MetricCell
+              label="Checked"
+              value={formatGeneratedAt(inv.created_at)}
+              title={formatGeneratedAt(inv.created_at)}
+              noTruncate
+            />
+            <MetricCell
+              label="Took"
+              value={
+                inv.duration_s !== null && inv.duration_s !== undefined
+                  ? `${inv.duration_s}s`
+                  : "Not recorded"
+              }
+            />
+          </span>
+        </Link>
+      </li>
+    );
+  };
 
   return (
     <div>
@@ -187,7 +231,7 @@ export function HistoryList({ items }: { items: InvestigationSummary[] }) {
             setQuery(e.target.value);
             setVisible(PAGE_SIZE);
           }}
-          placeholder="Search by mint, verdict, or status…"
+          placeholder="Search by token address, conclusion, or status…"
           aria-label="Search investigations"
           autoComplete="off"
           className="pl-9"
@@ -198,7 +242,7 @@ export function HistoryList({ items }: { items: InvestigationSummary[] }) {
         <p className="border-y border-line py-4 text-sm text-fg-muted">
           {q === ""
             ? "No investigations yet."
-            : `No investigation matches “${query.trim()}”. The search covers mints, verdicts and statuses — nothing was hidden, only filtered.`}
+            : `No investigation matches “${query.trim()}”. The search covers token addresses, conclusions and statuses — nothing was hidden, only filtered.`}
         </p>
       ) : (
         <>
@@ -244,104 +288,44 @@ export function HistoryList({ items }: { items: InvestigationSummary[] }) {
           </SurfaceCard>
           <p className="mb-2 text-xs text-fg-faint">
             Showing {shown.length} of {filtered.length} investigation
-            {filtered.length === 1 ? "" : "s"} (newest first)
-            {items.length >= 100
-              ? " — the list endpoint returns at most 100"
-              : ""}
-            . Historical findings — not current market conditions.
-            Liquidity, volume and pools measured are not returned by
-            the list endpoint, so those columns read Unknown — no
-            figure is invented.
+            {filtered.length === 1 ? "" : "s"} across {groups.length} token
+            {groups.length === 1 ? "" : "s"} (newest first)
+            {items.length >= 100 ? ", latest 100 shown" : ""}. Repeated
+            checks of one token are grouped under its latest check.
+            Historical findings — not current market conditions.
+            Liquidity, volume and pools measured are in each full
+            report, not this list.
           </p>
           <ul className="divide-y divide-line border-y border-line">
-            {shown.map((inv) => {
-              const isSelected = selected.includes(inv.investigation_id);
-              const selectable = inv.status === "completed";
-              return (
-              <li key={inv.investigation_id} className="flex items-start gap-2">
-                <button
-                  type="button"
-                  aria-pressed={isSelected}
-                  aria-label={
-                    selectable
-                      ? `Select ${shortAddress(inv.mint, 8, 8)} for comparison`
-                      : `Cannot compare ${shortAddress(inv.mint, 8, 8)} — only completed investigations can be compared`
-                  }
-                  title={
-                    selectable
-                      ? "Select for comparison"
-                      : "Only completed investigations can be compared"
-                  }
-                  disabled={!selectable}
-                  onClick={() => toggleSelect(inv.investigation_id)}
-                  className="mt-3.5 flex size-5 shrink-0 touch-manipulation items-center justify-center border border-line-strong text-transparent transition-colors hover:border-accent disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line-strong aria-pressed:border-accent aria-pressed:bg-accent/15 aria-pressed:text-accent"
-                >
-                  <Check className="size-3.5" aria-hidden />
-                </button>
-                <Link
-                  href={`/investigations/${inv.investigation_id}`}
-                  className="group flex min-w-0 flex-1 flex-col gap-2 py-3 transition-colors hover:bg-surface-2/50 sm:px-2"
-                >
-                  <span className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span className="tabular-data min-w-0 break-all font-mono text-sm group-hover:underline group-hover:underline-offset-4">
-                      {shortAddress(inv.mint, 8, 8)}
-                    </span>
-                    {statusPill(inv)}
-                    {verdictPill(inv)}
-                    <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs text-fg-muted">
-                      {inv.status === "running" ? "Continue" : "Open"}
-                      <ArrowRight className="size-3.5" aria-hidden />
-                    </span>
-                  </span>
-                  <span className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-5">
-                    <MetricCell
-                      label="Liquidity"
-                      value="Unknown"
-                      title="Not returned by the list endpoint"
-                    />
-                    <MetricCell
-                      label="Volume"
-                      value="Unknown"
-                      title="Not returned by the list endpoint"
-                    />
-                    <MetricCell
-                      label="Pools measured"
-                      value="Unknown"
-                      title="Not returned by the list endpoint"
-                    />
-                    <MetricCell
-                      label="Duration"
-                      value={
-                        inv.duration_s !== null && inv.duration_s !== undefined
-                          ? `${inv.duration_s}s`
-                          : "Unknown"
-                      }
-                    />
-                    <MetricCell
-                      label="Timestamp"
-                      value={formatGeneratedAt(inv.created_at)}
-                      title={formatGeneratedAt(inv.created_at)}
-                      noTruncate
-                    />
-                  </span>
-                  {inv.verdict_reason && (
-                    <span className="line-clamp-1 min-w-0 text-sm text-fg-muted">
-                      {inv.verdict_reason}
-                    </span>
-                  )}
-                </Link>
-              </li>
-              );
-            })}
+            {q !== ""
+              ? shown.map(renderRow)
+              : shownGroups.map((group) => (
+                  <li key={group[0].mint} className="list-none">
+                    <ul>{renderRow(group[0])}</ul>
+                    {group.length > 1 && (
+                      <details className="pb-3 pl-7">
+                        <summary className="cursor-pointer text-xs text-fg-muted">
+                          {group.length - 1} earlier check
+                          {group.length - 1 === 1 ? "" : "s"} of this token
+                        </summary>
+                        <ul className="mt-1 divide-y divide-line">
+                          {group.slice(1).map(renderRow)}
+                        </ul>
+                      </details>
+                    )}
+                  </li>
+                ))}
           </ul>
-          {visible < filtered.length && (
+          {(q === "" ? visible < groups.length : visible < filtered.length) && (
             <Button
               type="button"
               variant="surface"
               className="mt-4"
               onClick={() => setVisible((v) => v + PAGE_SIZE)}
             >
-              Show more ({filtered.length - visible} remaining)
+              Show more (
+              {(q === "" ? groups.length : filtered.length) - visible}{" "}
+              remaining)
             </Button>
           )}
         </>

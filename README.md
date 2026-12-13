@@ -24,14 +24,12 @@ Built for the CoinGecko × Superteam Long Tail hackathon, AI Agents
 track. Market data is powered by CoinGecko.
 Powered by CoinGecko (https://www.coingecko.com).
 
-> Current build (13 Dec 2026): `a6e8c70` on `main` (PR #56,
-> autonomous watch rules with gap-close fixes). This README edit
-> lands on top of it; `/health` always names the exact deployed
-> commit.
+> `/health` always names the exact deployed commit; compare it
+> there rather than trusting a build line in this README.
 
 ## See it
 
-First open, Tailproof introduces itself, asks your name, and lets you
+First open, Tailproof introduces itself, optionally asks your name, and lets you
 choose Beginner (recommended) or Professional. Then the same
 investigation reads two ways — plain gist first, or full detail.
 Same evidence, same conclusion either way.
@@ -43,33 +41,37 @@ always available.*
 
 <img src="docs/screenshots/autonomy-watch-specimen.png" width="380" alt="Autonomous watching recorded specimen — plain-words rule, strict preview confirmed before anything runs, baseline and skipped check logged">
 
-*Autonomous watching, top of the recorded specimen on the judge path: plain-words rule, strict preview, check log. Recorded replay of stored 3 Dec JOB observations — not live data, no alert went out in the replay. Full fired/skipped log, withheld claim and evidence receipt are on the judge path.*
+*Autonomous watching, top of the recorded specimen on the judge path: plain-words rule, strict preview, check log. Recorded replay of stored 3 Dec JOB observations — not live data, no alert went out in the replay. Full fired/skipped/gap log, withheld claim and evidence receipt are on the judge path.*
 
 ![JOB in Beginner mode — cannot call JOB safe or risky yet, 1 of 27 pools measured, blind spots and next step](docs/screenshots/job-beginner.png)
 
-*Beginner (default): "We cannot call JOB safe or risky yet" — 1 of
-27 pools measured, blind spots named, concrete next step.*
+*Beginner (default), stored 10 Dec 2026 JOB record: "We cannot call JOB safe or risky yet" — 1 of 27 pools found then was measured, blind spots named, concrete next step.*
 
 ![JOB in Professional mode — same record, full figures and coverage limits](docs/screenshots/job-professional.png)
 
-*Professional, same JOB record, same Inconclusive conclusion:
-27 pools discovered, 1 measured; $131,859.82 EXACT in the measured
-pool; identity MEDIUM.*
+*Professional, same stored 10 Dec 2026 JOB record, same
+Inconclusive conclusion: 27 pools found then, 1 measured;
+$131,859.82 in the measured pool; identity checked with medium
+confidence. A fresh check can find more pools.*
 
 Screens captured 11–13 Dec 2026 from the live app, genuine stored records — not live market data, no mockup figures. More screens (onboarding mode choice, CASH High risk, bubble map): [docs/PRODUCT-DETAIL.md](docs/PRODUCT-DETAIL.md).
 
 ## What it does
 
 1. **Paste a mint.** One Solana token address is the whole start.
-   No account, no wallet connection.
+   Investigating needs no account or wallet connection. Creating
+   your own watch rule and receiving alerts needs sign-in.
 2. **Investigate.** CoinGecko identifies the token and its pools;
-   Solana RPC independently verifies liquidity, holders, creator
-   and mint/freeze authority on-chain.
+   Solana RPC independently verifies measured liquidity, creator
+   and mint/freeze authority on-chain, and Helius DAS supplies the
+   holder census. Jupiter Swap API exit quotes are stored as
+   evidence where an exit-cost check runs; they are quotes, not
+   trades, and Tailproof never executes them.
 3. **Show the evidence.** Every finding is classified VERIFIED /
    OBSERVED / INFERRED / UNKNOWN, with its sources and limits next
    to the numbers they limit. Blind spots are named, never hidden.
 4. **Argue with itself.** Tailproof attacks its own findings before serving a conclusion, and says so when a challenge lands. Claims it cannot support are shown struck through, with why they were withheld and what evidence would change that. Survival never means safe.
-5. **Keep watching.** Write a watch rule in plain words; Tailproof shows the strict preview of exactly what it will check, how often, when it stops, and what it will never do. You confirm, then it checks on its own and logs every check — fired or skipped, with the reason and evidence values.
+5. **Keep watching.** Write a watch rule in plain words; Tailproof shows the strict preview of exactly what it will check, how often, when it stops, and what it will never do. You confirm, then it checks on its own and logs every check — fired, skipped or gap, with the reason and evidence values.
 6. **Speak your level.** Beginner gets the gist in plain words;
    Professional gets every figure and source. The choice is
    product-wide and switchable any time. Neither mode hides danger.
@@ -81,9 +83,9 @@ gist first. That feedback is why Beginner is the default.
 
 ## It keeps watching on its own
 
-You leave. The token changes. Nobody is watching — and the investigation goes stale the moment you close it. So Tailproof keeps watching after you leave, within bounds you set. Write the rule in plain words; before anything runs, the strict preview states what it will check, how often, the cap and expiry, and what it will never do: no buying, selling, swapping or blocking, no safety score. Pause, resume or cancel any time; it also stops itself at the cap or the previewed expiry, which is stored exactly as previewed. Creating a rule returns at once with the baseline collecting; the watch activates on its own when the baseline lands, and stays honestly paused if it cannot be collected.
+You leave. The token changes. Nobody is watching — and the investigation goes stale the moment you close it. So Tailproof keeps watching after you leave, within bounds you set. Write the rule in plain words; before anything runs, the strict preview states what it will check, how often, the cap and expiry, and what it will never do: no buying, selling, swapping or blocking, no safety score. Pause, resume or cancel any time; it also stops itself at the cap or the previewed expiry, which is stored exactly as previewed. Creating a rule returns at once with the baseline collecting; the watch activates on its own when the baseline lands, and stays honestly paused if it cannot be collected. Retrying the same create returns the existing rule, never a duplicate.
 
-Every check is logged, fired or skipped, with the reason, the measured values, and the Solana slot and measured pool liquidity where measured — absent shown as absent, never filled in. A skipped check is shown, not hidden. When a rule fires, Tailproof re-investigates the token itself — holder concentration, creator and mint authority, executable liquidity re-checked on Solana — then alerts you here in the app and on Telegram if your account is linked, with the updated conclusion, evidence and blind spots. Numbers could be edited after the fact, so each figure traces to a stored evidence file with a sha256 receipt you can verify. Shared investigations preview the conclusion gist and main blind spot, not price hype.
+Every check is logged, fired, skipped or gap, with the reason, the measured values, and the Solana slot and measured pool liquidity where measured — absent shown as absent, never filled in. A skipped check is shown, not hidden. When a rule fires, Tailproof re-investigates the token itself — holder concentration, creator and mint authority, executable liquidity re-checked on Solana — then alerts you in the app and on Telegram if your account is linked, with the updated conclusion, evidence and blind spots. Stored evidence files carry sha256 fingerprints on an evidence receipt. Verify checks those files have not changed since storage — internal consistency, not independent proof the original data was correct, and watch-rule measured values are logged with their check rather than covered by that receipt. Shared investigations preview the conclusion gist and main blind spot, not price hype.
 
 The judge path shows this as a recorded specimen, no account needed: a replay of stored 3 Dec JOB observations, minutes apart, labelled recorded. No alert went out in the replay; on a live rule, that firing would re-investigate and alert. Signed-in users create their own rules.
 
@@ -125,7 +127,7 @@ instead of estimating. Detail: [docs/PRODUCT-DETAIL.md](docs/PRODUCT-DETAIL.md).
 
 ## Run it
 
-**Judge verification, 60–90 seconds, zero keys.** Open the
+**Judge verification, zero keys.** A live run can take a few minutes; the recorded specimen and frozen replay are instant. Open the
 [judge path](https://accomplished-optimism-production-d09a7522.up.railway.app/judge)
 and press "Run the live JOB investigation →", or replay the frozen
 demo record with no network at
@@ -163,20 +165,22 @@ Deployment detail: [docs/ARCHITECTURE-DETAIL.md](docs/ARCHITECTURE-DETAIL.md).
 
 ## Limits — read before judging
 
-- **Pool coverage is partial.** JOB: 27 pools discovered, 1
-  measured. Token-wide liquidity and manipulation cost are UNKNOWN
+- **Pool coverage is partial.** In the stored 10 Dec 2026 JOB
+  demo record, 27 pools were found and 1 measured; a fresh check
+  can find more (30 on 13 Dec). Token-wide liquidity and manipulation cost are UNKNOWN
   behind an 80% coverage gate — never estimated.
 - **Validation is incomplete.** Risk-model rows 1, 2 and 5 were
   exercised on genuine fresh investigations (row 2 twice); rows
   3, 4, 6 and 7 are unvalidated, with reasons in
   [docs/BUILD-LOG.md](docs/BUILD-LOG.md).
-- **Identity is MEDIUM.** The mint is verified; whether it is the
-  original token or a copycat is UNKNOWN.
-- **Acceptance is 11 DONE / 3 PARTIAL** (auth/ownership, API,
-  independent verification), disclosed in
+- **Identity confidence is medium.** The mint identity was
+  checked; whether it is the original token or a copycat is
+  unknown.
+- **Some checks are still incomplete** (account ownership paths,
+  API surface, independent verification), disclosed in
   [docs/BUILD-LOG.md](docs/BUILD-LOG.md).
-- **No safety score, ever.** Signal A is UNVALIDATED; its
-  experiment verdict is INCONCLUSIVE.
+- **No safety score, ever.** No research signal here is validated
+  as a safety or risk claim.
 - **Watching is scheduled, not real-time.** Rules check at the previewed interval and alert in the app, and on Telegram only if your account is linked; the baseline collects in the background after creation, so a rule activates when it lands, not instantly. A rule can only watch what Tailproof can measure, so partial pool coverage limits it exactly as it limits investigations.
 - **The judge specimen is recorded.** It proves the mechanism and log format from stored observations; not live market data, not a promise about any token.
 
@@ -188,7 +192,7 @@ Built during the hackathon: the investigation engine (CoinGecko
 identity/pools/market data checked against Solana on-chain
 evidence), the AI investigator with number validation, adversarial
 self-challenge, executable-liquidity and manipulation-cost
-reporting, monitoring, autonomous watch rules with a fired/skipped evidence log, withheld-claim and evidence-receipt surfaces, share previews, the interactive bubble map, product-wide Beginner/Professional mode, and first-open onboarding whose tour names the watching. Full dated build log:
+reporting, monitoring, autonomous watch rules with a fired/skipped/gap evidence log, withheld-claim and evidence-receipt surfaces, share previews, the interactive bubble map, product-wide Beginner/Professional mode, and first-open onboarding whose tour names the watching. Full dated build log:
 [docs/BUILD-LOG.md](docs/BUILD-LOG.md).
 
 ## Go deeper

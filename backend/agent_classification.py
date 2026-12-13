@@ -489,8 +489,7 @@ def _completion_from_evaluation(evaluation: dict | None) -> dict:
         return {
             "status": "unknown",
             "reason": (
-                "No evaluator record was supplied with this report; "
-                "completion was not established."
+                "This report does not say whether every check finished, so Tailproof does not claim it did."
             ),
         }
     decision = evaluation.get("decision") or "unknown"

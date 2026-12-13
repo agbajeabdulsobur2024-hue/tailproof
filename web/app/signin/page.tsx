@@ -177,8 +177,9 @@ function SignInContent({ authParam }: { authParam: string | null }) {
               >
                 @tailproof_bot
               </a>
-              ). Tasks and web monitoring need sign-in once it is set
-              up.
+              ). Tasks and creating your own watch rule need sign-in
+              once it is set up. The recorded watching specimen on the
+              judge page needs no account.
             </p>
           </>
         )}

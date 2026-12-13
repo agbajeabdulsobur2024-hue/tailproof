@@ -38,7 +38,7 @@ import {
   validateMint,
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { AudienceLead, useAudienceMode } from "@/components/AudienceMode";
+import { AudienceLead, ModeDetail, useAudienceMode } from "@/components/AudienceMode";
 
 /**
  * Monitoring (spec §3.1): subscriptions, observations and events on
@@ -194,10 +194,25 @@ function FollowUpConclusion({ investigationId }: { investigationId: string }) {
   if (conclusion === "loading" || conclusion === null) return null;
   return (
     <p className="mt-1 text-sm text-fg-muted">
-      Follow-up conclusion: {conclusion.assessment}
+      What Tailproof found next: {conclusion.assessment}
       {conclusion.stance ? ` — ${conclusion.stance}` : ""}
     </p>
   );
+}
+
+/** Event values rounded for reading, by unit. Stored values and
+ *  firing maths are untouched; this is display only. */
+function formatEventValue(
+  value: string,
+  units: string | null | undefined,
+): string {
+  if (units === "USD per token") return `${formatPriceUsd(value)} per token`;
+  if (units === "USD") return formatUsd(value);
+  if (units === "trades") return `${formatInt(Number(value))} trades`;
+  const n = Number(value);
+  return Number.isFinite(n)
+    ? n.toLocaleString("en-US", { maximumSignificantDigits: 4 })
+    : value;
 }
 
 interface ConditionRow {
@@ -208,7 +223,11 @@ interface ConditionRow {
 
 type LoadState = "loading" | "gated" | "ready" | "error";
 
-export function MonitorView() {
+export function MonitorView({
+  initialMint,
+}: {
+  initialMint?: string | null;
+} = {}) {
   const { mode: audience } = useAudienceMode();
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
@@ -221,7 +240,11 @@ export function MonitorView() {
   const [observationsLoading, setObservationsLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
 
-  const [mint, setMint] = useState("");
+  // Prefilled only from a validated ?mint= link (investigation
+  // page watch entry); an invalid value prefills nothing.
+  const [mint, setMint] = useState(
+    initialMint && !validateMint(initialMint) ? initialMint : "",
+  );
   const [pool, setPool] = useState("");
   const [objective, setObjective] = useState("");
   const [conditions, setConditions] = useState<ConditionRow[]>([
@@ -370,8 +393,8 @@ export function MonitorView() {
       ]);
       setFormNotice(
         created.baseline_status === "collecting"
-          ? `Baseline collecting for ${shortAddress(created.mint, 8, 8)} — the watch activates on its own when it lands, then every check is logged fired or skipped.`
-          : `Watching on its own: ${shortAddress(created.mint, 8, 8)} — every check will be logged fired or skipped. Pause or cancel any time below.`,
+          ? `Baseline collecting for ${shortAddress(created.mint, 8, 8)} — the watch activates on its own when it lands, then every check is logged fired, skipped or gap.`
+          : `Watching on its own: ${shortAddress(created.mint, 8, 8)} — every check will be logged fired, skipped or gap. Pause or cancel any time below.`,
       );
       setRulePreview(null);
     } catch (err) {
@@ -468,7 +491,7 @@ export function MonitorView() {
         ),
       ]);
       setFormNotice(
-        `Watching ${shortAddress(created.mint, 8, 8)} — subscription ${created.subscription_id}.`,
+        `Watching ${shortAddress(created.mint, 8, 8)}.`,
       );
       setMint("");
       setPool("");
@@ -522,8 +545,12 @@ export function MonitorView() {
           <Link href="/signin" className="text-accent underline-offset-4 hover:underline">
             Sign in
           </Link>{" "}
-          to see and manage your subscriptions here. Monitoring also
-          works in Telegram: open{" "}
+          to create and manage your own plain-words watch rules here.
+          No account yet?{" "}
+          <Link href="/judge" className="text-accent underline-offset-4 hover:underline">
+            See the recorded watching specimen
+          </Link>
+          . Manual watches also work in Telegram: open{" "}
           <a
             href="https://t.me/tailproof_bot"
             target="_blank"
@@ -537,12 +564,22 @@ export function MonitorView() {
           anything set up in Telegram under your account shows here
           once you are signed in.
         </p>
+        {mint && (
+          <p className="text-sm leading-relaxed text-fg-muted">
+            You arrived to watch{" "}
+            <span className="font-mono text-xs break-all">{mint}</span>.
+            Nothing has been created. After signing in, paste that
+            mint into the watch-rule form and confirm the strict
+            preview before anything runs.
+          </p>
+        )}
         <p className="text-sm leading-relaxed text-fg-muted">
-          What monitoring does: watch a token for changes — boundary
-          liquidity, price, first-24h volume, trade count, new pools —
-          checked hourly by default. An event fires only when a change
-          crosses the threshold you set, and every event names its
-          baseline and its evidence.
+          What watching does: you write the rule in plain words and
+          confirm the strict preview of exactly what will be checked,
+          how often, when it stops, and what Tailproof will never do.
+          It then checks on its own, logs every check fired, skipped
+          or gap, re-investigates before alerting you in the app and
+          on Telegram if linked, and never trades for you.
         </p>
         <p>
           <Link href="/settings" className="text-sm text-accent underline-offset-4 hover:underline">
@@ -594,7 +631,7 @@ export function MonitorView() {
             An investigation goes stale the moment you close it.
             Write the rule, preview exactly what Tailproof will
             check, then confirm. It checks on its own, logs every
-            check as fired or skipped, and alerts you here in the
+            check as fired, skipped or gap, and alerts you in the
             app and on Telegram if your account is linked. It
             never buys,
             sells, swaps, blocks, or gives a safety score.
@@ -669,8 +706,9 @@ export function MonitorView() {
             </Button>
           </div>
         </div>
+        <ModeDetail beginnerSummary="Advanced: set the conditions yourself instead">
         <p className="mt-6 text-sm font-medium text-fg">
-          Or set the conditions yourself:
+          Or set the conditions yourself — the token mint above is reused:
         </p>
         <form onSubmit={submitCreate} className="mt-4 space-y-4">
           <div>
@@ -885,6 +923,7 @@ export function MonitorView() {
             {formBusy ? "Creating…" : "Start watching"}
           </Button>
         </form>
+        </ModeDetail>
       </section>
 
       <section aria-label="Subscriptions">
@@ -913,9 +952,15 @@ export function MonitorView() {
                   {stateBadge(sub.state, sub.baseline_status)}
                   <span className="text-xs text-fg-faint">
                     {cadenceLabel(sub.cadence_seconds)}
-                    {sub.baseline_status
-                      ? ` · baseline ${sub.baseline_status}`
-                      : ""}
+                    {sub.baseline_status === "partial"
+                      ? " · starting point recorded from the pools that could be measured; the rest stays unknown"
+                      : sub.baseline_status === "collecting"
+                        ? " · collecting the starting point"
+                        : sub.baseline_status === "missing"
+                          ? " · starting point could not be collected"
+                          : sub.baseline_status
+                            ? ` · starting point ${sub.baseline_status}`
+                            : ""}
                     {sub.created_at
                       ? ` · since ${formatUtcShort(sub.created_at)}`
                       : ""}
@@ -924,9 +969,11 @@ export function MonitorView() {
                 {sub.objective && (
                   <p className="mt-1 text-sm text-fg-muted">{sub.objective}</p>
                 )}
-                <p className="mt-1 font-mono text-xs text-fg-faint">
-                  Subscription {sub.subscription_id}
-                </p>
+                {audience === "professional" && (
+                  <p className="mt-1 font-mono text-xs text-fg-faint">
+                    Watch ID {sub.subscription_id}
+                  </p>
+                )}
                 <ul className="mt-1.5 space-y-0.5 text-sm text-fg-muted">
                   {sub.conditions.map((c, i) => (
                     <li key={i}>
@@ -1183,15 +1230,14 @@ export function MonitorView() {
                 ) : null}
                 <p className="mt-1 text-sm leading-relaxed text-muted">
                   {evt.baseline_value != null
-                    ? `Baseline ${evt.baseline_value}`
+                    ? `Baseline ${formatEventValue(evt.baseline_value, evt.units)}`
                     : ""}
                   {evt.current_value != null
-                    ? ` → current ${evt.current_value}`
+                    ? ` → current ${formatEventValue(evt.current_value, evt.units)}`
                     : ""}
                   {evt.delta_pct != null
-                    ? ` (${evt.delta_pct}%${evt.units ? ` ${evt.units}` : ""})`
+                    ? ` (${evt.delta_pct >= 0 ? "+" : ""}${evt.delta_pct.toFixed(2)}%)`
                     : ""}
-                  {evt.rule ? ` · rule ${evt.rule}` : ""}
                 </p>
                 {evt.investigation_id && (
                   <FollowUpConclusion

@@ -229,7 +229,7 @@ const nextConfig: NextConfig = {
         destination: `${API_INTERNAL_URL}/api/subscriptions/:id/observations`,
       },
       // Autonomy watch rules: plain-words preview, create, and
-      // the fired/skipped check log. Without these rewrites the
+      // the fired/skipped/gap check log. Without these rewrites the
       // browser fetches 404 in Next.js and never reach FastAPI.
       {
         source: "/api/watch-rules",

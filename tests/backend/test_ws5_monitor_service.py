@@ -564,10 +564,10 @@ def test_follow_up_notification_carries_the_follow_up_conclusion():
     )
     text = format_alert(alert, "https://x.test")
     assert (
-        "Follow-up conclusion: Inconclusive — insufficient "
+        "What Tailproof found next: Inconclusive — insufficient "
         "information to make a reliable assessment" in text
     )
-    assert text.index("Follow-up conclusion") < text.index("500")
+    assert text.index("What Tailproof found next") < text.index("500")
 
 
 def test_duplicate_event_is_deduplicated():

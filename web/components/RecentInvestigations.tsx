@@ -9,7 +9,7 @@ function verdictBadge(inv: InvestigationSummary) {
   if (inv.status === "running")
     return <Badge variant="info">Running</Badge>;
   if (inv.status === "failed") return <Badge variant="danger">Failed</Badge>;
-  if (!inv.verdict) return <Badge variant="muted">No verdict</Badge>;
+  if (!inv.verdict) return null;
   if (inv.verdict === INSUFFICIENT_EVIDENCE)
     return <Badge variant="warn">Insufficient evidence</Badge>;
   // Full verdict wording on desktop; the short form on phones, where
@@ -45,7 +45,14 @@ export function RecentInvestigations({
   /** Backend 503 detail when the store is down; generic text otherwise. */
   unavailableDetail?: string | null;
 }) {
-  const hasItems = !unavailable && items !== null && items.length > 0;
+  const dedupedItems = items
+    ? items.filter(
+        (inv, index) =>
+          items.findIndex((other) => other.mint === inv.mint) === index,
+      )
+    : items;
+  const hasItems =
+    !unavailable && dedupedItems !== null && dedupedItems.length > 0;
   return (
     <section id="recent" aria-label="Recent investigations" className="scroll-mt-20">
       <AudienceLead surface="recent" className="mb-3" headingClassName="text-sm" />
@@ -61,14 +68,14 @@ export function RecentInvestigations({
           {unavailableDetail ??
             "Recent investigations are unavailable right now — Tailproof couldn't load them. Starting a new investigation would fail too until the service is back; nothing here is cached or faked."}
         </p>
-      ) : items.length === 0 ? (
+      ) : (dedupedItems?.length ?? 0) === 0 ? (
         <p className="border-y border-line py-4 text-sm text-fg-muted">
           No investigations yet. Run your first one above — it will
-          appear here with its verdict and timestamp.
+          appear here with its conclusion and timestamp.
         </p>
       ) : (
         <ul className="divide-y divide-line border-y border-line">
-          {items.map((inv) => (
+          {(dedupedItems ?? []).map((inv) => (
             <li key={inv.investigation_id}>
               <Link
                 href={`/investigations/${inv.investigation_id}`}

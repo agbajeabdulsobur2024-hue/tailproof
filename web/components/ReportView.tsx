@@ -3211,8 +3211,10 @@ export function ReportView({
             pool&apos;s boundary-liquidity measurement (verified
             on-chain, Route C), when a usable result exists, and what
             trading was measured in that pool&apos;s first 24 hours
-            (CoinGecko trade page). Signal A: INCONCLUSIVE — no
-            validated outcome.
+            (CoinGecko trade page). Signal A, an unproven research
+            experiment comparing trading volume with liquidity, is
+            INCONCLUSIVE: it has no validated outcome and is not a
+            finding about this token.
           </p>
           {/* Audit 6.8: "Route C" and "Signal A: INCONCLUSIVE" need
               plain lines. */}
@@ -3454,7 +3456,9 @@ export function ReportView({
             <li>{report.verdict_rule}</li>
             <li>
               No signal is validated. This report contains no numeric
-              score, no Signal A outcome, and no risk tier.
+              score, no outcome from Signal A (the unproven
+              volume-to-liquidity research experiment), and no risk
+              tier.
             </li>
             {report.errors.map((e, i) => (
               <li key={i} className="text-danger">

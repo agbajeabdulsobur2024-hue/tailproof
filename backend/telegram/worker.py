@@ -89,7 +89,13 @@ from tailproof.service import validate_mint_address
 logger = logging.getLogger("tailproof.telegram")
 
 HELP_TEXT = (
-    "Tailproof — evidence-led Solana token investigation.\n\n"
+    "Tailproof — evidence-led Solana token investigation. "
+    "Powered by CoinGecko; Solana checks the evidence on-chain.\n\n"
+    "Watching: plain-words watch rules are created on the web for "
+    "now — write the rule, confirm the strict preview, and alerts "
+    "arrive in the app and here on Telegram if your account is "
+    "linked. Pause, resume or cancel any time. It alerts you; it "
+    "never trades for you and never gives a safety score.\n\n"
     "Commands:\n"
     "/investigate <mint> — investigate a token\n"
     "/evidence — evidence links for the current investigation\n"
@@ -520,12 +526,9 @@ class TelegramWorker:
             "Comparison is not available yet."
         )
         monitor = (
-            "Monitoring is available: /monitor <mint> <metric> "
-            "<pct> to watch a token, /watch to list your watches, "
-            "/alerts for recent changes. /monitor creates a manual "
-            "subscription; plain-words watch rules are created on "
-            "the web for now, and their alerts arrive in the app "
-            "and on Telegram if your account is linked."
+            "Manual Telegram watches are available: /monitor <mint> "
+            "<metric> <pct>, /watch to list them, /alerts for recent "
+            "changes. Pause, resume or cancel web rules in the app."
             if self._monitor is not None else
             "Monitoring is not available yet."
         )
@@ -1053,17 +1056,23 @@ class TelegramWorker:
                 f"{exc}. Check the mint and the threshold and try again.",
             )
             return
-        state = record.get("state")
         baseline = record.get("baseline_status") or "unknown"
+        baseline_plain = {
+            "partial": "starting point recorded from the pools that could be measured; the rest stays unknown",
+            "collecting": "collecting the starting point",
+            "missing": "starting point could not be collected yet",
+            "collected": "starting point recorded",
+        }.get(baseline, "starting point status unknown")
         self._send(
             chat_id,
             "Watching "
             f"{mint} — I'll flag it when {condition_text}.\n\n"
-            f"Subscription: {record.get('subscription_id')}\n"
-            f"State: {state} (baseline: {baseline})\n"
-            "Checks run hourly. When it fires, I'll send an alert "
-            "here and start a follow-up investigation. /watch lists "
-            "your watches; /alerts shows recent changes.",
+            f"Starting point: {baseline_plain}.\n"
+            "This manual Telegram watch checks hourly. Plain-words "
+            "rules on the web check at the interval in their strict "
+            "preview. When this watch fires, I'll send an alert here "
+            "and start a follow-up investigation. /watch lists your "
+            "watches; /alerts shows recent changes.",
         )
 
     def _handle_watch(self, chat_id: int) -> None:

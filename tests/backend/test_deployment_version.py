@@ -64,6 +64,7 @@ EXPECTED_DEPLOYMENT_KEYS = {
     "llm_provider",
     "coingecko_key_configured",
     "telegram_configured",
+    "telegram_configured_scope",
 }
 
 
@@ -251,6 +252,10 @@ def test_build_deployment_info_reports_railway_names_and_flags(tmp_path):
         "llm_provider": "groq",
         "coingecko_key_configured": True,
         "telegram_configured": True,
+        "telegram_configured_scope": (
+            "telegram bot token present in this API service environment; "
+            "the bot runs as a separate worker"
+        ),
     }
 
 

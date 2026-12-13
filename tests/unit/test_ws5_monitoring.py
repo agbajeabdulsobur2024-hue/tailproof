@@ -427,8 +427,11 @@ def test_describe_event_and_notification_are_evidence_led():
     assert "500" in alert["detail"] and "200" in alert["detail"]
     assert baseline["observation_id"] in alert["detail"]
     assert current["observation_id"] in alert["detail"]
-    assert "Agent follow-up" in alert["detail"]
-    assert "Still uncertain" in alert["detail"]
+    assert "re-investigated the token on its own" in alert["detail"]
+    assert "Main blind spot: Liquidity classification unchanged." in (
+        alert["detail"]
+    )
+    assert "Token investigation for mint" not in alert["detail"]
     assert alert["mint"] == MINT
 
 
@@ -492,3 +495,67 @@ def test_compose_notification_without_conclusion_has_no_follow_up_key():
         investigation_result={"summary": "Follow-up ran.", "unknowns": []},
     )
     assert "follow_up_conclusion" not in alert
+
+
+def test_live_price_alert_copy_is_plain_and_rounded():
+    # Regression: 13 Dec 2026 live JOB alert pasted by the founder
+    # carried full-precision prices, MEDIUM/Engine-verdict summary
+    # dump, the same blind spot three times, and internal rule
+    # syntax. The alert must read beginner-first instead.
+    from backend.telegram.formatter import format_alert
+
+    event = {
+        "event_type": "price_change",
+        "mint": "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+        "scope": "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8",
+        "baseline_value": "0.0016946404292565533774360144361511387612515672298736638303118745",
+        "current_value": "0.0017062261701911858296990616521663219989241318426636695537071299",
+        "delta": "0.0000115857409346324522625876388488612384884321144363361692432554254",
+        "delta_pct": 0.68,
+        "units": "USD per token",
+        "baseline_observation_id": "878577310ae34c1eac1fa0326702438c",
+        "current_observation_id": "2ba5fcdbf7764499903294ed40337efd",
+        "detected_at": "2026-12-13T21:56:41Z",
+        "investigation_id": "60789b02591a4314a39c7aa2028e11df",
+        "rule": "price_change_pct threshold_pct=0.1 (rule ws5-1)",
+        "severity_inputs": {"threshold_pct": 0.1},
+    }
+    blind = (
+        "Pools listed in the market overview differ from pools "
+        "with liquidity observations"
+    )
+    alert = compose_notification(
+        event,
+        investigation_result={
+            "summary": (
+                "Token investigation for mint "
+                "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump. "
+                "Identity: DogWifJob (JOB), confidence MEDIUM. "
+                "Engine verdict: Checks run as described below. "
+                f"Conflicts: {blind}. Unknowns: conflict: {blind}."
+            ),
+            "unknowns": [f"conflict: {blind}", blind, blind + "."],
+            "conclusion": {
+                "assessment": "Inconclusive",
+                "stance": (
+                    "insufficient information to make a reliable "
+                    "assessment"
+                ),
+            },
+        },
+    )
+    text = format_alert(alert, "https://x.test")
+    assert "Price moved +0.68% — past your 0.1% watch rule" in text
+    assert "rose 0.68%, from $0.001695 per token to $0.001706 per token" in text
+    assert "What Tailproof found next: Inconclusive" in text
+    assert text.count(blind) == 1
+    assert "Main blind spot:" in text
+    assert "878577310ae34c1eac1fa0326702438c" in text
+    assert "/investigations/60789b02591a4314a39c7aa2028e11df" in text
+    assert "It never trades for you" in text
+    for jargon in (
+        "MEDIUM", "Engine verdict", "threshold_pct", "ws5-1",
+        "deterministic condition", "Monitor event:", "price_change for",
+        "0.00169464042925655337",
+    ):
+        assert jargon not in text

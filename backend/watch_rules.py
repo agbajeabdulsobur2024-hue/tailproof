@@ -25,6 +25,7 @@ from datetime import datetime, timedelta, timezone
 
 from backend.monitoring import (
     DEFAULT_CADENCE_SECONDS,
+    describe_event,
     MAX_CADENCE_SECONDS,
     MIN_CADENCE_SECONDS,
     MonitoringValidationError,
@@ -228,7 +229,7 @@ def parse_watch_rule(text: str, *, now: str | None = None,
             f"Checks run {cadence_label} on their own, at most "
             f"{max_checks} checks, stopping {expires_at} (UTC) "
             "or sooner if you pause or cancel.",
-            "Every check is logged as fired or skipped, with the "
+            "Every check is logged as fired, skipped or gap, with the "
             "reason, the measured values and the Solana slot and "
             "measured pool liquidity behind it.",
             "When a check fires, Tailproof re-investigates the "
@@ -292,11 +293,9 @@ def check_log(subscription: dict, observations: list[dict],
             )
         elif fired:
             status = "fired"
-            reason = "; ".join(
-                f"{e.get('event_type')} crossed the rule "
-                f"({e.get('baseline_value')} → "
-                f"{e.get('current_value')} {e.get('units') or ''})"
-                .strip()
+            reason = " ".join(
+                describe_event(e)
+                + " This crossed your watch rule."
                 for e in fired
             )
         else:

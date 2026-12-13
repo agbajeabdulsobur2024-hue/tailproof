@@ -186,7 +186,7 @@ export function TimeComparisonView({
         latest one. Every figure carries the time it was measured
         at; a figure one run did not measure is labelled as such,
         never filled in. A difference is a measured difference
-        only — no score, no verdict.
+        only — no score, no safe/scam tag.
       </p>
       <p className="mt-4 font-mono text-xs leading-relaxed text-faint break-words">
         {comparison.mint}

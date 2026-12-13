@@ -34,9 +34,9 @@ export const ONBOARDING_PHASES: readonly OnboardingPhase[] = [
 /** Plain-words intro, typed by the agent. No fake safe/scam tag. */
 export const ONBOARDING_INTRO_LINES: readonly string[] = [
   "Hello. I am Tailproof.",
-  "I investigate Solana tokens and show you the evidence I find.",
-  "I also show my blind spots — what I could not see — so you can judge for yourself.",
-  "I never stamp a token “safe” or “scam”. That call stays yours.",
+  "I investigate Solana tokens: CoinGecko finds the token and pools, Solana checks the evidence on-chain.",
+  "I show my blind spots and an evidence receipt you can verify, so you can judge for yourself.",
+  "After you leave, I can keep watching in plain words and alert you. I never trade for you, and I never stamp a token “safe” or “scam”.",
 ];
 
 export const RECOMMENDED_MODE: AudienceMode = "beginner";
@@ -99,13 +99,13 @@ export const ONBOARDING_TOUR_STEPS: readonly OnboardingTourStep[] = [
   {
     id: "monitoring",
     title: "Keep watching after the check",
-    body: "Monitoring watches a token for changes — liquidity, price, volume, new pools — on the web and in Telegram, and tells you what changed.",
+    body: "Write a watch rule in plain words and confirm the strict preview of exactly what Tailproof will check. It then checks on its own, logs every check fired, skipped or gap, and alerts you in the app and on Telegram if your account is linked. It never trades for you.",
     anchors: ["#tour-monitoring"],
   },
   {
     id: "mode-toggle",
     title: "Switch Beginner / Professional here",
-    body: "This toggle sits in the bar above the content on every page, and again in Settings. Switch any time: the words change, the evidence and figures do not. Your choice is remembered on this device. And when you leave, a watch rule in plain words keeps Tailproof checking on its own.",
+    body: "This toggle sits in the bar above the content on every page, and again in Settings. Switch any time: the words change, the evidence and figures do not. Your choice is remembered on this device.",
     anchors: ["[data-audience-bar] [data-audience-toggle]"],
   },
 ];

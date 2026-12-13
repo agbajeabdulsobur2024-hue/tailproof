@@ -214,7 +214,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     term: "Signal A",
-    plain: "The research experiment (volume divided by liquidity) — unproven, with no validated outcome. It is not a finding about this token.",
+    plain: "An unproven research experiment comparing trading volume with liquidity. It has no validated outcome and is not a finding about this token.",
     source: "'What was checked' ('Signal A: INCONCLUSIVE — no validated outcome')",
   },
   {

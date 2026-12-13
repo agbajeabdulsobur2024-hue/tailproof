@@ -25,7 +25,7 @@ def test_price_rule_preview_is_strict_and_bounded():
     joined = " ".join(preview["preview_lines"])
     assert "never buy, sell, swap or block" in joined
     assert "never give a safety score" in joined
-    assert "fired or skipped" in joined
+    assert "fired, skipped or gap" in joined
 
 
 def test_multi_condition_and_daily_cadence():
@@ -77,13 +77,20 @@ def test_check_log_fired_skipped_gap_baseline():
     ]
     events = [{
         "event_id": "e1", "current_observation_id": "o3",
-        "event_type": "price_change", "baseline_value": "1.0",
-        "current_value": "0.8", "units": "USD per token",
+        "event_type": "price_change",
+        "baseline_value": "1.00000000000000000001",
+        "current_value": "0.80000000000000000001",
+        "delta_pct": -20.0, "units": "USD per token",
     }]
     log = check_log(subscription, observations, events)
     assert [e["status"] for e in log] == [
         "baseline", "skipped", "fired", "gap"]
     assert "not no change" in log[3]["reason"]
+    # Fired reason rounds for reading; stored evidence unchanged.
+    assert "fell 20.00%, from $1 per token to $0.8 per token" in (
+        log[2]["reason"])
+    assert "crossed your watch rule" in log[2]["reason"]
+    assert "1.00000000000000000001" not in log[2]["reason"]
     assert log[2]["evidence_values"]["pool1"]["current_price_usd"] == "0.8"
 
 

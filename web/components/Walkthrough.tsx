@@ -1008,10 +1008,6 @@ export function WalkthroughCard() {
             >
               Skip walkthrough
             </button>
-            <p className="mt-1 text-center text-[11px] leading-relaxed text-faint">
-              Skipping counts as seen. No dimming, no glow ring: the
-              page stays at full brightness.
-            </p>
           </div>
         </div>
       </div>
@@ -1220,6 +1216,12 @@ export function FeatureWalkthroughProvider({
   const active = queue[0] ?? null;
 
   const request = useCallback((feature: string) => {
+    try {
+      if (window.localStorage.getItem("tailproof.onboarding.v1") === null)
+        return;
+    } catch {
+      /* storage unavailable: do not block the feature card */
+    }
     if (readSeen(FEATURE_WALKTHROUGH_KEY_PREFIX + feature)) return;
     setQueue((current) =>
       current.includes(feature) ? current : [...current, feature],

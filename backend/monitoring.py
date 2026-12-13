@@ -979,42 +979,117 @@ def detect_events(
 # but the notification's facts (the change, the numbers) come
 # only from the persisted event.
 
+def _format_alert_value(value, units: str) -> str:
+    """Round a measured value for reading: 4 significant figures,
+    never the stored decimal's full precision. Stored values and
+    firing maths are untouched; this is display only."""
+    number = _parse_decimal(value)
+    if number is None:
+        return str(value)
+    if units == "trades":
+        return f"{number:,.0f}"
+    if number == 0:
+        text = "0"
+    elif abs(number) >= 1000:
+        text = f"{number:,.0f}"
+    elif abs(number) >= 1:
+        text = f"{number:,.4g}"
+    else:
+        text = f"{number:.4g}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    if units == "USD per token":
+        return f"${text} per token"
+    if units == "USD":
+        return f"${text}"
+    return f"{text} {units}".strip()
+
+
+def _short_address(address: str) -> str:
+    address = str(address or "")
+    if len(address) > 12:
+        return f"{address[:4]}…{address[-4:]}"
+    return address
+
+
+_EVENT_LABELS = {
+    "liquidity_change": "Measured liquidity",
+    "price_change": "Price",
+    "volume_change": "First-24h volume",
+    "trade_count_change": "Trade count",
+}
+
+
 def describe_event(event: dict) -> str:
-    """One plain-language line stating what changed, with numbers
-    and units, from the persisted event only."""
+    """One plain-language line stating what changed, with rounded
+    numbers, from the persisted event only."""
     event_type = event.get("event_type")
     scope = event.get("scope") or ""
     if event_type == "new_pool":
-        return f"New associated pool appeared: {scope}."
+        return f"A new pool appeared: {_short_address(scope)}."
     if event_type == "pool_lifecycle_change":
         return (
-            f"Pool lifecycle changed for {scope}: "
-            f"{event.get('baseline_value')} -> "
-            f"{event.get('current_value')}."
+            f"A pool changed or disappeared: {_short_address(scope)} "
+            f"({event.get('baseline_value')} → "
+            f"{event.get('current_value')})."
         )
     delta = event.get("delta")
     pct = event.get("delta_pct")
     units = event.get("units") or ""
-    label = {
-        "liquidity_change": "Boundary liquidity",
-        "price_change": "Price",
-        "volume_change": "Window volume",
-        "trade_count_change": "Trade count",
-    }.get(event_type, event_type)
+    label = _EVENT_LABELS.get(event_type, "The watched value")
+    baseline = _format_alert_value(event.get("baseline_value"), units)
+    current = _format_alert_value(event.get("current_value"), units)
+    pool = f" in pool {_short_address(scope)}" if scope else ""
     if pct is not None:
+        direction = "rose" if pct > 0 else "fell" if pct < 0 else "moved"
         return (
-            f"{label} for pool {scope} changed "
-            f"{pct:+.2f}% ({event.get('baseline_value')} -> "
-            f"{event.get('current_value')} {units})."
+            f"{label}{pool} {direction} {abs(pct):.2f}%, "
+            f"from {baseline} to {current}."
         )
     if delta is not None:
         return (
-            f"{label} for pool {scope} changed from "
-            f"{event.get('baseline_value')} to "
-            f"{event.get('current_value')} {units} "
-            "(baseline value was zero; no percent change applies)."
+            f"{label}{pool} changed from {baseline} to {current} "
+            "(it started at zero, so no percent change applies)."
         )
-    return f"{label} changed for pool {scope}."
+    return f"{label}{pool} changed."
+
+
+def _alert_title(event: dict) -> str:
+    """Gist-first title: what moved, and the level the user set."""
+    event_type = event.get("event_type")
+    pct = event.get("delta_pct")
+    threshold = (event.get("severity_inputs") or {}).get("threshold_pct")
+    label = _EVENT_LABELS.get(event_type)
+    if label and pct is not None:
+        title = f"{label} moved {pct:+.2f}%"
+        if isinstance(threshold, (int, float)):
+            title += f" — past your {threshold:g}% watch rule"
+        return title
+    if event_type == "new_pool":
+        return "A new pool appeared for a token you watch"
+    if event_type == "pool_lifecycle_change":
+        return "A watched pool changed or disappeared"
+    return "A token you watch changed"
+
+
+def _main_blind_spot(unknowns: list) -> str:
+    """First unknown, stated once, internal prefixes stripped.
+    The same sentence arriving as conflict, unknown and uncertain
+    must not repeat three times in one alert."""
+    seen: set[str] = set()
+    for raw in unknowns or []:
+        text = str(raw or "").strip()
+        for prefix in ("conflict:", "unknown:", "gap:", "uncertain:"):
+            if text.lower().startswith(prefix):
+                text = text[len(prefix):].strip()
+        if not text:
+            continue
+        key = text.lower().rstrip(".")
+        if key in seen:
+            continue
+        seen.add(key)
+        return text[0].upper() + text[1:]
+    return ""
 
 
 def compose_notification(
@@ -1027,9 +1102,11 @@ def compose_notification(
     ``format_alert``/``send_alert`` renderer.
 
     ``trigger`` is the deterministic event type (never M4/Signal
-    A — the formatter refuses those). ``detail`` carries the
-    evidence-led body: what changed, confirming evidence, why it
-    may matter, what the agent checked, what remains uncertain.
+    A — the formatter refuses those). ``detail`` is beginner-first:
+    what changed in rounded numbers, that Tailproof re-investigated
+    on its own, the main blind spot once, and the evidence IDs.
+    The raw agent summary (identity confidence, engine wording,
+    repeated conflicts) stays in the linked report, not the alert.
 
     ``investigation_result`` may also carry the follow-up
     investigation's L1 ``conclusion`` (set by the monitor service
@@ -1046,42 +1123,56 @@ def compose_notification(
             f"refusing to compose a forbidden alert trigger {trigger!r}"
         )
     lines = [describe_event(event)]
-    note = ((event.get("severity_inputs") or {}).get("value_note"))
-    if note:
-        lines.append(note)
-    lines.append(
-        "Evidence: baseline observation "
-        f"{event.get('baseline_observation_id')} vs current "
-        f"observation {event.get('current_observation_id')} "
-        f"(detected {event.get('detected_at')}; "
-        f"rule {event.get('rule')})."
-    )
+    event_type = event.get("event_type")
+    if event_type == "liquidity_change":
+        lines.append(
+            "Note: this liquidity figure is re-measured at the same "
+            "fixed point, so a change can be a correction to that "
+            "measurement, not money moving now."
+        )
+    elif event_type in ("volume_change", "trade_count_change"):
+        lines.append(
+            "Note: this covers the token's first 24 hours, so a "
+            "change is late data arriving, not new activity now."
+        )
     investigation_id = event.get("investigation_id")
     summary = ""
     unknowns: list[str] = []
     if isinstance(investigation_result, dict):
-        summary = investigation_result.get("summary") or ""
+        summary = str(investigation_result.get("summary") or "")
         unknowns = list(investigation_result.get("unknowns") or [])
-    if summary:
-        lines.append(f"Agent follow-up: {summary}")
-    elif investigation_id:
+    if summary.startswith("Agent follow-up failed"):
+        detail = summary.split(":", 1)[-1].strip().rstrip(".")
         lines.append(
-            "Agent follow-up investigation "
-            f"{investigation_id} completed; see the full report."
+            "Tailproof tried to re-investigate on its own, but that "
+            f"check could not finish ({detail}). The change above "
+            "is still measured evidence."
+        )
+    elif investigation_id or summary:
+        lines.append(
+            "Tailproof re-investigated the token on its own. "
+            "The full report is linked below."
         )
     else:
         lines.append(
-            "Agent follow-up has not completed yet; the event "
-            "itself is deterministic and evidence-backed."
+            "Tailproof has not finished re-investigating yet. "
+            "The change above is measured evidence either way."
         )
-    if unknowns:
-        lines.append("Still uncertain: " + "; ".join(unknowns) + ".")
+    blind_spot = _main_blind_spot(unknowns)
+    if blind_spot:
+        lines.append(
+            "Main blind spot: "
+            + blind_spot.rstrip(".")
+            + "."
+        )
     lines.append(
-        "Why it may matter: the change crossed the subscription's "
-        "configured threshold (or a new pool / lifecycle change was "
-        "observed). The agent's follow-up report states what the "
-        "evidence supports and what remains unknown; this alert "
-        "alone is not a risk verdict."
+        "This crossed the level in your watch rule. It is a prompt "
+        "to look, not a safe or scam call."
+    )
+    lines.append(
+        "Evidence: baseline observation "
+        f"{event.get('baseline_observation_id')}; current "
+        f"observation {event.get('current_observation_id')}."
     )
     evidence = [
         {
@@ -1099,11 +1190,8 @@ def compose_notification(
     follow_up_conclusion = _follow_up_conclusion(investigation_result)
     return {
         "trigger": trigger,
-        "title": (
-            f"Monitor event: {event.get('event_type')} "
-            f"for {event.get('mint')}"
-        ),
-        "detail": " ".join(lines),
+        "title": _alert_title(event),
+        "detail": "\n\n".join(lines),
         "mint": event.get("mint") or "",
         "investigation_id": investigation_id,
         "evidence": evidence,
@@ -1114,7 +1202,6 @@ def compose_notification(
             else {}
         ),
     }
-
 
 def _follow_up_conclusion(investigation_result: dict | None) -> dict | None:
     """Extract a renderable follow-up conclusion, or None.
