@@ -522,7 +522,10 @@ class TelegramWorker:
         monitor = (
             "Monitoring is available: /monitor <mint> <metric> "
             "<pct> to watch a token, /watch to list your watches, "
-            "/alerts for recent changes."
+            "/alerts for recent changes. /monitor creates a manual "
+            "subscription; plain-words watch rules are created on "
+            "the web for now, and their alerts arrive in the app "
+            "and on Telegram if your account is linked."
             if self._monitor is not None else
             "Monitoring is not available yet."
         )

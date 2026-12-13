@@ -387,3 +387,51 @@ def test_collector_exception_baseline_missing_then_resume_retries():
     resumed = service.resume_subscription(record["subscription_id"])
     assert resumed["baseline_status"] == "complete"
     assert resumed["state"] == "active"
+
+
+def test_cancel_during_failing_collect_not_overwritten():
+    clock = {"now": "2026-12-13T00:00:00Z"}
+    mint, _good = _sol_collector(clock)
+    holder = {}
+
+    class Cancelling:
+        def collect(self, subscription):
+            holder["service"].cancel_subscription(
+                subscription["subscription_id"])
+            raise RuntimeError("upstream exploded")
+
+    _store, service = _watch_service(Cancelling(), clock)
+    holder["service"] = service
+    record = service.create_watch_rule(
+        "web:test", mint,
+        "Alert me if the price moves 10%, check every hour for 1 days")
+    outcome = service.run_next_observation("w1")
+    assert outcome["outcome"] == "baseline_failed"
+    record = service.get_subscription(record["subscription_id"])
+    # The owner's cancel stands; failure does not resurrect it.
+    assert record["state"] == "cancelled"
+    assert record["baseline_status"] == "missing"
+
+
+def test_owner_pause_during_failing_collect_not_overwritten():
+    clock = {"now": "2026-12-13T00:00:00Z"}
+    mint, _good = _sol_collector(clock)
+    holder = {}
+
+    class Pausing:
+        def collect(self, subscription):
+            holder["service"].pause_subscription(
+                subscription["subscription_id"])
+            raise RuntimeError("upstream exploded")
+
+    _store, service = _watch_service(Pausing(), clock)
+    holder["service"] = service
+    record = service.create_watch_rule(
+        "web:test", mint,
+        "Alert me if the price moves 10%, check every hour for 1 days")
+    outcome = service.run_next_observation("w1")
+    assert outcome["outcome"] == "baseline_failed"
+    record = service.get_subscription(record["subscription_id"])
+    assert record["state"] == "paused"
+    assert record["pause_reason"] == "paused by owner"
+    assert record["baseline_status"] == "missing"

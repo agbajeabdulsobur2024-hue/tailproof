@@ -728,6 +728,31 @@ class MonitorService:
         self._move_to_evaluating(task_id)
         return self.tasks.complete_task(task_id, worker_id, result)
 
+    def _record_baseline_failure(
+        self, subscription_id: str, missing: list,
+    ) -> dict:
+        """Record a failed baseline without overriding the owner.
+
+        Re-reads first: a cancel, expiry or owner pause landing
+        while collection was failing stands; only a rule still
+        collecting is paused as baseline_unavailable.
+        """
+        fresh = self.get_subscription(subscription_id)
+        fresh["baseline_status"] = "missing"
+        fresh["baseline_missing"] = missing
+        owner_paused = (
+            fresh["state"] == "paused"
+            and fresh.get("pause_reason") not in (
+                None, "baseline_collecting"))
+        if fresh["state"] in ("cancelled", "expired") or owner_paused:
+            pass  # owner's decision stands, reason unchanged
+        else:
+            fresh["state"] = "paused"
+            fresh["pause_reason"] = "baseline_unavailable"
+        fresh["updated_at"] = self._now()
+        self.store.save_monitor_subscription(fresh)
+        return fresh
+
     def _process_baseline_task(
         self, task: dict, worker_id: str, subscription: dict,
     ) -> dict:
@@ -757,10 +782,9 @@ class MonitorService:
                 task_id, worker_id, result)
             return {**result, "task_state": finished["state"]}
         if self.collector is None:
-            subscription["baseline_status"] = "missing"
-            subscription["pause_reason"] = "baseline_unavailable"
-            subscription["updated_at"] = self._now()
-            self.store.save_monitor_subscription(subscription)
+            self._record_baseline_failure(
+                subscription_id,
+                list(subscription.get("baseline_missing") or []))
             result = {
                 "outcome": "baseline_failed",
                 "reason": "no observation collector configured",
@@ -773,13 +797,11 @@ class MonitorService:
             collected = self.collector.collect(subscription)
         except Exception as exc:  # collector failure, not a crash
             # Never leave the rule stuck collecting: record the
-            # baseline as missing so resume re-attempts it.
-            subscription["baseline_status"] = "missing"
-            subscription["baseline_missing"] = ["collector_error"]
-            subscription["state"] = "paused"
-            subscription["pause_reason"] = "baseline_unavailable"
-            subscription["updated_at"] = self._now()
-            self.store.save_monitor_subscription(subscription)
+            # baseline as missing so resume re-attempts it. A
+            # cancel or owner pause landing during the failing
+            # collect is re-read and respected, never overwritten.
+            self._record_baseline_failure(
+                subscription_id, ["collector_error"])
             result = {
                 "outcome": "baseline_failed",
                 "reason": f"collector failed: {exc}"[:300],
@@ -808,14 +830,25 @@ class MonitorService:
         subscription["baseline_missing"] = summary["missing"]
         subscription["last_attempted_at"] = (
             observation["observed_at"])
-        if summary["status"] == "missing":
+        if fresh["state"] in ("cancelled", "expired"):
+            # Owner decision during collection stands even when
+            # the collected baseline is missing.
+            if summary["status"] != "missing":
+                subscription["last_successful_at"] = (
+                    observation["observed_at"])
+            outcome_name = (
+                "baseline_failed"
+                if summary["status"] == "missing"
+                else "baseline_collected")
+        elif owner_paused and summary["status"] == "missing":
+            subscription["state"] = "paused"
+            subscription["pause_reason"] = (
+                fresh.get("pause_reason") or "paused by owner")
+            outcome_name = "baseline_failed"
+        elif summary["status"] == "missing":
             subscription["state"] = "paused"
             subscription["pause_reason"] = "baseline_unavailable"
             outcome_name = "baseline_failed"
-        elif fresh["state"] in ("cancelled", "expired"):
-            subscription["last_successful_at"] = (
-                observation["observed_at"])
-            outcome_name = "baseline_collected"
         elif owner_paused:
             # Baseline lands, rule stays paused with the owner's
             # reason; activation and next slot wait for resume.
