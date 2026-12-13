@@ -13,7 +13,7 @@ allows.
 
 - **Live app:** https://accomplished-optimism-production-d09a7522.up.railway.app
 - **Judge path (no account, no key):** https://accomplished-optimism-production-d09a7522.up.railway.app/judge
-- **Demo video (2:54):** https://www.youtube.com/watch?v=cK4C4aK0uEc
+- **Demo video (2:57):** https://www.youtube.com/watch?v=v-v_xagB9zI
 - **Build-in-public post:** https://x.com/TheWordWeaver_/status/2131680536275915179
 - **Repo:** https://github.com/agbajeabdulsobur2024-hue/tailproof
 - **API:** https://tailproof-production.up.railway.app (`/health`
@@ -24,9 +24,10 @@ Built for the CoinGecko × Superteam Long Tail hackathon, AI Agents
 track. Market data is powered by CoinGecko.
 Powered by CoinGecko (https://www.coingecko.com).
 
-> Current build (13 Dec 2026): `deab29f` on `main` (PR #55,
-> autonomous watch rules). This README edit lands on top of it;
-> `/health` always names the exact deployed commit.
+> Current build (13 Dec 2026): `a6e8c70` on `main` (PR #56,
+> autonomous watch rules with gap-close fixes). This README edit
+> lands on top of it; `/health` always names the exact deployed
+> commit.
 
 ## See it
 
