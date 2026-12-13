@@ -549,3 +549,53 @@ def list_observations_op(services: PublicServices,
     _owned_subscription(monitor, principal, subscription_id)
     limit = max(1, min(int(limit), 100))
     return monitor.list_observations(subscription_id, limit=limit)
+
+
+def preview_watch_rule_op(services: PublicServices,
+                          principal: Principal | None,
+                          rule_text: str) -> dict:
+    """Strict preview of a plain-words watch rule. No data is
+    collected and nothing is created: the user confirms the
+    preview before any autonomous check can run."""
+    _require_tenant(principal)
+    from backend.monitoring import MonitoringValidationError
+    from backend.watch_rules import parse_watch_rule
+
+    try:
+        return parse_watch_rule(rule_text)
+    except MonitoringValidationError as exc:
+        raise PublicError(str(exc), status=422)
+
+
+def create_watch_rule_op(services: PublicServices,
+                         principal: Principal | None,
+                         mint: str, rule_text: str, *,
+                         pool: str | None = None,
+                         notify_channels: dict | None = None) -> dict:
+    """Create a confirmed autonomous watch rule for the caller."""
+    principal = _require_tenant(principal)
+    monitor = _require_monitor(services)
+    services.rate_limiter.check(principal.tenant_id, "subscription")
+    from backend.monitoring import MonitoringValidationError
+
+    try:
+        return monitor.create_watch_rule(
+            principal.tenant_id, mint, rule_text,
+            pool=pool, notify_channels=notify_channels,
+        )
+    except MonitoringValidationError as exc:
+        raise PublicError(str(exc), status=422)
+    except ValueError as exc:
+        raise PublicError(str(exc), status=422)
+
+
+def list_check_log_op(services: PublicServices,
+                      principal: Principal | None,
+                      subscription_id: str, *,
+                      limit: int = 100) -> list[dict]:
+    """Fired/skipped check log for one owned subscription."""
+    principal = _require_tenant(principal)
+    monitor = _require_monitor(services)
+    _owned_subscription(monitor, principal, subscription_id)
+    limit = max(1, min(int(limit), 500))
+    return monitor.list_check_log(subscription_id, limit=limit)

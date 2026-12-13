@@ -1,0 +1,177 @@
+"""Autonomy bundle: plain-words watch rules, check cap/log,
+withheld claim. Deterministic templates only; no live calls."""
+
+import json
+import pathlib
+
+import pytest
+
+from backend.monitoring import MonitoringValidationError
+from backend.watch_rules import check_log, parse_watch_rule, withheld_claim
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+NOW = "2026-12-13T22:00:00Z"
+
+
+def test_price_rule_preview_is_strict_and_bounded():
+    preview = parse_watch_rule(
+        "Alert me if the price moves 10% from the baseline, "
+        "check every hour for 7 days", now=NOW)
+    assert preview["conditions"] == [
+        {"type": "price_change_pct", "threshold_pct": 10.0}]
+    assert preview["cadence_seconds"] == 3600
+    assert preview["max_checks"] == 168
+    assert preview["expires_at"] == "2026-12-20T22:00:00Z"
+    joined = " ".join(preview["preview_lines"])
+    assert "never buy, sell, swap or block" in joined
+    assert "never give a safety score" in joined
+    assert "fired or skipped" in joined
+
+
+def test_multi_condition_and_daily_cadence():
+    preview = parse_watch_rule(
+        "Tell me if liquidity changes 25% or a new pool appears, "
+        "check daily for 14 days", now=NOW)
+    assert {c["type"] for c in preview["conditions"]} == {
+        "liquidity_change_pct", "new_pool"}
+    assert preview["cadence_seconds"] == 86400
+    assert preview["max_checks"] == 14
+    # Liquidity honesty: revision, not a live move.
+    assert "not a live" in " ".join(preview["checks"])
+
+
+def test_unsupported_words_are_refused_not_guessed():
+    with pytest.raises(MonitoringValidationError) as exc:
+        parse_watch_rule("Watch this token and keep me safe", now=NOW)
+    assert "will not guess" in str(exc.value)
+
+
+def test_aggressive_cadence_and_long_duration_refused():
+    with pytest.raises(MonitoringValidationError):
+        parse_watch_rule(
+            "Alert me if price moves 5%, check every 1 minutes",
+            now=NOW)
+    with pytest.raises(MonitoringValidationError):
+        parse_watch_rule(
+            "Alert me if price moves 5% for 90 days", now=NOW)
+
+
+def _observation(oid, at, price, status="collected"):
+    return {
+        "observation_id": oid, "observed_at": at, "status": status,
+        "investigation_id": None, "error": "boom" if status != "collected" else None,
+        "gaps": [],
+        "market": {"pool1": {"current_price_usd": price,
+                             "volume_usd": None, "trade_count": None}},
+        "liquidity": {},
+    }
+
+
+def test_check_log_fired_skipped_gap_baseline():
+    subscription = {"baseline_observation_id": "o1"}
+    observations = [
+        _observation("o1", "2026-12-13T00:00:00Z", "1.0"),
+        _observation("o2", "2026-12-13T01:00:00Z", "1.01"),
+        _observation("o3", "2026-12-13T02:00:00Z", "0.8"),
+        _observation("o4", "2026-12-13T03:00:00Z", None, "failed"),
+    ]
+    events = [{
+        "event_id": "e1", "current_observation_id": "o3",
+        "event_type": "price_change", "baseline_value": "1.0",
+        "current_value": "0.8", "units": "USD per token",
+    }]
+    log = check_log(subscription, observations, events)
+    assert [e["status"] for e in log] == [
+        "baseline", "skipped", "fired", "gap"]
+    assert "not no change" in log[3]["reason"]
+    assert log[2]["evidence_values"]["pool1"]["current_price_usd"] == "0.8"
+
+
+def test_withheld_claim_from_recorded_demo():
+    demo = json.loads((ROOT / "web/lib/job-fixture.json").read_text())
+    withheld = withheld_claim(demo["report"])
+    assert withheld is not None
+    assert "26" in withheld["withheld"]
+    assert withheld["evidence_refs"]
+    assert withheld_claim({}) is None
+    assert withheld_claim(None) is None
+
+
+def test_specimen_is_recorded_replay_with_fired_and_skipped():
+    specimen = json.loads(
+        (ROOT / "web/lib/watch-specimen.json").read_text())
+    assert specimen["kind"] == "recorded_replay"
+    statuses = [e["status"] for e in specimen["check_log"]]
+    assert statuses[0] == "baseline"
+    assert "skipped" in statuses and statuses[-1] == "fired"
+    assert all(e["source_file"] for e in specimen["check_log"])
+    assert specimen["receipt"]["evidence_entries"]
+    assert all(
+        len(e["sha256"]) == 64
+        for e in specimen["receipt"]["evidence_entries"])
+
+
+def test_watch_rule_service_cap_and_log():
+    from backend.monitoring import extract_observation
+    from backend.monitor_service import MonitorService
+    from backend.store import MemoryStore
+    from backend.task_service import TaskService
+
+    mint = "So11111111111111111111111111111111111111112"
+    pool = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVZRdeMZZ"
+    clock = {"now": "2026-12-13T00:00:00Z"}
+    prices = iter(["1.0", "1.01", "0.8"])
+
+    def report(price):
+        return {
+            "mint": mint,
+            "identity": {"name": "Wrapped SOL", "symbol": "SOL",
+                         "pools": [{"address": pool}]},
+            "market": [{"pool": pool, "current_price_usd": price,
+                        "volume_usd": "1000", "trade_count": 42,
+                        "volume_complete": True,
+                        "from_iso": "2026-12-01T00:00",
+                        "to_iso": "2026-12-02T00:00:00Z"}],
+            "liquidity_observations": [{
+                "pool": pool, "boundary_liquidity_usd": "500",
+                "classification": "EXACT", "evidence_refs": []}],
+        }
+
+    class Collector:
+        def collect(self, subscription):
+            return {"status": "collected", "observation":
+                    extract_observation(
+                        report(next(prices)),
+                        subscription_id=subscription["subscription_id"],
+                        owner=subscription["owner"],
+                        observed_at=clock["now"])}
+
+    store = MemoryStore()
+    service = MonitorService(
+        store, TaskService(store, now_fn=lambda: clock["now"]), collector=Collector(),
+        now_fn=lambda: clock["now"])
+    record = service.create_watch_rule(
+        "web:test", mint,
+        "Alert me if the price moves 10%, check every hour for 1 days")
+    assert record["max_checks"] == 24
+    assert record["watch_rule"]["conditions"][0]["type"] == "price_change_pct"
+    # Force a tiny cap to prove enforcement, then run two checks.
+    record["max_checks"] = 2
+    store.save_monitor_subscription(record)
+    for hour in ("01", "02"):
+        clock["now"] = f"2026-12-13T{hour}:00:00Z"
+        sub = service.get_subscription(record["subscription_id"])
+        sub["next_observation_at"] = clock["now"]
+        store.save_monitor_subscription(sub)
+        service.run_due(now=clock["now"])
+        assert service.run_next_observation("w1") is not None
+    log = service.list_check_log(record["subscription_id"])
+    assert [e["status"] for e in log] == ["baseline", "skipped", "fired"]
+    clock["now"] = "2026-12-13T03:00:00Z"
+    sub = service.get_subscription(record["subscription_id"])
+    sub["next_observation_at"] = clock["now"]
+    store.save_monitor_subscription(sub)
+    result = service.run_due(now=clock["now"])
+    assert result["enqueued"] == []
+    assert service.get_subscription(
+        record["subscription_id"])["state"] == "expired"

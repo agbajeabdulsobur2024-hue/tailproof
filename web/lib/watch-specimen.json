@@ -1,0 +1,624 @@
+{
+  "kind": "recorded_replay",
+  "label": "Recorded replay \u2014 not a live subscription. The rule below was applied by Tailproof's deterministic detector to JOB observations already stored on 3 December 2026. Values and timestamps are copied from those records.",
+  "token": "DogWifJob (JOB)",
+  "mint": "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+  "preview": {
+    "version": "watch-rule-1",
+    "rule_text": "Alert me if the price moves 10% from the baseline, check every hour for 7 days",
+    "conditions": [
+      {
+        "type": "price_change_pct",
+        "threshold_pct": 10.0
+      }
+    ],
+    "cadence_seconds": 3600,
+    "cadence_label": "every hour",
+    "duration_days": 7,
+    "expires_at": "2026-12-10T07:50:43Z",
+    "max_checks": 168,
+    "checks": [
+      "Alert if price changes by at least 10% from the baseline recorded when the rule starts."
+    ],
+    "never_does": [
+      "It will never buy, sell, swap or block a trade.",
+      "It will never give a safety score or a safe/scam verdict.",
+      "It will never act on a value it could not measure: a failed check is logged as a gap, never as no change."
+    ],
+    "preview_lines": [
+      "Alert if price changes by at least 10% from the baseline recorded when the rule starts.",
+      "Checks run every hour on their own, at most 168 checks, stopping 2026-12-10T07:50:43Z (UTC) or sooner if you pause or cancel.",
+      "Every check is logged as fired or skipped, with the reason, the measured values and the Solana slot and measured pool liquidity behind it.",
+      "When a check fires, Tailproof re-investigates the token itself \u2014 holder concentration, creator and mint authority, executable liquidity, all Solana-verified \u2014 and alerts you with the updated conclusion, evidence and blind spots, here and on Telegram if your account is linked. Not merely a threshold-crossed ping.",
+      "It will never buy, sell, swap or block a trade.",
+      "It will never give a safety score or a safe/scam verdict.",
+      "It will never act on a value it could not measure: a failed check is logged as a gap, never as no change."
+    ]
+  },
+  "check_log": [
+    {
+      "checked_at": "2026-12-03T07:50:43Z",
+      "status": "baseline",
+      "reason": "Baseline recorded. Later checks compare against these values.",
+      "observation_id": "recorded-0",
+      "investigation_id": null,
+      "evidence_values": {
+        "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8": {
+          "current_price_usd": "0.0064222930828895453105675646612543395794045713049096042497152832",
+          "volume_usd": "53796.66289089655007565247499",
+          "trade_count": 999,
+          "boundary_liquidity_usd": "131859.8152311924669298374029"
+        }
+      },
+      "solana_evidence": {
+        "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8": {
+          "solana_slot": null,
+          "boundary_slot": null,
+          "measured_liquidity_usd": null,
+          "measured_liquidity_classification": null,
+          "measured_at_utc": null,
+          "boundary_tx_hash": "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp"
+        }
+      },
+      "gaps": [
+        "market data missing for pool 6rWq9TXFEZsdLAFd5ePBw7q4LwVQvJkK6AkfAskixacA",
+        "liquidity observation missing for pool 6rWq9TXFEZsdLAFd5ePBw7q4LwVQvJkK6AkfAskixacA",
+        "market data missing for pool B9MM4bJ4WKs5SWZqg7f6MeP4i4bpB7kJrhV6hHgnbVTB",
+        "liquidity observation missing for pool B9MM4bJ4WKs5SWZqg7f6MeP4i4bpB7kJrhV6hHgnbVTB",
+        "market data missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV",
+        "liquidity observation missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV",
+        "market data missing for pool C6TKiorZc6XT4Nh6vvj9kGceTTyMRY34CUefawtqbjgw",
+        "liquidity observation missing for pool C6TKiorZc6XT4Nh6vvj9kGceTTyMRY34CUefawtqbjgw",
+        "market data missing for pool J5XUyytCTjoeNKze7GQrNftzLCJYx5aY5VX4rAgpLjST",
+        "liquidity observation missing for pool J5XUyytCTjoeNKze7GQrNftzLCJYx5aY5VX4rAgpLjST",
+        "market data missing for pool CULF4cT5XpRRiDHc36fCp7vzmndtZ572MfaAtcZR5vDk",
+        "liquidity observation missing for pool CULF4cT5XpRRiDHc36fCp7vzmndtZ572MfaAtcZR5vDk",
+        "market data missing for pool EztZpbs2C3up6ohj6XkM9oVGY8KiPiKwUME9jQqRR43C",
+        "liquidity observation missing for pool EztZpbs2C3up6ohj6XkM9oVGY8KiPiKwUME9jQqRR43C",
+        "market data missing for pool FELQQMh5USiaSGKWBxqLb3iFY6q7Sh8c3fE9io26JdTC",
+        "liquidity observation missing for pool FELQQMh5USiaSGKWBxqLb3iFY6q7Sh8c3fE9io26JdTC",
+        "market data missing for pool EnYEM9YCBV3fLDbb4kYkEMWDdSgz6vfC5BLducncBnAN",
+        "liquidity observation missing for pool EnYEM9YCBV3fLDbb4kYkEMWDdSgz6vfC5BLducncBnAN",
+        "market data missing for pool GDKUcB68w4154akJwsYBrh1bz2yNv7NEvzkdXj2WKyvS",
+        "liquidity observation missing for pool GDKUcB68w4154akJwsYBrh1bz2yNv7NEvzkdXj2WKyvS",
+        "market data missing for pool 2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        "liquidity observation missing for pool 2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        "market data missing for pool Uz7KXYnnPVoZNdwt9MkKtVm39rgig2zcSyrQ32CbgEg",
+        "liquidity observation missing for pool Uz7KXYnnPVoZNdwt9MkKtVm39rgig2zcSyrQ32CbgEg",
+        "market data missing for pool FBues4vVQHQPWGdRPbJ9n5yTH1Jtd1Z5xyq8sWPjuzve",
+        "liquidity observation missing for pool FBues4vVQHQPWGdRPbJ9n5yTH1Jtd1Z5xyq8sWPjuzve",
+        "market data missing for pool GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        "liquidity observation missing for pool GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        "market data missing for pool BXTVU4WmxS79EJCwdfp7L9egrkaqAVMrgGigPBnQNdQt",
+        "liquidity observation missing for pool BXTVU4WmxS79EJCwdfp7L9egrkaqAVMrgGigPBnQNdQt",
+        "market data missing for pool 2BKNVmSEVoMVcUktzmjwquaysoVKyQ81ZUqZ6HRpBvDV",
+        "liquidity observation missing for pool 2BKNVmSEVoMVcUktzmjwquaysoVKyQ81ZUqZ6HRpBvDV"
+      ],
+      "event_ids": [],
+      "source_file": "evidence/checks/20261203T075043Z_check-9Pq7aLAb.json"
+    },
+    {
+      "checked_at": "2026-12-03T07:51:47Z",
+      "status": "skipped",
+      "reason": "Checked; no condition crossed its threshold, so no alert was sent.",
+      "observation_id": "recorded-1",
+      "investigation_id": null,
+      "evidence_values": {
+        "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8": {
+          "current_price_usd": "0.00636529715867528046852889507093076406111010199588247504696086496",
+          "volume_usd": "53796.66289089655007565247499",
+          "trade_count": 999,
+          "boundary_liquidity_usd": "131859.8152311924669298374029"
+        }
+      },
+      "solana_evidence": {
+        "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8": {
+          "solana_slot": null,
+          "boundary_slot": null,
+          "measured_liquidity_usd": null,
+          "measured_liquidity_classification": null,
+          "measured_at_utc": null,
+          "boundary_tx_hash": "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp"
+        }
+      },
+      "gaps": [
+        "market data missing for pool 6rWq9TXFEZsdLAFd5ePBw7q4LwVQvJkK6AkfAskixacA",
+        "liquidity observation missing for pool 6rWq9TXFEZsdLAFd5ePBw7q4LwVQvJkK6AkfAskixacA",
+        "market data missing for pool B9MM4bJ4WKs5SWZqg7f6MeP4i4bpB7kJrhV6hHgnbVTB",
+        "liquidity observation missing for pool B9MM4bJ4WKs5SWZqg7f6MeP4i4bpB7kJrhV6hHgnbVTB",
+        "market data missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV",
+        "liquidity observation missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV",
+        "market data missing for pool C6TKiorZc6XT4Nh6vvj9kGceTTyMRY34CUefawtqbjgw",
+        "liquidity observation missing for pool C6TKiorZc6XT4Nh6vvj9kGceTTyMRY34CUefawtqbjgw",
+        "market data missing for pool J5XUyytCTjoeNKze7GQrNftzLCJYx5aY5VX4rAgpLjST",
+        "liquidity observation missing for pool J5XUyytCTjoeNKze7GQrNftzLCJYx5aY5VX4rAgpLjST",
+        "market data missing for pool CULF4cT5XpRRiDHc36fCp7vzmndtZ572MfaAtcZR5vDk",
+        "liquidity observation missing for pool CULF4cT5XpRRiDHc36fCp7vzmndtZ572MfaAtcZR5vDk",
+        "market data missing for pool EztZpbs2C3up6ohj6XkM9oVGY8KiPiKwUME9jQqRR43C",
+        "liquidity observation missing for pool EztZpbs2C3up6ohj6XkM9oVGY8KiPiKwUME9jQqRR43C",
+        "market data missing for pool FELQQMh5USiaSGKWBxqLb3iFY6q7Sh8c3fE9io26JdTC",
+        "liquidity observation missing for pool FELQQMh5USiaSGKWBxqLb3iFY6q7Sh8c3fE9io26JdTC",
+        "market data missing for pool EnYEM9YCBV3fLDbb4kYkEMWDdSgz6vfC5BLducncBnAN",
+        "liquidity observation missing for pool EnYEM9YCBV3fLDbb4kYkEMWDdSgz6vfC5BLducncBnAN",
+        "market data missing for pool GDKUcB68w4154akJwsYBrh1bz2yNv7NEvzkdXj2WKyvS",
+        "liquidity observation missing for pool GDKUcB68w4154akJwsYBrh1bz2yNv7NEvzkdXj2WKyvS",
+        "market data missing for pool 2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        "liquidity observation missing for pool 2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        "market data missing for pool Uz7KXYnnPVoZNdwt9MkKtVm39rgig2zcSyrQ32CbgEg",
+        "liquidity observation missing for pool Uz7KXYnnPVoZNdwt9MkKtVm39rgig2zcSyrQ32CbgEg",
+        "market data missing for pool FBues4vVQHQPWGdRPbJ9n5yTH1Jtd1Z5xyq8sWPjuzve",
+        "liquidity observation missing for pool FBues4vVQHQPWGdRPbJ9n5yTH1Jtd1Z5xyq8sWPjuzve",
+        "market data missing for pool GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        "liquidity observation missing for pool GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        "market data missing for pool BXTVU4WmxS79EJCwdfp7L9egrkaqAVMrgGigPBnQNdQt",
+        "liquidity observation missing for pool BXTVU4WmxS79EJCwdfp7L9egrkaqAVMrgGigPBnQNdQt",
+        "market data missing for pool 2BKNVmSEVoMVcUktzmjwquaysoVKyQ81ZUqZ6HRpBvDV",
+        "liquidity observation missing for pool 2BKNVmSEVoMVcUktzmjwquaysoVKyQ81ZUqZ6HRpBvDV"
+      ],
+      "event_ids": [],
+      "source_file": "evidence/checks/20261203T075147Z_check-9Pq7aLAb.json"
+    },
+    {
+      "checked_at": "2026-12-03T07:52:56Z",
+      "status": "skipped",
+      "reason": "Checked; no condition crossed its threshold, so no alert was sent.",
+      "observation_id": "recorded-2",
+      "investigation_id": null,
+      "evidence_values": {
+        "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8": {
+          "current_price_usd": "0.00634332643044101543349582717895632962676913559663045253388475942",
+          "volume_usd": "53796.66289089655007565247499",
+          "trade_count": 999,
+          "boundary_liquidity_usd": "131859.8152311924669298374029"
+        }
+      },
+      "solana_evidence": {
+        "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8": {
+          "solana_slot": null,
+          "boundary_slot": null,
+          "measured_liquidity_usd": null,
+          "measured_liquidity_classification": null,
+          "measured_at_utc": null,
+          "boundary_tx_hash": "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp"
+        }
+      },
+      "gaps": [
+        "market data missing for pool 6rWq9TXFEZsdLAFd5ePBw7q4LwVQvJkK6AkfAskixacA",
+        "liquidity observation missing for pool 6rWq9TXFEZsdLAFd5ePBw7q4LwVQvJkK6AkfAskixacA",
+        "market data missing for pool B9MM4bJ4WKs5SWZqg7f6MeP4i4bpB7kJrhV6hHgnbVTB",
+        "liquidity observation missing for pool B9MM4bJ4WKs5SWZqg7f6MeP4i4bpB7kJrhV6hHgnbVTB",
+        "market data missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV",
+        "liquidity observation missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV",
+        "market data missing for pool C6TKiorZc6XT4Nh6vvj9kGceTTyMRY34CUefawtqbjgw",
+        "liquidity observation missing for pool C6TKiorZc6XT4Nh6vvj9kGceTTyMRY34CUefawtqbjgw",
+        "market data missing for pool J5XUyytCTjoeNKze7GQrNftzLCJYx5aY5VX4rAgpLjST",
+        "liquidity observation missing for pool J5XUyytCTjoeNKze7GQrNftzLCJYx5aY5VX4rAgpLjST",
+        "market data missing for pool CULF4cT5XpRRiDHc36fCp7vzmndtZ572MfaAtcZR5vDk",
+        "liquidity observation missing for pool CULF4cT5XpRRiDHc36fCp7vzmndtZ572MfaAtcZR5vDk",
+        "market data missing for pool EztZpbs2C3up6ohj6XkM9oVGY8KiPiKwUME9jQqRR43C",
+        "liquidity observation missing for pool EztZpbs2C3up6ohj6XkM9oVGY8KiPiKwUME9jQqRR43C",
+        "market data missing for pool FELQQMh5USiaSGKWBxqLb3iFY6q7Sh8c3fE9io26JdTC",
+        "liquidity observation missing for pool FELQQMh5USiaSGKWBxqLb3iFY6q7Sh8c3fE9io26JdTC",
+        "market data missing for pool EnYEM9YCBV3fLDbb4kYkEMWDdSgz6vfC5BLducncBnAN",
+        "liquidity observation missing for pool EnYEM9YCBV3fLDbb4kYkEMWDdSgz6vfC5BLducncBnAN",
+        "market data missing for pool GDKUcB68w4154akJwsYBrh1bz2yNv7NEvzkdXj2WKyvS",
+        "liquidity observation missing for pool GDKUcB68w4154akJwsYBrh1bz2yNv7NEvzkdXj2WKyvS",
+        "market data missing for pool 2BKNVmSEVoMVcUktzmjwquaysoVKyQ81ZUqZ6HRpBvDV",
+        "liquidity observation missing for pool 2BKNVmSEVoMVcUktzmjwquaysoVKyQ81ZUqZ6HRpBvDV",
+        "market data missing for pool Uz7KXYnnPVoZNdwt9MkKtVm39rgig2zcSyrQ32CbgEg",
+        "liquidity observation missing for pool Uz7KXYnnPVoZNdwt9MkKtVm39rgig2zcSyrQ32CbgEg",
+        "market data missing for pool FBues4vVQHQPWGdRPbJ9n5yTH1Jtd1Z5xyq8sWPjuzve",
+        "liquidity observation missing for pool FBues4vVQHQPWGdRPbJ9n5yTH1Jtd1Z5xyq8sWPjuzve",
+        "market data missing for pool GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        "liquidity observation missing for pool GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        "market data missing for pool 2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        "liquidity observation missing for pool 2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        "market data missing for pool BXTVU4WmxS79EJCwdfp7L9egrkaqAVMrgGigPBnQNdQt",
+        "liquidity observation missing for pool BXTVU4WmxS79EJCwdfp7L9egrkaqAVMrgGigPBnQNdQt"
+      ],
+      "event_ids": [],
+      "source_file": "evidence/checks/20261203T075256Z_check-9Pq7aLAb.json"
+    },
+    {
+      "checked_at": "2026-12-03T07:58:30Z",
+      "status": "skipped",
+      "reason": "Checked; no condition crossed its threshold, so no alert was sent.",
+      "observation_id": "recorded-3",
+      "investigation_id": null,
+      "evidence_values": {
+        "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8": {
+          "current_price_usd": "0.00635497261725402410075794625499877522263445202269153543885054601",
+          "volume_usd": "53796.66289089655007565247499",
+          "trade_count": 999,
+          "boundary_liquidity_usd": "131859.8152311924669298374029"
+        }
+      },
+      "solana_evidence": {
+        "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8": {
+          "solana_slot": null,
+          "boundary_slot": null,
+          "measured_liquidity_usd": null,
+          "measured_liquidity_classification": null,
+          "measured_at_utc": null,
+          "boundary_tx_hash": "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp"
+        }
+      },
+      "gaps": [
+        "market data missing for pool GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        "liquidity observation missing for pool GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        "market data missing for pool 2BKNVmSEVoMVcUktzmjwquaysoVKyQ81ZUqZ6HRpBvDV",
+        "liquidity observation missing for pool 2BKNVmSEVoMVcUktzmjwquaysoVKyQ81ZUqZ6HRpBvDV",
+        "market data missing for pool 6rWq9TXFEZsdLAFd5ePBw7q4LwVQvJkK6AkfAskixacA",
+        "liquidity observation missing for pool 6rWq9TXFEZsdLAFd5ePBw7q4LwVQvJkK6AkfAskixacA",
+        "market data missing for pool Uz7KXYnnPVoZNdwt9MkKtVm39rgig2zcSyrQ32CbgEg",
+        "liquidity observation missing for pool Uz7KXYnnPVoZNdwt9MkKtVm39rgig2zcSyrQ32CbgEg",
+        "market data missing for pool C6TKiorZc6XT4Nh6vvj9kGceTTyMRY34CUefawtqbjgw",
+        "liquidity observation missing for pool C6TKiorZc6XT4Nh6vvj9kGceTTyMRY34CUefawtqbjgw",
+        "market data missing for pool BXTVU4WmxS79EJCwdfp7L9egrkaqAVMrgGigPBnQNdQt",
+        "liquidity observation missing for pool BXTVU4WmxS79EJCwdfp7L9egrkaqAVMrgGigPBnQNdQt",
+        "market data missing for pool J5XUyytCTjoeNKze7GQrNftzLCJYx5aY5VX4rAgpLjST",
+        "liquidity observation missing for pool J5XUyytCTjoeNKze7GQrNftzLCJYx5aY5VX4rAgpLjST",
+        "market data missing for pool FBues4vVQHQPWGdRPbJ9n5yTH1Jtd1Z5xyq8sWPjuzve",
+        "liquidity observation missing for pool FBues4vVQHQPWGdRPbJ9n5yTH1Jtd1Z5xyq8sWPjuzve",
+        "market data missing for pool GDKUcB68w4154akJwsYBrh1bz2yNv7NEvzkdXj2WKyvS",
+        "liquidity observation missing for pool GDKUcB68w4154akJwsYBrh1bz2yNv7NEvzkdXj2WKyvS",
+        "market data missing for pool CULF4cT5XpRRiDHc36fCp7vzmndtZ572MfaAtcZR5vDk",
+        "liquidity observation missing for pool CULF4cT5XpRRiDHc36fCp7vzmndtZ572MfaAtcZR5vDk",
+        "market data missing for pool EztZpbs2C3up6ohj6XkM9oVGY8KiPiKwUME9jQqRR43C",
+        "liquidity observation missing for pool EztZpbs2C3up6ohj6XkM9oVGY8KiPiKwUME9jQqRR43C",
+        "market data missing for pool EnYEM9YCBV3fLDbb4kYkEMWDdSgz6vfC5BLducncBnAN",
+        "liquidity observation missing for pool EnYEM9YCBV3fLDbb4kYkEMWDdSgz6vfC5BLducncBnAN",
+        "market data missing for pool FELQQMh5USiaSGKWBxqLb3iFY6q7Sh8c3fE9io26JdTC",
+        "liquidity observation missing for pool FELQQMh5USiaSGKWBxqLb3iFY6q7Sh8c3fE9io26JdTC",
+        "market data missing for pool 2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        "liquidity observation missing for pool 2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        "market data missing for pool B9MM4bJ4WKs5SWZqg7f6MeP4i4bpB7kJrhV6hHgnbVTB",
+        "liquidity observation missing for pool B9MM4bJ4WKs5SWZqg7f6MeP4i4bpB7kJrhV6hHgnbVTB",
+        "market data missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV",
+        "liquidity observation missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV"
+      ],
+      "event_ids": [],
+      "source_file": "evidence/checks/20261203T075830Z_check-9Pq7aLAb.json"
+    },
+    {
+      "checked_at": "2026-12-03T08:21:00Z",
+      "status": "skipped",
+      "reason": "Checked; no condition crossed its threshold, so no alert was sent.",
+      "observation_id": "recorded-4",
+      "investigation_id": null,
+      "evidence_values": {
+        "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8": {
+          "current_price_usd": "0.00608156777943626307912925270596478242810545799606581756970357474",
+          "volume_usd": "53796.66289089655007565247499",
+          "trade_count": 999,
+          "boundary_liquidity_usd": "131859.8152311924669298374029"
+        }
+      },
+      "solana_evidence": {
+        "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8": {
+          "solana_slot": null,
+          "boundary_slot": null,
+          "measured_liquidity_usd": null,
+          "measured_liquidity_classification": null,
+          "measured_at_utc": null,
+          "boundary_tx_hash": "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp"
+        }
+      },
+      "gaps": [
+        "market data missing for pool GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        "liquidity observation missing for pool GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        "market data missing for pool 2BKNVmSEVoMVcUktzmjwquaysoVKyQ81ZUqZ6HRpBvDV",
+        "liquidity observation missing for pool 2BKNVmSEVoMVcUktzmjwquaysoVKyQ81ZUqZ6HRpBvDV",
+        "market data missing for pool 6rWq9TXFEZsdLAFd5ePBw7q4LwVQvJkK6AkfAskixacA",
+        "liquidity observation missing for pool 6rWq9TXFEZsdLAFd5ePBw7q4LwVQvJkK6AkfAskixacA",
+        "market data missing for pool Uz7KXYnnPVoZNdwt9MkKtVm39rgig2zcSyrQ32CbgEg",
+        "liquidity observation missing for pool Uz7KXYnnPVoZNdwt9MkKtVm39rgig2zcSyrQ32CbgEg",
+        "market data missing for pool C6TKiorZc6XT4Nh6vvj9kGceTTyMRY34CUefawtqbjgw",
+        "liquidity observation missing for pool C6TKiorZc6XT4Nh6vvj9kGceTTyMRY34CUefawtqbjgw",
+        "market data missing for pool BXTVU4WmxS79EJCwdfp7L9egrkaqAVMrgGigPBnQNdQt",
+        "liquidity observation missing for pool BXTVU4WmxS79EJCwdfp7L9egrkaqAVMrgGigPBnQNdQt",
+        "market data missing for pool J5XUyytCTjoeNKze7GQrNftzLCJYx5aY5VX4rAgpLjST",
+        "liquidity observation missing for pool J5XUyytCTjoeNKze7GQrNftzLCJYx5aY5VX4rAgpLjST",
+        "market data missing for pool FBues4vVQHQPWGdRPbJ9n5yTH1Jtd1Z5xyq8sWPjuzve",
+        "liquidity observation missing for pool FBues4vVQHQPWGdRPbJ9n5yTH1Jtd1Z5xyq8sWPjuzve",
+        "market data missing for pool GDKUcB68w4154akJwsYBrh1bz2yNv7NEvzkdXj2WKyvS",
+        "liquidity observation missing for pool GDKUcB68w4154akJwsYBrh1bz2yNv7NEvzkdXj2WKyvS",
+        "market data missing for pool CULF4cT5XpRRiDHc36fCp7vzmndtZ572MfaAtcZR5vDk",
+        "liquidity observation missing for pool CULF4cT5XpRRiDHc36fCp7vzmndtZ572MfaAtcZR5vDk",
+        "market data missing for pool EztZpbs2C3up6ohj6XkM9oVGY8KiPiKwUME9jQqRR43C",
+        "liquidity observation missing for pool EztZpbs2C3up6ohj6XkM9oVGY8KiPiKwUME9jQqRR43C",
+        "market data missing for pool EnYEM9YCBV3fLDbb4kYkEMWDdSgz6vfC5BLducncBnAN",
+        "liquidity observation missing for pool EnYEM9YCBV3fLDbb4kYkEMWDdSgz6vfC5BLducncBnAN",
+        "market data missing for pool FELQQMh5USiaSGKWBxqLb3iFY6q7Sh8c3fE9io26JdTC",
+        "liquidity observation missing for pool FELQQMh5USiaSGKWBxqLb3iFY6q7Sh8c3fE9io26JdTC",
+        "market data missing for pool 2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        "liquidity observation missing for pool 2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        "market data missing for pool B9MM4bJ4WKs5SWZqg7f6MeP4i4bpB7kJrhV6hHgnbVTB",
+        "liquidity observation missing for pool B9MM4bJ4WKs5SWZqg7f6MeP4i4bpB7kJrhV6hHgnbVTB",
+        "market data missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV",
+        "liquidity observation missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV"
+      ],
+      "event_ids": [],
+      "source_file": "evidence/checks/20261203T082100Z_check-9Pq7aLAb.json"
+    },
+    {
+      "checked_at": "2026-12-03T08:26:38Z",
+      "status": "skipped",
+      "reason": "Checked; no condition crossed its threshold, so no alert was sent.",
+      "observation_id": "recorded-5",
+      "investigation_id": null,
+      "evidence_values": {
+        "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8": {
+          "current_price_usd": "0.00601542069735713770714219374477442649947410348025066437359444322",
+          "volume_usd": "53796.66289089655007565247499",
+          "trade_count": 999,
+          "boundary_liquidity_usd": "131859.8152311924669298374029"
+        }
+      },
+      "solana_evidence": {
+        "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8": {
+          "solana_slot": null,
+          "boundary_slot": null,
+          "measured_liquidity_usd": null,
+          "measured_liquidity_classification": null,
+          "measured_at_utc": null,
+          "boundary_tx_hash": "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp"
+        }
+      },
+      "gaps": [
+        "market data missing for pool GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        "liquidity observation missing for pool GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        "market data missing for pool 2BKNVmSEVoMVcUktzmjwquaysoVKyQ81ZUqZ6HRpBvDV",
+        "liquidity observation missing for pool 2BKNVmSEVoMVcUktzmjwquaysoVKyQ81ZUqZ6HRpBvDV",
+        "market data missing for pool 6rWq9TXFEZsdLAFd5ePBw7q4LwVQvJkK6AkfAskixacA",
+        "liquidity observation missing for pool 6rWq9TXFEZsdLAFd5ePBw7q4LwVQvJkK6AkfAskixacA",
+        "market data missing for pool Uz7KXYnnPVoZNdwt9MkKtVm39rgig2zcSyrQ32CbgEg",
+        "liquidity observation missing for pool Uz7KXYnnPVoZNdwt9MkKtVm39rgig2zcSyrQ32CbgEg",
+        "market data missing for pool C6TKiorZc6XT4Nh6vvj9kGceTTyMRY34CUefawtqbjgw",
+        "liquidity observation missing for pool C6TKiorZc6XT4Nh6vvj9kGceTTyMRY34CUefawtqbjgw",
+        "market data missing for pool BXTVU4WmxS79EJCwdfp7L9egrkaqAVMrgGigPBnQNdQt",
+        "liquidity observation missing for pool BXTVU4WmxS79EJCwdfp7L9egrkaqAVMrgGigPBnQNdQt",
+        "market data missing for pool J5XUyytCTjoeNKze7GQrNftzLCJYx5aY5VX4rAgpLjST",
+        "liquidity observation missing for pool J5XUyytCTjoeNKze7GQrNftzLCJYx5aY5VX4rAgpLjST",
+        "market data missing for pool FBues4vVQHQPWGdRPbJ9n5yTH1Jtd1Z5xyq8sWPjuzve",
+        "liquidity observation missing for pool FBues4vVQHQPWGdRPbJ9n5yTH1Jtd1Z5xyq8sWPjuzve",
+        "market data missing for pool GDKUcB68w4154akJwsYBrh1bz2yNv7NEvzkdXj2WKyvS",
+        "liquidity observation missing for pool GDKUcB68w4154akJwsYBrh1bz2yNv7NEvzkdXj2WKyvS",
+        "market data missing for pool CULF4cT5XpRRiDHc36fCp7vzmndtZ572MfaAtcZR5vDk",
+        "liquidity observation missing for pool CULF4cT5XpRRiDHc36fCp7vzmndtZ572MfaAtcZR5vDk",
+        "market data missing for pool EztZpbs2C3up6ohj6XkM9oVGY8KiPiKwUME9jQqRR43C",
+        "liquidity observation missing for pool EztZpbs2C3up6ohj6XkM9oVGY8KiPiKwUME9jQqRR43C",
+        "market data missing for pool EnYEM9YCBV3fLDbb4kYkEMWDdSgz6vfC5BLducncBnAN",
+        "liquidity observation missing for pool EnYEM9YCBV3fLDbb4kYkEMWDdSgz6vfC5BLducncBnAN",
+        "market data missing for pool FELQQMh5USiaSGKWBxqLb3iFY6q7Sh8c3fE9io26JdTC",
+        "liquidity observation missing for pool FELQQMh5USiaSGKWBxqLb3iFY6q7Sh8c3fE9io26JdTC",
+        "market data missing for pool 2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        "liquidity observation missing for pool 2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        "market data missing for pool B9MM4bJ4WKs5SWZqg7f6MeP4i4bpB7kJrhV6hHgnbVTB",
+        "liquidity observation missing for pool B9MM4bJ4WKs5SWZqg7f6MeP4i4bpB7kJrhV6hHgnbVTB",
+        "market data missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV",
+        "liquidity observation missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV"
+      ],
+      "event_ids": [],
+      "source_file": "evidence/checks/20261203T082638Z_check-9Pq7aLAb.json"
+    },
+    {
+      "checked_at": "2026-12-03T08:29:11Z",
+      "status": "skipped",
+      "reason": "Checked; no condition crossed its threshold, so no alert was sent.",
+      "observation_id": "recorded-6",
+      "investigation_id": null,
+      "evidence_values": {
+        "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8": {
+          "current_price_usd": "0.00605274140088135533043585904007220399920039809803002727759416508",
+          "volume_usd": "53796.66289089655007565247499",
+          "trade_count": 999,
+          "boundary_liquidity_usd": "131859.8152311924669298374029"
+        }
+      },
+      "solana_evidence": {
+        "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8": {
+          "solana_slot": null,
+          "boundary_slot": null,
+          "measured_liquidity_usd": null,
+          "measured_liquidity_classification": null,
+          "measured_at_utc": null,
+          "boundary_tx_hash": "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp"
+        }
+      },
+      "gaps": [
+        "market data missing for pool GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        "liquidity observation missing for pool GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        "market data missing for pool 2BKNVmSEVoMVcUktzmjwquaysoVKyQ81ZUqZ6HRpBvDV",
+        "liquidity observation missing for pool 2BKNVmSEVoMVcUktzmjwquaysoVKyQ81ZUqZ6HRpBvDV",
+        "market data missing for pool 6rWq9TXFEZsdLAFd5ePBw7q4LwVQvJkK6AkfAskixacA",
+        "liquidity observation missing for pool 6rWq9TXFEZsdLAFd5ePBw7q4LwVQvJkK6AkfAskixacA",
+        "market data missing for pool Uz7KXYnnPVoZNdwt9MkKtVm39rgig2zcSyrQ32CbgEg",
+        "liquidity observation missing for pool Uz7KXYnnPVoZNdwt9MkKtVm39rgig2zcSyrQ32CbgEg",
+        "market data missing for pool C6TKiorZc6XT4Nh6vvj9kGceTTyMRY34CUefawtqbjgw",
+        "liquidity observation missing for pool C6TKiorZc6XT4Nh6vvj9kGceTTyMRY34CUefawtqbjgw",
+        "market data missing for pool BXTVU4WmxS79EJCwdfp7L9egrkaqAVMrgGigPBnQNdQt",
+        "liquidity observation missing for pool BXTVU4WmxS79EJCwdfp7L9egrkaqAVMrgGigPBnQNdQt",
+        "market data missing for pool J5XUyytCTjoeNKze7GQrNftzLCJYx5aY5VX4rAgpLjST",
+        "liquidity observation missing for pool J5XUyytCTjoeNKze7GQrNftzLCJYx5aY5VX4rAgpLjST",
+        "market data missing for pool FBues4vVQHQPWGdRPbJ9n5yTH1Jtd1Z5xyq8sWPjuzve",
+        "liquidity observation missing for pool FBues4vVQHQPWGdRPbJ9n5yTH1Jtd1Z5xyq8sWPjuzve",
+        "market data missing for pool GDKUcB68w4154akJwsYBrh1bz2yNv7NEvzkdXj2WKyvS",
+        "liquidity observation missing for pool GDKUcB68w4154akJwsYBrh1bz2yNv7NEvzkdXj2WKyvS",
+        "market data missing for pool CULF4cT5XpRRiDHc36fCp7vzmndtZ572MfaAtcZR5vDk",
+        "liquidity observation missing for pool CULF4cT5XpRRiDHc36fCp7vzmndtZ572MfaAtcZR5vDk",
+        "market data missing for pool EztZpbs2C3up6ohj6XkM9oVGY8KiPiKwUME9jQqRR43C",
+        "liquidity observation missing for pool EztZpbs2C3up6ohj6XkM9oVGY8KiPiKwUME9jQqRR43C",
+        "market data missing for pool EnYEM9YCBV3fLDbb4kYkEMWDdSgz6vfC5BLducncBnAN",
+        "liquidity observation missing for pool EnYEM9YCBV3fLDbb4kYkEMWDdSgz6vfC5BLducncBnAN",
+        "market data missing for pool FELQQMh5USiaSGKWBxqLb3iFY6q7Sh8c3fE9io26JdTC",
+        "liquidity observation missing for pool FELQQMh5USiaSGKWBxqLb3iFY6q7Sh8c3fE9io26JdTC",
+        "market data missing for pool 2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        "liquidity observation missing for pool 2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        "market data missing for pool B9MM4bJ4WKs5SWZqg7f6MeP4i4bpB7kJrhV6hHgnbVTB",
+        "liquidity observation missing for pool B9MM4bJ4WKs5SWZqg7f6MeP4i4bpB7kJrhV6hHgnbVTB",
+        "market data missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV",
+        "liquidity observation missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV"
+      ],
+      "event_ids": [],
+      "source_file": "evidence/checks/20261203T082911Z_check-9Pq7aLAb.json"
+    },
+    {
+      "checked_at": "2026-12-03T11:06:37Z",
+      "status": "fired",
+      "reason": "price_change crossed the rule (0.0064222930828895453105675646612543395794045713049096042497152832 \u2192 0.00543610722644533197660692520791622581734426316365176231286299018 USD per token)",
+      "observation_id": "recorded-7",
+      "investigation_id": "aa440eb7c9ec487884b20011717af3f9",
+      "evidence_values": {
+        "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8": {
+          "current_price_usd": "0.00543610722644533197660692520791622581734426316365176231286299018",
+          "volume_usd": "53796.66289089655007565247499",
+          "trade_count": 999,
+          "boundary_liquidity_usd": "131859.8152311924669298374029"
+        }
+      },
+      "solana_evidence": {
+        "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8": {
+          "solana_slot": null,
+          "boundary_slot": null,
+          "measured_liquidity_usd": null,
+          "measured_liquidity_classification": null,
+          "measured_at_utc": null,
+          "boundary_tx_hash": "52uZBtUyRxXG1B6u9S6i7YhmW1qHZuNFtpLsbSscMjYsrK2Wq796m9Wa2bW2bFL3nCA9iug2RA4cBV8iuM1aLYp"
+        }
+      },
+      "gaps": [
+        "market data missing for pool GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        "liquidity observation missing for pool GxTmE6dZZt79NF1G67ra7dNVbHi8QhaxCftWa3kvccYJ",
+        "market data missing for pool 2BKNVmSEVoMVcUktzmjwquaysoVKyQ81ZUqZ6HRpBvDV",
+        "liquidity observation missing for pool 2BKNVmSEVoMVcUktzmjwquaysoVKyQ81ZUqZ6HRpBvDV",
+        "market data missing for pool 6rWq9TXFEZsdLAFd5ePBw7q4LwVQvJkK6AkfAskixacA",
+        "liquidity observation missing for pool 6rWq9TXFEZsdLAFd5ePBw7q4LwVQvJkK6AkfAskixacA",
+        "market data missing for pool Uz7KXYnnPVoZNdwt9MkKtVm39rgig2zcSyrQ32CbgEg",
+        "liquidity observation missing for pool Uz7KXYnnPVoZNdwt9MkKtVm39rgig2zcSyrQ32CbgEg",
+        "market data missing for pool C6TKiorZc6XT4Nh6vvj9kGceTTyMRY34CUefawtqbjgw",
+        "liquidity observation missing for pool C6TKiorZc6XT4Nh6vvj9kGceTTyMRY34CUefawtqbjgw",
+        "market data missing for pool BXTVU4WmxS79EJCwdfp7L9egrkaqAVMrgGigPBnQNdQt",
+        "liquidity observation missing for pool BXTVU4WmxS79EJCwdfp7L9egrkaqAVMrgGigPBnQNdQt",
+        "market data missing for pool J5XUyytCTjoeNKze7GQrNftzLCJYx5aY5VX4rAgpLjST",
+        "liquidity observation missing for pool J5XUyytCTjoeNKze7GQrNftzLCJYx5aY5VX4rAgpLjST",
+        "market data missing for pool FBues4vVQHQPWGdRPbJ9n5yTH1Jtd1Z5xyq8sWPjuzve",
+        "liquidity observation missing for pool FBues4vVQHQPWGdRPbJ9n5yTH1Jtd1Z5xyq8sWPjuzve",
+        "market data missing for pool GDKUcB68w4154akJwsYBrh1bz2yNv7NEvzkdXj2WKyvS",
+        "liquidity observation missing for pool GDKUcB68w4154akJwsYBrh1bz2yNv7NEvzkdXj2WKyvS",
+        "market data missing for pool CULF4cT5XpRRiDHc36fCp7vzmndtZ572MfaAtcZR5vDk",
+        "liquidity observation missing for pool CULF4cT5XpRRiDHc36fCp7vzmndtZ572MfaAtcZR5vDk",
+        "market data missing for pool EztZpbs2C3up6ohj6XkM9oVGY8KiPiKwUME9jQqRR43C",
+        "liquidity observation missing for pool EztZpbs2C3up6ohj6XkM9oVGY8KiPiKwUME9jQqRR43C",
+        "market data missing for pool EnYEM9YCBV3fLDbb4kYkEMWDdSgz6vfC5BLducncBnAN",
+        "liquidity observation missing for pool EnYEM9YCBV3fLDbb4kYkEMWDdSgz6vfC5BLducncBnAN",
+        "market data missing for pool FELQQMh5USiaSGKWBxqLb3iFY6q7Sh8c3fE9io26JdTC",
+        "liquidity observation missing for pool FELQQMh5USiaSGKWBxqLb3iFY6q7Sh8c3fE9io26JdTC",
+        "market data missing for pool 2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        "liquidity observation missing for pool 2G7kr5bUGm2o3s32HuXHW1W1rnTZFw4EgXDfMLii7wSM",
+        "market data missing for pool B9MM4bJ4WKs5SWZqg7f6MeP4i4bpB7kJrhV6hHgnbVTB",
+        "liquidity observation missing for pool B9MM4bJ4WKs5SWZqg7f6MeP4i4bpB7kJrhV6hHgnbVTB",
+        "market data missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV",
+        "liquidity observation missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV"
+      ],
+      "event_ids": [
+        "744cc05d48e3465f926759a3285ba0d9"
+      ],
+      "source_file": "evidence/judge/job-fixture-aa440eb7-2026-12-03.json"
+    }
+  ],
+  "withheld": {
+    "withheld": "liquidity in the other 26 discovered pools",
+    "would_change": "Evidence that would change this: a measurement that actually establishes liquidity in the other 26 discovered pools \u2014 until then it stays withheld, however confident the rest of the record sounds.",
+    "why": "Only 1 of the 27 pools discovered for this token was measured, so the liquidity figure covers one pool, not the token's total liquidity. Identity confidence is capped at MEDIUM because the pools have no creation signature of their own, so the token's identity is not fully attested. With those questions open, the available evidence cannot support a reliable overall assessment.",
+    "evidence_refs": [
+      "identity.pools: 27 discovered",
+      "liquidity_observations: 1 measured",
+      "identity.confidence: MEDIUM"
+    ],
+    "also_withheld": [
+      "full attestation of the token's identity",
+      "whether this is the original JOB or a copy",
+      "liquidity in the other 26 discovered pools",
+      "liquidity lock status \u2014 no liquidity-lock check runs in this check, so whether the pool's LP tokens are locked or burned is unknown"
+    ]
+  },
+  "receipt": {
+    "investigation_id": "7d9b7560e66d43beaeb0bc0062ca3cdb",
+    "generated_at_utc": "2026-12-10T18:28:00Z",
+    "evidence_entries": [
+      {
+        "note": "CoinGecko token\u2192pools response for mint 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump (endpoint /onchain/networks/solana/tokens/9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump/pools, 2 page(s))",
+        "label": "coingecko-token-pools-9Pq7aLAb",
+        "sha256": "24918025d1aa93c38f378f13c9f919dc04dc20a422782e812de244684c2797ec",
+        "filename": "20261210T182748Z_coingecko-token-pools-9Pq7aLAb.json",
+        "size_bytes": 73110,
+        "timestamp_utc": "2026-12-10T18:27:48Z"
+      },
+      {
+        "note": "boundary trade for pool HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8",
+        "label": "boundary-trade-HAUVBmNt-52uZBtUy",
+        "sha256": "848f027f843699f0f6ee7176cb6f775d5c2a110edf331d9add34d204a7db5e9d",
+        "filename": "20261210T182757Z_boundary-trade-HAUVBmNt-52uZBtUy.json",
+        "size_bytes": 724,
+        "timestamp_utc": "2026-12-10T18:27:57Z"
+      },
+      {
+        "note": "getSignaturesForAddress page 1 for vault DdMN1AS238XbjwWwX32AymdVtPwMRR9ELCtkRbj5N39D",
+        "label": "walk-page-HAUVBmNt-DdMN1AS2-p1",
+        "sha256": "e925342db232c1a900d01cd486b43e9c44681309d23dc003591706bba607baa8",
+        "filename": "20261210T182757Z_walk-page-HAUVBmNt-DdMN1AS2-p1.json",
+        "size_bytes": 86359,
+        "timestamp_utc": "2026-12-10T18:27:57Z"
+      },
+      {
+        "note": "getSignaturesForAddress page 2 for vault DdMN1AS238XbjwWwX32AymdVtPwMRR9ELCtkRbj5N39D",
+        "label": "walk-page-HAUVBmNt-DdMN1AS2-p2",
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "filename": "20261210T182757Z_walk-page-HAUVBmNt-DdMN1AS2-p2.json",
+        "size_bytes": 2,
+        "timestamp_utc": "2026-12-10T18:27:57Z"
+      },
+      {
+        "note": "getSignaturesForAddress page 1 for vault 58wMRxQsqXFpvDNw7sFru43U8StJD4P5jHh8d18AR7Ww",
+        "label": "walk-page-HAUVBmNt-58wMRxQs-p1",
+        "sha256": "3deb9507564db3294b4073e52a667f466785ee20b4e9fa39e22b3ebcfbd7704c",
+        "filename": "20261210T182757Z_walk-page-HAUVBmNt-58wMRxQs-p1.json",
+        "size_bytes": 85816,
+        "timestamp_utc": "2026-12-10T18:27:57Z"
+      },
+      {
+        "note": "getSignaturesForAddress page 2 for vault 58wMRxQsqXFpvDNw7sFru43U8StJD4P5jHh8d18AR7Ww",
+        "label": "walk-page-HAUVBmNt-58wMRxQs-p2",
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "filename": "20261210T182757Z_walk-page-HAUVBmNt-58wMRxQs-p2.json",
+        "size_bytes": 2,
+        "timestamp_utc": "2026-12-10T18:27:57Z"
+      },
+      {
+        "note": "Jupiter Swap API v1 exit quote for mint 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump ($500 tier, https://api.jup.ag/swap/v1/quote?inputMint=9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump&outputMint=So11111111111111111111111111111111111111112&amount=162689442245&slippageBps=50)",
+        "label": "jupiter-quote-500",
+        "sha256": "d7652ce9c60d69fe906e5b5cc03f23e91a28299fa25c7c2d9e0fc24fdcb60187",
+        "filename": "20261210T182800Z_jupiter-quote-500.json",
+        "size_bytes": 1333,
+        "timestamp_utc": "2026-12-10T18:28:00Z"
+      },
+      {
+        "note": "Jupiter Swap API v1 exit quote for mint 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump ($2500 tier, https://api.jup.ag/swap/v1/quote?inputMint=9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump&outputMint=So11111111111111111111111111111111111111112&amount=813447211226&slippageBps=50)",
+        "label": "jupiter-quote-2500",
+        "sha256": "5d0a29023f3aabceb228c2261cf3b14113dca40faebea19ba6618bef0e4ecd80",
+        "filename": "20261210T182800Z_jupiter-quote-2500.json",
+        "size_bytes": 1340,
+        "timestamp_utc": "2026-12-10T18:28:00Z"
+      },
+      {
+        "note": "Jupiter Swap API v1 exit quote for mint 9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump ($10000 tier, https://api.jup.ag/swap/v1/quote?inputMint=9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump&outputMint=So11111111111111111111111111111111111111112&amount=3253788844907&slippageBps=50)",
+        "label": "jupiter-quote-10000",
+        "sha256": "30a6259aeae3ae0cbdf0e702521d3aace0ec36793844710caeb1db9f9bf57e32",
+        "filename": "20261210T182800Z_jupiter-quote-10000.json",
+        "size_bytes": 1346,
+        "timestamp_utc": "2026-12-10T18:28:00Z"
+      }
+    ]
+  }
+}

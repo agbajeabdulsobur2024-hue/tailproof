@@ -374,6 +374,38 @@ class MonitorService:
         }))
         return record
 
+    def create_watch_rule(
+        self, owner: str, mint: str, rule_text: str, *,
+        pool: str | None = None,
+        notify_channels: dict | None = None,
+    ) -> dict:
+        """Create an autonomous watch rule from plain words.
+
+        Parsing is deterministic and bounded
+        (backend/watch_rules.py); the strict preview the user
+        confirmed is stored on the subscription record, with its
+        expiry and hard check cap. Baseline, scheduling,
+        detection, pause/resume/cancel and notifications are the
+        existing monitoring machinery, unchanged.
+        """
+        from backend.watch_rules import parse_watch_rule
+
+        preview = parse_watch_rule(rule_text, now=self._now())
+        record = self.create_subscription(
+            owner, mint,
+            pool=pool,
+            objective=preview["rule_text"],
+            conditions=preview["conditions"],
+            cadence_seconds=preview["cadence_seconds"],
+            notify_channels=notify_channels,
+            expires_at=preview["expires_at"],
+        )
+        record["watch_rule"] = preview
+        record["max_checks"] = preview["max_checks"]
+        record["checks_done"] = 0
+        record["updated_at"] = self._now()
+        return self.store.save_monitor_subscription(record)
+
     def get_subscription(self, subscription_id: str) -> dict:
         record = self.store.get_monitor_subscription(subscription_id)
         if record is None:
@@ -500,6 +532,22 @@ class MonitorService:
         for record in self.store.list_monitor_subscriptions(
             state="active", limit=10000,
         ):
+            max_checks = record.get("max_checks")
+            if (
+                isinstance(max_checks, int)
+                and (record.get("checks_done") or 0) >= max_checks
+            ):
+                # Watch-rule hard cap reached: stop, never run
+                # past the number of checks the user confirmed.
+                record["state"] = "expired"
+                record["pause_reason"] = (
+                    f"watch rule check cap reached "
+                    f"({max_checks} checks)"
+                )
+                record["updated_at"] = now
+                self.store.save_monitor_subscription(record)
+                expired.append(record)
+                continue
             slot = record.get("next_observation_at")
             if slot is None or slot > now:
                 continue
@@ -650,6 +698,8 @@ class MonitorService:
         observation["subscription_id"] = subscription_id
         observation["owner"] = subscription["owner"]
         self.store.save_monitor_observation(observation)
+        subscription["checks_done"] = (
+            subscription.get("checks_done") or 0) + 1
         subscription["last_attempted_at"] = observation["observed_at"]
         subscription["updated_at"] = self._now()
         outcome: dict = {
@@ -1096,6 +1146,21 @@ class MonitorService:
         return self.store.list_monitor_observations(
             subscription_id, limit=limit
         )
+
+    def list_check_log(
+        self, subscription_id: str, limit: int = 100,
+    ) -> list[dict]:
+        """Fired/skipped log for one subscription, derived from
+        its stored observations and events (backend/watch_rules.py
+        check_log). Presentation over persisted records only."""
+        from backend.watch_rules import check_log
+
+        subscription = self.get_subscription(subscription_id)
+        observations = self.store.list_monitor_observations(
+            subscription_id, limit=limit)
+        events = self.store.list_monitor_events(
+            subscription_id, limit=10000)
+        return check_log(subscription, observations, events)
 
     def list_events(
         self, subscription_id: str | None = None, limit: int = 20,

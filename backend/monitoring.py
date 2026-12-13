@@ -436,11 +436,22 @@ def extract_observation(
     for obs in report.get("liquidity_observations") or []:
         if not isinstance(obs, dict) or not obs.get("pool"):
             continue
+        current_liq = obs.get("current_liquidity") or {}
         liquidity[obs["pool"]] = {
             "boundary_liquidity_usd": obs.get("boundary_liquidity_usd"),
             "classification": obs.get("classification"),
             "evidence_refs": list(obs.get("evidence_refs") or []),
             "boundary_tx_hash": obs.get("boundary_tx_hash"),
+            # Solana-verified evidence for the check log (13 Dec
+            # 2026 autonomy bundle): slots and measured pool
+            # liquidity from the existing RPC paths, copied from
+            # the report. Absent stays None — never invented.
+            "boundary_slot": obs.get("boundary_slot"),
+            "solana_slot": current_liq.get("sol_slot"),
+            "measured_liquidity_usd": current_liq.get("liquidity_usd"),
+            "measured_liquidity_classification": current_liq.get(
+                "classification"),
+            "measured_at_utc": current_liq.get("observed_at_utc"),
         }
     gaps: list[str] = []
     if not identity.get("name") and not identity.get("symbol"):

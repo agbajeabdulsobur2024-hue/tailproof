@@ -176,6 +176,7 @@ from backend.public_api import (
     cancel_task_op,
     continue_task_op,
     create_subscription_op,
+    create_watch_rule_op,
     create_task_op,
     get_event_op,
     get_subscription_op,
@@ -184,10 +185,12 @@ from backend.public_api import (
     get_task_progress_op,
     get_task_result_op,
     list_events_op,
+    list_check_log_op,
     list_observations_op,
     list_subscriptions_op,
     list_tasks_op,
     pause_subscription_op,
+    preview_watch_rule_op,
     resume_subscription_op,
     start_task_run,
 )
@@ -373,6 +376,13 @@ class TaskCreateRequest(BaseModel):
     budgets: dict | None = None
     requested_output: str | None = None
     idempotency_key: str | None = None
+
+
+class WatchRuleRequest(BaseModel):
+    mint: str | None = None
+    rule_text: str
+    pool: str | None = None
+    notify_channels: dict | None = None
 
 
 class SubscriptionCreateRequest(BaseModel):
@@ -2174,6 +2184,74 @@ def create_app(
             raise _store_503(exc)
         return envelope(task, {
             "coverage": "The task is cancelled; no further actions run.",
+        })
+
+    @app.post("/api/watch-rules/preview")
+    def preview_watch_rule(request: Request, body: WatchRuleRequest):
+        principal = _public_principal(request)
+        try:
+            preview = preview_watch_rule_op(
+                public_services, principal, body.rule_text)
+        except AuthError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(preview, {
+            "coverage": (
+                "Strict preview only: nothing was created and no "
+                "check runs until the rule is confirmed."
+            ),
+        })
+
+    @app.post("/api/watch-rules", status_code=201)
+    def create_watch_rule(request: Request, body: WatchRuleRequest):
+        principal = _public_principal(request)
+        if not body.mint:
+            raise HTTPException(
+                status_code=422, detail="mint is required")
+        try:
+            record = create_watch_rule_op(
+                public_services, principal, body.mint,
+                body.rule_text, pool=body.pool,
+                notify_channels=body.notify_channels,
+            )
+        except AuthError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(record, {
+            "coverage": (
+                "Autonomous watch rule owned by the authenticated "
+                "tenant: bounded checks, fired/skipped log, no "
+                "buying, selling, swap, blocking or safety score."
+            ),
+        })
+
+    @app.get("/api/subscriptions/{subscription_id}/check-log")
+    def list_check_log(request: Request, subscription_id: str,
+                       limit: int = 100):
+        principal = _public_principal(request)
+        try:
+            records = list_check_log_op(
+                public_services, principal, subscription_id,
+                limit=limit,
+            )
+        except AuthError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc))
+        except PublicError as exc:
+            raise _public_error(exc)
+        except Exception as exc:  # noqa: BLE001 - store failure → 503
+            raise _store_503(exc)
+        return envelope(records, {
+            "coverage": (
+                "Every autonomous check for one owned "
+                "subscription, logged fired, skipped or gap, "
+                "with measured values."
+            ),
         })
 
     @app.post("/api/subscriptions", status_code=201)

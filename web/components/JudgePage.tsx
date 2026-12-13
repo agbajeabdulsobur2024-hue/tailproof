@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AudienceLead } from "@/components/AudienceMode";
+import { AutonomySpecimen } from "@/components/AutonomySpecimen";
 import { useRouter, useSearchParams } from "next/navigation";
 import { DetailPanel, type WorkspaceSelection } from "@/components/DetailPanel";
 import type { EvidenceRefId } from "@/components/EvidenceIndex";
@@ -315,6 +316,8 @@ export function JudgePage() {
           </SurfaceCard>
         )}
       </section>
+
+      <AutonomySpecimen />
 
       {demo && (
         <section
