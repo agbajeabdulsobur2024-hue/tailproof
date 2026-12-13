@@ -568,8 +568,8 @@ export function MonitorView() {
             An investigation goes stale the moment you close it.
             Write the rule, preview exactly what Tailproof will
             check, then confirm. It checks on its own, logs every
-            check as fired or skipped, and alerts you here — and on
-            Telegram if your account is linked. It never buys,
+            check as fired or skipped, and alerts you here in the
+            app. It never buys,
             sells, swaps, blocks, or gives a safety score.
           </p>
           <div>

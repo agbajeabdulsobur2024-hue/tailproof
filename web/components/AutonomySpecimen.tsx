@@ -279,7 +279,10 @@ export function AutonomySpecimen() {
         <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-fg-muted">
           {(mode === "professional"
             ? preview.preview_lines
-            : preview.preview_lines.slice(0, 3)
+            : [
+                ...preview.preview_lines.slice(0, 3),
+                ...preview.preview_lines.slice(-3),
+              ]
           ).map((line) => (
             <li key={line}>{line}</li>
           ))}
@@ -307,7 +310,7 @@ export function AutonomySpecimen() {
               </p>
               <p className="mt-1 text-sm leading-relaxed text-fg-muted">
                 {entry.status === "fired" && mode === "beginner"
-                  ? "Price had moved more than 10% from the baseline, so the rule fired and the alert went out with these values."
+                  ? "Price had moved more than 10% from the baseline, so the rule fired in this replay. On a live rule, this firing would re-investigate the token and alert you with the updated conclusion."
                   : entry.reason}
               </p>
               {mode === "professional" && (
@@ -328,8 +331,9 @@ export function AutonomySpecimen() {
         })}
       </ol>
       <p className="mt-2 text-sm leading-relaxed text-fg-muted">
-        Six checks were skipped in silence. One fired — and a
-        fired rule re-investigates the token itself, holder
+        In this replay, six stored observations were skipped
+        and one fired. On a live rule, a firing re-investigates
+        the token itself, holder
         concentration, creator and mint authority and executable
         liquidity re-checked on Solana, then alerts with the
         updated conclusion and blind spots. That log — fired,
@@ -350,6 +354,11 @@ export function AutonomySpecimen() {
       )}
       <div className="mt-5 border-t border-line pt-4">
         <h3 className="text-base font-semibold">Evidence receipt</h3>
+        <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+          This receipt is from the recorded JOB demo
+          investigation of 10 December 2026, not from the
+          3 December replay checks above.
+        </p>
         <div className="mt-2">
           <EvidenceReceipt
             investigationId={specimen.receipt.investigation_id}

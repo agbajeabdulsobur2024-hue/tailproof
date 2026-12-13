@@ -214,8 +214,8 @@ def parse_watch_rule(text: str, *, now: str | None = None) -> dict:
             "token itself — holder concentration, creator and "
             "mint authority, executable liquidity, all "
             "Solana-verified — and alerts you with the updated "
-            "conclusion, evidence and blind spots, here and on "
-            "Telegram if your account is linked. Not merely a "
+            "conclusion, evidence and blind spots, here in the "
+            "app. Not merely a "
             "threshold-crossed ping.",
             *NEVER_DOES,
         ],

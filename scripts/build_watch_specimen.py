@@ -78,11 +78,14 @@ def main() -> None:
     specimen = {
         "kind": "recorded_replay",
         "label": (
-            "Recorded replay — not a live subscription. The rule "
-            "below was applied by Tailproof's deterministic "
-            "detector to JOB observations already stored on "
-            "3 December 2026. Values and timestamps are copied "
-            "from those records."
+            "Recorded replay — not a live subscription, and no "
+            "alert went out. The rule below was applied by "
+            "Tailproof's deterministic detector to JOB "
+            "observations already stored on 3 December 2026, "
+            "minutes apart — not hourly checks. The rule as "
+            "written says check every hour; this replay applies "
+            "the detector to those stored observations. Values "
+            "and timestamps are copied from those records."
         ),
         "token": "DogWifJob (JOB)",
         "mint": subscription["mint"],

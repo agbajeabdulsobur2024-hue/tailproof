@@ -1,6 +1,6 @@
 {
   "kind": "recorded_replay",
-  "label": "Recorded replay \u2014 not a live subscription. The rule below was applied by Tailproof's deterministic detector to JOB observations already stored on 3 December 2026. Values and timestamps are copied from those records.",
+  "label": "Recorded replay \u2014 not a live subscription, and no alert went out. The rule below was applied by Tailproof's deterministic detector to JOB observations already stored on 3 December 2026, minutes apart \u2014 not hourly checks. The rule as written says check every hour; this replay applies the detector to those stored observations. Values and timestamps are copied from those records.",
   "token": "DogWifJob (JOB)",
   "mint": "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
   "preview": {
@@ -29,7 +29,7 @@
       "Alert if price changes by at least 10% from the baseline recorded when the rule starts.",
       "Checks run every hour on their own, at most 168 checks, stopping 2026-12-10T07:50:43Z (UTC) or sooner if you pause or cancel.",
       "Every check is logged as fired or skipped, with the reason, the measured values and the Solana slot and measured pool liquidity behind it.",
-      "When a check fires, Tailproof re-investigates the token itself \u2014 holder concentration, creator and mint authority, executable liquidity, all Solana-verified \u2014 and alerts you with the updated conclusion, evidence and blind spots, here and on Telegram if your account is linked. Not merely a threshold-crossed ping.",
+      "When a check fires, Tailproof re-investigates the token itself \u2014 holder concentration, creator and mint authority, executable liquidity, all Solana-verified \u2014 and alerts you with the updated conclusion, evidence and blind spots, here in the app. Not merely a threshold-crossed ping.",
       "It will never buy, sell, swap or block a trade.",
       "It will never give a safety score or a safe/scam verdict.",
       "It will never act on a value it could not measure: a failed check is logged as a gap, never as no change."
@@ -522,7 +522,7 @@
         "liquidity observation missing for pool tYoPSeumYEAYmbvACHem9ZECGs44w3fEPGDeZiJfNUV"
       ],
       "event_ids": [
-        "744cc05d48e3465f926759a3285ba0d9"
+        "82015f3ac0c6469ab879ee0c043c8211"
       ],
       "source_file": "evidence/judge/job-fixture-aa440eb7-2026-12-03.json"
     }
