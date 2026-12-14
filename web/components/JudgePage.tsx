@@ -240,7 +240,7 @@ export function JudgePage() {
           <a href="https://www.coingecko.com" target="_blank" rel="noreferrer" className="text-accent underline-offset-4 hover:underline">Powered by CoinGecko</a>
           <a href="https://solana.com" target="_blank" rel="noreferrer" className="text-accent underline-offset-4 hover:underline">Solana</a>
           <a href="https://github.com/agbajeabdulsobur2024-hue/tailproof" target="_blank" rel="noreferrer" className="text-accent underline-offset-4 hover:underline">GitHub repo</a>
-          <a href="https://www.youtube.com/watch?v=c_51-M8pK6Y" target="_blank" rel="noreferrer" className="text-accent underline-offset-4 hover:underline">Demo video</a>
+          <a href="https://www.youtube.com/watch?v=LVZ5bsHflUE" target="_blank" rel="noreferrer" className="text-accent underline-offset-4 hover:underline">Demo video</a>
           <a href="https://t.me/tailproof_bot" target="_blank" rel="noreferrer" className="text-accent underline-offset-4 hover:underline">Telegram</a>
         </p>
 

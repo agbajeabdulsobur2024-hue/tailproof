@@ -13,7 +13,7 @@ allows.
 
 - **Live app:** https://accomplished-optimism-production-d09a7522.up.railway.app
 - **Judge path (no account, no key):** https://accomplished-optimism-production-d09a7522.up.railway.app/judge
-- **Demo video (2:54):** https://www.youtube.com/watch?v=c_51-M8pK6Y
+- **Demo video (2:52):** https://www.youtube.com/watch?v=LVZ5bsHflUE
 - **Build-in-public post:** https://x.com/TheWordWeaver_/status/2131680536275915179
 - **Repo:** https://github.com/agbajeabdulsobur2024-hue/tailproof
 - **API:** https://tailproof-production.up.railway.app (`/health`
